@@ -58,6 +58,10 @@ Media that cannot send headers uses the validated `contentLocale` query paramete
 
 Public `GET /widgets/messages/{id}` returns `{id, version, title, content, level, startsAt, endsAt}` only for the latest nondeleted message within `[startsAt, endsAt)`, otherwise 404. Responses bypass ETag handling and use `Cache-Control: no-store`. The manually placed `core.message` widget selects the ID with its `message` setting, polls every minute, displays sanitized content as a dismissible alert, and disposes its polling timer. See `Messages.http`.
 
+## Schedule endpoints
+
+All routes are under `/schedules` (`ScheduleRoutesExtensions.MapScheduleEndpoints`). `Schedule.Read`: `GET /schedules/manage` (paged list with `page`, `pageSize`, `search`, `letter`, `deleted`), `GET /schedules/{id}`, `GET /schedules/actions`, `GET /schedules/cron?expression=&count=` (validity and next UTC occurrences) and `GET /schedules/runs` (`scheduleId`, `status`, paging, `deleted`). `Schedule.Write`: `POST /schedules`, `POST /schedules/{id}` with `{name, cron, action, parameters, enabled, notify, participants:[{kind, value}]}`, `GET /schedules/actions/{key}/options/{parameter}` and `GET /schedules/participants?search=`. `Schedule.Manage`: `POST /schedules/{id}/run` returns 202 `{runId}` or 409 `already-running`. `Schedule.Delete`: `POST /schedules/{id}/delete` and `POST /schedules/runs/{id}/delete`; `/restore` and `/hard/delete` need `RawDatabase.Manage`. Save conflicts return 409 `{reason}`: `invalid`, `invalid-participants`, `invalid-cron`, `unknown-action`, `version-conflict`, or an action reason such as `session-cleanup-invalid-age` or `auditor-graph-not-found`. Action descriptors are serialized with lower-case parameter kinds (`text`, `choice`, `template`, `number`) and `minimum`/`maximum` for numeric parameters.
+
 ## Layout endpoints and invalidation
 
 `GET /layouts` returns active layouts and assignments. `GET /layouts/manage` requires `Configuration.Read`, uses no-store and includes deleted layouts only for `RawDatabase.Manage`. `POST /layouts` requires `Configuration.Manage`, honors read-only configuration and accepts the entire configuration with its last-read revision. Success returns the saved configuration; stale revisions return 409, invalid grids/references return 400, unauthorized deleted-record changes return 403. Mark an active layout deleted to soft-delete; developers restore its flag or omit a previously deleted layout for permanent deletion. Active layouts cannot simply be omitted. Public reads never include deleted layouts. See `Layouts.http`.
@@ -291,7 +295,21 @@ The `Frontend:Carousels` section (`CarouselsConfiguration`, in `frontend.json`) 
 
 The values of existing carousels are kept when a limit changes, only new saves are checked against the current limits. `GET /carousels/settings` returns the effective values and the web client reads them before showing the carousel section of the site editor.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8282ebdaf825c1dfaaa31647eacbfabcffd84774be8cfc18ba8ea120f180b3b2 -->
+
 ### Galleries Settings
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8fb5524601fbc5b978075d1db088cbe4210677760f652924fb5272356fb5f059 -->
+
+`Frontend:Galleries:MaxDecodedPixels` independently bounds each decoded gallery bitmap to 4,000,000 pixels by default; missing or nonpositive values use that default. See [configuration 1.0.2](../specs/configuration-json-1.0.2.md) for compatibility and memory-budget behavior.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The `Frontend:Galleries` section (`GalleriesConfiguration`) has `MaxImageBytes`, the largest accepted gallery image or thumbnail upload (default 10 MB, zero or negative falls back to the default). Larger files are reported per file as `too-large` in a batch upload, and answer `413` for the thumbnail upload. The gallery upload endpoints accept request bodies up to `GalleryImageEndpoints.MaxRequestBytes` (128 MB), so the web client sends five files per request.
 

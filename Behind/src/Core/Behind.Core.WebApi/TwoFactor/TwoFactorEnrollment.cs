@@ -77,7 +77,7 @@ public sealed class TwoFactorEnrollment(
 
         return await step.Match(
             () => Task.FromResult<Option<Enrolled>>(None),
-            async matched => await commands.ConfirmTotp(userId, matched, cancellationToken)
+            async matched => await commands.ConfirmTotp(userId, stored.Match(() => string.Empty, totp => totp.Secret), matched, cancellationToken)
                 ? Some(await Enabled(userId, cancellationToken))
                 : None);
     }
@@ -110,6 +110,12 @@ public sealed class TwoFactorEnrollment(
         AuthenticatorAttestationRawResponse response,
         CancellationToken cancellationToken = default)
     {
+        if (ticket.Stage == TwoFactorStage.Setup
+            && (await queries.GetStatus(ticket.UserId, cancellationToken)).IsEnabled)
+        {
+            return None;
+        }
+
         var options = Try(() => CredentialCreateOptions.FromJson(ticket.Ceremony ?? string.Empty))
             .Run()
             .Match<Option<CredentialCreateOptions>>(_ => None, parsed => parsed.ToOption());

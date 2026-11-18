@@ -1,4 +1,5 @@
 using Behind.Core.Database;
+using Behind.Core.Database.Sqlite;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Domain;
 using Behind.Common.Database;
@@ -30,6 +31,19 @@ public sealed class PrivateMessageStoreTests : IDisposable
         context.Roles.Add(role);
         context.SaveChangesAsync().GetAwaiter().GetResult();
         _role = context.Entry(role).Property<Guid>("Id").CurrentValue;
+    }
+
+    [Fact]
+    public async Task BlockedHiddenRecipientCannotReplyPrivatelyInMultiRecipientConversation()
+    {
+        await using var context = Context(true);
+        var store = new PrivateMessageStore(context);
+        var created = await store.Create(_sender, "subject", "initial", [_recipient], [], [_hidden], [], true, false);
+        Assert.True(created.Succeeded);
+        Assert.True((await store.SetBlock(_sender, _hidden, true)).Succeeded);
+        var reply = await store.Reply(_hidden, created.Id!.Value, "blocked private contact");
+        Assert.False(reply.Succeeded);
+        Assert.Single((await store.Find(_sender, created.Id.Value))!.Messages);
     }
 
     [Fact]
@@ -370,7 +384,7 @@ public sealed class PrivateMessageStoreTests : IDisposable
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
-            builder.ApplyCoreProviderConventions();
+            builder.ApplySqliteCoreProviderConventions();
         }
     }
 

@@ -86,6 +86,21 @@ test("primary passkey uses email and captcha, browser assertion, then normal aut
     assert.equal(sessions[0].accessToken, "access");
 });
 
+test("legacy sign-in redeems the mailed ticket and completes the ordinary passkey flow", async () => {
+    const { auth, requests } = authentication([
+        ok(null), ok({ ticket: "assertion", options: {} }),
+        ok({ ticket: "second", methods: ["Recovery"], setupRequired: false })
+    ]);
+    await auth.requestLegacyPasskeyLink("ada@example.org", "captcha");
+    const result = await auth.signInWithPasskey(null, null, "mail");
+    assert.deepEqual(requests, [
+        { url: "/sign/in/passkey/legacy-link", body: { email: "ada@example.org", captcha: "captcha" } },
+        { url: "/sign/in/passkey/legacy-options", body: { ticket: "mail" } },
+        { url: "/sign/in/passkey", body: { ticket: "assertion", credential: { id: "credential" } } }
+    ]);
+    assert.equal(result.twoFactor.ticket, "second");
+});
+
 test("primary passkey returns an Email challenge without starting a session", async () => {
     const { auth, sessions } = authentication([
         ok({ ticket: "primary", options: {} }),
@@ -156,6 +171,7 @@ test("sign-in passkey works with passwords, magic links and two-factor disabled 
     }
     const CaptchaForm = load("viewmodels/captchaform.js", { "viewmodels/form": Form, "viewmodels/captcha": Captcha });
     const SignIn = load("viewmodels/signin.js", {
+        ko, "models/i18n": i18n,
         "viewmodels/captchaform": CaptchaForm, "viewmodels/twofactorchallenge": TwoFactor,
         "models/accounts": accounts,
         "models/auth": { signInWithPasskey: async (email, captcha) => {
@@ -183,6 +199,7 @@ test("sign-in passkey shares normal completion and recovery-code acknowledgement
     const { TwoFactor } = challenge({});
     const Form = load("viewmodels/form.js", { ko });
     const SignIn = load("viewmodels/signin.js", {
+        ko, "models/i18n": i18n,
         "viewmodels/captchaform": Form,
         "viewmodels/twofactorchallenge": TwoFactor,
         "models/accounts": { password: ko.observable(false), magicLink: ko.observable(false), passkey: ko.observable(true) },

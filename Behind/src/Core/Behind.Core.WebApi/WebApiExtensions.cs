@@ -29,6 +29,8 @@ using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi.Identity;
 using Behind.Core.WebApi.MagicLinks;
 using Behind.Core.WebApi.Middleware;
+using Behind.Core.WebApi.Oidc;
+using Behind.Core.WebApi.Scheduling;
 using Behind.Core.WebApi.Settings;
 using Behind.Core.WebApi.Layouts;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -80,6 +82,8 @@ public static class WebApiExtensions
         WebApplicationBuilder AddBackend()
         {
             builder.AddReloadableJsonFile("backend.json", false);
+            builder.AddReloadableJsonFile("caching.json", true);
+            builder.AddCaching();
             builder.Services.AddVfsContentStore(builder.Configuration);
             builder.Services.Configure<AccountsConfiguration>(
                 builder.Configuration.GetSection(AccountsConfiguration.SectionName)
@@ -90,6 +94,8 @@ public static class WebApiExtensions
             builder.Services.Configure<ContentRestrictionsConfiguration>(
                 builder.Configuration.GetSection(ContentRestrictionsConfiguration.SectionName)
             );
+            builder.Services.Configure<SchedulerConfiguration>(
+                builder.Configuration.GetSection(SchedulerConfiguration.SectionName));
             builder.Services.Configure<DownloadsConfiguration>(
                 builder.Configuration.GetSection(DownloadsConfiguration.SectionName)
             );
@@ -178,6 +184,7 @@ public static class WebApiExtensions
                 .AddRoles<ApplicationRole>()
                 .AddSignInManager()
                 .AddDefaultTokenProviders();
+            builder.Services.AddScoped<RoleManager<ApplicationRole>, CaseSensitiveRoleManager>();
 
             builder.Services.AddGrantAuthorization();
 
@@ -195,6 +202,8 @@ public static class WebApiExtensions
                         jwtSettings => jwtSettings.ValidationParameters);
                 });
             builder.Services.AddOptionsCacheInvalidation<SecurityConfiguration, JwtBearerOptions>();
+
+            builder.AddOidc();
 
             return builder;
         }
@@ -265,6 +274,14 @@ public static class WebApiExtensions
             builder.Services.AddScoped<IRouteAliasCommands, RouteAliasCommands>();
             builder.Services.AddScoped<IMessageQueries, MessageQueries>();
             builder.Services.AddScoped<IMessageCommands, MessageCommands>();
+            builder.Services.AddScoped<IScheduleQueries, ScheduleQueries>();
+            builder.Services.AddScoped<IScheduleCommands, ScheduleCommands>();
+            builder.Services.AddScoped<IScheduleRunQueries, ScheduleRunQueries>();
+            builder.Services.AddScoped<IScheduleRunCommands, ScheduleRunCommands>();
+            builder.Services.AddScoped<IScheduleParticipantQueries, ScheduleParticipantQueries>();
+            builder.Services.AddScoped<IScheduledAction, SessionCleanupScheduledAction>();
+            builder.Services.AddSingleton<IScheduleRunner, ScheduleRunner>();
+            builder.Services.AddHostedService<ScheduleService>();
             builder.Services.AddScoped<IAccessSettingsQueries, AccessSettingsQueries>();
             builder.Services.AddScoped<IAccessSettingsCommands, AccessSettingsCommands>();
             builder.Services.AddScoped<IUserApprovalQueries, UserApprovalQueries>();
@@ -303,7 +320,7 @@ public static class WebApiExtensions
             builder.Services.AddExceptionHandler<BadRequestExceptionHandler>();
             builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();
             builder.Services.AddHttpContextAccessor();
-                        
+
             return builder
                 .AddTypeDescriptors()
                 .AddOpenApi()
@@ -348,6 +365,19 @@ public static class WebApiExtensions
                 .Produces(403)
                 .Produces(404)
                 .Produces(500);
+
+            application.MapGet(OidcSettingsEndpoints.Route, OidcSettingsEndpoints.Get)
+                .RequireAuthorization(GrantName.Of(GrantArea.Configuration, GrantAction.Read))
+                .WithSummary("Read OpenID Connect provider settings without exposing client secrets")
+                .Produces<OidcSettings>()
+                .Produces(401).Produces(403).Produces(404).Produces(500);
+
+            application.MapPut(OidcSettingsEndpoints.Route, OidcSettingsEndpoints.Update)
+                .RequireAuthorization(configurationManage)
+                .WithSummary("Save OpenID Connect provider configuration")
+                .Produces(204).Produces(400).Produces(401)
+                .Produces<ConfigurationForbiddenResponse>(403)
+                .Produces(404).Produces(500);
 
             application.MapPut("/settings/email", SettingsEndpoints.UpdateEmail)
                 .RequireAuthorization(configurationManage)
@@ -425,6 +455,7 @@ public static class WebApiExtensions
             application.UseDownloadUploadLimit();
             application.UseRateLimiter();
             application.UseAuthentication();
+            application.UseMiddleware<AuthenticationTransactionMiddleware>();
             application.UseSessionValidation();
             application.UseAuthorization();
             application.UseAccessGate();
@@ -437,6 +468,20 @@ public static class WebApiExtensions
                 .Produces(401)
                 .Produces(409)
                 .Produces(500);
+
+            application.MapGet("/sign/in/oidc/providers", OidcSignInEndpoints.Providers)
+                .WithSummary("List enabled OpenID Connect sign-in providers")
+                .Produces<OidcSignInEndpoints.ProviderResponse[]>();
+            application.MapGet("/sign/in/oidc/{id}", OidcSignInEndpoints.Challenge)
+                .WithSummary("Start an OpenID Connect authorization code flow with PKCE")
+                .Produces(302).Produces(400).Produces(404);
+            application.MapPost("/sign/in/oidc/redeem", OidcSignInEndpoints.Redeem)
+                .WithSummary("Redeem a single-use, browser-bound OpenID Connect sign-in ticket")
+                .AddEndpointFilter<DataAnnotationValidationFilter<OidcSignInEndpoints.RedeemRequest>>()
+                .RequireAuthenticationTransaction()
+                .Produces<SignInEndpoints.SignInResponse>()
+                .Produces<TwoFactorChallengeResponse>()
+                .Produces(400).Produces(401).Produces(403).Produces(404).Produces(500);
 
             application.MapGet("/sessions", SessionListEndpoints.Get)
                 .Produces<SessionListResponse>()
@@ -981,6 +1026,7 @@ public static class WebApiExtensions
             application.MapWidgetEndpoints();
             application.MapRouteAliasEndpoints();
             application.MapMessageEndpoints();
+            application.MapScheduleEndpoints();
             application.MapPrivateMessageEndpoints();
             application.MapReportEndpoints();
             application.MapAccessEndpoints();
@@ -1039,6 +1085,7 @@ public static class WebApiExtensions
 
             application.MapPut("/profile/password", ProfileEndpoints.ChangePassword)
                 .AddEndpointFilter<DataAnnotationValidationFilter<ProfileEndpoints.NewPasswordRequest>>()
+                .RequireAuthenticationTransaction()
                 .Produces(204)
                 .Produces(400)
                 .Produces(401)
@@ -1063,6 +1110,7 @@ public static class WebApiExtensions
 
             application.MapPost("/session/elevate/administrator", ElevationEndpoints.ElevateAdministrator)
                 .AddEndpointFilter<DataAnnotationValidationFilter<ElevationEndpoints.ElevationRequest>>()
+                .RequireAuthenticationTransaction()
                 .RequireRateLimiting(ElevationExtensions.RateLimitPolicy)
                 .Produces(204)
                 .Produces(400)
@@ -1074,6 +1122,7 @@ public static class WebApiExtensions
 
             application.MapPost("/session/elevate/developer", ElevationEndpoints.ElevateDeveloper)
                 .AddEndpointFilter<DataAnnotationValidationFilter<ElevationEndpoints.ElevationRequest>>()
+                .RequireAuthenticationTransaction()
                 .RequireRateLimiting(ElevationExtensions.RateLimitPolicy)
                 .Produces(204)
                 .Produces(400)
@@ -1121,6 +1170,7 @@ public static class WebApiExtensions
                 .RequireAccountMode(AccountMode.Password)
                 .AddEndpointFilter<DataAnnotationValidationFilter<SignInEndpoints.PasswordRequest>>()
                 .RequireCaptcha<SignInEndpoints.PasswordRequest>()
+                .RequireAuthenticationTransaction()
                 .Produces(200)
                 .Produces(400)
                 .Produces(401)
@@ -1130,6 +1180,7 @@ public static class WebApiExtensions
                 .RequireAccountMode(AccountMode.PrimaryPasskey)
                 .AddEndpointFilter<DataAnnotationValidationFilter<PrimaryPasskeyEndpoints.OptionsRequest>>()
                 .RequireCaptcha<PrimaryPasskeyEndpoints.OptionsRequest>()
+                .RequireAuthenticationTransaction()
                 .RequireRateLimiting(TwoFactorExtensions.RateLimitPolicy)
                 .Produces<PasskeyAssertionChallenge>()
                 .Produces(400)
@@ -1137,9 +1188,24 @@ public static class WebApiExtensions
                 .Produces(429)
                 .Produces(500);
 
+            application.MapPost("/sign/in/passkey/legacy-link", PrimaryPasskeyEndpoints.RequestLegacyLink)
+                .RequireAccountMode(AccountMode.PrimaryPasskey)
+                .AddEndpointFilter<DataAnnotationValidationFilter<PrimaryPasskeyEndpoints.OptionsRequest>>()
+                .RequireCaptcha<PrimaryPasskeyEndpoints.OptionsRequest>()
+                .RequireRateLimiting(MagicLinkExtensions.RequestRateLimitPolicy)
+                .Produces(204);
+
+            application.MapPost("/sign/in/passkey/legacy-options", PrimaryPasskeyEndpoints.LegacyOptions)
+                .RequireAccountMode(AccountMode.PrimaryPasskey)
+                .AddEndpointFilter<DataAnnotationValidationFilter<PrimaryPasskeyEndpoints.LegacyLinkRequest>>()
+                .RequireRateLimiting(TwoFactorExtensions.RateLimitPolicy)
+                .Produces<PasskeyAssertionChallenge>()
+                .Produces(401);
+
             application.MapPost("/sign/in/passkey", PrimaryPasskeyEndpoints.Verify)
                 .RequireAccountMode(AccountMode.PrimaryPasskey)
                 .AddEndpointFilter<DataAnnotationValidationFilter<PrimaryPasskeyEndpoints.AssertionRequest>>()
+                .RequireAuthenticationTransaction()
                 .RequireRateLimiting(TwoFactorExtensions.RateLimitPolicy)
                 .Produces(200)
                 .Produces(400)
@@ -1153,6 +1219,7 @@ public static class WebApiExtensions
                 .RequireAccountMode(AccountMode.MagicLink)
                 .AddEndpointFilter<DataAnnotationValidationFilter<SignInEndpoints.MagicLinkRequest>>()
                 .RequireCaptcha<SignInEndpoints.MagicLinkRequest>()
+                .RequireAuthenticationTransaction(StatusCodes.Status204NoContent)
                 .RequireRateLimiting(MagicLinkExtensions.RequestRateLimitPolicy)
                 .Produces(204)
                 .Produces(400)
@@ -1162,6 +1229,7 @@ public static class WebApiExtensions
 
             application.MapPost("/sign/in/magiclink/redeem", SignInEndpoints.SignInMagicLink)
                 .AddEndpointFilter<DataAnnotationValidationFilter<SignInEndpoints.MagicLinkSignInRequest>>()
+                .RequireAuthenticationTransaction()
                 .RequireRateLimiting(MagicLinkExtensions.RedeemRateLimitPolicy)
                 .Produces(200)
                 .Produces(400)
@@ -1172,6 +1240,7 @@ public static class WebApiExtensions
 
             application.MapPost(PasswordResetEndpoints.Route, PasswordResetEndpoints.Reset)
                 .AddEndpointFilter<DataAnnotationValidationFilter<PasswordResetEndpoints.PasswordResetRequest>>()
+                .RequireAuthenticationTransaction()
                 .RequireRateLimiting(MagicLinkExtensions.RedeemRateLimitPolicy)
                 .Produces(204)
                 .Produces(400)

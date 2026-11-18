@@ -58,6 +58,10 @@ A `GET /messages/manage` `Message.Read` engedélyt követel, és `{messages: {to
 
 A nyilvános `GET /widgets/messages/{id}` csak a legújabb, nem törölt és a `[startsAt, endsAt)` időszakban lévő üzenetre ad `{id, version, title, content, level, startsAt, endsAt}` választ, egyébként 404-et. A válasz megkerüli az ETag-kezelést, és `Cache-Control: no-store` fejlécet használ. A kézzel elhelyezett `core.message` widget a `message` beállításban választ azonosítót, percenként lekérdez, a tisztított tartalmat bezárható értesítésként jeleníti meg, és eltávolításkor megszünteti az időzítőt. Példák: `Messages.http`.
 
+## Ütemezés végpontok
+
+Minden útvonal a `/schedules` alatt található (`ScheduleRoutesExtensions.MapScheduleEndpoints`). `Schedule.Read`: `GET /schedules/manage` (lapozott lista `page`, `pageSize`, `search`, `letter`, `deleted` paraméterekkel), `GET /schedules/{id}`, `GET /schedules/actions`, `GET /schedules/cron?expression=&count=` (érvényesség és a következő UTC időpontok) és `GET /schedules/runs` (`scheduleId`, `status`, lapozás, `deleted`). `Schedule.Write`: `POST /schedules`, `POST /schedules/{id}` a `{name, cron, action, parameters, enabled, notify, participants:[{kind, value}]}` törzzsel, `GET /schedules/actions/{key}/options/{parameter}` és `GET /schedules/participants?search=`. `Schedule.Manage`: a `POST /schedules/{id}/run` 202 `{runId}` vagy 409 `already-running` választ ad. `Schedule.Delete`: `POST /schedules/{id}/delete` és `POST /schedules/runs/{id}/delete`; a `/restore` és `/hard/delete` útvonalakhoz `RawDatabase.Manage` kell. Mentési ütközéskor 409 `{reason}` érkezik: `invalid`, `invalid-participants`, `invalid-cron`, `unknown-action`, `version-conflict` vagy egy művelet saját oka, például `session-cleanup-invalid-age` vagy `auditor-graph-not-found`. A műveletleírók kisbetűs paramétertípusokkal (`text`, `choice`, `template`, `number`) és számparamétereknél `minimum`/`maximum` mezőkkel szerializálódnak.
+
 ## Elrendezésvégpontok és érvénytelenítés
 
 A `GET /layouts` aktív elrendezéseket és hozzárendeléseket ad. A `GET /layouts/manage` `Configuration.Read` engedélyt követel, no-store választ ad, és csak `RawDatabase.Manage` mellett tartalmaz törölt elrendezéseket. A `POST /layouts` `Configuration.Manage` engedélyt követel, figyelembe veszi a csak olvasható konfigurációt, és az utoljára olvasott revízióval együtt fogadja a teljes konfigurációt. Siker esetén a mentett konfigurációt adja; elavult revízióra 409, hibás rácsra/hivatkozásra 400, jogosulatlan töröltrekord-módosításra 403 jár. Átmeneti törléshez állítsa be a törlésjelzőt; a fejlesztő visszaállításhoz törli a jelzőt, végleges törléshez elhagyja a már törölt elrendezést. Aktív elrendezés nem hagyható el egyszerűen. A nyilvános válaszban nincs törölt elrendezés. Példák: `Layouts.http`.
@@ -291,7 +295,21 @@ A `Frontend:Carousels` szakasz (`CarouselsConfiguration`, a `frontend.json` fáj
 
 A meglévő carouselek értékei megmaradnak, ha egy korlát megváltozik, csak az új mentéseket ellenőrzi a jelenlegi korlátokkal. A `GET /carousels/settings` a ténylegesen érvényes értékeket adja vissza, és a webes kliens ezeket olvassa be, mielőtt megjeleníti az oldalszerkesztő carousel szakaszát.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a0987072db2c0649938b5d47504566842d0c91f8ba2491664210f8cc95513398 -->
+
 ### Galéria beállítások
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:23f027f3fcd6f21a156f0d1dce5472cc70a6c2220cd62c22ffee79115573c504 -->
+
+A `Frontend:Galleries:MaxDecodedPixels` ettől függetlenül alapértelmezetten 4 000 000 képpontra korlátozza az egyes dekódolt galériabitképeket; hiányzó vagy nem pozitív értéknél ez az alapérték érvényes. A kompatibilitást és a memóriakeret működését a [konfiguráció 1.0.2](../specs/configuration-json-1.0.2.md) írja le.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 A `Frontend:Galleries` szakasz (`GalleriesConfiguration`) a `MaxImageBytes` értéket tartalmazza, amely a legnagyobb elfogadott galériakép- vagy bélyegkép-feltöltés (alapértelmezés 10 MB, a nulla vagy negatív érték az alapértelmezésre esik vissza). A nagyobb fájlokat a kötegelt feltöltés fájlonként `too-large` értékkel jelzi, a bélyegkép-feltöltésnél pedig `413` választ adnak. A galéria feltöltési végpontjai legfeljebb a `GalleryImageEndpoints.MaxRequestBytes` (128 MB) méretű kérés törzseket fogadják el, ezért a webes kliens kérésenként öt fájlt küld.
 

@@ -18,6 +18,40 @@ public sealed class CoreNotificationAccess(
         HttpContext http, Guid userId, ModuleNotification notification, CancellationToken cancellationToken) =>
         CanReadForUser(userId, notification, cancellationToken);
 
+    internal async Task<IReadOnlySet<Guid>> CanReadPrivateMessageNotifications(
+        Guid userId,
+        IReadOnlyList<NotificationStore.Row> rows,
+        UserAccess userAccess,
+        CancellationToken cancellationToken)
+    {
+        var messageRows = new List<(NotificationStore.Row Row, Guid MessageId)>();
+        foreach (var row in rows)
+        {
+            var parts = row.EventKey.Split(':');
+            if (parts.Length == 2
+                && (parts[0] == "private-message" || parts[0] == "private-moderation")
+                && Guid.TryParse(parts[1], out var messageId))
+            {
+                messageRows.Add((row, messageId));
+            }
+        }
+
+        if (messageRows.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var visibleMessages = await messages.CanReadNotifications(
+            userId,
+            messageRows.Select(item => item.MessageId),
+            userAccess.Holds(GrantName.Of(GrantArea.PrivateMessageModeration, GrantAction.Manage)),
+            userAccess.Holds(GrantName.Of(GrantArea.Report, GrantAction.Manage)),
+            cancellationToken);
+        return messageRows.Where(item => visibleMessages.Contains(item.MessageId))
+            .Select(item => item.Row.Id)
+            .ToHashSet();
+    }
+
     public async Task<bool> CanReadForUser(
         Guid userId, ModuleNotification notification, CancellationToken cancellationToken)
     {

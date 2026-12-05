@@ -12,6 +12,7 @@
     "version": "1.0.3",
     "date": "2026-11-21",
     "changes": [
+      { "type": "fixed", "text": "Invalid notification page-size settings are rejected, and delayed authentication responses cannot replace or clear a newly selected account." },
       { "type": "added", "text": "Settings can generate and securely store a matching Web Push VAPID key pair, with a warning before replacing existing device credentials." },
       { "type": "added", "text": "A menu bell and persistent per-user notification inbox support reading, archiving and restoring alerts from private messages, reports, registration approval, forum moderation, contact requests and schedule runs. Module publishers and live visibility checks preserve permissions and privacy." },
       { "type": "added", "text": "Optional encrypted Web Push subscriptions deliver private-content-free alerts to desktop and Android browsers and installed iOS/iPadOS web apps. Settings exposes VAPID configuration and delivery limits; device subscriptions are cleared on account changes." },

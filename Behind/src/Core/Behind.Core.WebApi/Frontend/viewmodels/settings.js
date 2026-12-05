@@ -691,8 +691,11 @@ define(["ko", "models/settings", "models/session", "models/i18n", "viewmodels/em
 
         self.runAction = function (kind, field) {
             var vapid = field.path.toLowerCase() === "backend:notifications:webpush:privatekey";
+            var filesChanged = self.files().some(function (file) {
+                return file.isChanged();
+            });
             var forwardedChanged = self.forwarded.isChanged && self.forwarded.isChanged();
-            if (!self.canEdit() || (vapid && (self.selected().isChanged() || forwardedChanged))) {
+            if (!self.canEdit() || (vapid && (filesChanged || forwardedChanged))) {
                 return Promise.resolve();
             }
             if (!window.confirm(i18n.t(vapid ? "settings.confirmVapidGenerate" : confirmations[kind], [field.path]))) {

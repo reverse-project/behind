@@ -31,12 +31,9 @@ public sealed class ScheduleRunCommands(AbstractCoreContext context)
                     return;
                 }
                 var recipients = await new ScheduleParticipantQueries(context).UserIds(schedule.Participants, cancellationToken);
-                foreach (var recipient in recipients)
-                {
-                    await new NotificationStore(context).Raise(new ModuleNotification(
+                await new NotificationStore(context).RaiseMany(recipients.Select(recipient => new ModuleNotification(
                         "core", $"schedule-run:{runId}", "notifications.scheduleRun", run.Link ?? "#/manage/schedules/runs",
-                        Some(recipient), None), cancellationToken);
-                }
+                        Some(recipient), None)), cancellationToken);
             });
     }
 

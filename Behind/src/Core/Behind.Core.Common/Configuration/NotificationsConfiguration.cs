@@ -11,6 +11,17 @@ public sealed record NotificationsConfiguration
     public int PageSize { get; init; } = 20;
     public int MaxPageSize { get; init; } = 100;
     public WebPushConfiguration WebPush { get; init; } = new();
+
+    public bool HasValidPageSize => IsValidPageSize(PageSize, MaxPageSize);
+
+    public bool IsValid =>
+        PollIntervalSeconds > 0 && HasValidPageSize
+        && WebPush.EndpointMaxLength > 0 && WebPush.DeliveryTimeoutSeconds > 0
+        && WebPush.BatchSize > 0 && WebPush.SubscriptionBatchSize > 0
+        && WebPush.MaxAttempts > 0 && WebPush.RetryDelaySeconds > 0;
+
+    public static bool IsValidPageSize(int pageSize, int maxPageSize) =>
+        pageSize > 0 && maxPageSize >= pageSize;
 }
 
 public sealed record WebPushConfiguration

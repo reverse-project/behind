@@ -30,6 +30,10 @@ public static class NotificationEndpoints
         {
             return Results.NotFound();
         }
+        if (!settings.IsValid)
+        {
+            return Results.BadRequest();
+        }
         var size = pageSize ?? settings.PageSize;
         if (folder is not ("inbox" or "archived") || page < 1 || size < 1 || size > settings.MaxPageSize)
         {
@@ -54,6 +58,10 @@ public static class NotificationEndpoints
         if (!settings.Enabled)
         {
             return Results.NotFound();
+        }
+        if (!settings.IsValid)
+        {
+            return Results.BadRequest();
         }
 
         if (request.Version < 0)

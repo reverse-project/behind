@@ -27,7 +27,7 @@ public static class NotificationPushEndpoints
             return Results.Unauthorized();
         }
         var settings = Read(configuration);
-        var enabled = settings.Enabled && settings.WebPush.Enabled && ValidConfiguration(settings.WebPush);
+        var enabled = settings.IsValid && settings.Enabled && settings.WebPush.Enabled && ValidConfiguration(settings.WebPush);
         return Results.Ok(new PushConfig(enabled, enabled ? settings.WebPush.PublicKey : "",
             Math.Max(1, settings.PollIntervalSeconds)));
     }
@@ -56,7 +56,7 @@ public static class NotificationPushEndpoints
             return Results.Unauthorized();
         }
         var settings = Read(configuration);
-        if (!settings.Enabled || !settings.WebPush.Enabled || !ValidConfiguration(settings.WebPush))
+        if (!settings.IsValid || !settings.Enabled || !settings.WebPush.Enabled || !ValidConfiguration(settings.WebPush))
         {
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }

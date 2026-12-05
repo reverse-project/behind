@@ -10,7 +10,13 @@ define(["models/http", "models/session", "models/user", "models/i18n", "models/w
     var identityRequest = function (request) {
         var owner = identityGeneration();
         return prepareIdentityChange().then(function () {
-            return owner === identityGeneration() ? request() : { ok: false, stale: true };
+            if (owner !== identityGeneration()) {
+                return { ok: false, stale: true };
+            }
+
+            return request().then(function (response) {
+                return owner === identityGeneration() ? response : { ok: false, stale: true };
+            });
         });
     };
 
@@ -746,6 +752,10 @@ define(["models/http", "models/session", "models/user", "models/i18n", "models/w
             return identityRequest(function () {
                 return http.post("/users/" + userId + "/impersonate");
             }).then(function (response) {
+                if (response.stale) {
+                    return { ok: false, message: "" };
+                }
+
                 if (response.ok) {
                     session.impersonate(response.data);
                     return success("auth.impersonate.done");
@@ -843,6 +853,10 @@ define(["models/http", "models/session", "models/user", "models/i18n", "models/w
             return identityRequest(function () {
                 return http.post("/sign/out/all");
             }).then(function (response) {
+                if (response.stale) {
+                    return { ok: false, message: "" };
+                }
+
                 if (response.ok || response.status === 401) {
                     session.end();
                     return success("auth.signOutAll.done");

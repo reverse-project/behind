@@ -108,11 +108,7 @@ public static class WebApiExtensions
                 builder.Configuration.GetSection(SchedulerConfiguration.SectionName));
             builder.Services.AddOptions<NotificationsConfiguration>()
                 .Bind(builder.Configuration.GetSection(NotificationsConfiguration.SectionName))
-                .Validate(settings => settings.PollIntervalSeconds > 0 && settings.PageSize > 0
-                    && settings.MaxPageSize >= settings.PageSize
-                    && settings.WebPush.EndpointMaxLength > 0 && settings.WebPush.DeliveryTimeoutSeconds > 0
-                    && settings.WebPush.BatchSize > 0 && settings.WebPush.SubscriptionBatchSize > 0
-                    && settings.WebPush.MaxAttempts > 0 && settings.WebPush.RetryDelaySeconds > 0,
+                .Validate(settings => settings.IsValid,
                     "Notification limits must be positive and PageSize must not exceed MaxPageSize.")
                 .ValidateOnStart();
             builder.Services.Configure<DownloadsConfiguration>(

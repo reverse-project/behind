@@ -37,3 +37,54 @@ test("session generation follows identity changes but not token renewal", () => 
 
     assert.deepEqual(generations, [1, 2, 3, 4, 5]);
 });
+
+test("stale identity responses cannot end or replace the current session", async () => {
+    let generation = 1;
+    let ended = 0;
+    let impersonated = 0;
+    const calls = [];
+    for (const action of ["signOut", "signOutAll", "impersonateUser"]) {
+        let complete;
+        let started;
+        const requestStarted = new Promise(resolve => { started = resolve; });
+        const request = new Promise(resolve => { complete = resolve; });
+        const http = {
+            post(path) {
+                calls.push(path);
+                started();
+                return request;
+            }
+        };
+        const session = {
+            generation: () => generation,
+            prepareIdentityChange: () => Promise.resolve(),
+            end() { ended++; },
+            impersonate() { impersonated++; }
+        };
+        const dependencies = {
+            "models/http": http,
+            "models/session": session,
+            "models/user": {},
+            "models/i18n": { t: key => key },
+            "models/webauthn": {}
+        };
+        let auth;
+        vm.runInNewContext(fs.readFileSync(path.join(core, "models/auth.js"), "utf8"), {
+            define(names, factory) { auth = factory(...names.map(name => dependencies[name])); },
+            Promise
+        });
+
+        const operation = action === "impersonateUser" ? auth[action]("target") : auth[action]();
+        await requestStarted;
+        generation++;
+        complete({ ok: true, data: {} });
+
+        const result = await operation;
+        assert.equal(result.ok, false);
+        assert.equal(result.message, "");
+        assert.equal(ended, 0);
+        assert.equal(impersonated, 0);
+    }
+
+    assert.deepEqual(calls, ["/sign/out", "/sign/out/all", "/users/target/impersonate"]);
+});

@@ -16,42 +16,77 @@ public sealed class NotificationStore(AbstractCoreContext context) : IModuleNoti
 
     public async Task<Guid> Raise(ModuleNotification notification, CancellationToken cancellationToken = default)
     {
-        if (!ValidField(notification.ModuleKey, Notification.ModuleKeyMaxLength)
-            || !ValidField(notification.EventKey, Notification.EventKeyMaxLength)
-            || !ValidField(notification.TitleKey, Notification.TitleKeyMaxLength)
-            || !ValidLink(notification.Link)
-            || notification.RecipientId == None && notification.RequiredGrant == None
-            || notification.RequiredGrant.Match(() => false, grant => !ValidField(grant, Notification.RequiredGrantMaxLength)))
+        var entry = Prepare(notification);
+        if (await Exists(entry.Key, cancellationToken))
         {
-            throw new ArgumentException("A notification requires a module, event, title, link and recipient or grant.", nameof(notification));
+            return entry.Key;
         }
 
-        var recipient = notification.RecipientId.Match(() => (Guid?)null, id => id);
-        var key = Key("notification", notification.ModuleKey, notification.EventKey, recipient?.ToString("D") ?? "");
-        if (await Exists(key, cancellationToken))
-        {
-            return key;
-        }
-
-        var entity = new Notification(new(key, 1), notification.ModuleKey, notification.EventKey,
-            notification.TitleKey, notification.Link, recipient, notification.RequiredGrant.Match(() => (string?)null, value => value));
-        context.Notifications.Add(entity);
-        context.Entry(entity).StampVersionedKey(key, 1);
+        context.Notifications.Add(entry.Entity);
+        context.Entry(entry.Entity).StampVersionedKey(entry.Key, 1);
         try
         {
             await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
-            context.Entry(entity).State = EntityState.Detached;
-            DetachPendingAudit(nameof(Notification), key, 1);
-            if (!await Exists(key, cancellationToken))
+            context.Entry(entry.Entity).State = EntityState.Detached;
+            DetachPendingAudit(nameof(Notification), entry.Key, 1);
+            if (!await Exists(entry.Key, cancellationToken))
             {
                 throw;
             }
         }
 
-        return key;
+        return entry.Key;
+    }
+
+    public async Task<IReadOnlyList<Guid>> RaiseMany(
+        IEnumerable<ModuleNotification> notifications,
+        CancellationToken cancellationToken = default)
+    {
+        var entries = notifications.Select(Prepare).DistinctBy(entry => entry.Key).ToArray();
+        if (entries.Length == 0)
+        {
+            return [];
+        }
+
+        var added = await AddMissing(entries, cancellationToken);
+        if (added.Length == 0)
+        {
+            return entries.Select(entry => entry.Key).ToArray();
+        }
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            foreach (var entry in added)
+            {
+                context.Entry(entry.Entity).State = EntityState.Detached;
+                DetachPendingAudit(nameof(Notification), entry.Key, 1);
+            }
+
+            foreach (var entry in added)
+            {
+                if (!await Exists(entry.Key, cancellationToken))
+                {
+                    throw;
+                }
+            }
+        }
+
+        return entries.Select(entry => entry.Key).ToArray();
+    }
+
+    internal async Task StageMany(
+        IEnumerable<ModuleNotification> notifications,
+        CancellationToken cancellationToken = default)
+    {
+        var entries = notifications.Select(Prepare).DistinctBy(entry => entry.Key).ToArray();
+        await AddMissing(entries, cancellationToken);
     }
 
     public async Task<IReadOnlyList<Row>> Candidates(Guid userId, CancellationToken cancellationToken = default)
@@ -123,6 +158,50 @@ public sealed class NotificationStore(AbstractCoreContext context) : IModuleNoti
     {
         var text = string.Concat(parts.Select(part => $"{Encoding.UTF8.GetByteCount(part)}:{part}"));
         return new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16));
+    }
+
+    private sealed record Entry(Guid Key, Notification Entity);
+
+    private static Entry Prepare(ModuleNotification notification)
+    {
+        if (!ValidField(notification.ModuleKey, Notification.ModuleKeyMaxLength)
+            || !ValidField(notification.EventKey, Notification.EventKeyMaxLength)
+            || !ValidField(notification.TitleKey, Notification.TitleKeyMaxLength)
+            || !ValidLink(notification.Link)
+            || notification.RecipientId == None && notification.RequiredGrant == None
+            || notification.RequiredGrant.Match(() => false, grant => !ValidField(grant, Notification.RequiredGrantMaxLength)))
+        {
+            throw new ArgumentException("A notification requires a module, event, title, link and recipient or grant.", nameof(notification));
+        }
+
+        var recipient = notification.RecipientId.Match(() => (Guid?)null, id => id);
+        var key = Key("notification", notification.ModuleKey, notification.EventKey, recipient?.ToString("D") ?? "");
+        var entity = new Notification(new(key, 1), notification.ModuleKey, notification.EventKey,
+            notification.TitleKey, notification.Link, recipient, notification.RequiredGrant.Match(() => (string?)null, value => value));
+        return new Entry(key, entity);
+    }
+
+    private async Task<Entry[]> AddMissing(Entry[] entries, CancellationToken cancellationToken)
+    {
+        if (entries.Length == 0)
+        {
+            return [];
+        }
+
+        var keys = entries.Select(entry => entry.Key).ToArray();
+        var existing = await context.Notifications.LatestOf(context.Notifications).AsNoTracking()
+            .Where(item => keys.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
+            .Select(item => EF.Property<Guid>(item, VersionedColumns.Key))
+            .ToArrayAsync(cancellationToken);
+        var known = existing.Concat(context.Notifications.Local.Select(item => item.Id.Key)).ToHashSet();
+        var added = entries.Where(entry => !known.Contains(entry.Key)).ToArray();
+        foreach (var entry in added)
+        {
+            context.Notifications.Add(entry.Entity);
+            context.Entry(entry.Entity).StampVersionedKey(entry.Key, 1);
+        }
+
+        return added;
     }
 
     private static bool ValidField(string value, int maxLength) =>

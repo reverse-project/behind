@@ -17,8 +17,14 @@ test("VAPID generation warns, protects unsaved settings, and reloads the generat
         { path: "Backend:Notifications:WebPush:PublicKey", type: "string", value: publicKey, sensitive: false, editable: true, action: null },
         { path: "Backend:Notifications:WebPush:PrivateKey", type: "string", value: publicKey ? "masked" : "", sensitive: true, editable: true, action: "generate" }
     ];
+    const securityFields = () => [
+        { path: "Security:Jwt:Issuer", type: "string", value: "issuer", sensitive: false, editable: true, action: null }
+    ];
     const settings = {
-        load: async () => ({ ok: true, data: { readOnly: false, files: [{ name: "backend.json", fields: fields() }] } }),
+        load: async () => ({ ok: true, data: { readOnly: false, files: [
+            { name: "backend.json", fields: fields() },
+            { name: "security.json", fields: securityFields() }
+        ] } }),
         generate: async (file, field) => {
             calls.push([file, field]);
             publicKey = "generated-public";
@@ -49,6 +55,11 @@ test("VAPID generation warns, protects unsaved settings, and reloads the generat
     await privateField.perform();
     assert.equal(confirmations.length, 0);
     publicField.value("");
+    const securityField = view.files().find(file => file.name === "security.json").fields[0];
+    securityField.value("unsaved");
+    await privateField.perform();
+    assert.equal(confirmations.length, 0);
+    securityField.value("issuer");
     await privateField.perform();
     assert.deepEqual(confirmations, ["settings.confirmVapidGenerate"]);
     assert.equal(calls.length, 0);

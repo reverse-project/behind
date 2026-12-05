@@ -116,6 +116,24 @@ public sealed class SettingsEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task Update_RejectsNotificationPageSizeAboveItsMaximumWithoutWriting()
+    {
+        var before = File.ReadAllText(PathOf("backend.json"));
+
+        var invalid = await SettingsEndpoints.Update("backend.json",
+            Update(("Backend:Notifications:PageSize", "101")),
+            Catalog, TestLocales.Embedded, Security(), _logger, CancellationToken.None);
+
+        Assert.IsType<BadRequest>(invalid);
+        Assert.Equal(before, File.ReadAllText(PathOf("backend.json")));
+        var valid = await SettingsEndpoints.Update("backend.json",
+            Update(("Backend:Notifications:PageSize", "101"), ("Backend:Notifications:MaxPageSize", "101")),
+            Catalog, TestLocales.Embedded, Security(), _logger, CancellationToken.None);
+
+        Assert.IsType<NoContent>(valid);
+    }
+
+    [Fact]
     public async Task GenerateVapidPairCreatesAndReplacesMatchingKeysWithoutDisclosingPrivateKey()
     {
         File.WriteAllText(PathOf("backend.json"),

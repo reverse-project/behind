@@ -71,6 +71,10 @@
         "endpoint": { "type": "string", "format": "uri" }
       }
     },
+    "SubscriptionList": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Subscription" }
+    },
     "SubscriptionResult": {
       "type": "object",
       "additionalProperties": false,
@@ -97,6 +101,7 @@
     { "$ref": "#/$defs/PushConfig" },
     { "$ref": "#/$defs/Subscribe" },
     { "$ref": "#/$defs/Subscription" },
+    { "$ref": "#/$defs/SubscriptionList" },
     { "$ref": "#/$defs/SubscriptionResult" },
     { "$ref": "#/$defs/PushPayload" }
   ]

@@ -56,6 +56,30 @@ public sealed class NotificationStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task RaiseManyPersistsDistinctRecipientNotificationsTogetherAndRemainsIdempotent()
+    {
+        await using var context = _factory.CreateAuditedContext(new AuditActor(None, None));
+        var store = new NotificationStore(context);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var notification = new ModuleNotification("core", "event", "title", "#/private", None, Some("Test.Read"));
+        var audience = new[]
+        {
+            notification with { RecipientId = Some(first) },
+            notification with { RecipientId = Some(second) },
+            notification with { RecipientId = Some(first) }
+        };
+
+        var ids = await store.RaiseMany(audience);
+        await store.RaiseMany(audience);
+
+        Assert.Collection(ids.Distinct(), _ => { }, _ => { });
+        Assert.Collection(await context.Notifications.ToListAsync(), _ => { }, _ => { });
+        Assert.Single(await store.Candidates(first));
+        Assert.Single(await store.Candidates(second));
+    }
+
+    [Fact]
     public async Task VisibilityAppliesBeforeCountsActionsAndPush()
     {
         await using var context = _factory.CreateContext();

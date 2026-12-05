@@ -11,8 +11,11 @@ using Behind.Forum.Database.Commands;
 using Behind.Forum.Domain;
 using Behind.Forum.WebApi;
 using Behind.Tests.Helpers;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using System.Security.Claims;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreWebApi;
@@ -134,8 +137,24 @@ public sealed class NotificationWorkflowTests
         var item = Assert.Single(await notifications.Candidates(recipient));
         var notice = new ModuleNotification(item.ModuleKey, item.EventKey, item.TitleKey, item.Link, Some(recipient), None);
         Assert.True(await source.CanReadForUser(recipient, notice, default));
+        await messages.Reply(sender, created.Id.Value, "second visible reply");
+        var recipientRows = await notifications.Candidates(recipient);
+        Assert.Collection(recipientRows, _ => { }, _ => { });
+        var authorization = new AllowAuthorizationService();
+        using var configuration = new ConfigurationManager();
+        var inbox = new NotificationInbox(
+            notifications, new ModuleCreationOrder(context), authorization, access,
+            new ModuleAvailability(configuration), ModuleCatalog.Empty, [source], context,
+            new UserSettingQueries(context), configuration, TimeProvider.System);
+        access.ClearReceivedCalls();
+        var http = new DefaultHttpContext();
+        var page = await inbox.List(http, recipient, "inbox", 1, 20);
+        Assert.Collection(page.Items, _ => { }, _ => { });
+        Assert.Equal(1, authorization.Checks);
+        await access.Received(1).GetUserAccess(recipient, Arg.Any<CancellationToken>());
         Assert.True((await messages.SetMailbox(recipient, created.Id.Value, "delete")).Succeeded);
         Assert.False(await source.CanReadForUser(recipient, notice, default));
+        Assert.Empty((await inbox.List(http, recipient, "inbox", 1, 20)).Items);
         Assert.DoesNotContain("private text", System.Text.Json.JsonSerializer.Serialize(await context.Notifications.ToListAsync()));
     }
 
@@ -234,5 +253,22 @@ public sealed class NotificationWorkflowTests
             Assert.False(await source.CanReadForUser(userId, notification, default));
         }
         Assert.True(context.IncludeAllContentLocales);
+    }
+
+    private sealed class AllowAuthorizationService : IAuthorizationService
+    {
+        public int Checks { get; private set; }
+
+        public Task<AuthorizationResult> AuthorizeAsync(
+            ClaimsPrincipal user,
+            object? resource,
+            IEnumerable<IAuthorizationRequirement> requirements) =>
+            Task.FromResult(AuthorizationResult.Success());
+
+        public Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user, object? resource, string policyName)
+        {
+            Checks++;
+            return Task.FromResult(AuthorizationResult.Success());
+        }
     }
 }

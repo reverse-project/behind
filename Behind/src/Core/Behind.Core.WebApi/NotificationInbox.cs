@@ -52,7 +52,7 @@ public sealed class NotificationInbox(
             context, userId, userSettings, configuration, clock, cancellationToken);
         var userAccess = await accessQueries.GetUserAccess(userId, cancellationToken);
         var rows = await store.Candidates(userId, cancellationToken);
-        var visible = new List<NotificationStore.Row>();
+        var eligible = new List<NotificationStore.Row>();
         foreach (var row in rows.Where(row => !row.IsRead && !row.IsArchived))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -61,17 +61,27 @@ public sealed class NotificationInbox(
                 continue;
             }
 
+            eligible.Add(row);
+        }
+
+        var privateRows = eligible.Where(IsPrivateMessageNotification).ToArray();
+        var privateVisible = await PrivateMessageVisibility(userId, privateRows, userAccess, cancellationToken);
+        var visible = new List<NotificationStore.Row>();
+        foreach (var row in eligible)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             var sources = access.Where(source => source.ModuleKey == row.ModuleKey).ToArray();
-            if (sources.Length == 0)
+            if (sources.Length == 0
+                || IsPrivateMessageNotification(row) && !privateVisible.Contains(row.Id))
             {
                 continue;
             }
 
-            var notification = ToModuleNotification(row);
             var allowed = true;
-            foreach (var source in sources)
+            foreach (var source in sources.Where(source =>
+                         !IsPrivateMessageNotification(row) || source is not CoreNotificationAccess))
             {
-                if (!await source.CanReadForUser(userId, notification, cancellationToken))
+                if (!await source.CanReadForUser(userId, ToModuleNotification(row), cancellationToken))
                 {
                     allowed = false;
                     break;
@@ -107,11 +117,48 @@ public sealed class NotificationInbox(
         HttpContext http, Guid userId, CancellationToken cancellationToken)
     {
         var rows = await store.Candidates(userId, cancellationToken);
-        var visible = new List<NotificationStore.Row>();
+        var eligible = new List<NotificationStore.Row>();
+        var grants = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (await CanRead(http, userId, row, cancellationToken))
+            if (!IsAvailable(userId, row))
+            {
+                continue;
+            }
+
+            if (row.RequiredGrant is { } grant)
+            {
+                if (!grants.TryGetValue(grant, out var granted))
+                {
+                    granted = await authorization.HoldsGrantAsync(http.User, grant);
+                    grants.Add(grant, granted);
+                }
+
+                if (!granted)
+                {
+                    continue;
+                }
+            }
+
+            eligible.Add(row);
+        }
+
+        var privateRows = eligible.Where(IsPrivateMessageNotification).ToArray();
+        var privateVisible = privateRows.Length == 0
+            ? new HashSet<Guid>()
+            : await PrivateMessageVisibility(
+                userId, privateRows, await accessQueries.GetUserAccess(userId, cancellationToken), cancellationToken);
+        var visible = new List<NotificationStore.Row>();
+        foreach (var row in eligible)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsPrivateMessageNotification(row) && !privateVisible.Contains(row.Id))
+            {
+                continue;
+            }
+
+            if (await CanRead(http, userId, row, cancellationToken, grantChecked: true, privateMessageChecked: true))
             {
                 visible.Add(row);
             }
@@ -132,14 +179,16 @@ public sealed class NotificationInbox(
     }
 
     private async Task<bool> CanRead(
-        HttpContext http, Guid userId, NotificationStore.Row row, CancellationToken cancellationToken)
+        HttpContext http, Guid userId, NotificationStore.Row row, CancellationToken cancellationToken,
+        bool grantChecked = false,
+        bool privateMessageChecked = false)
     {
         if (!IsAvailable(userId, row))
         {
             return false;
         }
 
-        if (row.RequiredGrant is { } grant && !await authorization.HoldsGrantAsync(http.User, grant))
+        if (!grantChecked && row.RequiredGrant is { } grant && !await authorization.HoldsGrantAsync(http.User, grant))
         {
             return false;
         }
@@ -150,9 +199,21 @@ public sealed class NotificationInbox(
             return false;
         }
 
+        if (!privateMessageChecked && IsPrivateMessageNotification(row)
+            && !(await PrivateMessageVisibility(
+                userId, [row], await accessQueries.GetUserAccess(userId, cancellationToken), cancellationToken))
+                .Contains(row.Id))
+        {
+            return false;
+        }
+
         var notification = ToModuleNotification(row);
         foreach (var source in sources)
         {
+            if (IsPrivateMessageNotification(row) && source is CoreNotificationAccess)
+            {
+                continue;
+            }
             if (!await source.CanRead(http, userId, notification, cancellationToken))
             {
                 return false;
@@ -161,6 +222,23 @@ public sealed class NotificationInbox(
 
         return true;
     }
+
+    private async Task<IReadOnlySet<Guid>> PrivateMessageVisibility(
+        Guid userId,
+        IReadOnlyList<NotificationStore.Row> rows,
+        UserAccess userAccess,
+        CancellationToken cancellationToken)
+    {
+        var core = access.OfType<CoreNotificationAccess>().FirstOrDefault();
+        return core is null
+            ? new HashSet<Guid>()
+            : await core.CanReadPrivateMessageNotifications(userId, rows, userAccess, cancellationToken);
+    }
+
+    private static bool IsPrivateMessageNotification(NotificationStore.Row row) =>
+        row.ModuleKey == ModuleAvailability.RequiredModule
+        && (row.EventKey.StartsWith("private-message:", StringComparison.Ordinal)
+            || row.EventKey.StartsWith("private-moderation:", StringComparison.Ordinal));
 
     private bool IsAvailable(Guid userId, NotificationStore.Row row) =>
         (row.RecipientId is not { } recipient || recipient == userId)

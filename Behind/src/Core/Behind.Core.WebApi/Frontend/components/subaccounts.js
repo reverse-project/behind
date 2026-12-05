@@ -363,6 +363,9 @@ define(["ko", "models/http", "models/session", "models/invalidation", "models/i1
             return perform(function () {
                 var prepare = switched && session.prepareIdentityChange ? session.prepareIdentityChange() : Promise.resolve();
                 return prepare.then(function () {
+                    if (currentIdentity() !== owner) {
+                        return { ok: false, stale: true };
+                    }
                     return http.delete(endpoint(account.userId));
                 });
             }, function () {
@@ -372,7 +375,7 @@ define(["ko", "models/http", "models/session", "models/invalidation", "models/i1
                     return;
                 }
                 return refresh("subaccount.released");
-            }, "subaccount.linkFailed", switched ? function () { return currentIdentity() === owner; } : null);
+            }, "subaccount.linkFailed", function () { return currentIdentity() === owner; });
         };
 
         self.requestPinProof = function () {

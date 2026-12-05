@@ -356,7 +356,7 @@ test("the actual session AMD export owns cleanup hooks, integrates with Web Push
     await session.prepareIdentityChange();
     assert.equal(fixture.subscription(), null);
     assert.equal(fixture.state.active(), false);
-    assert.ok(fixture.calls.includes("delete:/notifications/push/subscriptions/ours"));
+    assert.ok(fixture.calls.includes("delete:/notifications/push/subscriptions/ours?version=1"));
     assert.equal(session.accessToken(), "owner");
     session.impersonate({ accessToken: "impersonated", refreshToken: "other-refresh", expires: "other-expiry" });
     session.stopImpersonating();
@@ -471,7 +471,7 @@ test("failed registration cleans up any server row for this endpoint and API exc
     await settle();
     await rejected.state.enable();
     assert.equal(rejected.subscription(), null);
-    assert.ok(rejected.calls.includes("delete:/notifications/push/subscriptions/partially-saved"));
+    assert.ok(rejected.calls.includes("delete:/notifications/push/subscriptions/partially-saved?version=1"));
 
     const disabling = pushFixture({ existing: true, own: [{ id: "ours", endpoint: "old-endpoint", version: 1 }] });
     await settle();
@@ -520,8 +520,8 @@ test("pre-switch cleanup removes only this device using the old identity; unknow
     await settle();
     assert.equal(fixture.state.active(), true);
     await fixture.session.prepareIdentityChange();
-    assert.ok(fixture.calls.includes("delete:/notifications/push/subscriptions/ours"));
-    assert.ok(!fixture.calls.includes("delete:/notifications/push/subscriptions/other-device"));
+    assert.ok(fixture.calls.includes("delete:/notifications/push/subscriptions/ours?version=1"));
+    assert.ok(!fixture.calls.includes("delete:/notifications/push/subscriptions/other-device?version=2"));
     assert.equal(fixture.subscription(), null);
     const foreign = pushFixture({ existing: true });
     await settle();

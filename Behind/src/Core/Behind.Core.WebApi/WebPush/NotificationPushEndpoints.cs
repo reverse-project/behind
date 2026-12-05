@@ -74,7 +74,7 @@ public static class NotificationPushEndpoints
     }
 
     [IgnoreETag]
-    public static async Task<IResult> Delete(Guid id, HttpContext http, ISessionQueries sessions, WebPushStore store)
+    public static async Task<IResult> Delete(Guid id, long version, HttpContext http, ISessionQueries sessions, WebPushStore store)
     {
         http.Response.Headers.CacheControl = "no-store";
         var identity = await Human(http, sessions);
@@ -82,8 +82,17 @@ public static class NotificationPushEndpoints
         {
             return Results.Unauthorized();
         }
-        return await store.Disable(id, identity.Value.UserId, http.RequestAborted)
-            ? Results.NoContent() : Results.NotFound();
+        var subscription = await store.Find(id, http.RequestAborted);
+        if (subscription is null || subscription.UserId != identity.Value.UserId)
+        {
+            return Results.NotFound();
+        }
+        if (subscription.Id.Version != version)
+        {
+            return Results.Conflict();
+        }
+        return await store.Disable(id, identity.Value.UserId, http.RequestAborted, version)
+            ? Results.NoContent() : Results.Conflict();
     }
 
     internal static NotificationsConfiguration Read(IConfiguration configuration) =>

@@ -46,8 +46,8 @@ public sealed class WebPushTests
         Assert.True(WebPushValidation.Endpoint("https://fcm.googleapis.com/fcm/send/a",
             new WebPushConfiguration(), out var second));
         Assert.Equal(WebPushStore.EndpointKey(first.AbsoluteUri), WebPushStore.EndpointKey(second.AbsoluteUri));
-        Assert.Equal(WebPushStore.EndpointKey(second.AbsoluteUri),
-            WebPushStore.EndpointKey("https://fcm.googleapis.com/fcm/send/a?ignored=1"));
+        Assert.NotEqual(WebPushStore.EndpointKey(second.AbsoluteUri),
+            WebPushStore.EndpointKey("https://fcm.googleapis.com/fcm/send/a?different=1"));
     }
 
     [Theory]

@@ -9,7 +9,7 @@ namespace Behind.Core.Database;
 public sealed class WebPushStore(AbstractCoreContext context)
 {
     public static Guid EndpointKey(string endpoint) =>
-        new(SHA256.HashData(Encoding.UTF8.GetBytes(new Uri(endpoint).GetLeftPart(UriPartial.Path))).AsSpan(0, 16));
+        new(SHA256.HashData(Encoding.UTF8.GetBytes(endpoint)).AsSpan(0, 16));
 
     public async Task<WebPushSubscription?> Find(Guid id, CancellationToken cancellationToken)
     {

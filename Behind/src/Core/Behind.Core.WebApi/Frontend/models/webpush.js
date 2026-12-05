@@ -136,7 +136,8 @@ define(["ko", "models/http", "models/session", "models/i18n"], function (ko, htt
                 return;
             }
             if (item.endpoint === endpoint) {
-                await http.delete("/notifications/push/subscriptions/" + encodeURIComponent(item.id));
+                await http.delete("/notifications/push/subscriptions/" + encodeURIComponent(item.id) +
+                    "?version=" + encodeURIComponent(item.version));
             }
         }
     };
@@ -241,7 +242,8 @@ define(["ko", "models/http", "models/session", "models/i18n"], function (ko, htt
                         if (!current(owner)) {
                             return;
                         }
-                        var response = await http.delete("/notifications/push/subscriptions/" + encodeURIComponent(item.id));
+                        var response = await http.delete("/notifications/push/subscriptions/" + encodeURIComponent(item.id) +
+                            "?version=" + encodeURIComponent(item.version));
                         failed = failed || !response.ok;
                     }
                 }

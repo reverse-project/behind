@@ -20,7 +20,7 @@ public static class NotificationPushRoutesExtensions
             group.MapPost("/subscriptions", NotificationPushEndpoints.Subscribe)
                 .Produces<NotificationPushEndpoints.PushSubscriptionResult>().Produces(400).Produces(401).Produces(409).Produces(503);
             group.MapDelete("/subscriptions/{id:guid}", NotificationPushEndpoints.Delete)
-                .Produces(204).Produces(401).Produces(404);
+                .Produces(204).Produces(401).Produces(404).Produces(409);
         }
     }
 

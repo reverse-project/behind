@@ -610,7 +610,13 @@ define(["ko", "models/settings", "models/session", "models/i18n", "viewmodels/em
         };
 
         self.saveEmail = function () {
-            return perform(self.email.save);
+            if (!self.email.canSave()) {
+                return Promise.resolve({ ok: false, message: i18n.t("settings.email.cannotSave") });
+            }
+            var request = self.email.request();
+            return perform(function () {
+                return settings.saveEmail(request);
+            });
         };
 
         self.saveOidc = function () {
@@ -684,7 +690,15 @@ define(["ko", "models/settings", "models/session", "models/i18n", "viewmodels/em
         };
 
         self.runAction = function (kind, field) {
-            if (!window.confirm(i18n.t(confirmations[kind], [field.path]))) {
+            var vapid = field.path.toLowerCase() === "backend:notifications:webpush:privatekey";
+            var filesChanged = self.files().some(function (file) {
+                return file.isChanged();
+            });
+            var forwardedChanged = self.forwarded.isChanged && self.forwarded.isChanged();
+            if (!self.canEdit() || (vapid && (filesChanged || forwardedChanged))) {
+                return Promise.resolve();
+            }
+            if (!window.confirm(i18n.t(vapid ? "settings.confirmVapidGenerate" : confirmations[kind], [field.path]))) {
                 return Promise.resolve();
             }
 
@@ -692,6 +706,8 @@ define(["ko", "models/settings", "models/session", "models/i18n", "viewmodels/em
 
             return perform(function () {
                 return settings[kind](self.selected().name, field.path);
+            }, function () {
+                return self.load(true);
             }).then(function (result) {
                 if (result.ok) {
                     showGenerated(field, result.data);

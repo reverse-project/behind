@@ -1,5 +1,16 @@
 # Domain Model Design
 
+## In-app notifications
+
+`ModuleNotification` describes an idempotent module event, localization title,
+safe link and optional recipient/grant audiences. `Notification` persists it;
+`NotificationReceipt` stores one user's observed-version read/archive state.
+Neither stores message bodies or its own creation/update times.
+`WebPushSubscription` binds an encrypted device endpoint to its human user
+and registering session; `WebPushDelivery` tracks bounded delivery attempts
+independently of inbox state. Visibility is live, not snapshotted authorization.
+See [notification contract](../specs/notifications-1.0.0.md).
+
 ## Service users
 
 `ServiceUser` is a separate sealed `User` subtype, like `HumanUser`, with a Guid

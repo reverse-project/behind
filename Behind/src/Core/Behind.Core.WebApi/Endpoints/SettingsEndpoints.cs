@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Common.Logging;
@@ -6,6 +8,7 @@ using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.MagicLinks;
 using Behind.Core.WebApi.Settings;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -65,14 +68,20 @@ public sealed class SettingsEndpoints
             logger,
             async configurationFile =>
             {
-                var changes = (await configurationFile.ReadJsonAsync(cancellationToken))
-                    .PlanChanges(configurationFile.Name, request.Values, catalog.ModuleKeys);
+                var root = await configurationFile.ReadJsonAsync(cancellationToken);
+                var changes = root.PlanChanges(configurationFile.Name, request.Values, catalog.ModuleKeys);
 
                 return await changes.Match(
                     () => Task.FromResult<IResult>(Results.BadRequest()),
                     async planned =>
                     {
                         if (!await planned.HasKnownLocale(configurationFile.Name, locales, cancellationToken))
+                        {
+                            return Results.BadRequest();
+                        }
+
+                        if (string.Equals(configurationFile.Name, ConfigurationFileCatalog.BackendFile, StringComparison.OrdinalIgnoreCase)
+                            && !HasValidNotificationPageSize(root, planned))
                         {
                             return Results.BadRequest();
                         }
@@ -104,6 +113,31 @@ public sealed class SettingsEndpoints
                         return Results.NoContent();
                     });
             });
+    }
+
+    private static bool HasValidNotificationPageSize(
+        JsonObject root,
+        IReadOnlyDictionary<string, JsonNode?> changes)
+    {
+        var defaults = new NotificationsConfiguration();
+        var pageSize = PlannedInteger("Backend:Notifications:PageSize", defaults.PageSize);
+        var maxPageSize = PlannedInteger("Backend:Notifications:MaxPageSize", defaults.MaxPageSize);
+
+        return pageSize is { } page && maxPageSize is { } max
+            && NotificationsConfiguration.IsValidPageSize(page, max);
+
+        int? PlannedInteger(string path, int fallback)
+        {
+            var value = changes.FirstOrDefault(pair =>
+                string.Equals(pair.Key, path, StringComparison.OrdinalIgnoreCase)).Value
+                ?? KnownSettings.FindNode(root, path);
+            if (value is null)
+            {
+                return fallback;
+            }
+
+            return value is JsonValue scalar && scalar.TryGetValue<int>(out var result) ? result : null;
+        }
     }
 
     private static async Task<IResult> UpdateAppSettings(
@@ -288,6 +322,20 @@ public sealed class SettingsEndpoints
         if (root.FindValue(action.Path) is null && !action.CreatesMissing)
         {
             return Results.NotFound();
+        }
+
+        if (action == SettingsAction.VapidKeys)
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var pair = key.ExportParameters(true);
+            const string publicPath = "Backend:Notifications:WebPush:PublicKey";
+            await target.SetJsonValuesAsync(new Dictionary<string, string?>
+            {
+                [KnownSettings.ActualPath(root, publicPath)] = WebEncoders.Base64UrlEncode([4, ..pair.Q.X!, ..pair.Q.Y!]),
+                [KnownSettings.ActualPath(root, action.Path)] = WebEncoders.Base64UrlEncode(pair.D!)
+            }, cancellationToken);
+            logger.LogInformation("VAPID key pair of {File} generated", () => [target.Name]);
+            return Results.Json(new SettingsActionResponse(action.Path, null));
         }
 
         var generated = action.Generate!();

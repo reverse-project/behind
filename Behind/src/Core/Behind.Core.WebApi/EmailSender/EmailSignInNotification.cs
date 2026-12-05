@@ -1,5 +1,3 @@
-using System.Net;
-using Behind.Common.Templating;
 using Behind.Common.WebApi;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Domain;
@@ -20,8 +18,6 @@ public sealed record EmailSignInContext(string Email, string RemoteIp, string Us
 
 internal static class EmailSignInNotification
 {
-    private const string Subject = "New sign-in to your account";
-
     internal static Task AfterSessionCommit(HttpContext http, Guid userId, EmailSignInContext signIn, ILogger logger)
     {
         var transaction = http.Features.Get<AuthenticationTransaction>();
@@ -55,19 +51,7 @@ internal static class EmailSignInNotification
                 .Value.SignInNotificationTimeoutMilliseconds;
             using var timeout = new CancellationTokenSource(timeoutMilliseconds);
 
-            var html = DefaultEmailTemplates.EmailSignInAlert
-                .AddParameter(new Parameter("RemoteIp", WebUtility.HtmlEncode(signIn.RemoteIp)))
-                .AddParameter(new Parameter("UserAgent", WebUtility.HtmlEncode(signIn.UserAgent)))
-                .Render();
-
-            if (sender is EmailSender configured)
-            {
-                await configured.SendDeliveryEmailAsync(signIn.Email, Subject, html, timeout.Token).WaitAsync(timeout.Token);
-            }
-            else
-            {
-                await sender.SendEmailAsync(signIn.Email, Subject, html).WaitAsync(timeout.Token);
-            }
+            await EmailSender.SendSignInAlertAsync(sender, signIn, timeout.Token).WaitAsync(timeout.Token);
         }
         catch (Exception exception)
         {

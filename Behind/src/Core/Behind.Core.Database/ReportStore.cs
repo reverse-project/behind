@@ -1,7 +1,9 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Common.Database.Modules;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database;
 
@@ -39,9 +41,22 @@ public sealed class ReportStore(AbstractCoreContext context)
 
     public async Task Save(UserReport report, CancellationToken cancellationToken)
     {
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         var tracked = context.Add(report);
         tracked.StampVersionedKey(report.Id.Key, report.Id.Version);
         await context.SaveChangesAsync(cancellationToken);
+        if (report.Id.Version == 1)
+        {
+            await new NotificationStore(context).Raise(new ModuleNotification(
+                "core", $"report:{report.Id.Key}", "notifications.report", "#/manage/reports",
+                None, Some(GrantName.Of(GrantArea.Report, GrantAction.Manage))), cancellationToken);
+        }
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
     }
 
     public async Task<IReadOnlyList<ReportEmailDelivery>> Deliveries(Guid reportId, CancellationToken cancellationToken)

@@ -65,6 +65,9 @@ define(["ko", "models/settings"], function (ko, settings) {
         self.canSave = ko.pureComputed(function () {
             return self.canEdit() && self.valid() && original() !== JSON.stringify(self.request());
         });
+        self.isChanged = ko.pureComputed(function () {
+            return original() !== null && original() !== JSON.stringify(self.request());
+        });
         self.invalidate = function () {
             generation++;
             original(null);

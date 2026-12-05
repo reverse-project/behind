@@ -34,6 +34,7 @@
                 <menu-items params="items: links, variant: 'navbar', hover: true"></menu-items>
                 <ul class="navbar-nav ms-auto mb-2 mb-lg-0">
                     <li class="nav-item py-2" data-bind="visible: localeSwitch"><locale-switch class="d-flex align-items-center" params="view: localeSwitchView"></locale-switch></li>
+                    <li class="nav-item" data-bind="if: isSignedIn"><notification-bell></notification-bell></li>
                     <li class="nav-item dropdown" data-bind="visible: isSignedIn">
                         <button type="button" class="nav-link dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" data-bind="text: label"></button>
                         <div class="dropdown-menu dropdown-menu-end">

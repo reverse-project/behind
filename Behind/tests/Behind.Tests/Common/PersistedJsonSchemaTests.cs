@@ -31,6 +31,15 @@ public sealed class PersistedJsonSchemaTests
     }
 
     [Fact]
+    public void NotificationSchema_AcceptsPushSubscriptionLists()
+    {
+        Assert.True(JsonSchemas.IsValid("notifications-1.0.0", JsonNode.Parse("[]")));
+        Assert.True(JsonSchemas.IsValid("notifications-1.0.0",
+            JsonNode.Parse("""[{"id":"d5f48334-0c71-42ee-95bc-9145bef478d2","version":1,"endpoint":"https://push.example.test"}]""")));
+        Assert.False(JsonSchemas.IsValid("notifications-1.0.0", JsonNode.Parse("[{}]")));
+    }
+
+    [Fact]
     public void ContactConverters_ValidateActualWireShapesAndRoundTrip()
     {
         var fields = ContactFieldSchema.From([new ContactField("agree", "Consent", ContactFieldType.Boolean, true, 0)]);

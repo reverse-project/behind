@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Behind.Common.Database.Raw;
+using Behind.Core.Database;
 using Behind.Core.Database.Queries;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -99,8 +100,22 @@ public sealed class RawDatabaseCatalogTests : IDisposable
     public void RawTables_FlagServiceUserKeyHashAsSensitive()
     {
         using var context = _factory.CreateContext();
-        var table = context.FindRawTable("ServiceUsers").Match(() => throw new InvalidOperationException(), found => found);
+        var table = context.FindRawTable("ServiceUserVersions").Match(() => throw new InvalidOperationException(), found => found);
         Assert.True(table.FindColumn("ApiKeyHash").Match(() => false, found => found.IsSensitive));
+    }
+
+    [Theory]
+    [InlineData("Notifications", "Link")]
+    [InlineData("NotificationReceipts", "UserId")]
+    [InlineData("WebPushSubscriptions", "Auth")]
+    [InlineData("WebPushDeliveries", "SubscriptionId")]
+    public void NotificationTablesProtectSensitiveMetadataAndCannotBypassVersionedCommands(string name, string column)
+    {
+        using var context = _factory.CreateContext();
+        var table = context.FindRawTable(name).Match(() => throw new InvalidOperationException(), found => found);
+        Assert.True(table.FindColumn(column).Match(() => false, found => found.IsSensitive));
+        Assert.True(context.IsReadOnly(table));
+        Assert.Equal(["Key", "Version"], table.KeyColumns.Select(key => key.Name));
     }
 
     [Theory]

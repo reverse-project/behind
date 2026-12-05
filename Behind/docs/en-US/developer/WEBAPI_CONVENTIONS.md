@@ -1,5 +1,19 @@
 # WebApi Conventions
 
+## Notifications and browser/mobile subscriptions
+
+`/notifications` supplies authenticated, no-store inbox pages and observed-version
+read/archive/restore actions. `/notifications/push` manages human-owned devices
+and returns only the VAPID public key. Sources implement
+`IModuleNotificationAccess`; live grants, module availability and source visibility
+precede counting or mutation. `CanReadForUser` is a separate fail-closed background
+check so a dispatcher never fabricates an authenticated HTTP request. Core scopes
+age/locale filters for each valid refresh-session user. Push uses generic encrypted
+text, public HTTPS service allowlists, bounded retries and independent delivery
+state. The worker caches no private APIs and opens same-origin hash routes only.
+See [API 1.0.0](../specs/notifications-1.0.0.md) and
+[configuration 1.9.0](../specs/configuration-json-1.9.0.md).
+
 ## MCP
 
 `/mcp` uses authenticated stateless Streamable HTTP with JSON-RPC 2.0 and
@@ -245,6 +259,7 @@ The Settings page (`#/settings`, `SettingsEndpoints`) manages the configuration 
 - `GET /settings` (`Configuration.Read`) returns `{ readOnly, files: [{ name, fields: [{ path, type, value, sensitive, editable, action }] }] }`. Every leaf of a file is a field whose `path` is the colon separated configuration path (array items by index). `value` of a sensitive field is `MaskSensitiveValue()` of the real value; a path is sensitive when it is under `ConnectionStrings` or its last segment contains `password`, `secret`, `signingkey`, `apikey`, `token` or `credential` (`SensitiveConfigurationPathExtensions.IsSensitiveConfigurationPath`).
 - `PUT /settings/{file}` (`Configuration.Manage`) takes `{ values: { path: value } }`. Only existing leaves of the same JSON type can be changed (`SettingsChangeExtensions.PlanChanges`); a blank value of a sensitive field and a field that has a Generate or Rotate action are refused, and one invalid change refuses the whole request (`400`). The values are written with `JsonConfigurationFileExtensions.SetJsonNodesAsync` (atomic replace, types kept).
 - `POST /settings/{file}/generate` and `POST /settings/{file}/rotate` (`Configuration.Manage`) take `{ path }`. The actions are listed in `SettingsAction.All`: Generate for `Security:SecretKey` and `Security:Elevation:DeveloperSecretKey` (a new `Totp`, the response carries its `otpUri` once, and the key is created when missing), Generate for `Security:Jwt:SigningKey` (`JwtSettings.GenerateSigningKey`, never returned), Rotate for `Security:MagicLink:ActualSecret` (`MagicLinkSecretRotator.RotateNowAsync`, applied live and persisted). A new action is one entry of that list. The elevation keys and the JWT key are read live, so they apply immediately.
+- Generating `Backend:Notifications:WebPush:PrivateKey` in `backend.json` saves a matching VAPID public/private pair together without returning either key. The field remains manually editable. Key replacement invalidates existing device subscriptions; users must disable and re-enable them. See [settings 1.2.0](../specs/settings-1.2.0.md).
 - `email.json` is a typed file: `ConfigurationFileCatalog` marks it with the `email` editor, so `GET /settings` lists it with `editor: "email"` and no fields and the generic `PUT /settings/{file}` answers `404` for it. `GET /settings/email` (`Configuration.Read`) reads the file into the `EmailConfiguration` record with the option aware binder and answers `EmailSettingsResponse` (provider, the providers, the authentication types, the built-in templates and the SMTP values with a masked password). `PUT /settings/email` (`Configuration.Manage`) takes `EmailSettingsRequest`; `EmailSettingsExtensions.Apply` validates it and creates the `LoggerEmailConfiguration` or `SmtpEmailConfiguration` record (a blank password keeps the stored one; an invalid request is `400`), which is serialized with the JSON converters of the records (`EmailConfigurationJsonConverter`, `EmailAuthenticationJsonConverter`, `TemplatesJsonConverter`, `Option<T>` nulls removed by `JsonNodeExtensions.WithoutNulls`) into the `Email` section of the file; other sections of the file are kept. A new email provider is a new `EmailConfiguration` record, a case in the converters and in `EmailSettingsExtensions`.
 - `appsettings.json` is typed with the `logging` editor: `GET /settings/{file}/logging` (`Configuration.Read`) reads `Serilog:MinimumLevel` into the `MinimumLevelConfiguration` record (`Option<LogEventLevel>` default plus the `Override` dictionary, converted by `MinimumLevelJsonConverter`) and answers `LoggingSettingsResponse` (default, the level names, the overrides sorted by source). `PUT /settings/{file}/logging` (`Configuration.Manage`) takes `LoggingSettingsRequest`; `LoggingSettingsExtensions.ToConfiguration` validates it (known level names, non blank and unique sources, `400` otherwise) and only the `Serilog:MinimumLevel` node is replaced (removed when empty), the rest of the file is kept. Serilog follows the configuration changes, so a change applies immediately. Other files answer `404`.
 - `OptionConfigurationBinder` binds an abstract type by its discriminator: the single string parameter of its protected constructor (`Provider` of `EmailConfiguration`, `Type` of `Authentication`) is converted by the type's `TypeConverter` to the concrete type, which is then bound normally. A type whose `TypeConverter` converts from `IReadOnlyDictionary<string, string?>` (`Templates`) is bound from the child values of its section.

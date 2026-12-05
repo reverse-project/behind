@@ -1,4 +1,4 @@
-define(["ko", "models/settings"], function (ko, settings) {
+define(["ko", "models/settings", "models/i18n", "bindings/richeditor"], function (ko, settings, i18n) {
     var smtpProvider = "Smtp";
     var basicAuthentication = "Basic";
     var minPort = 1;
@@ -46,11 +46,46 @@ define(["ko", "models/settings"], function (ko, settings) {
         });
 
         var presentTemplates = function (smtp, defaults) {
-            return Object.keys(defaults).map(function (name) {
-                return { name: name, value: ko.observable(smtp.templates[name] || ""), placeholder: defaults[name] };
+            return Object.keys(defaults).map(function (name, index) {
+                var template = {
+                    name: name,
+                    id: "email-template-" + index,
+                    value: ko.observable(smtp.templates[name] || ""),
+                    placeholder: defaults[name],
+                    parameters: Array.from(new Set(defaults[name].match(/\{\{[^{}]+\}\}/g) || [])),
+                    mode: ko.observable("html")
+                };
+                template.richValue = ko.pureComputed({
+                    read: template.value,
+                    write: function (value) {
+                        if (canEdit()) {
+                            template.value(value);
+                        }
+                    }
+                });
+                template.useDefault = function () {
+                    if (canEdit()) {
+                        template.value(template.placeholder);
+                    }
+                };
+                template.editorMounted = function (nodes) {
+                    nodes.forEach(function (node) {
+                        if (node.nodeType === 1) {
+                            var editor = node.querySelector(".ql-editor");
+                            if (editor) {
+                                editor.setAttribute("role", "textbox");
+                                editor.setAttribute("aria-multiline", "true");
+                                editor.setAttribute("aria-labelledby", template.id + "-label");
+                                editor.setAttribute("aria-describedby", "email-templates-help email-templates-wysiwyg-help " + template.id + "-parameters");
+                            }
+                        }
+                    });
+                };
+                return template;
             });
         };
 
+        var loadGeneration = 0;
         self.apply = function (data) {
             self.providers(data.providers);
             self.authenticationTypes(data.authenticationTypes);
@@ -68,8 +103,10 @@ define(["ko", "models/settings"], function (ko, settings) {
         };
 
         self.load = function () {
+            var generation = ++loadGeneration;
+            self.loaded(false);
             return settings.loadEmail().then(function (result) {
-                if (result.ok) {
+                if (result.ok && generation === loadGeneration) {
                     self.apply(result.data);
                 }
 
@@ -106,6 +143,9 @@ define(["ko", "models/settings"], function (ko, settings) {
         };
 
         self.save = function () {
+            if (!self.canSave()) {
+                return Promise.resolve({ ok: false, message: i18n.t("settings.email.cannotSave") });
+            }
             return settings.saveEmail(self.request());
         };
     };

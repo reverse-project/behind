@@ -6,6 +6,7 @@ Behind is a modular, self-hosted web application built with ASP.NET Core and .NE
 
 - Manage sites, news, articles, galleries, downloads, and menus.
 - Manage users, roles, access, and audit history.
+- Read and archive module notifications from the menu bell; optionally subscribe to browser and mobile Web Push.
 - Add modules for forums, quotes, sports data, and Markdown documentation.
 - Choose SQLite or PostgreSQL for application data.
 - Develop and orchestrate services with .NET Aspire.
@@ -67,6 +68,15 @@ The HybridCache tests use the Valkey image from
 [caching.testsettings.json](./Behind/tests/Behind.Tests/caching.testsettings.json).
 
 For configuration and instructions to run the application, see the [Getting Started guide](./Behind/docs/en-US/developer/GETTING_STARTED.md).
+
+## Notification setup
+
+Run the application's database migrator before enabling the new inbox.
+Web Push is opt-in and disabled by default: serve the app over HTTPS and configure
+`Backend.Notifications.WebPush` with a VAPID subject, public/private key pair and
+allowed push-service hosts. Keep the private key in protected configuration.
+Android browsers support Web Push; iOS/iPadOS 16.4+ requires installing the web app
+on the Home Screen. See the [notification guide](./Behind/docs/en-US/user-manual/notifications.md).
 
 ## Contributing
 

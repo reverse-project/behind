@@ -101,11 +101,39 @@
                 </fieldset>
                 <fieldset class="mb-4">
                     <legend class="h6 text-body-secondary" data-bind="t: 'settings.email.templates'">Email templates</legend>
-                    <p class="text-body-secondary small" data-bind="t: 'settings.email.templatesHelp'">Leave a template empty to use the built-in one.</p>
+                    <p id="email-templates-help" class="text-body-secondary small" data-bind="t: 'settings.email.templatesHelp'">Leave a template empty to use the built-in one.</p>
+                    <p id="email-templates-wysiwyg-help" class="text-body-secondary small" data-bind="t: 'settings.email.wysiwygHelp'"></p>
                     <div data-bind="foreach: templates">
                         <div class="mb-3">
-                            <label class="form-label" data-bind="text: name, attr: { for: 'email-template-' + name }"></label>
-                            <textarea rows="3" class="form-control font-monospace" data-bind="value: value, attr: { id: 'email-template-' + name, placeholder: placeholder }, enable: $root.canEdit"></textarea>
+                            <span class="form-label d-block" data-bind="text: name, attr: { id: id + '-label' }"></span>
+                            <p class="form-text" data-bind="visible: parameters.length, attr: { id: id + '-parameters' }">
+                                <span data-bind="t: 'settings.email.parameters'">Available parameters:</span>
+                                <code data-bind="text: parameters.join(', ')"></code>
+                            </p>
+                            <fieldset class="mb-2" data-bind="attr: { 'aria-labelledby': id + '-label ' + id + '-mode-label' }">
+                                <legend class="visually-hidden" data-bind="t: 'settings.email.editorMode', attr: { id: id + '-mode-label' }"></legend>
+                                <div class="form-check form-check-inline">
+                                    <input type="radio" class="form-check-input" value="html" data-bind="checked: mode, enable: $root.canEdit, attr: { id: id + '-html', name: id + '-mode' }">
+                                    <label class="form-check-label" data-bind="t: 'settings.email.htmlMode', attr: { for: id + '-html' }"></label>
+                                </div>
+                                <div class="form-check form-check-inline">
+                                    <input type="radio" class="form-check-input" value="visual" data-bind="checked: mode, enable: $root.canEdit, attr: { id: id + '-visual', name: id + '-mode' }">
+                                    <label class="form-check-label" data-bind="t: 'settings.email.visualMode', attr: { for: id + '-visual' }"></label>
+                                </div>
+                            </fieldset>
+                            <div data-bind="if: mode() === 'html' || !$root.canEdit()">
+                                <textarea rows="5" class="form-control font-monospace" data-bind="textInput: value, attr: { id: id, placeholder: placeholder, 'aria-labelledby': id + '-label', 'aria-describedby': 'email-templates-help ' + id + '-parameters', readonly: !$root.canEdit() }"></textarea>
+                            </div>
+                            <div data-bind="if: mode() === 'visual' && $root.canEdit()">
+                                <div data-bind="template: { afterRender: editorMounted }">
+                                    <div data-bind="richEditor: { value: richValue, enabled: $root.canEdit, linkTargets: false }"></div>
+                                </div>
+                            </div>
+                            <details class="mt-2">
+                                <summary data-bind="t: 'settings.email.showDefault'"></summary>
+                                <pre class="font-monospace text-wrap" data-bind="text: placeholder"></pre>
+                                <button type="button" class="btn btn-outline-secondary" data-bind="click: useDefault, enable: $root.canEdit, t: 'settings.email.useDefault'"></button>
+                            </details>
                         </div>
                     </div>
                 </fieldset>
@@ -423,7 +451,7 @@
                         <div class="row mb-2 align-items-center">
                             <label class="col-md-4 col-form-label text-break" data-bind="text: label, attr: { for: 'setting-' + path }"></label>
                             <div class="col-md-8">
-                                <div class="input-group" data-bind="if: hasAction">
+                                <div class="input-group" data-bind="if: hasAction && !editable">
                                     <input type="text" class="form-control font-monospace" readonly data-bind="value: shown, attr: { id: 'setting-' + path }">
                                     <button type="button" class="btn btn-outline-danger" data-bind="text: actionLabel, click: perform, enable: $root.canEdit"></button>
                                 </div>
@@ -445,6 +473,8 @@
                                 <div data-bind="if: editable && isText && sensitive">
                                     <input type="password" class="form-control" autocomplete="new-password" data-bind="value: value, enable: $root.canEdit, attr: { id: 'setting-' + path, placeholder: placeholder }">
                                     <div class="form-text"><span data-bind="t: 'settings.current'">Current:</span> <span class="font-monospace" data-bind="text: shown"></span></div>
+                                    <button type="button" class="btn btn-outline-danger mt-2" data-bind="visible: hasAction, text: actionLabel, click: perform, enable: $root.canEdit() && !$root.selected().isChanged()"></button>
+                                    <p class="form-text" data-bind="visible: hasAction, t: 'settings.vapidGenerateHelp'"></p>
                                 </div>
                             </div>
                         </div>

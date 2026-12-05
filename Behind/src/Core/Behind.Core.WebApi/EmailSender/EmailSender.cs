@@ -14,6 +14,8 @@ namespace Behind.Core.WebApi.EmailSender;
 
 public abstract class EmailSender : IEmailSender, IEmailSender<ApplicationUser>, IMagicLinkEmailSender
 {
+    private const string SignInAlertSubject = "New sign-in to your account";
+
     public virtual Task SendConfirmationLinkAsync(ApplicationUser user, string email, string confirmationLink)
     {
         var template = DefaultEmailTemplates.ConfirmationEmail
@@ -61,6 +63,22 @@ public abstract class EmailSender : IEmailSender, IEmailSender<ApplicationUser>,
     public virtual Task SendLostPasswordLinkAsync(ApplicationUser user, string email, string magicLink) =>
         SendPasswordResetLinkAsync(user, email, magicLink);
 
+    protected virtual SimpleTemplate SignInAlertTemplate => DefaultEmailTemplates.EmailSignInAlert;
+
+    private static string RenderSignInAlert(SimpleTemplate template, EmailSignInContext signIn) =>
+        template
+            .AddParameter(new Parameter("RemoteIp", WebUtility.HtmlEncode(signIn.RemoteIp)))
+            .AddParameter(new Parameter("UserAgent", WebUtility.HtmlEncode(signIn.UserAgent)))
+            .Render();
+
+    public virtual Task SendSignInAlertAsync(EmailSignInContext signIn, CancellationToken cancellationToken) =>
+        SendDeliveryEmailAsync(signIn.Email, SignInAlertSubject, RenderSignInAlert(SignInAlertTemplate, signIn), cancellationToken);
+
+    internal static Task SendSignInAlertAsync(IEmailSender sender, EmailSignInContext signIn, CancellationToken cancellationToken) =>
+        sender is EmailSender configured
+            ? configured.SendSignInAlertAsync(signIn, cancellationToken)
+            : sender.SendEmailAsync(signIn.Email, SignInAlertSubject, RenderSignInAlert(DefaultEmailTemplates.EmailSignInAlert, signIn));
+
     public abstract Task SendEmailAsync(string email, string subject, string htmlMessage);
 
     public virtual Task SendDeliveryEmailAsync(string email, string subject, string htmlMessage, CancellationToken cancellationToken)
@@ -105,6 +123,12 @@ public sealed class SmtpEmailSender : EmailSender
         _logger = logger;
         _emailOptions = emailOptions;
     }
+
+    protected override SimpleTemplate SignInAlertTemplate =>
+        _emailOptions.Value.Templates.Match(
+            () => DefaultEmailTemplates.EmailSignInAlert,
+            templates => (SimpleTemplate)templates.GetOrDefault(
+                DefaultEmailTemplates.EmailSignInAlert.Name, DefaultEmailTemplates.EmailSignInAlert));
 
     public override Task SendConfirmationLinkAsync(ApplicationUser user, string email, string confirmationLink)
     {

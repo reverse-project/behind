@@ -13,6 +13,7 @@ define(["jquery", "ko"], function ($, ko) {
     var tokens = ko.observable(restore(storageKey));
     var stashed = ko.observable(restore(impersonatorKey));
     var verified = ko.observable(false);
+    var identityCleanup = function () { return Promise.resolve(); };
 
     var sessionIdentity = function (token) {
         if (!token) {
@@ -74,6 +75,12 @@ define(["jquery", "ko"], function ($, ko) {
     };
 
     return {
+        registerIdentityCleanup: function (cleanup) {
+            identityCleanup = cleanup;
+        },
+        prepareIdentityChange: function () {
+            return identityCleanup();
+        },
         generation: ko.pureComputed(function () { return generation(); }),
         isSignedIn: ko.pureComputed(function () {
             return tokens() !== null;

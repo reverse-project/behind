@@ -361,7 +361,13 @@ define(["ko", "models/http", "models/session", "models/invalidation", "models/i1
             }
             var owner = currentIdentity();
             return perform(function () {
-                return http.delete(endpoint(account.userId));
+                var prepare = switched && session.prepareIdentityChange ? session.prepareIdentityChange() : Promise.resolve();
+                return prepare.then(function () {
+                    if (currentIdentity() !== owner) {
+                        return { ok: false, stale: true };
+                    }
+                    return http.delete(endpoint(account.userId));
+                });
             }, function () {
                 if (switched) {
                     session.end();
@@ -369,7 +375,7 @@ define(["ko", "models/http", "models/session", "models/invalidation", "models/i1
                     return;
                 }
                 return refresh("subaccount.released");
-            }, "subaccount.linkFailed", switched ? function () { return currentIdentity() === owner; } : null);
+            }, "subaccount.linkFailed", function () { return currentIdentity() === owner; });
         };
 
         self.requestPinProof = function () {
@@ -442,7 +448,13 @@ define(["ko", "models/http", "models/session", "models/invalidation", "models/i1
                 return;
             }
             return perform(function () {
-                return http.post(endpoint(account.userId) + "/switch", { pin: self.pin() || null });
+                var prepare = session.prepareIdentityChange ? session.prepareIdentityChange() : Promise.resolve();
+                return prepare.then(function () {
+                    if (currentIdentity() !== sourceIdentity) {
+                        return { ok: false, stale: true };
+                    }
+                    return http.post(endpoint(account.userId) + "/switch", { pin: self.pin() || null });
+                });
             }, function (tokens) {
                 session.start(tokens);
             }, "subaccount.denied", function () {

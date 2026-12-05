@@ -16,7 +16,7 @@ public sealed class ForumWidgetTests : IDisposable
         await using var context = _bed.Write();
         var board = Assert.IsType<VersionedSaveResult.Saved>(await new ForumBoardCommands(context)
             .Create(new ForumBoard("Board", "", null))).Id.Key;
-        var commands = new ForumPostCommands(context);
+        var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         var author = Guid.NewGuid();
         var topic = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
             new ForumPost(board, null, author, "Topic", "Message", PublicationState.Published))).Id.Key;

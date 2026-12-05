@@ -6,10 +6,13 @@
 
 | Specification | Version | Status |
 | --- | --- | --- |
+| [Notifications and Web Push](./notifications-1.0.0.md) | 1.0.0 | Current |
+| [Configuration JSON and settings](./configuration-json-1.10.0.md) | 1.10.0 | Current |
+| [Configuration JSON and settings](./configuration-json-1.9.0.md) | 1.9.0 | Previous |
 | [Markdown documents list response](./markdown-documents-response-1.1.0.md) | 1.1.0 | Current |
 | [MCP and service users](./mcp-service-users-1.1.0.md) | 1.1.0 | Current |
 | [MCP and service users](./mcp-service-users-1.0.0.md) | 1.0.0 | Superseded |
-| [Configuration JSON and settings](./configuration-json-1.8.0.md) | 1.8.0 | Current |
+| [Configuration JSON and settings](./configuration-json-1.8.0.md) | 1.8.0 | Previous |
 | [Module discovery](./module-discovery-1.1.0.md) | 1.1.0 | Current |
 | [Subaccount API](./subaccounts-3.5.0.md) | 3.5.0 | Current |
 | [Subaccount API](./subaccounts-3.4.0.md) | 3.4.0 | Superseded |
@@ -28,7 +31,8 @@
 | [Subaccount API](./subaccounts-1.1.0.md) | 1.1.0 | Previous |
 | [Subaccount API](./subaccounts-1.0.0.md) | 1.0.0 | Previous |
 | [Configuration JSON and settings](./configuration-json-1.7.0.md) | 1.7.0 | Previous |
-| [Settings discovery and updates](./settings-1.1.0.md) | 1.1.0 | Current |
+| [Settings discovery and updates](./settings-1.2.0.md) | 1.2.0 | Current |
+| [Settings discovery and updates](./settings-1.1.0.md) | 1.1.0 | Previous |
 | [Configuration JSON validation](./configuration-json-1.6.0.md) | 1.6.0 | Previous |
 | [Configuration JSON validation](./configuration-json-1.5.0.md) | 1.5.0 | Previous |
 | [Configuration JSON validation](./configuration-json-1.4.0.md) | 1.4.0 | Previous |

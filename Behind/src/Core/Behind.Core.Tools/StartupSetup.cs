@@ -123,6 +123,8 @@ public sealed record StartupBackendSection(
 
     public McpConfiguration Mcp { get; init; } = new();
 
+    public NotificationsConfiguration Notifications { get; init; } = new();
+
     public int AuditSearchMaxEntries { get; init; } = new BackendConfiguration().AuditSearchMaxEntries;
 
     public int AuditSearchMaxCandidates { get; init; } = new BackendConfiguration().AuditSearchMaxCandidates;

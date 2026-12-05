@@ -76,6 +76,26 @@ public sealed class ScheduleParticipantQueries(AbstractCoreContext context) : IS
         ScheduleParticipants participants,
         CancellationToken cancellationToken = default)
     {
+        var audience = await UserIds(participants, cancellationToken);
+        var addresses = await context.Emails
+            .Where(email => email.ConfirmedAt != null
+                            && audience.Contains(EF.Property<Guid>(email, UserIdColumn)))
+            .Select(email => email.Value)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        return addresses
+            .Concat(participants.Emails)
+            .Select(address => address.Trim())
+            .Where(address => address.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<Guid>> UserIds(
+        ScheduleParticipants participants,
+        CancellationToken cancellationToken = default)
+    {
         var requestedRoles = participants.RoleIds.ToArray();
         var roleIds = await ActiveRoles()
             .Select(role => EF.Property<Guid>(role, IdColumn))
@@ -90,20 +110,7 @@ public sealed class ScheduleParticipantQueries(AbstractCoreContext context) : IS
             .Distinct()
             .ToArray();
         var activeUsers = ActiveUsers().Select(user => EF.Property<Guid>(user, IdColumn));
-        var addresses = await context.Emails
-            .Where(email => email.ConfirmedAt != null
-                            && audience.Contains(EF.Property<Guid>(email, UserIdColumn))
-                            && activeUsers.Contains(EF.Property<Guid>(email, UserIdColumn)))
-            .Select(email => email.Value)
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-
-        return addresses
-            .Concat(participants.Emails)
-            .Select(address => address.Trim())
-            .Where(address => address.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        return await activeUsers.Where(id => audience.Contains(id)).ToArrayAsync(cancellationToken);
     }
 
     private IQueryable<UserRole> ActiveRoles() =>

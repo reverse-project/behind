@@ -22,11 +22,21 @@ public sealed class ConfigurationSchemaTests : IDisposable
     public void Dispose() => Directory.Delete(_directory, true);
 
     [Theory]
+    [InlineData("""{"Backend":{"Notifications":{"PageSize":25,"MaxPageSize":50,"WebPush":{"Enabled":false}}}}""", true)]
+    [InlineData("""{"Backend":{"Notifications":{"PollIntervalSeconds":0}}}""", false)]
+    [InlineData("""{"Backend":{"Notifications":{"WebPush":{"SubscriptionBatchSize":-1}}}}""", false)]
+    [InlineData("""{"Backend":{"Notifications":{"WebPush":{"Enabled":"true"}}}}""", false)]
+    public void NotificationSettingsMatchTheVersionedContract(string json, bool expected)
+    {
+        Assert.Equal(expected, ConfigurationSchema.IsValid(JsonNode.Parse(json)));
+    }
+
+    [Theory]
     [InlineData("AuditSearchMaxEntries")]
     [InlineData("AuditSearchMaxCandidates")]
     public void AuditSearchBudgets_HaveNumericSchemaAndPreserveDefaultsWhenOmitted(string property)
     {
-        Assert.Equal("configuration-1.8.0", ConfigurationSchema.Name);
+        Assert.Equal("configuration-1.10.0", ConfigurationSchema.Name);
         Assert.True(ConfigurationSchema.IsValid(JsonNode.Parse("""{"Backend":{}}""")));
         var root = new JsonObject { ["Backend"] = new JsonObject { [property] = 10000 } };
         Assert.True(ConfigurationSchema.IsValid(root));

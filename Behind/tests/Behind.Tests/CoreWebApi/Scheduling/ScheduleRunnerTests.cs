@@ -194,6 +194,36 @@ public sealed class ScheduleRunnerTests : IAsyncDisposable
         Assert.False(Runner.IsRunning(schedule.Id.Key));
     }
 
+    [Theory]
+    [InlineData("/reports/42", 1)]
+    [InlineData("/reports/\n42", 0)]
+    public async Task InboxPublicationDoesNotChangeSuccessfulActionOutcome(string link, int notices)
+    {
+        Guid recipient;
+        await using (var seed = _factory.CreateContext())
+        {
+            var user = new HumanUser();
+            seed.Users.Add(user);
+            await seed.SaveChangesAsync();
+            recipient = seed.Entry(user).Property<Guid>("Id").CurrentValue;
+        }
+        _actions.Add(new FakeScheduledAction((_, _) =>
+            Task.FromResult(new ScheduledActionResult(true, "Completed",
+                Some(new ScheduledActionLink(link, new Dictionary<string, string?>()))))));
+        var schedule = await ScheduleAsync(ScheduleDraft(
+            notify: ScheduleNotification.Always,
+            participants: [new(ScheduleParticipantKind.User, recipient.ToString())]));
+        var run = await StartAndWaitAsync(schedule);
+        Assert.Equal((ScheduleRunStatus.Succeeded, "Completed"), (run.Status, run.Summary));
+        await using var context = _factory.CreateContext();
+        var rows = await new NotificationStore(context).Candidates(recipient);
+        Assert.Equal(notices, rows.Count);
+        if (notices > 0)
+        {
+            Assert.Equal("#/reports/42", Assert.Single(rows).Link);
+        }
+    }
+
     [Fact]
     public async Task UnknownAction_FailsTheRunWithoutCallingAnything()
     {

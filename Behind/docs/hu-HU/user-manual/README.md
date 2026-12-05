@@ -4,6 +4,8 @@ Ez a kézikönyv azt ismerteti, hogy a Behind webalkalmazásban jelenleg mit teh
 
 ## Mindenkinek
 
+- **[Értesítések](./notifications.md)** - menüharang, olvasás/archiválás és opcionális böngészős/mobil Web Push.
+
 - **[Privát üzenetek és jelentések](./private-messaging.md)** - privát beszélgetések, címzettek, csoportok, tiltólisták és szabálysértési jelentések.
 
 - **[Kapcsolat](./managing-contact.md)** - kapcsolatkérelmek beküldése és kapcsolatűrlap-widgetek használata.

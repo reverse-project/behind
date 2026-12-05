@@ -72,8 +72,9 @@ public class AccessSettingsFrontendTests
     {
         var app = Read("app.js");
 
-        Assert.Contains("session.isSignedIn.subscribe(syncRestriction)", app);
-        Assert.Contains("session.isImpersonating.subscribe(syncRestriction)", app);
+        Assert.Contains("session.generation.subscribe(function (owner)", app);
+        Assert.Contains("refreshAccount(owner)", app);
+        Assert.Contains("syncRestriction()", app);
         Assert.Contains("restriction.restricted.subscribe(", app);
         Assert.Contains("router.runRoute(\"get\", window.location.hash || \"#/\")", app);
     }

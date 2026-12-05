@@ -4,6 +4,8 @@ This manual describes what you can do in the Behind web application today.
 
 ## For everyone
 
+- **[Notifications](./notifications.md)** - menu bell, read/archive inbox and optional browser/mobile Web Push.
+
 - **[Private messaging and reports](./private-messaging.md)** - private conversations, recipients, groups, blocks and misconduct reports.
 
 - **[Contact](./managing-contact.md)** - submitting contact requests and using contact form widgets.

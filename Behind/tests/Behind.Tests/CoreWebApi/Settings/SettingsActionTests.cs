@@ -62,10 +62,21 @@ public sealed class SettingsActionTests
     }
 
     [Fact]
-    public void OnlyTheElevationKeysAreCreatedWhenMissing()
+    public void GenerateActionsCanCreateMissingKeys()
     {
         Assert.Equal(
-            ["Security:SecretKey", "Security:Elevation:DeveloperSecretKey"],
+            ["Security:SecretKey", "Security:Elevation:DeveloperSecretKey", "Security:Jwt:SigningKey",
+                "Backend:Notifications:WebPush:PrivateKey"],
             SettingsAction.All.Where(action => action.CreatesMissing).Select(action => action.Path));
+    }
+
+    [Fact]
+    public void VapidGenerationIsRestrictedToBackendAndRemainsEditable()
+    {
+        var action = "BACKEND.JSON".FindAction("backend:notifications:webpush:privatekey",
+            SettingsActionKind.Generate).Match(() => throw new InvalidOperationException(), found => found);
+        Assert.Equal(SettingsAction.VapidKeys, action);
+        Assert.True(action.Editable);
+        Assert.Equal(None, "security.json".FindAction(action.Path));
     }
 }

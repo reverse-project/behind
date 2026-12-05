@@ -186,7 +186,7 @@ public class ModuleEmailSenderTests
         public required EmailConfiguration Value { get; set; }
     }
 
-    private static async Task<string> ReceiveMessage(TcpListener listener, CancellationToken cancellationToken)
+    internal static async Task<string> ReceiveMessage(TcpListener listener, CancellationToken cancellationToken)
     {
         using var client = await listener.AcceptTcpClientAsync(cancellationToken);
         await using var stream = client.GetStream();

@@ -261,6 +261,18 @@ h4, .h4, h5, .h5, h6, .h6 {
     box-shadow: 0 0.15rem 0.5rem var(--fse-shadow);
 }
 
+.behind-notifications .behind-notification-unread {
+    border-inline-start-color: var(--fse-green);
+}
+
+.behind-notification-preview .behind-notification-unread {
+    border-inline-start-color: var(--fse-yellow);
+}
+
+:is(#header-container, .behind-page-header) .fse-menu notification-bell {
+    display: block;
+}
+
 .behind-layout .behind-widget > .card-header {
     color: var(--fse-green);
     background-color: var(--bs-primary-bg-subtle);

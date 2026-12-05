@@ -1,4 +1,7 @@
+using Behind.Common.Database.Modules;
+using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database.Commands;
 
@@ -6,6 +9,9 @@ public sealed class UserApprovalCommands(AbstractCoreContext context) : IUserApp
 {
     public async Task RequireApproval(Guid userId, CancellationToken cancellationToken = default)
     {
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         if (await FindPending(userId, cancellationToken) is not null)
         {
             return;
@@ -13,10 +19,20 @@ public sealed class UserApprovalCommands(AbstractCoreContext context) : IUserApp
 
         await Pending.AddAsync(new Dictionary<string, object> { [UserApprovalStore.UserId] = userId }, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
+        await new NotificationStore(context).Raise(new ModuleNotification(
+            "core", $"registration:{userId}", "notifications.registrationApproval", "#/users",
+            None, Some(GrantName.Of(GrantArea.User, GrantAction.Manage))), cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
     }
 
     public async Task<bool> Approve(Guid userId, CancellationToken cancellationToken = default)
     {
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         var pending = await FindPending(userId, cancellationToken);
 
         if (pending is null)
@@ -26,6 +42,13 @@ public sealed class UserApprovalCommands(AbstractCoreContext context) : IUserApp
 
         Pending.Remove(pending);
         await context.SaveChangesAsync(cancellationToken);
+        await new NotificationStore(context).Raise(new ModuleNotification(
+            "core", $"registration-approved:{userId}", "notifications.registrationApproved", "#/profile",
+            Some(userId), None), cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         return true;
     }

@@ -1,5 +1,18 @@
 # Database Architecture
 
+## Notification persistence
+
+`Notification`, `NotificationReceipt`, `WebPushSubscription` and `WebPushDelivery`
+use append-only composite Key/Version identities and audit-derived timestamps.
+Deterministic module/event/recipient keys deduplicate publishing; receipt keys
+isolate each user's read/archive state. The expected receipt version prevents
+lost updates. Core provider migrations add the tables to every flattened host
+without rewriting existing content or email queues. Module command `Saved` hooks
+publish inside the content save transaction. Device endpoints and encryption
+keys are sensitive in raw editing and audit labels; inbox data is never cached.
+Background checks scope and restore per-user age/locale filters before delivery.
+See [notification contract](../specs/notifications-1.0.0.md).
+
 ## Service identities
 
 Service users use the existing User TPC hierarchy and shadow Guid keys.

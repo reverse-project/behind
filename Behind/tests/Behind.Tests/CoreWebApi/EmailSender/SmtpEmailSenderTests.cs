@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+using Behind.Common.Templating;
 using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.EmailSender;
 using Behind.Core.WebApi.Identity;
@@ -8,6 +11,41 @@ namespace Behind.Tests.CoreWebApi.EmailSender;
 
 public class SmtpEmailSenderTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SendSignInAlertAsync_UsesCustomTemplateOrDefaultAndEncodesRequestData(bool custom)
+    {
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var received = ModuleEmailSenderTests.ReceiveMessage(listener, cancellation.Token);
+        var templates = new Templates();
+        if (custom)
+        {
+            templates.Add("EmailSignInAlert", "<p>Custom alert: {{RemoteIp}} / {{UserAgent}}</p>");
+        }
+        else
+        {
+            templates.Add("MagicLinkEmail", "<p>Another template</p>");
+        }
+
+        var configuration = new SmtpEmailConfiguration(
+            "127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, new Ssl(false),
+            new NoAuthentication(), Some(templates), Some("sender@example.com"));
+        var sender = new SmtpEmailSender(EnabledLogger.For<SmtpEmailSender>(), Options.Create(configuration));
+
+        await sender.SendSignInAlertAsync(new EmailSignInContext("user@example.com", "192.0.2.1", "<script>&"), cancellation.Token);
+        var message = (await received).Replace("=\n", "");
+
+        Assert.Contains("RCPT TO:<user@example.com>", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Subject: New sign-in to your account", message);
+        Assert.Contains(custom ? "Custom alert:" : "A new sign-in to your account succeeded.", message);
+        Assert.Contains("192.0.2.1", message);
+        Assert.Contains("&lt;script&gt;&amp;", message);
+        Assert.DoesNotContain("<script>", message);
+    }
+
     [Fact]
     public async Task SendEmailAsync_WithUnreachableServer_PropagatesFailureAfterLoggingAttempt()
     {

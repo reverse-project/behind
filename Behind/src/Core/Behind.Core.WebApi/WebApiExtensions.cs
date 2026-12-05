@@ -35,6 +35,8 @@ using Behind.Core.WebApi.Scheduling;
 using Behind.Core.WebApi.Settings;
 using Behind.Core.WebApi.Layouts;
 using Behind.Core.WebApi.Mcp;
+using Behind.Core.WebApi.WebPush;
+using Behind.Common.Database.Modules;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -104,6 +106,11 @@ public static class WebApiExtensions
             );
             builder.Services.Configure<SchedulerConfiguration>(
                 builder.Configuration.GetSection(SchedulerConfiguration.SectionName));
+            builder.Services.AddOptions<NotificationsConfiguration>()
+                .Bind(builder.Configuration.GetSection(NotificationsConfiguration.SectionName))
+                .Validate(settings => settings.IsValid,
+                    "Notification limits must be positive and PageSize must not exceed MaxPageSize.")
+                .ValidateOnStart();
             builder.Services.Configure<DownloadsConfiguration>(
                 builder.Configuration.GetSection(DownloadsConfiguration.SectionName)
             );
@@ -266,6 +273,11 @@ public static class WebApiExtensions
             builder.Services.AddHostedService<PrivateMessageEmailService>();
             builder.Services.AddScoped<IReportEvidenceSource, PrivateMessageReportEvidenceSource>();
             builder.Services.AddScoped<ReportStore>();
+            builder.Services.AddScoped<NotificationStore>();
+            builder.Services.AddScoped<IModuleNotifications>(services => services.GetRequiredService<NotificationStore>());
+            builder.Services.AddScoped<NotificationInbox>();
+            builder.Services.AddScoped<IModuleNotificationAccess, CoreNotificationAccess>();
+            builder.Services.AddNotificationPush();
             builder.Services.AddScoped<CoreReportEvidenceQueries>();
             builder.Services.AddScoped<ReportEmailDispatcher>();
             builder.Services.AddScoped<IArticleQueries, ArticleQueries>();
@@ -1080,6 +1092,8 @@ public static class WebApiExtensions
             application.MapMessageEndpoints();
             application.MapScheduleEndpoints();
             application.MapPrivateMessageEndpoints();
+            application.MapNotificationEndpoints();
+            application.MapNotificationPushEndpoints();
             application.MapReportEndpoints();
             application.MapAccessEndpoints();
             application.MapRawDatabaseEndpoints();

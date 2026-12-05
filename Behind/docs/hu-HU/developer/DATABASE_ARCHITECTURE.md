@@ -1,5 +1,19 @@
 # Adatbázis-architektúra
 
+## Értesítések tárolása
+
+A `Notification`, `NotificationReceipt`, `WebPushSubscription`, `WebPushDelivery`
+csak bővülő Key/Version kulcsot és auditból vett időpontot használ.
+A determinisztikus modul/esemény/címzett kulcs kiszűri az ismételt publikálást;
+az olvasási kulcs felhasználónként választja szét az olvasást és archiválást.
+A megfigyelt verzió megakadályozza az elvesző módosítást. A Core migráció
+minden egyesített gazdában hozzáadja a táblákat, a tartalom és e-mail-sor
+átírása nélkül. A modulparancs `Saved` hookja a tartalom tranzakciójában publikál.
+Az eszközvégpontok és titkosítási kulcsok érzékenyek a nyers szerkesztőben
+és auditcímkékben; az értesítések nem gyorsítótárazhatók.
+A háttérküldés felhasználónként alkalmazza és visszaállítja a kor-/nyelvszűrőket.
+Lásd az [értesítési szerződést](../specs/notifications-1.0.0.md).
+
 ## Szolgáltatásidentitások
 
 A szolgáltatásfelhasználók a User TPC hierarchiát és Guid árnyékkulcsot használják.

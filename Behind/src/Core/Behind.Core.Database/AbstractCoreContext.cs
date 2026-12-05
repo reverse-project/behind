@@ -175,6 +175,10 @@ public partial class AbstractCoreContext(DbContextOptions options, ModuleCatalog
         typeof(UserReport),
         typeof(ReportEmailDelivery),
         typeof(PrivateMessageEmailDelivery),
+        typeof(Notification),
+        typeof(NotificationReceipt),
+        typeof(WebPushSubscription),
+        typeof(WebPushDelivery),
         typeof(AccessSettings)
     ];
 

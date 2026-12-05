@@ -99,7 +99,7 @@ Az `email.json` fül értéklista helyett űrlap:
 1. Válassza ki az **E-mail szolgáltatót**. A **Logger** csak az alkalmazásnaplóba írja az e-maileket (fejlesztéshez jó). Az **Smtp** levelezőszerveren keresztül küldi őket.
 2. Az **Smtp** esetén töltse ki a **Szerver**, a **Port** (1–65535) mezőt, az **SSL használata** beállítást és szükség esetén a **Feladó címe** mezőt. Feladó címe nélkül az alapszintű hitelesítés felhasználóneve szolgál feladóként.
 3. Válassza ki a **Hitelesítés** típusát: **No** vagy **Basic** felhasználónévvel és jelszóval. A jelszó maszkolva van; hagyja üresen a tárolt jelszó megtartásához.
-4. Szükség esetén írja meg a saját **E-mail sablonjait** (`ConfirmationEmail`, `PasswordResetCodeEmail`, `PasswordResetLinkEmail`, `MagicLinkEmail`). Az üres sablon a beépítettet használja, amely tippként látható.
+4. Szükség esetén írja meg a saját **E-mail sablonjait** (`ConfirmationEmail`, `PasswordResetCodeEmail`, `PasswordResetLinkEmail`, `MagicLinkEmail`, `EmailSignInAlert`). Az elérhető paraméterek minden sablon mellett láthatók; a helyőrzőket pontosan a megadott formában használja. Az üres sablon a beépítettet használja. Nyissa meg a beépített sablont, vagy másolja kiindulási alapként. Válthat HTML és vizuális szerkesztés között. A vizuális szerkesztés átírhatja a nem támogatott HTML-t, stílusokat, képeket és hivatkozás-helyőrzőket; összetett sablonhoz használjon HTML-t, és mentés előtt ellenőrizze az eredményt. A módváltás önmagában nem módosítja a tárolt HTML-t. A bejelentkezési értesítés a `{{RemoteIp}}` és `{{UserAgent}}` helyőrzőket támogatja.
 5. Válassza a **Mentés** gombot. Az értékeket a rendszer ellenőrzi, és elutasítja, ha nem érvényesek. Az új szolgáltató azonnal érvénybe lép.
 
 ## Naplószintek

@@ -96,7 +96,7 @@ The `email.json` tab is a form instead of a list of values:
 1. Choose the **Email provider**. **Logger** only writes the emails to the application log (good for development). **Smtp** sends them through a mail server.
 2. For **Smtp** fill in the **Server**, the **Port** (1-65535), whether to **Use SSL** and, optionally, the **Sender address**. Without a sender address the user name of the basic authentication is used.
 3. Choose the **Authentication**: **No** or **Basic** with a user name and a password. The password is masked; leave it empty to keep the stored one.
-4. Optionally write your own **email templates** (`ConfirmationEmail`, `PasswordResetCodeEmail`, `PasswordResetLinkEmail`, `MagicLinkEmail`). An empty template uses the built-in one, which is shown as a hint.
+4. Optionally write your own **email templates** (`ConfirmationEmail`, `PasswordResetCodeEmail`, `PasswordResetLinkEmail`, `MagicLinkEmail`, `EmailSignInAlert`). The available parameters are listed beside each template; use the placeholders exactly as shown. An empty template uses the built-in one. Open the built-in template or copy it as a starting point. Switch between HTML and the visual editor. Visual edits can rewrite unsupported HTML, styles, images and link placeholders; use HTML for complex templates and check the result before saving. Switching modes alone does not change the stored HTML. The sign-in alert supports `{{RemoteIp}}` and `{{UserAgent}}`.
 5. Choose **Save**. The values are checked and refused when they are not valid. The new provider applies immediately.
 
 ## Log levels

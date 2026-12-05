@@ -1,4 +1,4 @@
-define(["jquery", "jquery-migrate", "ko", "sammy", "models/accounts", "models/auth", "models/branding", "models/session", "models/usersettings", "models/restriction", "models/i18n", "models/modules", "models/layoutshell", "models/contentlocale", "models/about", "bindings/contentlocalescope"], function ($, migrate, ko, Sammy, accounts, auth, branding, session, usersettings, restriction, i18n, modules, layoutShell, contentLocale, about) {
+define(["jquery", "jquery-migrate", "ko", "sammy", "models/accounts", "models/auth", "models/branding", "models/session", "models/usersettings", "models/restriction", "models/i18n", "models/modules", "models/layoutshell", "models/contentlocale", "models/about", "models/webpush", "bindings/contentlocalescope"], function ($, migrate, ko, Sammy, accounts, auth, branding, session, usersettings, restriction, i18n, modules, layoutShell, contentLocale, about, webpush) {
     var routes = {
         "#/": "controllers/home",
         "#/sign-in": "controllers/signin",
@@ -47,6 +47,7 @@ define(["jquery", "jquery-migrate", "ko", "sammy", "models/accounts", "models/au
         "#/manage/schedules": "controllers/schedules",
         "#/manage/schedules/runs": "controllers/scheduleruns",
         "#/private-messages": "controllers/privatemessages",
+        "#/notifications": "controllers/notifications",
         "#/private-messages/new/:recipientId": "controllers/privatemessages",
         "#/private-messages/:id": "controllers/privatemessages",
         "#/manage/reports": "controllers/reports",
@@ -109,6 +110,7 @@ define(["jquery", "jquery-migrate", "ko", "sammy", "models/accounts", "models/au
     ko.components.register("locale-switch", { require: "components/localeswitch" });
     ko.components.register("report-button", { require: "components/reportbutton" });
     ko.components.register("private-recipients", { require: "components/privaterecipients" });
+    ko.components.register("notification-bell", { require: "components/notificationbell" });
 
     var container = function () {
         return $("#main-container");

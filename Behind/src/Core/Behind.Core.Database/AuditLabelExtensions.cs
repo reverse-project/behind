@@ -312,6 +312,22 @@ public static class AuditLabelExtensions
                 .Where(item => ids.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
                 .Select(item => new Named(EF.Property<Guid>(item, VersionedColumns.Key), "Private user block"))
                 .Distinct().AsNoTracking().ToListAsync(cancellationToken),
+            .. await context.Notifications
+                .Where(item => ids.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
+                .Select(item => new Named(EF.Property<Guid>(item, VersionedColumns.Key), "Notification"))
+                .Distinct().AsNoTracking().ToListAsync(cancellationToken),
+            .. await context.NotificationReceipts
+                .Where(item => ids.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
+                .Select(item => new Named(EF.Property<Guid>(item, VersionedColumns.Key), "Notification receipt"))
+                .Distinct().AsNoTracking().ToListAsync(cancellationToken),
+            .. await context.WebPushSubscriptions
+                .Where(item => ids.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
+                .Select(item => new Named(EF.Property<Guid>(item, VersionedColumns.Key), "Push subscription"))
+                .Distinct().AsNoTracking().ToListAsync(cancellationToken),
+            .. await context.WebPushDeliveries
+                .Where(item => ids.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
+                .Select(item => new Named(EF.Property<Guid>(item, VersionedColumns.Key), "Push delivery"))
+                .Distinct().AsNoTracking().ToListAsync(cancellationToken),
             .. await context.ReportEmailDeliveries
                 .Where(delivery => ids.Contains(EF.Property<Guid>(delivery, VersionedColumns.Key)))
                 .Select(delivery => new Named(EF.Property<Guid>(delivery, VersionedColumns.Key), "Report notification"))

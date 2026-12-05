@@ -1,5 +1,53 @@
 # Adatbázis-architektúra
 
+## Az Operator adapterhatára
+
+Az Operator Common szerződéseinek nincs adatbázis-függősége. Az adatbázis-lekérdező
+és entitásműveleti adapter a `Behind.Operator.Common` `IOperatorNodeExecutor`
+felületét valósítja meg, a tulajdonos modul kontextusával/parancsaival és
+jogosultsági ellenőrzéseivel, nem Operator.Domain-belső típusokkal vagy
+tartományi szabályokat megkerülő nyers írásokkal.
+
+A `Behind.Operator.Database` `IOperatorContext` felületet ad az egyesített hoszt
+adatbázisához, az `AddOperatorDatabase` pedig parancsokat/auditcímkéket regisztrál.
+Az `OperatorDatabase.Module` csak adatbázis-leíró; nem telepíti a modult a hosztba.
+A SQLite/PostgreSQL tervezési kontextus és kezdeti migráció
+`__operatorMigrationsHistory` táblát használ a Core és verziózási migrációk mellett,
+ugyanabban a telepítési adatbázisban, nem külön futásidejű adatbázisban.
+
+A `Behind.Operator.Database.Migrator` opcionális önálló konzol: a meglévő
+`IModuleMigrator` felülettel kizárólag az Operator migrációit alkalmazza.
+A telepítés meglévő `database.json` fájlját a `--config <útvonal>` adja meg
+(alapértelmezés: az aktuális munkakönyvtár fájlja). A `Database:Provider`
+`Sqlite` vagy `Postgres`, a `Database:Key` nem üres kapcsolatot azonosít.
+A környezeti változó és parancssori beállítás felülírja a JSON-t.
+Nem szállít alapértelmezett kapcsolatot. A relatív SQLite-útvonal a
+munkakönyvtárhoz tartozik; a telepítés könyvtárából vagy abszolút adatútvonallal
+kell futtatni. Az ismételt futtatás biztonságos, hiányos konfigurációt kifejezetten
+elutasít, migrációs hibánál sikertelen kilépést ad. Nem alkalmaz Core/verziózási
+migrációt, nem hoz létre felhasználót, és nem regisztrálja az Operatort a webhosztba.
+
+Az `OperatorGraphs` összetett Key/Version azonosságot és 1.0.0 sémájú gráfcsomagot
+tárol. Az `OperatorGraphCommands.Save(document, expectedVersion)` atomikusan menti
+a gyökeret és az önállóan címezhető tranzitív gyermekeket; meglévő gyermekverzió
+eltérő tartalmát elutasítja. A nulla várt verzió új kulcsot jelent; a pozitív
+importált verzió megőrzi azonosságát, előzmények kitalálása nélkül.
+A frissítés a következő verziót és a megfigyelt aktuális verziót igényli.
+Törölt gráfot csak kifejezett visszaállítás hozhat vissza, nem az import.
+
+Az `OperatorRuns` típusos állapotpillanatképet és a pontos gráfverzióra mutató,
+kötelező, nem kaszkádoló idegen kulcsot tárol.
+Az `OperatorRunCommands.Save(state, expectedVersion)` megőrzi a kontextust,
+gráfot, korábbi eredményeket és előrehaladó szakaszokat; lezárt futás nem nyitható
+újra. A futás JSON-ja belső tárolási forma, nem nyilvános import/export-szerződés.
+A pillanatképet a hoszt kifejezetten menti; automatikus ellenőrzőpont még nincs.
+
+Mindkét rekord auditált puha/végleges törlést és visszaállítást, auditból vett
+időpontokat használ. Megőrzött futás vagy szülőcsomag hivatkozása, törölt rekordot
+is beleértve, megakadályozza a gráf végleges törlését. A nyers táblák csak
+olvashatók, JSON-oszlopaik érzékenyek; verzióellenőrzést megkerülő írás helyett
+modulparancsot kell használni. A gráfséma 1.0.0 és az alkalmazásverzió változatlan.
+
 ## Értesítések tárolása
 
 A `Notification`, `NotificationReceipt`, `WebPushSubscription`, `WebPushDelivery`

@@ -1,5 +1,49 @@
 # Database Architecture
 
+## Operator adapter boundary
+
+Operator's Common contracts have no database dependency. Database-query and
+entity-operation adapters implement `IOperatorNodeExecutor` from
+`Behind.Operator.Common` and use the owning module's context/commands and access
+checks, not Operator.Domain internals or raw writes that bypass domain behavior.
+`Behind.Operator.Database` exposes `IOperatorContext` for the flattened host
+database and `AddOperatorDatabase` for commands/audit labels. `OperatorDatabase.Module`
+is a database-only descriptor; it does not install Operator into a host.
+SQLite/PostgreSQL design-time contexts and initial migrations use
+`__operatorMigrationsHistory`, alongside Core and versioning migrations in the same
+installation database, never a separate runtime database.
+
+`Behind.Operator.Database.Migrator` is an optional standalone console that applies
+only Operator migrations through the existing `IModuleMigrator` contract. Pass the
+installation's existing `database.json` with `--config <path>` (default: the file
+in the current working directory). `Database:Provider` must be `Sqlite` or `Postgres`,
+`Database:Key` must identify a nonempty connection string. Environment variables
+and command-line settings override the JSON. No default connection is shipped.
+Relative SQLite paths follow the working directory; use the installation directory
+or an absolute data-source path. Reruns are safe, missing configuration fails
+explicitly, and migration failures exit unsuccessfully. This does not apply
+Core/versioning migrations, seed users, or register Operator in the web host.
+
+`OperatorGraphs` uses composite Key/Version identity and a schema-1.0.0 bundle
+payload. `OperatorGraphCommands.Save(document, expectedVersion)` atomically stores
+the root and independently addressable transitive children, rejecting conflicting
+content for an existing child revision. Expected version zero is for a new key;
+positive imported revisions retain their identity without synthesizing history.
+Updates require the next revision and the observed current version. Deleted graphs
+require explicit restore, not implicit resurrection through import.
+
+`OperatorRuns` stores typed state snapshots and a required, non-cascading foreign
+key to the exact graph revision. `OperatorRunCommands.Save(state, expectedVersion)`
+preserves context, graph, prior outcomes, and forward stages; terminal runs cannot
+be reopened. Run JSON is internal storage, not a public import/export contract.
+Snapshots are explicitly saved by the host; automatic checkpointing is not added.
+
+Both record types use audited soft delete/restore/hard delete and audit-derived
+timestamps. Graph hard deletion rejects references from retained runs or parent
+bundles, including deleted records. Both raw tables are read-only and their JSON
+columns are sensitive; use module commands rather than bypassing revision checks.
+Graph schema 1.0.0 and the application's version are unchanged.
+
 ## Notification persistence
 
 `Notification`, `NotificationReceipt`, `WebPushSubscription` and `WebPushDelivery`

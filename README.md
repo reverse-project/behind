@@ -36,6 +36,13 @@ and requires a running Docker-compatible engine. To run just these tests:
 dotnet test tests/Behind.Tests/Behind.Tests.csproj --filter "Category=Integration"
 ```
 
+To verify Operator's domain, graph schema, SQLite persistence and real PostgreSQL
+migrations together, use the same container setup with:
+
+```sh
+dotnet test tests/Behind.Tests/Behind.Tests.csproj --filter "FullyQualifiedName~Behind.Tests.Operator"
+```
+
 For rootless Podman, start its API socket (`systemctl --user start podman.socket`)
 and set `DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock`.
 The test assembly also discovers `CONTAINER_HOST`, the mounted Podman socket, or
@@ -68,6 +75,24 @@ The HybridCache tests use the Valkey image from
 [caching.testsettings.json](./Behind/tests/Behind.Tests/caching.testsettings.json).
 
 For configuration and instructions to run the application, see the [Getting Started guide](./Behind/docs/en-US/developer/GETTING_STARTED.md).
+
+## Operator database migrator
+
+The [standalone Operator migrator](./Behind/src/Operator/Behind.Operator.Database.Migrator)
+applies only Operator's SQLite/PostgreSQL migrations to your configured installation
+database. From the repository root:
+
+```sh
+dotnet run --project Behind/src/Operator/Behind.Operator.Database.Migrator -- --config /path/to/installation/database.json
+```
+
+Use the existing `Database:Provider`, `Database:Key`, and `ConnectionStrings`
+configuration. Environment/command-line settings override the JSON; no default
+connection is shipped. Run from the installation directory for relative SQLite
+paths, or configure an absolute data-source path. The command exits after completion,
+supports safe reruns, and fails on missing configuration or migration errors.
+It does not run Core/versioning migrations, seed built-in users, or install Operator
+into the web host.
 
 ## Notification setup
 

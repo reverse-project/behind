@@ -6,6 +6,7 @@
 
 | Specification | Version | Status |
 | --- | --- | --- |
+| [Operator graphs and execution](./operator-graph-1.0.0.md) | 1.0.0 | Current |
 | [Notifications and Web Push](./notifications-1.0.0.md) | 1.0.0 | Current |
 | [Configuration JSON and settings](./configuration-json-1.10.0.md) | 1.10.0 | Current |
 | [Configuration JSON and settings](./configuration-json-1.9.0.md) | 1.9.0 | Previous |

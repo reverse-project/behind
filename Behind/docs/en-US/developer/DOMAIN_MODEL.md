@@ -1,5 +1,66 @@
 # Domain Model Design
 
+## Operator domain foundation
+
+`Behind.Operator.Common` contains the host-neutral capability/value types, context,
+addresses, policies, and executor/authorization contracts. It references only
+`Behind.Common`, so contributors do not need Domain or Web API dependencies.
+`OperatorNodeExecution.Node` is an `OperatorExecutionNode` identity/name/capability
+summary; adapters receive resolved inputs, not Domain graph binding definitions.
+
+`Behind.Operator.Domain` is a host-independent, in-memory domain layer that references
+`Behind.Operator.Common` and `Behind.Common`. `OperatorGraph` holds a versioned graph identity, immutable
+nodes, dependencies, fixtures, triggers, error policy, and optional classification.
+Typed values include text, text lists, numbers, booleans, dates/times, lists,
+objects, and protected secret references rather than resolved credentials.
+
+`OperatorCapability` is a domain snapshot, not a shared module-registration contract.
+Nodes pin capability keys/versions and bind inputs to literals, fixtures, or node
+outputs. `OperatorGraph.Resolve` returns `Validation<OperatorExecutionPlan>` after
+checking versions, host support, ports, stage dependencies, and cycles. Its supplied
+catalog is trusted to contain installed/enabled capabilities; it does not execute
+queries or enforce live user permissions.
+
+`OperatorRun` pins a graph revision and authorized identity, captures a UTC clock,
+and progresses through resolution, collection, execution, and optional classification.
+Stage/outcome changes return new records. Skipped errors require diagnostics and
+cannot carry fabricated outputs; final runs remain degraded after skipped/failed
+nodes. Classification reports distinguish passed, ignored, missing, and extra items
+from rule violations and execution failures.
+
+The database projects persist graphs/runs through `OperatorGraphRecord` and
+`OperatorRunRecord`, retaining pinned identities and typed payloads. Bundles also
+materialize child revisions independently. Publication/state snapshots use
+observed-version checks, audited deletion, and exact graph references without
+moving the execution engine into persistence. Module host installation, HTTP
+endpoints, and automatic checkpoint workers remain planned.
+
+`OperatorGraph.Subgraphs` contains `OperatorSubgraphInvocation` records with a
+versioned `ChildGraphId`, parent-to-child input bindings, optional output aliases,
+and an error policy. Graphs declare public `Inputs` and `Outputs` and remain usable
+independently. `OperatorEntityInput` addresses nested graph inputs/outputs, fixtures,
+or node inputs/results through an `OperatorEntityReference` invocation path.
+`OperatorNodeReuse` creates independent instances of referenced node definitions
+with inherited contextual inputs and optional overrides, including reused definitions.
+
+The resolver accepts child graph revisions, rejects recursive invocation and
+reference/dataflow cycles, and validates cross-scope types and stage boundaries.
+Plans retain child hierarchies in `Steps`; `ExecutionOrder` and `Dependencies`
+contain the complete invocation-scoped node order and dataflow. Local `Nodes`
+alone are not a composed execution order.
+
+`OperatorExecutionEngine` executes the composed plan through host-supplied adapters.
+It checks authorization before admission and each call, preserves root/child run
+scopes and UTC clocks, validates outputs, propagates skip/stop and cancellation,
+and computes optional classification without conflating comparison failure with
+execution failure. Required dependencies block consumers; optional inputs can be
+absent. It does not provide retries, durable ownership, or provider implementations.
+
+`OperatorGraphDocument` serializes/imports a self-contained root plus transitive
+child revisions using JSON Schema 1.0.0 and discoverable TypeDescriptor conversion.
+See [the first contract](../specs/operator-graph-1.0.0.md).
+See [Operator architecture](../../../src/Operator/ARCHITECTURE.md).
+
 ## In-app notifications
 
 `ModuleNotification` describes an idempotent module event, localization title,

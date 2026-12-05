@@ -1,5 +1,23 @@
 # WebApi Conventions
 
+## Operator execution adapters
+
+Web and console hosts share the Domain execution engine and supply
+`IOperatorNodeExecutor` and `IOperatorExecutionAuthorization` from
+`Behind.Operator.Common`. Adapters receive resolved typed inputs and node
+summaries without HTTP/Domain dependencies; authorization uses the supplied
+execution context and must check current permissions/module availability.
+This extraction adds no endpoints or hosted service. Graph bundle JSON 1.0.0
+is unchanged; shared-type consumers now import `Behind.Operator.Common`.
+
+Future hosts reference Operator.Database, implement `IOperatorContext` on their
+flattened context, compose `OperatorDatabase.Module` database metadata, and register
+`AddOperatorDatabase` with the shared audited unit of work. Publish graph/run
+snapshots through module commands with observed versions; raw snapshot tables are
+read-only. Authorize graph access and live capabilities at the host boundary.
+The provider contexts are for migrations, not separate runtime databases.
+Database projects do not add HTTP routes or automatic engine checkpoints.
+
 ## Notifications and browser/mobile subscriptions
 
 `/notifications` supplies authenticated, no-store inbox pages and observed-version

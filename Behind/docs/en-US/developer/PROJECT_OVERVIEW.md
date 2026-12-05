@@ -1,5 +1,27 @@
 # Project Overview
 
+## Operator common library
+
+`Behind.Operator.Common` is the host-neutral contract library for Operator
+capabilities, typed values, executor/authorization interfaces, and execution
+context. Other modules can implement adapters by referencing this Common project
+without Operator.Domain, Web API, or database dependencies. The execution engine,
+graph planning, run state, and graph bundle conversion remain in Operator.Domain.
+Hosts compose adapters through the engine's existing constructor; module-catalog
+registration and host installation are not added yet. Graph bundle JSON 1.0.0
+remains unchanged. See [domain model](./DOMAIN_MODEL.md#operator-domain-foundation).
+
+`Behind.Operator.Database`, `.Database.Sqlite`, and `.Database.Postgres` add
+flattened-context contracts, immutable graph/run snapshots, revision commands,
+audit labels, and isolated provider migrations. Graph bundles atomically persist
+their transitive children as independent revisions. Host installation and automatic
+engine persistence remain separate work. See [database architecture](./DATABASE_ARCHITECTURE.md#operator-adapter-boundary).
+
+The standalone `Behind.Operator.Database.Migrator` console applies just Operator's
+SQLite/PostgreSQL migrations to the installation connection configured by
+`database.json` or `--config <path>` and then exits. It reuses the common migration
+contract without web-host installation or Core/versioning seed work.
+
 ## Shared notifications
 
 Core provides a menu bell, durable per-user read/archive receipts and optional

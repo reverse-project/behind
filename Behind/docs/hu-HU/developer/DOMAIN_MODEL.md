@@ -1,5 +1,76 @@
 # Tartományi modell tervezése
 
+## Az Operator tartományi alapja
+
+A `Behind.Operator.Common` hosztfüggetlen képesség-/értéktípusokat,
+kontextust, címeket, szabályokat és végrehajtási/jogosultsági felületeket ad.
+Kizárólag a `Behind.Common` projektre hivatkozik, így a közreműködőnek
+nem kell Domain- vagy Web API-függőség. Az `OperatorNodeExecution.Node`
+egy `OperatorExecutionNode` azonosság-/név-/képesség-összegzés;
+az adapter feloldott bemenetet kap, nem tartományi gráfkötési definíciót.
+
+A `Behind.Operator.Domain` hosztfüggetlen, memóriabeli tartományi réteg,
+amely a `Behind.Operator.Common` és `Behind.Common` projektre hivatkozik. Az `OperatorGraph`
+verziózott gráfazonosítót, változtathatatlan csomópontokat, függőségeket,
+bemeneti készleteket, indítókat, hibakezelési szabályt és opcionális
+osztályozást tartalmaz. A típusos értékek szöveget, szöveglistát, számot,
+logikai értéket, dátumot/időt, listát, objektumot és feloldott hitelesítő
+adatok helyett védett titokhivatkozást képviselnek.
+
+Az `OperatorCapability` tartományi pillanatkép, nem közös modulregisztrációs
+szerződés. A csomópontok képességkulcsot/verziót rögzítenek; bemeneteik
+literálra, készletre vagy más csomópont kimenetére hivatkoznak.
+Az `OperatorGraph.Resolve` a verziók, hoszttámogatás, portok, szakaszfüggőségek
+és ciklusok ellenőrzése után `Validation<OperatorExecutionPlan>` eredményt ad.
+A kapott katalógusnak már a telepített/engedélyezett képességeket kell
+tartalmaznia; a feloldás nem hajt végre lekérdezést vagy élő jogosultság-ellenőrzést.
+
+Az `OperatorRun` rögzíti a gráfverziót és az engedélyezett végrehajtó
+azonosságát, UTC órát őriz, és feloldási, adatgyűjtési, végrehajtási,
+majd opcionális osztályozási szakaszon halad át. Az állapotváltások új
+rekordot adnak. A kihagyott hibák diagnosztikát igényelnek, és nem hordozhatnak
+hamis sikeres kimenetet; kihagyott/hibás csomópont után a végállapot
+csökkentett sikerű marad. Az osztályozási jelentés a sikeres, figyelmen kívül
+hagyott, hiányzó és többlet elemeket külön kezeli a szabálysértésektől
+és végrehajtási hibáktól.
+
+Az adatbázisprojektek `OperatorGraphRecord` és `OperatorRunRecord` segítségével
+tárolják a gráfot/futást, a rögzített azonosság és típusos adat megőrzésével.
+A csomag gyermekverzióit önállóan is tárolják. A publikálás/állapotmentés
+megfigyelt verziót ellenőriz, auditált törlést és pontos gráfhivatkozást használ,
+a végrehajtómotor tárolási rétegbe helyezése nélkül. A hoszttelepítés,
+HTTP-végpont és automatikus ellenőrzőpont-munkás továbbra is tervezett.
+
+Az `OperatorGraph.Subgraphs` elemei `OperatorSubgraphInvocation` rekordok:
+verziózott `ChildGraphId`, szülőből gyermekbe kötött bemenetek, opcionális
+kimeneti álnevek és hibakezelési szabály. A gráfok nyilvános `Inputs` és
+`Outputs` portokat adnak meg, és önállóan is használhatók.
+Az `OperatorEntityInput` egy `OperatorEntityReference` hívási útvonalán
+keresztül beágyazott gráfbemenetre/-kimenetre, készletre vagy csomópont
+bemenetére/eredményére hivatkozik. Az `OperatorNodeReuse` önálló példányt
+készít a hivatkozott csomópontdefinícióból, örökölt kontextusbeli bemenetekkel
+és opcionális felülírásokkal; már újrafelhasznált definícióra is hivatkozhat.
+
+A feloldó gyermekgráf-verziókat fogad, elutasítja a rekurzív hívást,
+valamint a hivatkozási/adatfolyam-ciklusokat, és ellenőrzi a hatókörök
+közötti típusokat és szakaszhatárokat. A terv `Steps` mezője a gyermekek
+hierarchiáját őrzi; az `ExecutionOrder` és `Dependencies` a teljes,
+hívási hatókörrel azonosított csomópontsorrendet és adatfolyamot tartalmazza.
+A helyi `Nodes` lista önmagában nem összetett végrehajtási sorrend.
+
+Az `OperatorExecutionEngine` hoszt által adott adapterekkel hajtja végre az
+összetett tervet. Befogadás és minden hívás előtt jogosultságot ellenőriz,
+megőrzi a gyökér-/gyermekhatókört és UTC órát, ellenőrzi a kimeneteket,
+továbbítja a kihagyási/leállítási szabályt és megszakítást, és opcionális
+osztályozást végez az összehasonlítási és végrehajtási hibák összemosása nélkül.
+A kötelező függőség blokkolja a fogyasztót, opcionális bemenet hiányozhat.
+Nem ad újrapróbálást, tartós foglalást vagy szolgáltatómegvalósítást.
+
+Az `OperatorGraphDocument` önálló csomagban szerializálja/importálja a gyökeret
+és közvetett gyermekverzióit, JSON-séma 1.0.0-val és felderíthető TypeDescriptor
+átalakítással. Lásd az [első szerződést](../specs/operator-graph-1.0.0.md).
+Lásd az [Operator architektúráját](../../../src/Operator/ARCHITECTURE.md).
+
 ## Alkalmazáson belüli értesítések
 
 A `ModuleNotification` idempotens moduleseményt, fordítási címet, biztonságos

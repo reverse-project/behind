@@ -6,6 +6,7 @@
 
 | Specifikáció | Verzió | Állapot |
 | --- | --- | --- |
+| [Operator gráfok és végrehajtás](./operator-graph-1.0.0.md) | 1.0.0 | Aktuális |
 | [Értesítések és Web Push](./notifications-1.0.0.md) | 1.0.0 | Aktuális |
 | [Konfigurációs JSON és beállítások](./configuration-json-1.10.0.md) | 1.10.0 | Aktuális |
 | [Konfigurációs JSON és beállítások](./configuration-json-1.9.0.md) | 1.9.0 | Korábbi |

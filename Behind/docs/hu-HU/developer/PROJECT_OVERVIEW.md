@@ -1,5 +1,30 @@
 # Projekt áttekintés
 
+## Operator közös könyvtár
+
+A `Behind.Operator.Common` az Operator hosztfüggetlen szerződéskönyvtára:
+képességek, típusos értékek, végrehajtási/jogosultsági felületek és kontextus.
+Más modulok e Common projektre hivatkozva készíthetnek adaptert Operator.Domain-,
+Web API- vagy adatbázis-függőség nélkül. A végrehajtómotor, gráftervezés,
+futásállapot és gráfcsomag-átalakítás az Operator.Domain része marad.
+A hoszt a motor meglévő konstruktorával állítja össze az adaptereket;
+modulkatalógus-regisztráció és hoszttelepítés még nem kerül hozzá.
+A gráfcsomag JSON 1.0.0 változatlan. Lásd a
+[tartományi modellt](./DOMAIN_MODEL.md#az-operator-tartományi-alapja).
+
+A `Behind.Operator.Database`, `.Database.Sqlite` és `.Database.Postgres`
+egyesített kontextusfelületet, változtathatatlan gráf-/futáspillanatképet,
+verzióparancsokat, auditcímkéket és elkülönített szolgáltatói migrációkat ad.
+A gráfcsomag atomikusan menti tranzitív gyermekeit önálló verzióként.
+A hoszttelepítés és automatikus motoroldali mentés külön feladat marad.
+Lásd az [adatbázis-architektúrát](./DATABASE_ARCHITECTURE.md#az-operator-adapterhatára).
+
+Az önálló `Behind.Operator.Database.Migrator` konzol kizárólag az Operator
+SQLite/PostgreSQL migrációit alkalmazza a `database.json` vagy
+`--config <útvonal>` által megadott telepítési kapcsolaton, majd kilép.
+A közös migrációs felületet használja webhoszt-telepítés és Core/verziózási
+kezdőadat-létrehozás nélkül.
+
 ## Közös értesítések
 
 A Core menüharangot, felhasználónkénti tartós olvasási/archiválási állapotot

@@ -1,5 +1,26 @@
 # WebApi konvenciók
 
+## Az Operator végrehajtási adapterei
+
+A webes és konzolos hoszt ugyanazt a Domain-motort használja, és a
+`Behind.Operator.Common` `IOperatorNodeExecutor` és
+`IOperatorExecutionAuthorization` felületének megvalósítását adja át.
+Az adapter feloldott típusos bemenetet és csomópont-összegzést kap
+HTTP-/Domain-függőség nélkül; a jogosultságellenőrzés a kapott kontextussal
+az aktuális jogokat és modul-elérhetőséget ellenőrzi.
+A kiemelés nem ad végpontot vagy hosztolt szolgáltatást. A gráfcsomag
+JSON 1.0.0 változatlan; a közös típusok használója most a
+`Behind.Operator.Common` névteret importálja.
+
+A későbbi hoszt Operator.Database-hivatkozást ad, egyesített kontextusán
+megvalósítja az `IOperatorContext` felületet, összeállítja az
+`OperatorDatabase.Module` adatbázis-metaadatait, és az `AddOperatorDatabase`
+regisztrációt a közös auditált munkamenettel használja. Gráf-/futáspillanatképet
+modulparanccsal, megfigyelt verzióval publikál; a nyers pillanatképtáblák
+csak olvashatók. A hoszthatáron ellenőrzi a gráfhozzáférést és élő képességeket.
+A szolgáltatói kontextus migrációhoz kell, nem külön futásidejű adatbázis.
+Az adatbázisprojektek nem adnak HTTP-útvonalat vagy automatikus ellenőrzőpontot.
+
 ## Értesítések és böngészős/mobil feliratkozások
 
 A `/notifications` hitelesített, no-store listát és megfigyelt verziós

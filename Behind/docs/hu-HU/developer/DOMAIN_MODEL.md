@@ -1,5 +1,16 @@
 # Tartományi modell tervezése
 
+## Alkalmazáson belüli értesítések
+
+A `ModuleNotification` idempotens moduleseményt, fordítási címet, biztonságos
+hivatkozást és opcionális címzett-/jogcsoportot ír le. A `Notification` tárolja;
+a `NotificationReceipt` felhasználónkénti, megfigyelt verziós olvasási és
+archiválási állapot. Egyik sem tárol üzenettörzset vagy saját módosítási időt.
+A `WebPushSubscription` a titkosított eszközvégpontot emberi felhasználóhoz és
+regisztráló munkamenethez köti; a `WebPushDelivery` a listától független,
+korlátozott küldési próbálkozásokat követi. A láthatóság aktuális, nem mentett
+jogosultság. Lásd az [értesítési szerződést](../specs/notifications-1.0.0.md).
+
 ## Szolgáltatásfelhasználók
 
 A `ServiceUser` önálló lezárt `User` altípus, a `HumanUser` mintájára, Guid EF

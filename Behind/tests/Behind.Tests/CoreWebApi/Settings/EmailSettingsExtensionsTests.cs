@@ -52,8 +52,21 @@ public sealed class EmailSettingsExtensionsTests : IDisposable
         Assert.Equal(["No", "Basic"], settings.AuthenticationTypes);
         Assert.Equal(SmtpSettingsResponse.Default, settings.Smtp);
         Assert.Equal(
-            ["ConfirmationEmail", "PasswordResetCodeEmail", "PasswordResetLinkEmail", "MagicLinkEmail"],
+            ["ConfirmationEmail", "PasswordResetCodeEmail", "PasswordResetLinkEmail", "MagicLinkEmail", "EmailSignInAlert"],
             settings.DefaultTemplates.Keys);
+    }
+
+    [Fact]
+    public void Apply_SignInAlertTemplate_IsAccepted()
+    {
+        var smtp = Applied(default, SmtpRequest(templates: new Dictionary<string, string>
+        {
+            ["EmailSignInAlert"] = "<p>{{RemoteIp}} {{UserAgent}}</p>"
+        }));
+
+        Assert.Equal("<p>{{RemoteIp}} {{UserAgent}}</p>",
+            smtp.Templates.Match(() => string.Empty, templates => templates.Get("EmailSignInAlert")
+                .Match(() => string.Empty, template => template.Content)));
     }
 
     [Fact]

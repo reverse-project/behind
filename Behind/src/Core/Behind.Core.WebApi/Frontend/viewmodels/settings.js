@@ -684,7 +684,11 @@ define(["ko", "models/settings", "models/session", "models/i18n", "viewmodels/em
         };
 
         self.runAction = function (kind, field) {
-            if (!window.confirm(i18n.t(confirmations[kind], [field.path]))) {
+            var vapid = field.path.toLowerCase() === "backend:notifications:webpush:privatekey";
+            if (!self.canEdit() || (vapid && self.selected().isChanged())) {
+                return Promise.resolve();
+            }
+            if (!window.confirm(i18n.t(vapid ? "settings.confirmVapidGenerate" : confirmations[kind], [field.path]))) {
                 return Promise.resolve();
             }
 

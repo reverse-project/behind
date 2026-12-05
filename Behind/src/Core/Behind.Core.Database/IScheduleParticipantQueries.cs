@@ -21,4 +21,8 @@ public interface IScheduleParticipantQueries
     Task<IReadOnlyList<string>> Emails(
         ScheduleParticipants participants,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Guid>> UserIds(
+        ScheduleParticipants participants,
+        CancellationToken cancellationToken = default);
 }

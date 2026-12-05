@@ -7,6 +7,7 @@ using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi.MagicLinks;
 using Behind.Core.WebApi.Settings;
+using Behind.Core.WebApi.WebPush;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -75,6 +76,21 @@ public sealed class SettingsEndpointsHttpTests : IAsyncLifetime
     }
 
     private JsonNode Read(string name) => JsonNode.Parse(File.ReadAllText(Path.Combine(_directory, name)))!;
+
+    [Fact]
+    public async Task GenerateVapidPairUsesSettingsActionResponseWithoutSecret()
+    {
+        var result = await _client.PostAsJsonAsync("/settings/backend.json/generate",
+            new { path = "Backend:Notifications:WebPush:PrivateKey" });
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        var response = await result.Content.ReadAsStringAsync();
+        var push = Read("backend.json")["Backend"]!["Notifications"]!["WebPush"]!;
+        var privateKey = (string)push["PrivateKey"]!;
+        Assert.True(WebPushValidation.VapidKeys((string)push["PublicKey"]!, privateKey));
+        Assert.DoesNotContain(privateKey, response);
+        var listed = await _client.GetStringAsync("/settings");
+        Assert.DoesNotContain(privateKey, listed);
+    }
 
     [Fact]
     public async Task Get_ListsTheFilesAsJson()

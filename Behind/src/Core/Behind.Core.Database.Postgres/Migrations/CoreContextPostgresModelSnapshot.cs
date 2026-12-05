@@ -17,7 +17,7 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261127201546_AddServiceUsers";
+    public override string LastMigrationId => "20261205054553_AddNotificationsAndPush";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -861,6 +861,82 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
                     .HasAnnotation("Behind:AgeRestricted", true)
                     .HasAnnotation("Behind:ContentLocale", true)
                     .HasAnnotation("Behind:SoftDeletable", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.Notification", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("uuid");
+
+                b.Property<long>("Version")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("EventKey")
+                    .IsRequired()
+                    .HasMaxLength(2048)
+                    .HasColumnType("character varying(2048)");
+
+                b.Property<string>("Link")
+                    .IsRequired()
+                    .HasMaxLength(2048)
+                    .HasColumnType("character varying(2048)");
+
+                b.Property<string>("ModuleKey")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<Guid?>("RecipientId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("RequiredGrant")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<string>("TitleKey")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("RecipientId");
+
+                b.ToTable("Notifications");
+
+                b.HasAnnotation("Behind:SoftDeletable", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.NotificationReceipt", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("uuid");
+
+                b.Property<long>("Version")
+                    .HasColumnType("bigint");
+
+                b.Property<bool>("IsArchived")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("IsRead")
+                    .HasColumnType("boolean");
+
+                b.Property<Guid>("NotificationId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("UserId");
+
+                b.HasIndex("NotificationId", "UserId", "Version")
+                    .IsUnique();
+
+                b.ToTable("NotificationReceipts");
+
+                b.HasAnnotation("Behind:SoftDeletable", true);
             });
 
         modelBuilder.Entity("Behind.Core.Domain.Password", b =>
@@ -1857,6 +1933,78 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
                 b.ToTable("WallOfShameEntries");
 
                 b.HasAnnotation("Behind:SoftDeletable", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.WebPushDelivery", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("uuid");
+
+                b.Property<long>("Version")
+                    .HasColumnType("bigint");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("NotificationId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)");
+
+                b.Property<Guid>("SubscriptionId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("NotificationId");
+
+                b.HasIndex("SubscriptionId");
+
+                b.ToTable("WebPushDeliveries");
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.WebPushSubscription", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("uuid");
+
+                b.Property<long>("Version")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("Auth")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Endpoint")
+                    .IsRequired()
+                    .HasMaxLength(4096)
+                    .HasColumnType("character varying(4096)");
+
+                b.Property<string>("P256dh")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<Guid>("SessionId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("SessionId");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("WebPushSubscriptions");
             });
 
         modelBuilder.Entity("MenuItemRoles", b =>

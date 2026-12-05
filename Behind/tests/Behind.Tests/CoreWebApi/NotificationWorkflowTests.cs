@@ -1,0 +1,238 @@
+using Behind.Common;
+using Behind.Common.Database;
+using Behind.Common.Database.Modules;
+using Behind.Core.Database;
+using Behind.Core.Database.Auditing;
+using Behind.Core.Database.Commands;
+using Behind.Core.Database.Queries;
+using Behind.Core.Domain;
+using Behind.Core.WebApi;
+using Behind.Forum.Database.Commands;
+using Behind.Forum.Domain;
+using Behind.Forum.WebApi;
+using Behind.Tests.Helpers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using static Behind.Common.FunctionalExtensions;
+
+namespace Behind.Tests.CoreWebApi;
+
+public sealed class NotificationWorkflowTests
+{
+    [Theory]
+    [InlineData(ScheduleNotification.Never, true, 0)]
+    [InlineData(ScheduleNotification.Never, false, 0)]
+    [InlineData(ScheduleNotification.Always, true, 2)]
+    [InlineData(ScheduleNotification.Always, false, 2)]
+    [InlineData(ScheduleNotification.Success, true, 2)]
+    [InlineData(ScheduleNotification.Success, false, 0)]
+    [InlineData(ScheduleNotification.Failure, true, 0)]
+    [InlineData(ScheduleNotification.Failure, false, 2)]
+    public async Task ScheduleNoticesRespectPolicyAndLiveParticipantAudience(
+        ScheduleNotification policy, bool succeeded, int expected)
+    {
+        using var factory = new TestDbContextFactory();
+        await using var context = factory.CreateAuditedContext(new AuditActor(None, None));
+        var direct = new HumanUser();
+        var member = new HumanUser();
+        var outsider = new HumanUser();
+        var role = new UserRole("Schedule participants");
+        context.AddRange(direct, member, outsider, role);
+        await context.SaveChangesAsync();
+        var directId = context.Entry(direct).Property<Guid>("Id").CurrentValue;
+        var memberId = context.Entry(member).Property<Guid>("Id").CurrentValue;
+        var outsiderId = context.Entry(outsider).Property<Guid>("Id").CurrentValue;
+        var roleId = context.Entry(role).Property<Guid>("Id").CurrentValue;
+        var membership = new Dictionary<string, object> { ["UserId"] = memberId, ["RoleId"] = roleId };
+        context.Set<Dictionary<string, object>>("UserRoles").Add(membership);
+        await context.SaveChangesAsync();
+        var participants = new ScheduleParticipants([
+            new(ScheduleParticipantKind.User, directId.ToString()),
+            new(ScheduleParticipantKind.User, directId.ToString()),
+            new(ScheduleParticipantKind.Role, roleId.ToString()),
+            new(ScheduleParticipantKind.Email, "external@example.test")
+        ]);
+        var cron = Behind.Common.Scheduling.CronExpression.TryParse("0 * * * *")
+            .Match(() => throw new InvalidOperationException(), value => value);
+        var schedule = Assert.IsType<VersionedSaveResult.Saved>(await new ScheduleCommands(context)
+            .Create(new IScheduleCommands.ScheduleDraft("Schedule", cron, "test", ScheduleParameters.Empty, true, policy, participants)));
+        var commands = new ScheduleRunCommands(context);
+        var now = DateTimeOffset.UtcNow;
+        var draft = new IScheduleRunCommands.ScheduleRunDraft(schedule.Id.Key, "Schedule", "test",
+            now, now, null, ScheduleRunStatus.Running, "", "#/notifications", ScheduleRunEmail.NotRequested, 0);
+        var running = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(draft));
+        await commands.Notify(running.Id.Key);
+        Assert.Empty(await context.Notifications.ToListAsync());
+        Assert.IsType<VersionedSaveResult.Saved>(await commands.Update(running.Id.Key, running.Id.Version,
+            draft with { FinishedAt = now, Status = succeeded ? ScheduleRunStatus.Succeeded : ScheduleRunStatus.Failed }));
+        await commands.Notify(running.Id.Key);
+        await commands.Notify(running.Id.Key);
+        var notices = await context.Notifications.ToListAsync();
+        Assert.Equal(expected, notices.Count);
+        var store = new NotificationStore(context);
+        Assert.Empty(await store.Candidates(outsiderId));
+        Assert.Equal(["external@example.test"], await new ScheduleParticipantQueries(context).Emails(participants));
+        if (expected > 0)
+        {
+            Assert.Single(await store.Candidates(directId));
+            var row = Assert.Single(await store.Candidates(memberId));
+            var source = new CoreNotificationAccess(context, new PrivateMessageStore(context), Substitute.For<IAccessQueries>());
+            var notice = new ModuleNotification(row.ModuleKey, row.EventKey, row.TitleKey, row.Link, Some(memberId), None);
+            Assert.True(await source.CanReadForUser(memberId, notice, default));
+            context.Set<Dictionary<string, object>>("UserRoles").Remove(membership);
+            await context.SaveChangesAsync();
+            Assert.False(await source.CanReadForUser(memberId, notice, default));
+        }
+    }
+
+    [Fact]
+    public async Task RootWorkerAndManifestAreServedWithoutAuthentication()
+    {
+        await using var host = await StaticFrontendHost.StartAsync(EmbeddedFrontend.CreateFileProvider());
+        var worker = await host.Client.GetAsync("/notification-worker.js");
+        Assert.True(worker.IsSuccessStatusCode);
+        Assert.Contains("javascript", worker.Content.Headers.ContentType!.MediaType!);
+        Assert.Contains("addEventListener", await worker.Content.ReadAsStringAsync());
+        var manifest = await host.Client.GetAsync("/site.webmanifest");
+        Assert.True(manifest.IsSuccessStatusCode);
+        var content = await manifest.Content.ReadAsStringAsync();
+        Assert.Contains("\"start_url\"", content);
+        Assert.Contains("\"scope\"", content);
+    }
+
+    [Fact]
+    public async Task PrivateMessagesNotifyWithoutEmailAndHiddenRepliesKeepTheirAudience()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var context = factory.CreateAuditedContext(new AuditActor(None, None));
+        async Task<Guid> User()
+        {
+            var user = new HumanUser();
+            context.Users.Add(user);
+            await context.SaveChangesAsync();
+            return context.Entry(user).Property<Guid>("Id").CurrentValue;
+        }
+        var sender = await User();
+        var recipient = await User();
+        var hidden = await User();
+        var messages = new PrivateMessageStore(context);
+        var created = await messages.Create(sender, "private subject", "private text",
+            [recipient], [], [hidden], [], true, false);
+        Assert.True(created.Succeeded);
+        var notifications = new NotificationStore(context);
+        Assert.Single(await notifications.Candidates(recipient));
+        Assert.Single(await notifications.Candidates(hidden));
+        Assert.Empty(await notifications.Candidates(sender));
+        Assert.Empty(await context.Set<PrivateMessageEmailDelivery>().ToListAsync());
+        var reply = await messages.Reply(hidden, created.Id!.Value, "hidden reply");
+        Assert.True(reply.Succeeded);
+        Assert.Single(await notifications.Candidates(recipient));
+        Assert.Single(await notifications.Candidates(sender));
+        var access = Substitute.For<IAccessQueries>();
+        access.GetUserAccess(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(UserAccess.Empty);
+        var source = new CoreNotificationAccess(context, messages, access);
+        var item = Assert.Single(await notifications.Candidates(recipient));
+        var notice = new ModuleNotification(item.ModuleKey, item.EventKey, item.TitleKey, item.Link, Some(recipient), None);
+        Assert.True(await source.CanReadForUser(recipient, notice, default));
+        Assert.True((await messages.SetMailbox(recipient, created.Id.Value, "delete")).Succeeded);
+        Assert.False(await source.CanReadForUser(recipient, notice, default));
+        Assert.DoesNotContain("private text", System.Text.Json.JsonSerializer.Serialize(await context.Notifications.ToListAsync()));
+    }
+
+    [Fact]
+    public async Task ReportsAndApprovalTransitionsRaiseIndependentInboxEvents()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var context = factory.CreateAuditedContext(new AuditActor(None, None));
+        var user = new HumanUser();
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+        var userId = context.Entry(user).Property<Guid>("Id").CurrentValue;
+        var approvals = new UserApprovalCommands(context);
+        await approvals.RequireApproval(userId);
+        await approvals.RequireApproval(userId);
+        Assert.Single(await context.Notifications.ToListAsync());
+        Assert.True(await approvals.Approve(userId));
+        Assert.False(await approvals.Approve(userId));
+        var report = new UserReport(new(Guid.NewGuid(), 1), userId, Guid.NewGuid(),
+            Guid.NewGuid().ToString(), "private reason", "", Guid.Empty, null, "", "open", null, "", "", "");
+        await new ReportStore(context).Save(report, default);
+        var notices = await context.Notifications.ToListAsync();
+        Assert.Equal(3, notices.Count);
+        Assert.Contains(notices, notice => notice.TitleKey == "notifications.report"
+            && notice.RequiredGrant == "Report.Manage");
+        Assert.Contains(notices, notice => notice.TitleKey == "notifications.registrationApproved"
+            && notice.RecipientId == userId);
+        Assert.DoesNotContain("private reason", System.Text.Json.JsonSerializer.Serialize(notices));
+    }
+
+    [Fact]
+    public async Task ForumRaisesModerationAndReviewEventsAndRollsBackFailedPublication()
+    {
+        using var bed = new SportTestBed();
+        await using var context = bed.Read();
+        var publisher = Substitute.For<IModuleNotifications>();
+        var board = Assert.IsType<VersionedSaveResult.Saved>(
+            await new ForumBoardCommands(context).Create(new ForumBoard("Board", "", null)));
+        var author = Guid.NewGuid();
+        var draft = new ForumPost(board.Id.Key, null, author, "Topic", "text", PublicationState.Pending);
+        var commands = new ForumPostCommands(context, publisher);
+        var post = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(draft));
+        await publisher.Received(1).Raise(Arg.Is<ModuleNotification>(notice =>
+            notice.ModuleKey == "forum" && notice.TitleKey == "notifications.forumModeration"
+            && notice.RequiredGrant == Some("ForumModeration.Manage")), Arg.Any<CancellationToken>());
+        await commands.Update(post.Id.Key, post.Id.Version, draft with { State = PublicationState.Published });
+        await publisher.Received(1).Raise(Arg.Is<ModuleNotification>(notice =>
+            notice.TitleKey == "notifications.forumReview" && notice.RecipientId == Some(author)), Arg.Any<CancellationToken>());
+        publisher.Raise(Arg.Any<ModuleNotification>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<Guid>(new InvalidOperationException("publication failed")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => commands.Create(draft));
+        context.ChangeTracker.Clear();
+        Assert.Equal(2, await context.ForumPosts.CountAsync());
+    }
+
+    [Fact]
+    public async Task BackgroundVisibilityAppliesAgeAndLocaleAndRestoresScope()
+    {
+        using var bed = new SportTestBed();
+        await using var context = bed.Read();
+        var board = Assert.IsType<VersionedSaveResult.Saved>(
+            await new ForumBoardCommands(context).Create(new ForumBoard("Board", "", null)));
+        var user = new HumanUser { Birthday = new DateOnly(2015, 1, 1) };
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+        var userId = context.Entry(user).Property<Guid>("Id").CurrentValue;
+        var post = Assert.IsType<VersionedSaveResult.Saved>(await new ForumPostCommands(context, Substitute.For<IModuleNotifications>())
+            .Create(new ForumPost(board.Id.Key, null, userId, "Topic", "text", PublicationState.Pending)));
+        context.ContentRestrictions.Add(new ContentRestriction(new(Guid.NewGuid(), 1), nameof(ForumPost), post.Id.Key, 18))
+            .StampVersionedKey(Guid.NewGuid(), 1);
+        await context.SaveChangesAsync();
+        var notification = new ModuleNotification("forum", $"forum-moderation:{post.Id.Key}:1",
+            "notifications.forumModeration", "#/manage/forum", None, Some("ForumModeration.Manage"));
+        var source = new ForumNotificationAccess(new Behind.Forum.Database.ForumQueries(context));
+        using var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Backend:ContentRestrictions:Enabled"] = "true"
+        });
+        var oldHidden = new[] { Guid.NewGuid() };
+        context.HiddenContentIds = oldHidden;
+        using (await NotificationUserScope.Create(context, userId, new UserSettingQueries(context),
+                   configuration, new FixedTimeProvider(new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.Zero)), default))
+        {
+            Assert.False(await source.CanReadForUser(userId, notification, default));
+        }
+        Assert.Same(oldHidden, context.HiddenContentIds);
+        context.HiddenContentIds = [];
+        Assert.True(await source.CanReadForUser(userId, notification, default));
+        context.ContentLocales.Add(new ContentLocale(new(Guid.NewGuid(), 1), nameof(ForumPost), post.Id.Key, "hu-HU"))
+            .StampVersionedKey(Guid.NewGuid(), 1);
+        await context.SaveChangesAsync();
+        using (await NotificationUserScope.Create(context, userId, new UserSettingQueries(context),
+                   new ConfigurationBuilder().Build(), TimeProvider.System, default))
+        {
+            Assert.False(await source.CanReadForUser(userId, notification, default));
+        }
+        Assert.True(context.IncludeAllContentLocales);
+    }
+}

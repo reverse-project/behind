@@ -20,6 +20,7 @@ public static partial class SensitiveConfigurationPathExtensions
 
                 return segments[0].Equals(ConnectionStringsSection, StringComparison.OrdinalIgnoreCase)
                     || segments[^1].Equals("ConnectionString", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("Backend:Notifications:WebPush:PrivateKey", StringComparison.OrdinalIgnoreCase)
                     || SensitiveName().IsMatch(segments[^1]);
             }
         }

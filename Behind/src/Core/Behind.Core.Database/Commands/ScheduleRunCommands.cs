@@ -1,6 +1,9 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Common.Database.Modules;
+using Behind.Core.Database.Queries;
 using Behind.Core.Domain;
+using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database.Commands;
@@ -9,6 +12,33 @@ public sealed class ScheduleRunCommands(AbstractCoreContext context)
     : VersionedCommands<ScheduleRun, IScheduleRunCommands.ScheduleRunDraft>(context), IScheduleRunCommands
 {
     public const string InvalidReason = "invalid";
+
+    public async Task Notify(Guid runId, CancellationToken cancellationToken = default)
+    {
+        var run = await context.ScheduleRuns.LatestOf(context.ScheduleRuns).OfKey(runId)
+            .SingleAsync(cancellationToken);
+        if (run.Status == ScheduleRunStatus.Running)
+        {
+            return;
+        }
+        var found = await new ScheduleQueries(context).Find(run.ScheduleId, DeletionState.Active, cancellationToken);
+        await found.Match(
+            () => Task.CompletedTask,
+            async schedule =>
+            {
+                if (!schedule.Notify.Wants(run.Status == ScheduleRunStatus.Succeeded))
+                {
+                    return;
+                }
+                var recipients = await new ScheduleParticipantQueries(context).UserIds(schedule.Participants, cancellationToken);
+                foreach (var recipient in recipients)
+                {
+                    await new NotificationStore(context).Raise(new ModuleNotification(
+                        "core", $"schedule-run:{runId}", "notifications.scheduleRun", run.Link ?? "#/manage/schedules/runs",
+                        Some(recipient), None), cancellationToken);
+                }
+            });
+    }
 
     protected override ScheduleRun Build(IScheduleRunCommands.ScheduleRunDraft draft) =>
         new(

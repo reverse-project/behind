@@ -1,5 +1,18 @@
 # Projekt áttekintés
 
+## Közös értesítések
+
+A Core menüharangot, felhasználónkénti tartós olvasási/archiválási állapotot
+és opcionális titkosított Web Push-t biztosít. A modulok a Common.Database.Modules
+`IModuleNotifications` felületével publikálnak Core-függőség nélkül; a
+Common.WebApi `IModuleNotificationAccess` ellenőrzi a forrás láthatóságát.
+A privát üzenetek, jelentések, regisztráció, fórummoderáció, kapcsolatkérelmek
+és ütemezett futások bekötöttek; a meglévő e-mail-kézbesítés változatlan.
+Asztali/Android-böngésző és telepített iOS webalkalmazás feliratkozhat.
+A push szövege általános; munkamenet, jogok, modulkapcsolók, korhatár és nyelv
+továbbra is érvényes. Lásd a [szerződést](../specs/notifications-1.0.0.md)
+és [kézikönyvet](../user-manual/notifications.md).
+
 A Core választható, állapotmentes HTTP/JSON-RPC MCP végpontot biztosít AI-ügynököknek.
 Az önálló ServiceUser identitások visszavonható bearer kulccsal hitelesítenek,
 saját szerepköreikkel és engedélyeikkel. A backend Beállítások felülete vezérli

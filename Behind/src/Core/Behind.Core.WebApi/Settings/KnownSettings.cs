@@ -33,6 +33,8 @@ public static class KnownSettings
         ["Backend:ContentRestrictions"] = new ContentRestrictionsConfiguration(),
         ["Backend:Downloads"] = new DownloadsConfiguration(),
         ["Backend:Scheduler"] = new SchedulerConfiguration(),
+        ["Backend:Notifications"] = new NotificationsConfiguration(),
+        ["Backend:Notifications:WebPush"] = new WebPushConfiguration(),
         ["Frontend:Sites"] = new SitesConfiguration(),
         ["Frontend:Galleries"] = new GalleriesConfiguration(),
         ["Frontend:Carousels"] = new CarouselsConfiguration(),

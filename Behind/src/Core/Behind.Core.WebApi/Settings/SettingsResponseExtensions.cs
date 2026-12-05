@@ -53,7 +53,7 @@ public static class SettingsResponseExtensions
                 field.Value.TypeName,
                 sensitive ? field.Value.Text.MaskSensitiveValue() : field.Value.Text,
                 sensitive,
-                action == None,
+                action.Match(() => true, found => found.Editable),
                 action.Match<string?>(() => null, found => found.Name),
                 CachingSettings.OptionsFor(file, field.Path) ?? locales.OptionsFor(file, field.Path));
         }

@@ -1,4 +1,4 @@
-define(["models/http", "models/i18n"], function (http, i18n) {
+define(["models/http", "models/i18n", "models/invalidation"], function (http, i18n, invalidation) {
     var error = function (response) {
         var data = response && response.data;
         return (data && (data.message || data.detail || data.title)) || i18n.t("privateMessages.requestFailed");
@@ -10,7 +10,11 @@ define(["models/http", "models/i18n"], function (http, i18n) {
     };
     return {
         get: http.get,
-        post: http.post,
+        post: function (url, body) {
+            return http.post(url, body).then(function (response) {
+                return invalidation.after("notifications", response);
+            });
+        },
         error: error,
         query: query
     };

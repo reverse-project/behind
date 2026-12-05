@@ -35,7 +35,8 @@ public static class SettingsChangeExtensions
                 || path.StartsWith("Backend:Modules:", StringComparison.OrdinalIgnoreCase);
             var allowedModule = !modulePath || string.Equals(file, ConfigurationFileCatalog.BackendFile, StringComparison.OrdinalIgnoreCase)
                 && moduleKeys.Any(key => string.Equals(path, $"Backend:Modules:{key}", StringComparison.OrdinalIgnoreCase));
-            var isEditable = file.FindAction(path) == None && !OidcSettingsExtensions.IsOidcPath(file, path)
+            var isEditable = file.FindAction(path).Match(() => true, action => action.Editable)
+                && !OidcSettingsExtensions.IsOidcPath(file, path)
                 && !ForwardedHeadersSettings.IsManagedPath(path)
                 && (!string.Equals(file, ConfigurationFileCatalog.AppSettingsFile, StringComparison.OrdinalIgnoreCase)
                     || !KnownSettings.IsManagedAppSettingsPath(path))

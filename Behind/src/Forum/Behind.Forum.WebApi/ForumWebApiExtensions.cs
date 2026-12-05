@@ -25,6 +25,7 @@ public static class ForumWebApiExtensions
             builder.Services.AddModule(ForumModule.Descriptor).AddForumDatabase();
             builder.Services.AddScoped<IContentLocalePermission, ForumPostLocalePermission>();
             builder.Services.AddScoped<IReportEvidenceSource, ForumReportEvidenceSource>();
+            builder.Services.AddScoped<IModuleNotificationAccess, ForumNotificationAccess>();
 
             return builder;
         }

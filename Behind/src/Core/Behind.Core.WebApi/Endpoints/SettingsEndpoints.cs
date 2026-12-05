@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Common.Logging;
@@ -6,6 +7,7 @@ using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.MagicLinks;
 using Behind.Core.WebApi.Settings;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -288,6 +290,20 @@ public sealed class SettingsEndpoints
         if (root.FindValue(action.Path) is null && !action.CreatesMissing)
         {
             return Results.NotFound();
+        }
+
+        if (action == SettingsAction.VapidKeys)
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var pair = key.ExportParameters(true);
+            const string publicPath = "Backend:Notifications:WebPush:PublicKey";
+            await target.SetJsonValuesAsync(new Dictionary<string, string?>
+            {
+                [KnownSettings.ActualPath(root, publicPath)] = WebEncoders.Base64UrlEncode([4, ..pair.Q.X!, ..pair.Q.Y!]),
+                [KnownSettings.ActualPath(root, action.Path)] = WebEncoders.Base64UrlEncode(pair.D!)
+            }, cancellationToken);
+            logger.LogInformation("VAPID key pair of {File} generated", () => [target.Name]);
+            return Results.Json(new SettingsActionResponse(action.Path, null));
         }
 
         var generated = action.Generate!();

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Database;
+using Behind.Core.Database.Auditing;
 using Behind.Core.Database.Commands;
 using Behind.Core.Database.Queries;
 using Behind.Tests.Helpers;
@@ -17,12 +18,10 @@ public sealed class AuditLogEntryLabelsTests : IDisposable
     [Fact]
     public async Task ResolveLabels_UsesServiceUserName()
     {
-        await using var context = _factory.CreateContext();
-        var id = Guid.NewGuid();
-        var service = new ServiceUser("Current", "hash", true);
-        await context.ServiceUsers.AddAsync(service);
-        context.Entry(service).Property<Guid>("Id").CurrentValue = id;
-        await context.SaveChangesAsync();
+        await using var context = _factory.CreateAuditedContext(AuditActor.Anonymous);
+        await context.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        var created = await new ServiceUserStore(context, TimeProvider.System).Create("Current", default);
+        var id = created.Match(() => throw new InvalidOperationException(), credential => credential.User.Id);
         var labels = await new AuditLogEntryQueries(context, []).ResolveLabels([id]);
         Assert.Equal(id.ToUserLabel("Current"), labels.Label(id.ToString()));
     }
@@ -67,6 +66,36 @@ public sealed class AuditLogEntryLabelsTests : IDisposable
         foreach (var label in expected)
         {
             Assert.Equal(label.Value, labels.Label(label.Key.ToString()));
+        }
+    }
+
+    [Fact]
+    public async Task ResolveLabels_NotificationAndPushEntitiesDoNotDisclosePrivateData()
+    {
+        await using var context = _factory.CreateContext();
+        var user = Guid.NewGuid();
+        var notification = Guid.NewGuid();
+        var subscription = Guid.NewGuid();
+        (object Entity, string Label)[] entities =
+        [
+            (new Notification(new(notification, 1), "core", "event", "title", "#/secret", user, null), "Notification"),
+            (new NotificationReceipt(new(Guid.NewGuid(), 1), notification, user, false, false), "Notification receipt"),
+            (new WebPushSubscription(new(subscription, 1), user, Guid.NewGuid(), "https://secret", "private", "private", true), "Push subscription"),
+            (new WebPushDelivery(new(Guid.NewGuid(), 1), notification, subscription, "pending", 0), "Push delivery")
+        ];
+        var expected = new Dictionary<Guid, string>();
+        foreach (var (entity, label) in entities)
+        {
+            var id = Guid.NewGuid();
+            context.Add(entity).StampVersionedKey(id, 1);
+            expected.Add(id, label);
+        }
+
+        await context.SaveChangesAsync();
+        var labels = await new AuditLogEntryQueries(context, []).ResolveLabels(expected.Keys.ToArray());
+        foreach (var (id, label) in expected)
+        {
+            Assert.Equal(label, labels.Label(id.ToString()));
         }
     }
 

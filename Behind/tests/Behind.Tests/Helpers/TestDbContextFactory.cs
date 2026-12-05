@@ -21,10 +21,14 @@ public sealed class TestDbContextFactory : IDisposable
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();
 
-        // Create the schema once on the shared connection
         using var ctx = CreateContext();
-        ctx.Database.EnsureCreated();
-        ctx.Database.ExecuteSqlRaw("""
+        InitializeSchema(ctx);
+    }
+
+    public static void InitializeSchema(DbContext context)
+    {
+        context.Database.EnsureCreated();
+        context.Database.ExecuteSqlRaw("""
             CREATE VIEW "ServiceUsers" AS
             SELECT versioned."Key" AS "Id", versioned."Name", versioned."ApiKeyHash", versioned."Enabled", versioned."Version"
             FROM "ServiceUserVersions" AS versioned
@@ -35,7 +39,8 @@ public sealed class TestDbContextFactory : IDisposable
             ) AS latest ON latest."Key" = versioned."Key" AND latest."Version" = versioned."Version";
             """);
 
-        using var versioning = CreateVersioningContext();
+        using var versioning = new VersioningContextSqlite(new DbContextOptionsBuilder<VersioningContextSqlite>()
+            .UseSqlite(context.Database.GetDbConnection()).Options);
         versioning.GetService<IRelationalDatabaseCreator>().CreateTables();
     }
 

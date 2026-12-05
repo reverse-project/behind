@@ -1,6 +1,8 @@
 using Behind.Common.Database;
+using Behind.Common.Database.Modules;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database;
 
@@ -37,6 +39,23 @@ public sealed class PrivateMessageEmailStore(AbstractCoreContext context)
             new(messageId, message.ConversationId, message.AuthorId, message.PrivateRecipientId, message.IsInitial),
             new(id, rolesByUser[id].ToHashSet(), false)))
             .ToArray();
+        var notifications = new NotificationStore(context);
+        foreach (var recipient in audience)
+        {
+            await notifications.Raise(new ModuleNotification(
+                "core", $"private-message:{messageId}", "notifications.privateMessage",
+                $"#/private-messages/{message.ConversationId}", Some(recipient),
+                Some(GrantName.Of(GrantArea.PrivateMessage, GrantAction.Read))), cancellationToken);
+        }
+        if (conversation.IsReport || conversation.IsSystem)
+        {
+            await notifications.Raise(new ModuleNotification(
+                "core", $"private-moderation:{messageId}", "notifications.privateMessage",
+                conversation.IsReport ? "#/manage/reports" : $"#/private-messages/{message.ConversationId}",
+                None, Some(GrantName.Of(
+                    conversation.IsReport ? GrantArea.Report : GrantArea.PrivateMessageModeration,
+                    GrantAction.Manage))), cancellationToken);
+        }
         var destinations = await (from user in context.Users
                                   join email in context.Emails on EF.Property<Guid>(user, "Id") equals EF.Property<Guid>(email, "UserId")
                                   where audience.Contains(EF.Property<Guid>(user, "Id")) && email.ConfirmedAt != null

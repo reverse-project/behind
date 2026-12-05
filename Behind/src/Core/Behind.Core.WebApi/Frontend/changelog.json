@@ -2,12 +2,19 @@
   {
     "version": "1.0.4",
     "date": "2026-12-05",
-    "changes": []
+    "changes": [
+      { "type": "fixed", "text": "The notification bell and other signed-in header items appear immediately after signing in on sites with custom page layouts, without needing a page refresh." },
+      { "type": "changed", "text": "Email template settings list the available placeholders beside each template." },
+      { "type": "added", "text": "Customize sign-in alert emails with their own SMTP template and edit email templates visually or as HTML in Settings." }
+    ]
   },
   {
     "version": "1.0.3",
     "date": "2026-11-21",
     "changes": [
+      { "type": "added", "text": "Settings can generate and securely store a matching Web Push VAPID key pair, with a warning before replacing existing device credentials." },
+      { "type": "added", "text": "A menu bell and persistent per-user notification inbox support reading, archiving and restoring alerts from private messages, reports, registration approval, forum moderation, contact requests and schedule runs. Module publishers and live visibility checks preserve permissions and privacy." },
+      { "type": "added", "text": "Optional encrypted Web Push subscriptions deliver private-content-free alerts to desktop and Android browsers and installed iOS/iPadOS web apps. Settings exposes VAPID configuration and delivery limits; device subscriptions are cleared on account changes." },
       { "type": "changed", "text": "Service-user management is now a dedicated tab in User Administration instead of appearing in Settings." },
       { "type": "fixed", "text": "Documentation distinguishes a missing source directory from an unset one instead of reporting both as unconfigured." },
       { "type": "fixed", "text": "OpenAPI and MCP API schema discovery no longer fail when exporting the email confirmation request's optional Guid. Existing confirmation JSON and omitted email-id behavior are preserved." },

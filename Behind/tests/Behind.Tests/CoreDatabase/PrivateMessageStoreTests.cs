@@ -3,7 +3,6 @@ using Behind.Core.Database.Sqlite;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Domain;
 using Behind.Common.Database;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
 
@@ -11,7 +10,7 @@ namespace Behind.Tests.CoreDatabase;
 
 public sealed class PrivateMessageStoreTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly TestDbContextFactory _factory = new();
     private readonly Guid _sender;
     private readonly Guid _recipient;
     private readonly Guid _hidden;
@@ -20,9 +19,7 @@ public sealed class PrivateMessageStoreTests : IDisposable
 
     public PrivateMessageStoreTests()
     {
-        _connection.Open();
         using var context = Context();
-        context.Database.EnsureCreated();
         _sender = SeedUser(context, "sender@example.test");
         _recipient = SeedUser(context, "recipient@example.test");
         _hidden = SeedUser(context, "hidden@example.test");
@@ -354,18 +351,10 @@ public sealed class PrivateMessageStoreTests : IDisposable
         Assert.Equal(expected, Assert.Single(await store.Blocks(_sender)).DisplayName);
     }
 
-    private TestContext Context(bool audited = false)
-    {
-        var builder = new DbContextOptionsBuilder<TestContext>().UseSqlite(_connection);
-        if (audited)
-        {
-            builder.AddInterceptors(new AuditSaveChangesInterceptor(
-                () => new FixedAuditActorProvider(AuditActor.ForUser(_sender)), TimeProvider.System));
-        }
-        return new TestContext(builder.Options);
-    }
+    private CoreContextSqlite Context(bool audited = false) =>
+        audited ? _factory.CreateAuditedContext(AuditActor.ForUser(_sender)) : _factory.CreateContext();
 
-    private static Guid SeedUser(TestContext context, string email)
+    private static Guid SeedUser(CoreContextSqlite context, string email)
     {
         var user = new HumanUser(email, [new Email(email)], None);
         context.Users.Add(user);
@@ -373,20 +362,11 @@ public sealed class PrivateMessageStoreTests : IDisposable
         return context.Entry(user).Property<Guid>("Id").CurrentValue;
     }
 
-    private static async Task AddRole(TestContext context, Guid userId, Guid roleId)
+    private static async Task AddRole(CoreContextSqlite context, Guid userId, Guid roleId)
     {
         await context.Set<Dictionary<string, object>>("UserRoles").AddAsync(new() { ["UserId"] = userId, ["RoleId"] = roleId });
         await context.SaveChangesAsync();
     }
 
-    private sealed class TestContext(DbContextOptions<TestContext> options) : AbstractCoreContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder builder)
-        {
-            base.OnModelCreating(builder);
-            builder.ApplySqliteCoreProviderConventions();
-        }
-    }
-
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _factory.Dispose();
 }

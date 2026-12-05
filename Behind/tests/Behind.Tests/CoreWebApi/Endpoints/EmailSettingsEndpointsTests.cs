@@ -64,6 +64,22 @@ public sealed class EmailSettingsEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task EmailSignInAlert_CanBeSavedAndReadBack()
+    {
+        const string template = "<p>{{RemoteIp}} - {{UserAgent}}</p>";
+        var request = new EmailSettingsRequest("Smtp",
+            new SmtpSettingsRequest("smtp.example.com", 587, true, "noreply@example.com",
+                "No", null, null, new Dictionary<string, string> { ["EmailSignInAlert"] = template }));
+
+        Assert.IsType<NoContent>(await Update(request));
+        var settings = Assert.IsType<JsonHttpResult<EmailSettingsResponse>>(await SettingsEndpoints.GetEmail(Catalog)).Value!;
+
+        Assert.Equal(template, settings.Smtp.Templates["EmailSignInAlert"]);
+        Assert.Contains("{{RemoteIp}}", settings.DefaultTemplates["EmailSignInAlert"]);
+        Assert.Contains("{{UserAgent}}", settings.DefaultTemplates["EmailSignInAlert"]);
+    }
+
+    [Fact]
     public async Task GetEmail_WithoutTheFile_IsNotFound()
     {
         File.Delete(PathOf("email.json"));

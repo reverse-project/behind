@@ -27,7 +27,7 @@ public sealed class AnonymousForumTests : IDisposable
     {
         await using var context = _bed.Write();
         var board = await Board(context);
-        var commands = new ForumPostCommands(context);
+        var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         var topic = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
             new ForumPost(board, null, _author, "Topic", "Message", PublicationState.Published, true))).Id.Key;
         var reply = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
@@ -74,7 +74,7 @@ public sealed class AnonymousForumTests : IDisposable
         var settings = Substitute.For<IOptionsMonitor<ForumSettings>>();
         settings.CurrentValue.Returns(new ForumSettings());
         var queries = new ForumQueries(context);
-        var commands = new ForumPostCommands(context);
+        var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         var request = new ForumEndpoints.PostRequest(board, null, "Topic", "Hidden", true);
         Assert.IsType<UnauthorizedHttpResult>(await ForumEndpoints.CreatePost(
             request, http, identity, queries, commands, settings));
@@ -95,7 +95,7 @@ public sealed class AnonymousForumTests : IDisposable
     {
         await using var context = _bed.Write();
         var board = await Board(context);
-        var commands = new ForumPostCommands(context);
+        var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         Guid? topic = reply ? Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
             new ForumPost(board, null, _author, "Parent", "Parent", PublicationState.Published))).Id.Key : null;
         var id = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(

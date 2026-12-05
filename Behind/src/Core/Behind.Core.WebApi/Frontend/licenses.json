@@ -1,5 +1,23 @@
 [
   {
+    "name": "Lib.Net.Http.WebPush",
+    "version": "3.3.1",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2018 - 2026 Tomasz Pęczek",
+    "url": "https://github.com/tpeczek/Lib.Net.Http.WebPush",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Lib.Net.Http.EncryptedContentEncoding",
+    "version": "2.1.1",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2017 - 2025 Tomasz Pęczek",
+    "url": "https://github.com/tpeczek/Lib.Net.Http.EncryptedContentEncoding",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
     "name": "JsonSchema.Net",
     "version": "7.4.0",
     "license": "MIT",

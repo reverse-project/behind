@@ -28,6 +28,23 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         public static Result Success(Guid? id = null) => new(true, id);
     }
 
+    public async Task<bool> CanReadNotification(
+        Guid viewer, Guid messageId, bool systemModerator, bool reportModerator,
+        CancellationToken cancellationToken = default)
+    {
+        var conversationId = await context.PrivateMessages.LatestOf(context.PrivateMessages).OfKey(messageId)
+            .Select(message => (Guid?)message.ConversationId).SingleOrDefaultAsync(cancellationToken);
+        if (conversationId is null)
+        {
+            return false;
+        }
+
+        var snapshot = (await Load(viewer, systemModerator, reportModerator, conversationId.Value,
+            cancellationToken, includeContent: false)).SingleOrDefault();
+        return snapshot is not null && snapshot.Mailbox?.Deleted != true
+            && VisibleMessages(snapshot).Any(message => message.Id == messageId);
+    }
+
     private sealed record ConversationRow(Guid Id, long Version, Guid SenderId, string Subject, bool IsGroup, bool IsSystem, bool IsReport);
     private sealed record RecipientRow(Guid ConversationId, Guid RecipientId, bool IsRole, bool IsHidden);
     private sealed record MessageRow(Guid Id, long Version, Guid ConversationId, Guid AuthorId, string Content, Guid? ReplyToId, Guid? PrivateRecipientId, bool IsInitial);

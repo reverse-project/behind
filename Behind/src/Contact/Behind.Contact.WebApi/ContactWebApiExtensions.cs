@@ -18,6 +18,7 @@ public static class ContactWebApiExtensions
         public WebApplicationBuilder AddContact()
         {
             builder.Services.AddModule(ContactModule.Descriptor).AddContactDatabase();
+            builder.Services.AddScoped<IModuleNotificationAccess, ContactNotificationAccess>();
             builder.Services.AddRateLimiter(options => options.AddClientPolicy(SubmissionPolicy, 5, TimeSpan.FromMinutes(10)));
             return builder;
         }

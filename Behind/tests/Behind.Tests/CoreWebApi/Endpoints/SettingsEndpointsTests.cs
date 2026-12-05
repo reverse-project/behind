@@ -7,6 +7,7 @@ using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi.MagicLinks;
 using Behind.Core.WebApi.Settings;
+using Behind.Core.WebApi.WebPush;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
@@ -80,6 +81,8 @@ public sealed class SettingsEndpointsTests : IDisposable
         var response = await Listed();
         Assert.True(JsonSchemas.IsValid("settings-response-1.0.0",
             JsonSerializer.SerializeToNode(response, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+        Assert.True(JsonSchemas.IsValid("settings-response-1.2.0",
+            JsonSerializer.SerializeToNode(response, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
     }
 
     [Fact]
@@ -95,6 +98,70 @@ public sealed class SettingsEndpointsTests : IDisposable
     public async Task Get_ReportsAReadOnlyConfiguration()
     {
         Assert.True((await Listed(readOnly: true)).ReadOnly);
+    }
+
+    [Fact]
+    public async Task NotificationSettingsAreDiscoverableAndPrivateKeysAreMasked()
+    {
+        File.WriteAllText(PathOf("backend.json"),
+            """{"Backend":{"Notifications":{"WebPush":{"PrivateKey":"private-vapid-key"}}}}""");
+        var response = await Listed();
+        Assert.Equal("20", Field(response, "backend.json", "Backend:Notifications:PageSize").Value);
+        Assert.Equal("false", Field(response, "backend.json", "Backend:Notifications:WebPush:Enabled").Value);
+        var secret = Field(response, "backend.json", "Backend:Notifications:WebPush:PrivateKey");
+        Assert.True(secret.Sensitive);
+        Assert.True(secret.Editable);
+        Assert.Equal("generate", secret.Action);
+        Assert.DoesNotContain("private-vapid-key", JsonSerializer.Serialize(response));
+    }
+
+    [Fact]
+    public async Task GenerateVapidPairCreatesAndReplacesMatchingKeysWithoutDisclosingPrivateKey()
+    {
+        File.WriteAllText(PathOf("backend.json"),
+            """{"backend":{"notifications":{"webpush":{"Subject":"mailto:admin@example.test","Custom":"keep"}}},"extra":1}""");
+        string? previous = null;
+        for (var index = 0; index < 2; index++)
+        {
+            var result = await SettingsEndpoints.Generate("backend.json",
+                new SettingsActionRequest("backend:notifications:webpush:privatekey"),
+                Catalog, Security(), _logger, CancellationToken.None);
+            var response = Assert.IsType<JsonHttpResult<SettingsActionResponse>>(result).Value!;
+            var root = Read("backend.json");
+            var push = root["backend"]!["notifications"]!["webpush"]!;
+            var publicKey = (string)push["PublicKey"]!;
+            var privateKey = (string)push["PrivateKey"]!;
+            Assert.True(WebPushValidation.VapidKeys(publicKey, privateKey));
+            Assert.NotEqual(previous, publicKey);
+            Assert.Equal("keep", (string)push["Custom"]!);
+            Assert.Equal(1, (int)root["extra"]!);
+            Assert.Null(response.OtpUri);
+            Assert.DoesNotContain(privateKey, JsonSerializer.Serialize(response));
+            var listed = await Listed();
+            Assert.DoesNotContain(privateKey, JsonSerializer.Serialize(listed));
+            previous = publicKey;
+        }
+        var before = File.ReadAllText(PathOf("backend.json"));
+        var blocked = await SettingsEndpoints.Generate("backend.json",
+            new SettingsActionRequest(SettingsAction.VapidKeys.Path), Catalog, Security(true), _logger, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<JsonHttpResult<ConfigurationForbiddenResponse>>(blocked).StatusCode);
+        Assert.Equal(before, File.ReadAllText(PathOf("backend.json")));
+        var update = await SettingsEndpoints.Update("backend.json",
+            Update((SettingsAction.VapidKeys.Path, "\"manual-private-value\"")),
+            Catalog, TestLocales.Embedded, Security(), _logger, CancellationToken.None);
+        Assert.IsType<NoContent>(update);
+        Assert.Equal("manual-private-value", (string?)Read("backend.json")["backend"]!["notifications"]!["webpush"]!["PrivateKey"]);
+    }
+
+    [Fact]
+    public async Task GenerateVapidPairDoesNotPartiallyWriteInvalidConfiguration()
+    {
+        const string invalid = """{"Backend":{"Notifications":{"PollIntervalSeconds":0}}}""";
+        File.WriteAllText(PathOf("backend.json"), invalid);
+        var result = await SettingsEndpoints.Generate("backend.json",
+            new SettingsActionRequest(SettingsAction.VapidKeys.Path), Catalog, Security(), _logger, CancellationToken.None);
+        Assert.IsType<BadRequest>(result);
+        Assert.Equal(invalid, File.ReadAllText(PathOf("backend.json")));
     }
 
     [Fact]

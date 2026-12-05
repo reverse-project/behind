@@ -5,10 +5,12 @@ using System.Text.Encodings.Web;
 using System.Security.Claims;
 using Behind.Common;
 using Behind.Common.Database.Modules;
+using Behind.Common.Modules;
 using Behind.Common.WebApi;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
 using Behind.Core.Database.Auditing;
+using Behind.Core.Database.Queries;
 using Behind.Core.Domain;
 using Behind.Core.WebApi;
 using Behind.Core.WebApi.Endpoints;
@@ -81,6 +83,13 @@ public sealed class PrivateMessagingHttpTests : IAsyncLifetime
         builder.Services.AddSingleton<IModuleIdentity, HeaderIdentity>();
         builder.Services.AddScoped<AbstractCoreContext>(_ => _factory.CreateAuditedContext(AuditActor.Anonymous));
         builder.Services.AddPrivateMessagingServices();
+        builder.Services.AddSingleton(ModuleCatalog.Empty);
+        builder.Services.AddSingleton<ModuleAvailability>();
+        builder.Services.AddScoped<IModuleCreationOrder, ModuleCreationOrder>();
+        builder.Services.AddScoped<NotificationStore>();
+        builder.Services.AddScoped<NotificationInbox>();
+        builder.Services.AddScoped<IUserSettingQueries, UserSettingQueries>();
+        builder.Services.AddScoped<IModuleNotificationAccess, CoreNotificationAccess>();
         builder.Services.AddScoped<ReportStore>();
         builder.Services.AddScoped<CoreReportEvidenceQueries>();
         builder.Services.AddScoped<ReportEmailDispatcher>();
@@ -89,7 +98,9 @@ public sealed class PrivateMessagingHttpTests : IAsyncLifetime
         builder.Services.AddSingleton(Substitute.For<IModuleEmailSender>());
         builder.Services.AddSingleton(Substitute.For<ISessionQueries>());
         builder.Services.AddSingleton(Substitute.For<ISessionCommands>());
-        builder.Services.AddSingleton(Substitute.For<IAccessQueries>());
+        var access = Substitute.For<IAccessQueries>();
+        access.GetUserAccess(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(UserAccess.Empty);
+        builder.Services.AddSingleton(access);
         builder.Services.AddSingleton(Substitute.For<IUserManagementQueries>());
         builder.Services.AddSingleton(Substitute.For<IWallOfShameCommands>());
         builder.Services.AddSingleton(AccessCatalog.Core);
@@ -101,6 +112,7 @@ public sealed class PrivateMessagingHttpTests : IAsyncLifetime
         _application.UseAuthorization();
         _application.MapPrivateMessageEndpoints();
         _application.MapReportEndpoints();
+        _application.MapNotificationEndpoints();
         await _application.StartAsync();
         var address = _application.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         _client = new HttpClient { BaseAddress = new Uri(address) };
@@ -131,6 +143,38 @@ public sealed class PrivateMessagingHttpTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
         return (await response.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<Guid>();
+    }
+
+    [Fact]
+    public async Task NotificationHttpActionsArePrivateVersionedAndIndependentOfMailboxState()
+    {
+        var conversation = await Compose();
+        As(_recipient);
+        var response = await _client.GetAsync("/notifications");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
+        var page = (await response.Content.ReadFromJsonAsync<JsonNode>())!;
+        Assert.Equal(1, page["unreadCount"]!.GetValue<int>());
+        var notice = Assert.Single(page["items"]!.AsArray())!;
+        var id = notice["id"]!.GetValue<Guid>();
+        Assert.Equal(0, notice["version"]!.GetValue<long>());
+        Assert.Equal("notifications.privateMessage", notice["titleKey"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PostAsJsonAsync($"/notifications/{id}/read", new { version = -1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PostAsJsonAsync($"/notifications/{id}/read", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.PostAsJsonAsync($"/notifications/{id}/read", new { version = 0 })).StatusCode);
+        Assert.False((await _client.GetFromJsonAsync<JsonNode>($"/private-messages/{conversation}"))!["isRead"]!.GetValue<bool>());
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.PostAsJsonAsync($"/notifications/{id}/archive", new { version = 0 })).StatusCode);
+        As(_outsider);
+        Assert.Empty((await _client.GetFromJsonAsync<JsonNode>("/notifications"))!["items"]!.AsArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.PostAsJsonAsync($"/notifications/{id}/archive", new { version = 1 })).StatusCode);
+        As(_recipient);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.PostAsJsonAsync($"/notifications/{id}/archive", new { version = 1 })).StatusCode);
+        Assert.Equal(1, (await _client.GetFromJsonAsync<JsonNode>("/notifications?folder=archived"))!["total"]!.GetValue<int>());
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.PostAsJsonAsync($"/notifications/{id}/restore", new { version = 2 })).StatusCode);
+        await _client.PostAsync($"/private-messages/{conversation}/delete", null);
+        Assert.Equal(0, (await _client.GetFromJsonAsync<JsonNode>("/notifications"))!["total"]!.GetValue<int>());
+        _client.DefaultRequestHeaders.Remove("Test-User");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/notifications")).StatusCode);
     }
 
     [Fact]

@@ -1,0 +1,37 @@
+<section class="behind-notifications" data-bind="notificationsDispose: $data">
+    <h1 data-bind="text: t('notifications.title')"></h1>
+    <p data-bind="visible: !isSignedIn(), text: t('notifications.signIn')"></p>
+    <div data-bind="if: isSignedIn">
+        <div class="card mb-3">
+            <div class="card-body" data-bind="with: push">
+                <h2 class="h5" data-bind="text: $parent.t('notifications.pushTitle')"></h2>
+                <p data-bind="text: $parent.t('notifications.pushPrivacy')"></p>
+                <p data-bind="visible: needsInstall, text: $parent.t('notifications.pushInstall')"></p>
+                <p data-bind="visible: !supported && !needsInstall, text: $parent.t('notifications.pushUnsupported')"></p>
+                <p data-bind="visible: !enabled(), text: $parent.t('notifications.pushUnavailable')"></p>
+                <p role="alert" class="text-danger" data-bind="visible: error, text: error"></p>
+                <button type="button" class="btn btn-outline-primary" data-bind="visible: !active(), enable: supported && !needsInstall && enabled() && !busy(), click: enable, text: $parent.t('notifications.pushEnable')"></button>
+                <button type="button" class="btn btn-outline-secondary" data-bind="visible: active, enable: !busy(), click: disable, text: $parent.t('notifications.pushDisable')"></button>
+                <button type="button" class="btn btn-link" data-bind="enable: !busy(), click: refresh, text: $parent.t('notifications.refresh')"></button>
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button type="button" class="btn btn-outline-primary" data-bind="click: function () { selectFolder('inbox'); }, css: { active: folder() === 'inbox' }, text: t('notifications.inbox')"></button>
+            <button type="button" class="btn btn-outline-primary" data-bind="click: function () { selectFolder('archived'); }, css: { active: folder() === 'archived' }, text: t('notifications.archived')"></button>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: load, enable: !loading(), text: t('notifications.refresh')"></button>
+        </div>
+        <p role="alert" class="text-danger" data-bind="visible: error, text: error"></p>
+        <p role="status" data-bind="visible: loading, text: t('common.loading')"></p>
+        <p data-bind="visible: !loading() && !items().length, text: t('notifications.empty')"></p>
+        <ul class="list-group mb-3" data-bind="foreach: items">
+            <li class="list-group-item d-flex flex-wrap align-items-center gap-2" data-bind="css: { 'behind-notification-unread': !isRead }">
+                <button type="button" class="btn btn-link text-start me-auto" data-bind="click: $parent.open, enable: !$parent.busy(), text: $parent.t(titleKey)"></button>
+                <time class="small text-body-secondary" data-bind="text: $parent.dateTime(createdAt), attr: { datetime: createdAt }"></time>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="visible: !isRead, enable: !$parent.busy(), click: $parent.read, text: $parent.t('notifications.markRead')"></button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="visible: !isArchived, enable: !$parent.busy(), click: $parent.archive, text: $parent.t('notifications.archive')"></button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="visible: isArchived, enable: !$parent.busy(), click: $parent.restore, text: $parent.t('notifications.restore')"></button>
+            </li>
+        </ul>
+        <pager params="pager: pager"></pager>
+    </div>
+</section>

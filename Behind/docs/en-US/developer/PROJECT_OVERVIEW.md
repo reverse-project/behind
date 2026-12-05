@@ -1,5 +1,17 @@
 # Project Overview
 
+## Shared notifications
+
+Core provides a menu bell, durable per-user read/archive receipts and optional
+encrypted Web Push. Modules publish through Common.Database.Modules
+`IModuleNotifications`, without Core dependencies, and register Common.WebApi
+`IModuleNotificationAccess` for source visibility. Private messages, reports,
+registration approval, forum moderation, contact requests and schedule runs are
+wired without changing existing email delivery. Desktop/Android browsers and
+installed iOS web apps can opt in. Push text is generic; live sessions, grants,
+module switches, age and locale still apply. See [contract](../specs/notifications-1.0.0.md)
+and [user guide](../user-manual/notifications.md).
+
 Core includes an opt-in stateless HTTP/JSON-RPC MCP endpoint for AI agents.
 Independent ServiceUser identities authenticate with revocable bearer keys and
 use their own existing authorization roles/grants. The backend Settings UI

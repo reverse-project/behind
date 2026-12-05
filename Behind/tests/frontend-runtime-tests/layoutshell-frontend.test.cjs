@@ -147,6 +147,7 @@ function setup(data, options = {}) {
     const component = name => ({
         mount: (element, params) => bindings.push({
             element,
+            markup: element.innerHTML,
             binding: { component: { name, params } }
         })
     });
@@ -230,6 +231,32 @@ test("public chrome and route content are rendered only by the layout engine and
     assert.ok(fixture.cleaned.includes(fixture.footer));
     assert.ok(!fixture.cleaned.includes(fixture.main));
     assert.ok(!fixture.application.children.some(element => element.classList.contains("behind-layout")));
+});
+
+test("remounted chrome restores pristine markup instead of rebinding conditional content removed while signed out", async () => {
+    const data = configuration([
+        { rows: 1, columns: 1, width: "full", widgets: [widget("core.header", "header")] },
+        { rows: 1, columns: 1, width: "site", widgets: [widget("core.content", "content")] },
+        { rows: 1, columns: 1, width: "full", widgets: [widget("core.footer", "footer")] }
+    ]);
+    const fixture = setup(data);
+    const headerMarkup = "<li data-bind=\"if: isSignedIn\"><notification-bell></notification-bell></li>";
+    const footerMarkup = "<div data-bind=\"if: isSignedIn\">Account</div>";
+    fixture.header.innerHTML = headerMarkup;
+    fixture.footer.innerHTML = footerMarkup;
+    fixture.shell.route("#/sign-in");
+    await fixture.shell.start(fixture.context);
+    assert.equal(fixture.bindings.length, 2);
+    fixture.header.innerHTML = "<li data-bind=\"if: isSignedIn\"></li>";
+    fixture.footer.innerHTML = "<div data-bind=\"if: isSignedIn\"></div>";
+
+    fixture.shell.route("#/");
+
+    assert.equal(fixture.bindings.length, 4);
+    assert.equal(fixture.bindings[2].element, fixture.header);
+    assert.equal(fixture.bindings[2].markup, headerMarkup);
+    assert.equal(fixture.bindings[3].element, fixture.footer);
+    assert.equal(fixture.bindings[3].markup, footerMarkup);
 });
 
 test("public layouts may omit either chrome widget without leaving fixed or hidden active bindings", async () => {

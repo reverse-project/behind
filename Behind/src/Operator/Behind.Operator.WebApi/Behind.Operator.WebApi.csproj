@@ -18,6 +18,8 @@
         <EmbeddedResource Include="Frontend\**\*" />
         <EmbeddedResource Include="../../../docs/schemas/operator-graph-1.0.0.schema.json"
                           Link="Frontend/modules/operator/operator-graph-1.0.0.schema.json" />
+        <EmbeddedResource Include="../../../docs/schemas/operator-graph-1.1.0.schema.json"
+                          Link="Frontend/modules/operator/operator-graph-1.1.0.schema.json" />
         <EmbeddedResource Include="../../../docs/schemas/operator-graph-map-1.0.0.schema.json"
                           Link="Frontend/modules/operator/operator-graph-map-1.0.0.schema.json" />
     </ItemGroup>

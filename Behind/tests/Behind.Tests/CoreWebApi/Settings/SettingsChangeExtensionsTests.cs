@@ -268,6 +268,9 @@ public sealed class SettingsChangeExtensionsTests
         Assert.NotEqual(None, root.PlanChanges("forum.json", Values(("Forum:AllowBoardOverrides", "false")), [], fields));
         Assert.Equal(None, root.PlanChanges("forum.json", Values(("Forum:AllowBoardOverrides", "\"false\"")), [], fields));
         Assert.Equal(None, new JsonObject().PlanChanges("other.json", Values(("Forum:Moderation", "\"Pre\"")), [], fields));
+        Assert.NotEqual(None, root.PlanChanges("forum.json", Values(("Forum:Moderation", "\"Pre\"")), [], fields));
+        Assert.Equal(None, root.PlanChanges("forum.json", Values(("Forum:Moderation", "\"invalid\"")), [], fields));
+        Assert.Equal(None, root.PlanChanges("forum.json", Values(("Forum:Moderation", "\"2\"")), [], fields));
         var invalid = JsonNode.Parse("""{"Forum":"invalid"}""")!.AsObject();
         Assert.Empty(KnownSettings.Fields(invalid, "forum.json", [], fields));
         Assert.Equal(None, invalid.PlanChanges("forum.json", Values(("Forum:Moderation", "\"Pre\"")), [], fields));

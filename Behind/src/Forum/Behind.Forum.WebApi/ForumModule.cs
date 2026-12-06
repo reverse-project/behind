@@ -38,7 +38,9 @@ public static class ForumModule
         ConfigurationFields =
         [
             new("forum.json", "Forum:Moderation", JsonSerializer.SerializeToElement(new ForumSettings().Moderation),
-                value => value.ValueKind == JsonValueKind.String),
+                value => value.ValueKind == JsonValueKind.String
+                    && Enum.TryParse<ModerationMode>(value.GetString(), out var mode)
+                    && Enum.IsDefined(mode)),
             new("forum.json", "Forum:AllowBoardOverrides", JsonSerializer.SerializeToElement(new ForumSettings().AllowBoardOverrides),
                 value => value.ValueKind is JsonValueKind.True or JsonValueKind.False),
             new("forum.json", "Forum:AllowUserOverrides", JsonSerializer.SerializeToElement(new ForumSettings().AllowUserOverrides),

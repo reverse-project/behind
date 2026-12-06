@@ -3,6 +3,9 @@
     "version": "1.0.3",
     "date": "2026-11-21",
     "changes": [
+      { "type": "changed", "text": "Operator graph bundles with canvas layout use schema 1.1.0; layout-free bundles retain the original 1.0.0 contract." },
+      { "type": "changed", "text": "Forum moderation settings reject values outside the defined moderation modes." },
+      { "type": "fixed", "text": "Snowflake query time parameters bind as driver-compatible DateTime values." },
       { "type": "changed", "text": "Settings discovers module configuration defaults and fields from installed module descriptors instead of Core's module-specific lists." },
       { "type": "added", "text": "Operator upload sites and limits can be configured and validated in Settings." },
       { "type": "added", "text": "Authenticated Operator upload sites accept batches of files and start one pinned graph run per batch with ordered file IDs." },

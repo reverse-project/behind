@@ -9,7 +9,8 @@
 | [Operator graph API](./operator-api-1.0.0.md) | 1.0.0 | Current |
 | [Operator entity documents](./operator-entity-1.0.0.md) | 1.0.0 | Current |
 | [Operator graph maps](./operator-graph-map-1.0.0.md) | 1.0.0 | Current |
-| [Operator graphs and execution](./operator-graph-1.0.0.md) | 1.0.0 | Current |
+| [Operator graphs and execution](./operator-graph-1.1.0.md) | 1.1.0 | Current |
+| [Operator graphs and execution](./operator-graph-1.0.0.md) | 1.0.0 | Previous |
 | [Protected Operator run storage](./operator-run-storage-1.0.0.md) | 1.0.0 | Current |
 | [Operator report retention](./operator-report-retention-1.0.0.md) | 1.0.0 | Current |
 | [Protected Operator dataset storage](./operator-data-storage-1.0.0.md) | 1.0.0 | Current |

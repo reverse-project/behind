@@ -218,7 +218,8 @@ public class OperatorFrontendTests
         var empty = EmbeddedFrontend.CreateFileProvider(null, ModuleCatalog.Empty);
         foreach (var path in new[] { "controllers/editor.js", "viewmodels/editor.js", "views/editor.html",
             "models/graphform.js", "models/numbers.js", "models/operator.js", "models/canvas.js",
-            "styles/operator.css", "operator-graph-1.0.0.schema.json", "operator-graph-map-1.0.0.schema.json",
+            "styles/operator.css", "operator-graph-1.0.0.schema.json", "operator-graph-1.1.0.schema.json",
+            "operator-graph-map-1.0.0.schema.json",
             "models/graphmap.js",
             "controllers/entities.js", "viewmodels/entities.js", "views/entities.html", "views/entity-editor.html",
             "models/entities.js", "models/entityform.js", "models/entityeditorcomponent.js",

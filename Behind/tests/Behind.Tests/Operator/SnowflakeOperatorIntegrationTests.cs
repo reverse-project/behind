@@ -62,9 +62,12 @@ public sealed class SnowflakeOperatorIntegrationTests
         var request = Request(context, new OperatorObject(
             ImmutableDictionary<string, OperatorValue>.Empty
                 .Add("id", new OperatorNumber(42))
-                .Add("label", new OperatorText("' OR 1=1 --"))));
+                .Add("label", new OperatorText("' OR 1=1 --"))
+                .Add("time", new OperatorTime(new TimeOnly(10, 30)))));
 
-        var result = await Execute(integration, request, CancellationToken.None);
+        var result = await integration.ExecuteAsync(
+            "SELECT ITEM_ID, LABEL, ACTIVE FROM inventory WHERE item_id = {{id}} AND label = {{label}} AND start_time = {{time}}",
+            request.Parameters, request.Context, CancellationToken.None);
 
         Assert.True(result.IsValid);
         var records = (OperatorList)result.Match(_ => throw new InvalidOperationException(), value => value);
@@ -75,12 +78,14 @@ public sealed class SnowflakeOperatorIntegrationTests
 
         var command = Assert.Single(connection.Commands, item =>
             item.CommandText.StartsWith("SELECT ITEM_ID", StringComparison.Ordinal));
-        Assert.Equal("SELECT ITEM_ID, LABEL, ACTIVE FROM inventory WHERE item_id = ? AND label = ?", command.CommandText);
-        Assert.Equal(2, command.Parameters.Count);
+        Assert.Equal("SELECT ITEM_ID, LABEL, ACTIVE FROM inventory WHERE item_id = ? AND label = ? AND start_time = ?", command.CommandText);
+        Assert.Equal(3, command.Parameters.Count);
         Assert.Equal(DbType.Decimal, ((DbParameter)command.Parameters[0]!).DbType);
         Assert.Equal(42m, ((DbParameter)command.Parameters[0]!).Value);
         Assert.Equal(DbType.String, ((DbParameter)command.Parameters[1]!).DbType);
         Assert.Equal("' OR 1=1 --", ((DbParameter)command.Parameters[1]!).Value);
+        Assert.Equal(DbType.Time, ((DbParameter)command.Parameters[2]!).DbType);
+        Assert.Equal(new DateTime(1, 1, 1, 10, 30, 0), ((DbParameter)command.Parameters[2]!).Value);
         Assert.Equal(context.IdentityId, resolver.Contexts.Single().IdentityId);
         Assert.Equal(new OperatorSecretReference("vault", "snowflake/reporting"), resolver.References.Single());
     }

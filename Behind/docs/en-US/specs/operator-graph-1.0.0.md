@@ -1,13 +1,8 @@
 # Operator graphs and execution 1.0.0
 
-Status: Current. This is the first Operator graph serialization contract for
-domain bundles and reports; it does not change the application's release version. JSON Schema:
+Status: Current. This is the first Operator graph interchange contract; it does not
+change the application's release version. JSON Schema:
 [operator-graph-1.0.0](../../schemas/operator-graph-1.0.0.schema.json).
-
-This schema describes the internal `OperatorGraphDocument` resolved domain
-bundle and graph definitions used by reports. It is not the persisted graph
-revision or graph API route format; those use
-[operator graph maps](./operator-graph-map-1.0.0.md).
 
 ## Bundle and versioning
 
@@ -34,10 +29,6 @@ versions are not inferred or migrated. Future contract changes require a new
 semantic version, specification, and schema while retaining this version.
 
 ## Graph shape
-
-The optional `layout` maps canvas entity keys to integer `x` and `y`
-positions between -1000000 and 1000000. Layout is revisioned but does not
-affect execution.
 
 Every graph includes `id`, `name`, `nodes`, `dependencies`, `fixtures`, `triggers`,
 `errorPolicy`, `classification`, `inputs`, `outputs`, `subgraphs`, and `reusedNodes`.

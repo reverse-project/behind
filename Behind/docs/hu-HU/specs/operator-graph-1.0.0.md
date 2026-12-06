@@ -1,13 +1,8 @@
 # Operator gráfok és végrehajtás 1.0.0
 
-Állapot: Aktuális. Ez az első Operator gráfszerializációs szerződés a tartományi
-csomagokhoz és jelentésekhez; nem módosítja az alkalmazás kiadási verzióját. JSON-séma:
+Állapot: Aktuális. Ez az első Operator gráfcsere-szerződés; nem módosítja az
+alkalmazás kiadási verzióját. JSON-séma:
 [operator-graph-1.0.0](../../schemas/operator-graph-1.0.0.schema.json).
-
-Ez a séma a belső `OperatorGraphDocument` feloldott tartományi csomagját és a
-jelentésekben használt gráfdefiníciókat írja le. Nem a tárolt gráfverzió vagy a
-gráf API-útvonalak formátuma; ezek
-[operator-gráftérképeket](./operator-graph-map-1.0.0.md) használnak.
 
 ## Csomag és verziózás
 
@@ -34,10 +29,6 @@ dokumentumhoz nincs automatikus felismerés vagy migráció. Szerződésváltoz�
 új szemantikus verzió, specifikáció és séma kell, e verzió megtartásával.
 
 ## Gráfalak
-
-Az opcionális `layout` a vászonelemek kulcsaihoz -1000000 és 1000000
-közötti egész `x` és `y` koordinátákat rendel. Az elrendezés verziózott,
-de a végrehajtást nem befolyásolja.
 
 Minden gráf mezői: `id`, `name`, `nodes`, `dependencies`, `fixtures`, `triggers`,
 `errorPolicy`, `classification`, `inputs`, `outputs`, `subgraphs`, `reusedNodes`.

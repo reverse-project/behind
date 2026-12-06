@@ -88,9 +88,11 @@ A kötelező függőség blokkolja a fogyasztót, opcionális bemenet hiányozha
 Nem ad újrapróbálást, tartós foglalást vagy szolgáltatómegvalósítást.
 
 Az `OperatorGraphDocument` belső, önálló feloldott csomagként szerializálja/
-importálja a gyökeret és közvetett gyermekverzióit, JSON-séma 1.0.0-val és
-felderíthető TypeDescriptor átalakítással. Ez a tartományi/jelentési szerződés,
-nem a tárolt gráfok formátuma. Lásd az [első szerződést](../specs/operator-graph-1.0.0.md).
+importálja a gyökeret és közvetett gyermekverzióit, verziózott JSON-sémákkal és
+felderíthető TypeDescriptor átalakítással. Az elrendezés nélküli csomagok az
+1.0.0, az elrendezést tartalmazók az 1.1.0 sémát használják. Ez tartományi/
+jelentési szerződés, nem a tárolt gráfok formátuma. Lásd az
+[aktuális szerződést](../specs/operator-graph-1.1.0.md).
 Lásd az [Operator architektúráját](../../../src/Operator/ARCHITECTURE.md).
 
 ## Alkalmazáson belüli értesítések

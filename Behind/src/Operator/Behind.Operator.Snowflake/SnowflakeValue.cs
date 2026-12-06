@@ -28,7 +28,8 @@ public sealed record SnowflakeValue
     public static SnowflakeValue Number(decimal value) => new(DbType.Decimal, value);
     public static SnowflakeValue Boolean(bool value) => new(DbType.Boolean, value);
     public static SnowflakeValue Date(DateOnly value) => new(DbType.Date, value.ToDateTime(TimeOnly.MinValue));
-    public static SnowflakeValue Time(TimeOnly value) => new(DbType.Time, value.ToTimeSpan());
+    public static SnowflakeValue Time(TimeOnly value) =>
+        new(DbType.Time, System.DateTime.MinValue.Add(value.ToTimeSpan()));
     public static SnowflakeValue DateTime(DateTimeOffset value) => new(DbType.DateTimeOffset, value);
     public static SnowflakeValue Null() => new(DbType.String, DBNull.Value);
     public override string ToString() => "SnowflakeValue { [REDACTED] }";

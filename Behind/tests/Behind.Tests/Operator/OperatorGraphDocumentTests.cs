@@ -94,6 +94,7 @@ public sealed class OperatorGraphDocumentTests
         var legacy = JsonSerializer.Serialize(new OperatorGraphDocument(graph, []));
         Assert.Contains("\"schemaVersion\":\"1.0.0\"", legacy);
         Assert.Null(JsonSerializer.Deserialize<OperatorGraphDocument>(legacy)!.Graph.Layout);
+        Assert.True(JsonSchemas.IsValid("operator-graph-1.0.0", JsonNode.Parse(legacy)));
 
         var positioned = graph with
         {
@@ -101,13 +102,28 @@ public sealed class OperatorGraphDocumentTests
                 .Add("node:example", new OperatorCanvasPosition(-16, 32))
         };
         var json = JsonSerializer.Serialize(new OperatorGraphDocument(positioned, []));
-        Assert.Contains("\"schemaVersion\":\"1.0.0\"", json);
+        Assert.Contains("\"schemaVersion\":\"1.1.0\"", json);
+        Assert.True(JsonSchemas.IsValid("operator-graph-1.1.0", JsonNode.Parse(json)));
         Assert.Equal(new OperatorCanvasPosition(-16, 32),
             JsonSerializer.Deserialize<OperatorGraphDocument>(json)!.Graph.Layout!["node:example"]);
 
-        var invalidVersion = JsonNode.Parse(json)!;
-        invalidVersion["schemaVersion"] = "1.1.0";
+        var childWithLayout = Graph() with
+        {
+            Layout = ImmutableDictionary<string, OperatorCanvasPosition>.Empty
+                .Add("node:child", new OperatorCanvasPosition(8, -12))
+        };
+        var rootWithLayoutChild = Graph() with { Subgraphs = [Invoke(childWithLayout)] };
+        var nestedLayoutJson = JsonSerializer.Serialize(new OperatorGraphDocument(rootWithLayoutChild, [childWithLayout]));
+        Assert.Contains("\"schemaVersion\":\"1.1.0\"", nestedLayoutJson);
+        Assert.Equal(new OperatorCanvasPosition(8, -12),
+            JsonSerializer.Deserialize<OperatorGraphDocument>(nestedLayoutJson)!.ChildGraphs.Single().Layout!["node:child"]);
+
+        var invalidVersion = JsonNode.Parse(legacy)!;
+        invalidVersion["schemaVersion"] = "2.0.0";
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<OperatorGraphDocument>(invalidVersion.ToJsonString()));
+        var legacyWithLayout = JsonNode.Parse(json)!;
+        legacyWithLayout["schemaVersion"] = "1.0.0";
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<OperatorGraphDocument>(legacyWithLayout.ToJsonString()));
         Assert.Throws<JsonException>(() => JsonSerializer.Serialize(new OperatorGraphDocument(
             positioned with { Layout = positioned.Layout!.SetItem("node:example", new OperatorCanvasPosition(1000001, 0)) }, [])));
     }

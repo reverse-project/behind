@@ -75,9 +75,10 @@ execution failure. Required dependencies block consumers; optional inputs can be
 absent. It does not provide retries, durable ownership, or provider implementations.
 
 `OperatorGraphDocument` serializes/imports an internal self-contained resolved
-root plus transitive child revisions using JSON Schema 1.0.0 and discoverable
-TypeDescriptor conversion. This remains a domain/report contract, not the
-persisted graph format. See [the first contract](../specs/operator-graph-1.0.0.md).
+root plus transitive child revisions using its versioned JSON Schemas and
+discoverable TypeDescriptor conversion. Layout-free bundles use 1.0.0; bundles
+with layout use 1.1.0. This remains a domain/report contract, not the persisted
+graph format. See [the current contract](../specs/operator-graph-1.1.0.md).
 See [Operator architecture](../../../src/Operator/ARCHITECTURE.md).
 
 ## In-app notifications

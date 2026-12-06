@@ -14,10 +14,11 @@ namespace Behind.Operator.Domain;
 
 [TypeConverter(typeof(OperatorGraphDocumentTypeConverter))]
 [JsonConverter(typeof(OperatorGraphDocumentJsonConverterFactory))]
-[JsonSchemaResource("operator-graph-1.0.0")]
+[JsonSchemaResource("operator-graph-1.1.0")]
 public sealed record OperatorGraphDocument(OperatorGraph Graph, ImmutableArray<OperatorGraph> ChildGraphs)
 {
-    public const string SchemaVersion = "1.0.0";
+    public const string SchemaVersion = "1.1.0";
+    public const string PreviousSchemaVersion = "1.0.0";
 
     public static Validation<OperatorGraphDocument> Create(OperatorGraph graph, IEnumerable<OperatorGraph> availableGraphs)
     {
@@ -94,8 +95,19 @@ public sealed class OperatorGraphDocumentJsonConverterFactory : JsonConverterFac
 
         public override OperatorGraphDocument Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            var json = JsonNode.Parse(ref reader);
-            JsonSchemas.Validate("operator-graph-1.0.0", json);
+            var json = JsonNode.Parse(ref reader) as JsonObject
+                ?? throw new JsonException("A graph bundle is required.");
+            var version = json["schemaVersion"] is JsonValue versionValue
+                && versionValue.TryGetValue<string>(out var parsedVersion)
+                    ? parsedVersion
+                    : throw new JsonException("A graph schema version is required.");
+            var schemaName = version switch
+            {
+                OperatorGraphDocument.PreviousSchemaVersion => "operator-graph-1.0.0",
+                OperatorGraphDocument.SchemaVersion => "operator-graph-1.1.0",
+                _ => throw new JsonException($"Unsupported graph schema version '{version}'.")
+            };
+            JsonSchemas.Validate(schemaName, json);
             var graph = json!["graph"].Deserialize<OperatorGraph>(GraphOptions)
                 ?? throw new JsonException("A graph is required.");
             var children = json["childGraphs"].Deserialize<ImmutableArray<OperatorGraph>>(GraphOptions);
@@ -111,15 +123,24 @@ public sealed class OperatorGraphDocumentJsonConverterFactory : JsonConverterFac
             }
 
             Validate(value);
+            var version = ContainsLayout(value)
+                ? OperatorGraphDocument.SchemaVersion
+                : OperatorGraphDocument.PreviousSchemaVersion;
+            var schemaName = version == OperatorGraphDocument.SchemaVersion
+                ? "operator-graph-1.1.0"
+                : "operator-graph-1.0.0";
             var json = new JsonObject
             {
-                ["schemaVersion"] = OperatorGraphDocument.SchemaVersion,
+                ["schemaVersion"] = version,
                 ["graph"] = JsonSerializer.SerializeToNode(value.Graph, GraphOptions),
                 ["childGraphs"] = JsonSerializer.SerializeToNode(value.ChildGraphs, GraphOptions)
             };
-            JsonSchemas.Validate("operator-graph-1.0.0", json);
+            JsonSchemas.Validate(schemaName, json);
             json.WriteTo(writer);
         }
+
+        private static bool ContainsLayout(OperatorGraphDocument value) =>
+            value.Graph.Layout is not null || value.ChildGraphs.Any(graph => graph.Layout is not null);
     }
 
     private static OperatorGraphDocument Validate(OperatorGraphDocument value)

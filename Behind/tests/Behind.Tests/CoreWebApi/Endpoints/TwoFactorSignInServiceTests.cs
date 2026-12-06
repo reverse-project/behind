@@ -92,7 +92,7 @@ public class TwoFactorSignInServiceTests
         _user.Emails = [new Email("user@test.com", Now), new Email("sign-in@test.com", stillVerified ? Now : null)];
         var service = Service();
         var sender = Substitute.For<IEmailSender>();
-        await using var services = new ServiceCollection().AddSingleton(sender).BuildServiceProvider();
+        await using var services = new ServiceCollection().AddOptions().AddSingleton(sender).BuildServiceProvider();
         await using var transaction = new AuthenticationTransaction(null);
         var httpContext = NewHttpContext();
         httpContext.RequestServices = services;

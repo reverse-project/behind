@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Behind.Common.Modules;
 using Behind.MarkdownViewer.Common;
 
@@ -37,6 +38,17 @@ public static class MarkdownViewerModule
             new ModuleRoute(MarkdownViewerModuleNames.ManageRoute, ManageController)
         ],
         ConfigurationFiles = [MarkdownViewerModuleNames.ConfigurationFile],
+        ConfigurationFields =
+        [
+            Setting(nameof(MarkdownViewerConfiguration.SourceDirectory), string.Empty),
+            Setting(nameof(MarkdownViewerConfiguration.OutputDirectory), string.Empty),
+            Setting(nameof(MarkdownViewerConfiguration.Title), MarkdownViewerConfiguration.DefaultTitle),
+            Setting(nameof(MarkdownViewerConfiguration.DefaultDocument), MarkdownViewerConfiguration.DefaultDocumentName)
+        ],
         Frontend = new ModuleFrontend(typeof(MarkdownViewerModule).Assembly, [Style])
     };
+
+    private static ModuleConfigurationField Setting(string name, string defaultValue) =>
+        new(MarkdownViewerModuleNames.ConfigurationFile, $"{MarkdownViewerConfiguration.SectionName}:{name}",
+            JsonSerializer.SerializeToElement(defaultValue), value => value.ValueKind == JsonValueKind.String);
 }

@@ -6,7 +6,7 @@ Operator is a planned graph-based, no-code module for handling application event
 
 Graphs can automate Behind content workflows, integrate external services, and reconcile Kubernetes resources or Docker/Podman Compose stacks. The execution engine must not depend on HTTP or require an ASP.NET Core host.
 
-This document distinguishes the implemented domain/database foundation from planned hosting, editor, and integration work. Graph interchange is defined by its separate versioned specification and schema; HTTP APIs and infrastructure custom-resource contracts remain planned.
+This document distinguishes the implemented domain/database foundation, graph API and editor from planned execution-hosting work. Graph interchange and the HTTP API have separate versioned specifications; infrastructure custom-resource contracts remain planned.
 
 ### Implemented domain foundation
 
@@ -18,6 +18,8 @@ This document distinguishes the implemented domain/database foundation from plan
 
 `OperatorRun` pins a graph revision and execution identity, normalizes the run clock to UTC, and provides immutable stage progression, outcome recording, completion, and failure/cancellation transitions. Skipped errors require diagnostics and cannot provide successful outputs; completion with skipped or failed node outcomes is degraded. A successfully evaluated but unsatisfactory classification remains distinct from an execution failure.
 
+`Behind.Operator.Snowflake` is an Operator provider library. The standard host registers a Snowflake query node and protected secret store. Users manage connections and enter SQL in graphs; secret fixtures contain references, not credentials. The adapter enforces read-only statement policy, disables secondary roles, verifies the configured role, applies timeout/result limits, propagates cancellation and withholds query/credential/driver text from validation errors. See [Snowflake integration](../../docs/en-US/developer/operator-snowflake.md).
+
 Subgraph composition is now modeled through `OperatorGraph.Subgraphs` and `OperatorSubgraphInvocation.ChildGraphId`, a pinned `VersionedKey<Guid>`. Graphs declare `Inputs` and `Outputs`; invocations bind parent values to child inputs and optionally map child outputs to parent-facing aliases. The same graph definition can resolve independently.
 
 `OperatorEntityReference` addresses entities through an invocation path, including nested subgraphs. `OperatorEntityInput` reads graph inputs/outputs, fixtures, and node inputs/outputs without requiring public output aliases. `OperatorNodeReuse` references a node definition, creates an independent parent instance, inherits its contextual input bindings, and allows explicit overrides without changing the source node.
@@ -26,21 +28,36 @@ Resolution accepts an explicit catalog of child graph revisions and validates al
 
 `OperatorExecutionEngine` now executes the composed plan sequentially through supplied node adapters, with preflight/live authorization, typed output validation, scope-local outcomes, skip/stop propagation, cooperative cancellation, and optional classification. Node adapters receive stable run/node/invocation idempotency keys. Parent/child input values use resolved symbolic bindings, not a second independent graph traversal. Failed required dependencies are skipped without fabricated outputs; optional inputs may remain absent.
 
-`OperatorGraphDocument` implements the first import/export contract, `1.0.0`: a root graph plus every transitively referenced child revision exactly once. JSON and TypeDescriptor conversion validate the schema and self-contained bundle closure. See [the specification](../../docs/en-US/specs/operator-graph-1.0.0.md).
+`OperatorGraphDocument` is the internal resolved domain bundle: a root graph plus every transitively referenced child revision exactly once, with optional shared canvas positions. JSON and TypeDescriptor conversion validate the versioned graph schema and self-contained bundle closure. Layout-free bundles use 1.0.0; bundles with layout use 1.1.0. It is not a persisted graph document or graph API route format; persisted graph revisions use `OperatorGraphMapDocument`. See [the specification](../../docs/en-US/specs/operator-graph-1.1.0.md).
 
-The engine stays in Domain because its behavior is Operator-specific. Executor/authorization contracts live in Common; the engine passes an `OperatorExecutionNode` identity/name/capability summary rather than exposing graph bindings or Domain records to adapters. Hosts supply implementations to the existing engine constructor. Module-catalog discovery/registration remains a separate integration. The graph bundle JSON 1.0.0 is unchanged by this assembly/namespace extraction.
+The engine stays in Domain because its behavior is Operator-specific. Executor/authorization contracts live in Common; the engine passes an `OperatorExecutionNode` identity/name/capability summary rather than exposing graph bindings or Domain records to adapters. Hosts supply implementations to the existing engine constructor. Module-catalog discovery/registration remains a separate integration. The internal graph bundle JSON 1.0.0 remains unchanged by this assembly/namespace extraction.
 
 `Behind.Operator.Database` now exposes `IOperatorContext`, graph/run snapshot records, revision commands, database-only module metadata, and audit labels. SQLite and PostgreSQL provider projects have design-time contexts/factories and initial migrations with the isolated `__operatorMigrationsHistory` table.
 
 `Behind.Operator.Database.Migrator` is a standalone Generic Host console for applying only Operator migrations to the configured installation database. It reuses `DatabaseConfiguration` and `IModuleMigrator`, selects SQLite/PostgreSQL from `database.json` (or `--config <path>`), honors environment/command-line overrides, and exits after completion. Missing provider/key/connection settings fail explicitly; migration errors are not reported as success. It neither applies Core/versioning migrations nor installs Operator into the application host or creates a separate runtime module database.
 
-`OperatorGraphs` stores versioned graph bundles using schema 1.0.0. Saving a bundle atomically stores every transitive child revision as an independently addressable record; an existing child revision must have identical content. Imported positive revisions retain their identities even when earlier history is unavailable. Existing graphs advance one revision at a time against the caller's expected version; imports never implicitly restore deleted graphs.
+`OperatorGraphs` stores and reads versioned `OperatorGraphMapDocument` revisions using the graph-map 1.0.0 schema. Graph maps reference reusable entities and pin child graph revisions. The API saves maps through `POST /operator/graph-maps`, validates unsaved maps through `POST /operator/graph-maps/validate`, and graph reads return maps only. The former graph-bundle save and validation routes are removed. `OperatorGraphDocument` remains an internal resolved bundle for domain execution and report data, not a persisted graph format.
 
 `OperatorRuns` stores immutable state snapshots with a foreign key to the exact graph key/version. Subsequent snapshots preserve the graph, execution context, prior outcomes, and forward stage progression; completed runs cannot be reopened. Their JSON payload is internal persistence, not a new public run interchange format. Hosts explicitly save snapshots; the engine does not automatically write checkpoints.
 
-Both record types participate in the installation's audited soft-delete/restore/hard-delete mechanisms. Hard deletion of a graph is blocked by retained runs or parent bundles, including deleted records. Snapshot payloads are marked sensitive and the tables are read-only in the raw editor to prevent bypassing revision and reference checks. Use the module commands to publish snapshots and manage deletion.
+`OperatorPayloadProtection` supplies a certificate-registration-gated Data
+Protection primitive that binds ciphertext to its purpose, record revision and
+scope. `OperatorRunSnapshotProtection` implements `IOperatorRunStorage` for
+run snapshots and rejects older or plaintext snapshots. Stop old hosts and discard
+old Operator data before deployment. `OperatorDataCommands` stores encrypted dataset
+revisions with durable protected model keys and verifies keyed fingerprints when
+reading. Dataset graph nodes read and write through these commands using the
+resolved model revision and live authorization. Optional hourly retention
+atomically removes eligible expired protected run groups. Reports expose protected run data to `Operator.Read`, including
+captured inputs and outputs. Back up
+the shared key ring and certificate together; losing them
+makes protected ciphertext unreadable.
 
-No module is installed into a host yet. Module-catalog contributor discovery, hosted services, UI, provider adapters, automatic checkpoints/retries/distributed ownership, and infrastructure controllers remain planned. Kubernetes, Docker Compose, and Podman Compose are represented as trigger kinds, not implemented infrastructure controllers.
+Both record types participate in the installation's audited soft-delete/restore/hard-delete mechanisms. Hard deletion of a graph is blocked by retained runs or parent graph maps, including deleted records. Snapshot payloads are marked sensitive and the tables are read-only in the raw editor to prevent bypassing revision and reference checks. Use the module commands to publish snapshots and manage deletion.
+
+The standard web host installs Operator, its graph API and the Administration graph editor; its installation migrator applies Operator migrations to the shared database. The editor has a draggable canvas with typed port connections and a selected-entity inspector; persisted canvas positions use graph-map schema 1.0.0. It adds pinned subgraphs from saved maps, preserves referenced child revisions, and saves against the observed revision. Validation is separate from draft saving. The API discovers explicitly registered executors and filters them by installed/enabled module, web support and the caller's grants. Manual execution persists a running snapshot before execution and a terminal revision afterward. Module-catalog contributor registration, hosted scheduling, automatic checkpoints/retries/distributed ownership, and infrastructure controllers remain planned. Kubernetes, Docker Compose, and Podman Compose are represented as trigger kinds, not implemented infrastructure controllers.
+
+`POST /operator/graph-maps/validate` accepts an unsaved map and its new entity drafts. The shared materializer resolves active entity revisions and pinned child snapshots in one serializable transaction, then the API validates the resulting graph against the caller's current available web capabilities. It does not persist or execute the draft; the result can become stale before execution. Saving a graph stores its new referenced entities in the same transaction. Graph reads expose only saved graph maps.
 
 ## Module and project boundaries
 
@@ -52,7 +69,7 @@ Follow the existing module structure:
 | `Behind.Operator.Domain` | Graph validation, execution planning, the four-stage engine, and classification rules; independent of hosting and storage providers. |
 | `Behind.Operator.Database` | Module context interfaces, persistence mappings, versioned commands, and module migrations. |
 | `Behind.Operator.Database.Sqlite` / `Behind.Operator.Database.Postgres` | Provider-specific persistence support. |
-| `Behind.Operator.WebApi` | Graph editor frontend, management endpoints, authorization, and web-host registration of the hosted service. |
+| `Behind.Operator.WebApi` | Graph management and validation endpoints and administration editor; a hosted execution service remains planned. |
 | `Behind.Operator.Tools` | Console application that can run the same hosted service through the .NET Generic Host without the Web API. |
 
 Kubernetes and Docker/Podman Compose reconciliation are adapters around the same engine and can run in the console host. They must not introduce separate execution implementations.
@@ -125,6 +142,8 @@ Fixtures provide reusable graph inputs. Filters, transformers, generators, queri
 String comparisons, parsing culture, numeric precision, timezone handling, and hash algorithm/input encoding must be explicit where relevant. Capture a run clock for consistent date/time generation. Counter scope and persistence must be declared, with atomic allocation where counters are shared across runs or hosts.
 
 Queries use provider-specific validation, parameter binding, cancellation, and configured resource limits. A LINQ node is a supported declarative query model, not arbitrary C# compilation. Keep read-only data collection separate from write operations.
+
+External integrations are capabilities, not a Snowflake-specific connector model. The same extension boundary must accommodate other providers, including HTTP services and AI agents, with their own authorization, credential handling, cancellation and side-effect policies.
 
 Email uses the existing `IModuleEmailSender` boundary, not Core implementation types. Console hosting must explicitly register the configured sender adapter and its dependencies; the engine must not assume web-only registrations exist. Delivery failures remain visible, and the Logger provider's success does not imply mailbox delivery.
 
@@ -201,7 +220,7 @@ Web and console deployments may coexist, but must not execute the same accepted 
 
 Declare an Operator-owned lowercase JSON configuration file through the module descriptor. Execution concurrency, timeouts, query limits, retry settings, retention, Kubernetes watch scope, and Compose runtime/provider, project scope, and polling settings are configurable with documented defaults rather than hardcoded limits. When implemented, generate and mount the defaults through the existing startup tooling and expose the file in Settings.
 
-Manual and background runs execute under an explicit authorized identity, not an implicitly privileged host account. Apply live grants and module kill switches, protect secret references and sensitive collected data, and keep payloads out of logs unless explicitly safe. Remote query and integration destinations require configured access restrictions.
+Manual and background runs execute under an explicit authorized identity, not an implicitly privileged host account. Apply live grants and module kill switches, protect secret references and sensitive collected data, and keep payloads out of logs unless explicitly safe. HTTP requests have no destination allowlist and can reach internal services; restrict network access outside the application as appropriate and grant graph-write permissions only to trusted users. Snowflake queries use configured bindings.
 
 Persist authorized run history with the pinned graph revision, trigger/correlation identity, stage and node outcomes, classification reasons, errors, and recoverable checkpoints. Use audit-derived timestamps for managed entities; execution measurements are run telemetry rather than replacement entity creation/update fields. Emit structured diagnostics, traces, and metrics without secret or private payload leakage.
 

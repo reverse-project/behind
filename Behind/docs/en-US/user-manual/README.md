@@ -31,6 +31,7 @@ This manual describes what you can do in the Behind web application today.
 - **[Downloads](./managing-downloads.md)** - browsing the folder tree, downloading files, creating folders and uploading several files at once.
 - **[Menus](./managing-menus.md)** - the main menu and other menus, their items, sub items, targets and who sees them.
 - **[Quotes](./managing-quotes.md)** - the example module: reading the quotes and managing them with soft delete, restore and permanent delete.
+- **[Operator](./managing-operator.md)** - editing nodes, bindings and pinned subgraphs, validating drafts and managing revisions.
 - **[Sport](./managing-sport.md)** - the Sport module: browsing teams, players, seasons, leaderboards and statistics, and managing them with player pictures per season and team logos.
 - **[Documentation](./managing-markdown-viewer.md)** - the Markdown Viewer module: reading Markdown documents and generating a static documentation website from a directory.
 - **[Schedules](./managing-schedules.md)** - UTC cron schedules, module actions, participants, notifications and run history.

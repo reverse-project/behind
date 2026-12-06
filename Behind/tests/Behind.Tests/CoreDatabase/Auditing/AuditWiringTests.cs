@@ -48,8 +48,12 @@ public sealed class AuditWiringTests : IDisposable
         await using var services = BuildServices(withHttpActor);
         await using var scope = services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AbstractCoreContext>();
-        await context.Database.EnsureCreatedAsync();
-        await context.EnsureBuiltInUsersAsync();
+        TestDbContextFactory.InitializeSchema(context);
+        await using (var seed = new CoreContextSqlite(new DbContextOptionsBuilder<CoreContextSqlite>()
+            .UseSqlite($"Data Source={_databasePath}").Options))
+        {
+            await seed.EnsureBuiltInUsersAsync();
+        }
 
         var grant = new Grant("wired-grant");
         await context.Grants.AddAsync(grant);

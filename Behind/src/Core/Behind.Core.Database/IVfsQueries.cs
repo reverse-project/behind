@@ -11,4 +11,17 @@ public interface IVfsQueries
         IReadOnlyList<string> types,
         Guid key,
         CancellationToken cancellationToken = default);
+
+    Task<Option<Content>> OpenScoped(
+        string type,
+        Guid parentId,
+        Guid key,
+        CancellationToken cancellationToken = default);
+
+    Task<Option<Content>> OpenScoped(
+        string type,
+        Guid parentId,
+        Guid key,
+        int maximumBytes,
+        CancellationToken cancellationToken = default);
 }

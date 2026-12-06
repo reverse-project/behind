@@ -14,6 +14,7 @@ public class LicensesFrontendTests
     private static readonly IReadOnlySet<string> PermissiveLicenses = new HashSet<string>
     {
         "MIT",
+        "0BSD",
         "Apache-2.0",
         "BSD-2-Clause",
         "BSD-3-Clause",

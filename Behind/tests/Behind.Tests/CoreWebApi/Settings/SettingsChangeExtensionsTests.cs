@@ -1,8 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Behind.Common.Configuration;
+using Behind.Common.Modules;
 using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.Settings;
+using Behind.Forum.WebApi;
+using Behind.MarkdownViewer.WebApi;
 
 namespace Behind.Tests.CoreWebApi.Settings;
 
@@ -240,17 +243,50 @@ public sealed class SettingsChangeExtensionsTests
     }
 
     [Fact]
-    public void MissingDefaultsRespectPropertyCasingAndModuleSchemaDefaults()
+    public void MissingDefaultsRespectPropertyCasingAndModuleDescriptors()
     {
         var root = JsonNode.Parse("""{"backend":{"accounts":{},"scheduler":{}}}""")!.AsObject();
         var fields = KnownSettings.Fields(root, "backend.json", []);
         Assert.True(fields.Single(field => field.Path == "backend:accounts:SignIn").Value.GetValue<bool>());
         Assert.Equal(SchedulerConfiguration.DefaultTickSeconds,
             fields.Single(field => field.Path == "backend:scheduler:TickSeconds").Value.GetValue<int>());
-        Assert.Equal("Post", KnownSettings.Fields(new JsonObject(), "forum.json", [])
+        Assert.Empty(KnownSettings.Fields(new JsonObject(), "forum.json", []));
+        Assert.Empty(KnownSettings.Fields(new JsonObject(), "markdownviewer.json", []));
+        Assert.Equal("Post", KnownSettings.Fields(new JsonObject(), "forum.json", [], ForumModule.Descriptor.ConfigurationFields)
             .Single(field => field.Path == "Forum:Moderation").Value.GetValue<string>());
-        Assert.Equal("README.md", KnownSettings.Fields(new JsonObject(), "markdownviewer.json", [])
+        Assert.Equal("README.md", KnownSettings.Fields(new JsonObject(), "markdownviewer.json", [], MarkdownViewerModule.Descriptor.ConfigurationFields)
             .Single(field => field.Path == "MarkdownViewer:DefaultDocument").Value.GetValue<string>());
+    }
+
+    [Fact]
+    public void ModuleFieldsPreserveCasingAndRejectWrongFilesTypesAndConflictingSections()
+    {
+        var fields = ForumModule.Descriptor.ConfigurationFields;
+        var root = JsonNode.Parse("""{"forum":{"allowBoardOverrides":true}}""")!.AsObject();
+        var listed = KnownSettings.Fields(root, "FORUM.JSON", [], fields);
+        Assert.True(listed.Single(field => field.Path == "forum:allowBoardOverrides").Value.GetValue<bool>());
+        Assert.NotEqual(None, root.PlanChanges("forum.json", Values(("Forum:AllowBoardOverrides", "false")), [], fields));
+        Assert.Equal(None, root.PlanChanges("forum.json", Values(("Forum:AllowBoardOverrides", "\"false\"")), [], fields));
+        Assert.Equal(None, new JsonObject().PlanChanges("other.json", Values(("Forum:Moderation", "\"Pre\"")), [], fields));
+        Assert.NotEqual(None, root.PlanChanges("forum.json", Values(("Forum:Moderation", "\"Pre\"")), [], fields));
+        Assert.Equal(None, root.PlanChanges("forum.json", Values(("Forum:Moderation", "\"invalid\"")), [], fields));
+        Assert.Equal(None, root.PlanChanges("forum.json", Values(("Forum:Moderation", "\"2\"")), [], fields));
+        var invalid = JsonNode.Parse("""{"Forum":"invalid"}""")!.AsObject();
+        Assert.Empty(KnownSettings.Fields(invalid, "forum.json", [], fields));
+        Assert.Equal(None, invalid.PlanChanges("forum.json", Values(("Forum:Moderation", "\"Pre\"")), [], fields));
+    }
+
+    [Fact]
+    public void ModuleFieldsDoNotRequireAConfigurationSchemaSection()
+    {
+        var field = new ModuleConfigurationField("example.json", "Custom:Limit",
+            JsonSerializer.SerializeToElement(42),
+            value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number > 0);
+        var root = new JsonObject();
+        Assert.Equal(42, KnownSettings.Fields(root, "example.json", [], [field]).Single().Value.GetValue<int>());
+        Assert.NotEqual(None, root.PlanChanges("example.json", Values(("Custom:Limit", "5")), [], [field]));
+        Assert.Equal(None, root.PlanChanges("example.json", Values(("Custom:Limit", "0")), [], [field]));
+        Assert.Equal(None, root.PlanChanges("example.json", Values(("Custom:Limit", "5"))));
     }
 
     [Fact]

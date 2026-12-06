@@ -31,6 +31,7 @@ Ez a kézikönyv azt ismerteti, hogy a Behind webalkalmazásban jelenleg mit teh
 - **[Letöltések](./managing-downloads.md)** - a mappafa böngészése, fájlok letöltése, mappák létrehozása és több fájl egyidejű feltöltése.
 - **[Menük](./managing-menus.md)** - a főmenü és más menük, azok elemei, almenüelemei, céljai, és az, hogy kik látják őket.
 - **[Idézetek](./managing-quotes.md)** - a példamodul: idézetek olvasása és kezelése átmeneti törléssel, visszaállítással és végleges törléssel.
+- **[Operator](./managing-operator.md)** - csomópontok, összekötések és rögzített részgráfok szerkesztése, piszkozatok ellenőrzése és verziókezelés.
 - **[Sport](./managing-sport.md)** - a Sport modul: csapatok, játékosok, szezonok, ranglisták és statisztikák böngészése, kezelésük szezononkénti játékosképekkel és csapatlogókkal.
 - **[Dokumentáció](./managing-markdown-viewer.md)** - a Markdown Viewer modul: Markdown dokumentumok olvasása és statikus dokumentációs weboldal előállítása egy könyvtárból.
 - **[Ütemezések](./managing-schedules.md)** - UTC cron ütemezések, modulműveletek, résztvevők, értesítések és futási előzmények.

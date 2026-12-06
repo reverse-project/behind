@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Behind.Common.Modules;
 using Behind.Forum.Common;
 using Behind.Forum.Database.Aggregates;
@@ -34,6 +35,17 @@ public static class ForumModule
             new ModuleWidget("forum.stats", "widgets.forumStats", "modules/forum/models/widgets")
         ],
         ConfigurationFiles = ["forum.json"],
+        ConfigurationFields =
+        [
+            new("forum.json", "Forum:Moderation", JsonSerializer.SerializeToElement(new ForumSettings().Moderation),
+                value => value.ValueKind == JsonValueKind.String
+                    && Enum.TryParse<ModerationMode>(value.GetString(), out var mode)
+                    && Enum.IsDefined(mode)),
+            new("forum.json", "Forum:AllowBoardOverrides", JsonSerializer.SerializeToElement(new ForumSettings().AllowBoardOverrides),
+                value => value.ValueKind is JsonValueKind.True or JsonValueKind.False),
+            new("forum.json", "Forum:AllowUserOverrides", JsonSerializer.SerializeToElement(new ForumSettings().AllowUserOverrides),
+                value => value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        ],
         Frontend = new ModuleFrontend(typeof(ForumModule).Assembly, ["modules/forum/css/forum.css"]),
         Database = new ModuleDatabase(typeof(ForumBoardConfiguration).Assembly)
         {

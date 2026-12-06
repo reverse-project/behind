@@ -48,7 +48,7 @@ public sealed class AccessSettingsCommandsTests : IDisposable
         await _bed.SaveAccessSettingsAsync(AccessDraft(message: $"<p><img src=\"/access/images/{image}\"></p>"));
 
         Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.AccessSettings, image, AccessSettings.SingletonKey)));
-        Assert.False(await ExistsAsync(VfsTestPaths.Of(VfsTypes.AccessSettings, image)));
+        Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.AccessSettings, image)));
     }
 
     [Fact]

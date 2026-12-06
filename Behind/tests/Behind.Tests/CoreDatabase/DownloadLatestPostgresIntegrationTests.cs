@@ -24,7 +24,7 @@ public sealed class DownloadLatestPostgresIntegrationTests
         var recorder = new CommandRecorder();
         await using var context = new CoreContextPostgres(new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString()).AddInterceptors(recorder).Options);
-        await context.Database.EnsureCreatedAsync();
+        await context.Database.MigrateAsync();
         var user = await PostgresSecuritySeed.User(context, "downloads@test.example");
         var folderId = Guid.NewGuid();
         var folder = new DownloadFolder(new VersionedKey<Guid>(folderId, 1), "folder", "Folder");

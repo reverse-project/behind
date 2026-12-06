@@ -120,7 +120,6 @@ public sealed class SubaccountMigrationTests
             var session = await db.GetRepository<Session, Guid>().TryFindAsync(legacySession);
             Assert.True(session.Match(() => false, value => value is ValidSession valid
                 && valid.FamilyPrimaryUserId == primary && valid.FamilyManagerUserId == None));
-            await db.GetService<IMigrator>().MigrateAsync("20261122150000_AllowSharedSubaccounts");
             await db.Database.MigrateAsync();
             session = await db.GetRepository<Session, Guid>().TryFindAsync(legacySession);
             Assert.True(session.Match(() => false, value => value is ValidSession valid

@@ -389,7 +389,8 @@ public static partial class OperatorGraphValidationExtensions
         OperatorTextList texts => !texts.Values.IsDefault && texts.Values.All(text => text is not null),
         OperatorSecretReference secret => !string.IsNullOrWhiteSpace(secret.Provider) && !string.IsNullOrWhiteSpace(secret.Key),
         OperatorList list => !list.Values.IsDefault && list.Values.All(IsValidValue),
-        OperatorObject item => item.Values.All(field => !string.IsNullOrWhiteSpace(field.Key) && IsValidValue(field.Value)),
+        OperatorObject item => item.Values is not null
+            && item.Values.All(field => !string.IsNullOrWhiteSpace(field.Key) && IsValidValue(field.Value)),
         OperatorNumber or OperatorBoolean or OperatorDate or OperatorTime or OperatorDateTime => true,
         _ => false
     };

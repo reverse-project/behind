@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
+using Behind.Common.Configuration;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -35,8 +36,8 @@ public sealed record ModuleMcpTool(
             {
                 var schema = source == BindingSource.Path
                     ? new JsonObject { ["type"] = "string", ["description"] = $"Route parameter {parameter.Name} ({parameter.Type.Name})." }
-                    : Serialization.GetJsonSchemaAsNode(Nullable.GetUnderlyingType(parameter.Type) ?? parameter.Type);
-                RebaseReferences(schema, $"/properties/{group}/properties/{Pointer(parameter.Name)}");
+                    : Serialization.GetJsonSchemaAsNode(Nullable.GetUnderlyingType(parameter.Type) ?? parameter.Type, SchemaOptions);
+                JsonSchemas.RebaseReferences(schema, $"/properties/{group}/properties/{Pointer(parameter.Name)}");
                 fields[parameter.Name] = schema;
                 if (Required(parameter))
                 {
@@ -55,8 +56,8 @@ public sealed record ModuleMcpTool(
         }
         foreach (var body in Parameters.Where(parameter => parameter.Source == BindingSource.Body))
         {
-            var schema = Serialization.GetJsonSchemaAsNode(body.Type);
-            RebaseReferences(schema, "/properties/body");
+            var schema = Serialization.GetJsonSchemaAsNode(body.Type, SchemaOptions);
+            JsonSchemas.RebaseReferences(schema, "/properties/body");
             properties["body"] = schema;
             if (body.IsRequired)
             {
@@ -161,26 +162,26 @@ public sealed record ModuleMcpTool(
 
     private static string Pointer(string value) => value.Replace("~", "~0").Replace("/", "~1");
 
-    private static void RebaseReferences(JsonNode schema, string prefix)
+    private static readonly JsonSchemaExporterOptions SchemaOptions = new()
     {
-        if (schema is JsonObject properties)
+        TransformSchemaNode = (context, schema) =>
         {
-            if (properties["$ref"] is JsonValue reference && reference.TryGetValue<string>(out var target)
-                && target.StartsWith('#'))
+            var resource = (JsonSchemaResourceAttribute?)Attribute.GetCustomAttribute(
+                context.TypeInfo.Type, typeof(JsonSchemaResourceAttribute));
+            if (resource is null)
             {
-                properties["$ref"] = "#" + prefix + target[1..];
+                return schema;
             }
-            foreach (var child in properties.Select(property => property.Value).OfType<JsonNode>().ToArray())
+
+            var replacement = JsonSchemas.Describe(resource.Name);
+            var prefix = "";
+            foreach (var part in context.Path)
             {
-                RebaseReferences(child, prefix);
+                prefix += "/" + Pointer(part);
             }
+            JsonSchemas.RebaseReferences(replacement, prefix);
+            return replacement;
         }
-        else if (schema is JsonArray items)
-        {
-            foreach (var child in items.OfType<JsonNode>())
-            {
-                RebaseReferences(child, prefix);
-            }
-        }
-    }
+    };
+
 }

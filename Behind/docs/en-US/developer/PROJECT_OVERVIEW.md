@@ -2,20 +2,39 @@
 
 ## Operator common library
 
+Operator encrypts new run snapshots using the host's certificate-protected Data
+Protection registration. Existing plaintext snapshots remain unchanged; report
+views are unavailable.
+
 `Behind.Operator.Common` is the host-neutral contract library for Operator
 capabilities, typed values, executor/authorization interfaces, and execution
 context. Other modules can implement adapters by referencing this Common project
 without Operator.Domain, Web API, or database dependencies. The execution engine,
-graph planning, run state, and graph bundle conversion remain in Operator.Domain.
+graph planning, run state, and internal graph-bundle conversion remain in
+Operator.Domain. Persisted graph revisions and graph reads use
+`OperatorGraphMapDocument`; reports may use the resolved domain graph.
 Hosts compose adapters through the engine's existing constructor; module-catalog
-registration and host installation are not added yet. Graph bundle JSON 1.0.0
+adapter registration remains planned. The internal graph JSON Schema 1.0.0
 remains unchanged. See [domain model](./DOMAIN_MODEL.md#operator-domain-foundation).
+
+The standard `AddOperator()` host registers the Snowflake query capability and
+protected secret store. Users configure reusable connections and enter queries
+in graphs. See [Snowflake integration](./operator-snowflake.md).
 
 `Behind.Operator.Database`, `.Database.Sqlite`, and `.Database.Postgres` add
 flattened-context contracts, immutable graph/run snapshots, revision commands,
-audit labels, and isolated provider migrations. Graph bundles atomically persist
-their transitive children as independent revisions. Host installation and automatic
-engine persistence remain separate work. See [database architecture](./DATABASE_ARCHITECTURE.md#operator-adapter-boundary).
+audit labels, and isolated provider migrations. Saved graph maps reference
+reusable entities and pinned child graph revisions. The standard web host
+installs the graph API and shared-database migrations. The manual execution
+endpoint persists initial and terminal snapshots; engine checkpoints remain
+separate work.
+See [database architecture](./DATABASE_ARCHITECTURE.md#operator-adapter-boundary)
+and [API](../specs/operator-api-1.0.0.md).
+
+Modules can declare non-sensitive `ModuleConfigurationField` entries in their
+descriptor for Settings. Each entry supplies its owning file, path, default and
+validator; nested sensitive fields are rejected, and descendants cannot bypass
+the validator. Operator uses this for upload limits and the site array.
 
 The standalone `Behind.Operator.Database.Migrator` console applies just Operator's
 SQLite/PostgreSQL migrations to the installation connection configured by
@@ -82,7 +101,7 @@ Core hosts a scheduler (`ScheduleService`, a hosted service that ticks every `Ba
 
 Scheduled site notices are managed at `#/manage/messages` under the `Message` grant area. They are versioned database entities with levels and optional visibility dates; `core.message` widgets are placed manually in layouts and each selects a message. Several notices may be displayed simultaneously. Dismissal is browser-local and version-specific; the built-in footer remains unchanged.
 
-Core provides `#/manage/layouts` (Administration > Layouts), a grid editor with multiple layouts, section ordering, row/column spans, placement preview and exact/prefix route assignments. The engine renders complete public pages with optional `core.header` and `core.footer` widgets; no fixed public chrome surrounds the layout. New configurations include header, `core.content` and footer sections. The shell preserves existing page markup and bindings by moving the main container into the content slot. Account, administration and restricted-access pages use a fixed shell using the same chrome components, except that saving previews the selected layout around the editor until navigation. The shell wraps every section in a `.behind-layout-band`: site sections sit in a Bootstrap `.container` (`behind-layout-section-site`), full sections span the viewport (`behind-layout-section-full`). Section and widget `cssClass` values customize their rendered wrappers without affecting editor controls. Both installation skins inherit the shared responsive layout styles.
+Core provides `#/manage/layouts` (Administration > Layouts), a grid editor with multiple layouts, section ordering, row/column spans, placement preview and exact/prefix route assignments. The engine renders complete public pages with optional `core.header` and `core.footer` widgets; no fixed public chrome surrounds the layout. New configurations include header, `core.content` and footer sections. The shell preserves existing page markup and bindings by moving the main container into the content slot. Account, administration and restricted-access pages use a fixed shell using the same chrome components, except that saving previews the selected layout around the editor until navigation. The shell wraps every section in a `.behind-layout-band`: site sections sit in a Bootstrap `.container` (`behind-layout-section-site`), wide sections span the viewport with the shared `--behind-wide-gutter` margin (`behind-layout-band-wide`, `behind-layout-section-wide`), full sections span the viewport edge to edge (`behind-layout-section-full`). Management pages can opt into the same full-width gutter with a `behind-full` page wrapper. Section and widget `cssClass` values customize their rendered wrappers without affecting editor controls. Both installation skins inherit the shared responsive layout styles.
 
 Style header/footer widgets through `.behind-page-header` and `.behind-page-footer`, not only the fixed-shell `#header-container` and `#footer-container` ids. Repeated header widgets receive unique navigation-collapse ids.
 
@@ -93,6 +112,8 @@ Modules contribute widgets through `ModuleDescriptor.Widgets` (`ModuleWidget` in
 Module frontend models export `load(type, limit)` returning `{items?, stats?, content?, messages?}`. Descriptor fields are `key`, locale-key `name` and AMD `model`. Chronological module feeds inject `IModuleCreationOrder.NewestFirst` from Common.Database; Core implements it using audit creation times, so modules never sort UUIDs or depend on Core. `CreatedAtAsync` batch-reads first-version creation times, returning null when an audit entry is missing.
 
 Interactive module widgets may accept a third `widget` placement argument and return `{component: {name, params}}` after registering a module-owned Knockout component. The shell mounts through the component binding, preserving component disposal and clearing it on identity changes or loading errors. Existing list/statistics models remain compatible; no module-specific Core dependency is needed.
+
+Modules can list and open VFS files through `IModuleFiles` scoped to an exact type and parent; parent authorization remains the caller's responsibility. The bounded `OpenScoped` overload enforces a byte limit while reading.
 
 ## Forum and public profiles
 
@@ -288,6 +309,7 @@ A module describes everything the application needs to integrate it in one immut
 | Administration items | `AdministrationPages` (name key, icon, `#/` href, grant) | shown on the Administration page for the users who hold the grant |
 | Pages | `Routes` (`#/` path, controller, `Open`) | registered by the frontend router before the route alias fallback |
 | Frontend files and styles | `Frontend` | embedded `Frontend/` files merged into the Core static files, namespaced under `modules/<key>/` |
+| Settings | `ConfigurationFiles`, `ConfigurationFields` | existing module files get Settings tabs; descriptor fields supply defaults and validate updates even when the module is disabled |
 | Database | `Database` | entity configurations, soft delete and read-only raw tables of the flattened DbContext |
 
 `GET /modules` (open, like `/about`) publishes the routes, administration pages and styles to the frontend, and `ModuleCatalog.Create` validates the contributions at startup (key and area patterns, duplicate grant areas, routes and menu item ids, controllers and styles under `modules/<key>/`); `AccessCatalog.From` additionally rejects areas and menu item ids already used by Core and administration pages that need an unknown grant.

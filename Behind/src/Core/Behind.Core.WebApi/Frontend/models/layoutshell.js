@@ -248,8 +248,9 @@ define(["ko", "models/layouts", "models/invalidation", "models/restriction", "mo
         var hasContent = false;
         layout.sections.forEach(function (section, index) {
             var full = section.width === "full";
+            var wide = section.width === "wide";
             var band = document.createElement("div");
-            band.className = full ? "behind-layout-band" : "container behind-layout-band";
+            band.className = full ? "behind-layout-band" : wide ? "behind-layout-band behind-layout-band-wide" : "container behind-layout-band";
             band.style.marginTop = hasWidget(section, "core.footer")
                 ? "auto"
                 : index ? -(section.overlap || 0) + "px" : "0px";
@@ -257,7 +258,7 @@ define(["ko", "models/layouts", "models/invalidation", "models/restriction", "mo
             host.appendChild(band);
 
             var grid = document.createElement("section");
-            grid.className = "behind-layout-section " + (full ? "behind-layout-section-full" : "behind-layout-section-site");
+            grid.className = "behind-layout-section " + (full ? "behind-layout-section-full" : wide ? "behind-layout-section-wide" : "behind-layout-section-site");
             addTokens(grid, section.cssClass);
             var overlaps = section.widgets.some(function (widget, widgetIndex) {
                 return section.widgets.slice(widgetIndex + 1).some(function (other) {

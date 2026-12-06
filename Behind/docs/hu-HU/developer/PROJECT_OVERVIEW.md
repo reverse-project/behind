@@ -1,23 +1,44 @@
 # Projekt áttekintés
 
+Az Operator az új futási pillanatképeket a hoszt tanúsítvánnyal védett Data
+Protection regisztrációjával titkosítja. A meglévő nyílt szövegű pillanatképek
+változatlanok; jelentések nem érhetők el.
+
 ## Operator közös könyvtár
 
 A `Behind.Operator.Common` az Operator hosztfüggetlen szerződéskönyvtára:
 képességek, típusos értékek, végrehajtási/jogosultsági felületek és kontextus.
 Más modulok e Common projektre hivatkozva készíthetnek adaptert Operator.Domain-,
 Web API- vagy adatbázis-függőség nélkül. A végrehajtómotor, gráftervezés,
-futásállapot és gráfcsomag-átalakítás az Operator.Domain része marad.
+futásállapot és belső gráfcsomag-átalakítás az Operator.Domain része marad.
+A tárolt gráfverziók és a gráfolvasások `OperatorGraphMapDocument` formátumúak;
+a jelentések feloldott tartományi gráfot használhatnak.
 A hoszt a motor meglévő konstruktorával állítja össze az adaptereket;
-modulkatalógus-regisztráció és hoszttelepítés még nem kerül hozzá.
-A gráfcsomag JSON 1.0.0 változatlan. Lásd a
+az adapterek modulkatalógus-regisztrációja még tervezett.
+A belső gráf JSON-séma 1.0.0 változatlan. Lásd a
 [tartományi modellt](./DOMAIN_MODEL.md#az-operator-tartományi-alapja).
+
+A szabványos `AddOperator()` gazdagép regisztrálja a Snowflake-lekérdezést és
+a védett titoktárolót. A felhasználók újrahasználható kapcsolatokat állítanak
+be és a gráfban adják meg a lekérdezést. Lásd a
+[Snowflake-integrációt](./operator-snowflake.md).
 
 A `Behind.Operator.Database`, `.Database.Sqlite` és `.Database.Postgres`
 egyesített kontextusfelületet, változtathatatlan gráf-/futáspillanatképet,
 verzióparancsokat, auditcímkéket és elkülönített szolgáltatói migrációkat ad.
-A gráfcsomag atomikusan menti tranzitív gyermekeit önálló verzióként.
-A hoszttelepítés és automatikus motoroldali mentés külön feladat marad.
-Lásd az [adatbázis-architektúrát](./DATABASE_ARCHITECTURE.md#az-operator-adapterhatára).
+A mentett gráftérképek újrafelhasználható entitásokra és rögzített
+gyermekgráf-verziókra hivatkoznak.
+A szokásos webhoszt telepíti a gráf API-t és a közös adatbázis migrációit.
+A kézi futtatási végpont menti a kezdeti és végállapotot; a motor automatikus
+ellenőrzőpontjai külön feladatot jelentenek.
+Lásd az [adatbázis-architektúrát](./DATABASE_ARCHITECTURE.md#az-operator-adapterhatára)
+és az [API-t](../specs/operator-api-1.0.0.md).
+
+A modul a leírójában nem érzékeny `ModuleConfigurationField` mezőket
+deklarálhat a Beállításokhoz. Minden mező megadja a saját fájlt, útvonalat,
+alapértéket és ellenőrzőt; beágyazott érzékeny mező nem fogadható el, a
+leszármazott útvonalak nem kerülhetik meg az ellenőrzést. Az Operator ezt a
+feltöltési korlátokhoz és az oldalak tömbjéhez használja.
 
 Az önálló `Behind.Operator.Database.Migrator` konzol kizárólag az Operator
 SQLite/PostgreSQL migrációit alkalmazza a `database.json` vagy
@@ -89,7 +110,7 @@ A Core egy ütemezőt futtat (`ScheduleService`, háttérszolgáltatás, amely `
 
 Az ütemezett webhelyértesítések a `#/manage/messages` oldalon, a `Message` engedélyterülettel kezelhetők. Verziózott adatbázis-entitások szintekkel és opcionális megjelenési időszakkal; a `core.message` widgeteket kézzel kell az elrendezésbe helyezni, mindegyik egy üzenetet választ. Egyszerre több értesítés is megjelenhet. Az elrejtés böngészőhöz és verzióhoz kötött; a beépített lábléc változatlan marad.
 
-A Core `#/manage/layouts` oldala (Adminisztráció > Elrendezések) több elrendezést, szakaszsorrendet, sor- és oszlopátfogást, elhelyezési előnézetet és pontos/előtagos útvonal-hozzárendelést kezel. A motor teljes nyilvános oldalakat renderel opcionális `core.header` és `core.footer` widgetekkel; az elrendezést nem veszi körül rögzített nyilvános keret. Az új konfiguráció fejléc-, `core.content` és láblécszakaszt tartalmaz. A keret a fő tartalomtárolót mozgatja a helyére, megőrizve a jelölést és kötéseket. A fiók-, adminisztrációs és korlátozott hozzáférésű oldalak rögzített keretet használnak ugyanazokkal a keretkomponensekkel, kivéve a szerkesztő körül mentés után megjelenő előnézetet az oldal elhagyásáig. A keret minden szakaszt `.behind-layout-band` elembe csomagol: az oldalszélességű szakaszok Bootstrap `.container` elemben vannak (`behind-layout-section-site`), a teljes szélességűek a nézetablak teljes szélességét kitöltik (`behind-layout-section-full`). A szakasz és widget `cssClass` értéke a renderelt burkolóelemet formázza, a szerkesztő vezérlőit nem érinti. Mindkét telepítés témája örökli a közös reszponzív stílusokat.
+A Core `#/manage/layouts` oldala (Adminisztráció > Elrendezések) több elrendezést, szakaszsorrendet, sor- és oszlopátfogást, elhelyezési előnézetet és pontos/előtagos útvonal-hozzárendelést kezel. A motor teljes nyilvános oldalakat renderel opcionális `core.header` és `core.footer` widgetekkel; az elrendezést nem veszi körül rögzített nyilvános keret. Az új konfiguráció fejléc-, `core.content` és láblécszakaszt tartalmaz. A keret a fő tartalomtárolót mozgatja a helyére, megőrizve a jelölést és kötéseket. A fiók-, adminisztrációs és korlátozott hozzáférésű oldalak rögzített keretet használnak ugyanazokkal a keretkomponensekkel, kivéve a szerkesztő körül mentés után megjelenő előnézetet az oldal elhagyásáig. A keret minden szakaszt `.behind-layout-band` elembe csomagol: az oldalszélességű szakaszok Bootstrap `.container` elemben vannak (`behind-layout-section-site`), a szélesek a nézetablak szélességében, a közös `--behind-wide-gutter` margóval jelennek meg (`behind-layout-band-wide`, `behind-layout-section-wide`), a teljes szélességűek szélétől szélig kitöltik a nézetablakot (`behind-layout-section-full`). Az adminisztrációs oldalak `behind-full` oldalburkolóval ugyanezt a teljes szélességű margót használhatják. A szakasz és widget `cssClass` értéke a renderelt burkolóelemet formázza, a szerkesztő vezérlőit nem érinti. Mindkét telepítés témája örökli a közös reszponzív stílusokat.
 
 A fejléc-/láblécwidgeteket a `.behind-page-header` és `.behind-page-footer` osztályokkal formázza, ne csak a rögzített keret `#header-container` és `#footer-container` azonosítóival. Az ismételt fejlécwidgetek egyedi navigáció-összecsukási azonosítókat kapnak.
 
@@ -98,6 +119,8 @@ Az elrendezések a rácson kívül opcionális szöveges vagy hivatkozással ell
 A modulok a `ModuleDescriptor.Widgets` mezőben adnak widgeteket (Common: `ModuleWidget`), amelyeket a `GET /modules` közzétesz. A kulcs modul-előtagos, a felületi betöltő a modulhoz tartozik. A Core friss tartalmakat, menüket, egyéni formázott szöveget/HTML-t és csevegést biztosít; a Fórum csak telepített állapotban ad üzenet- és statisztikawidgeteket. A végpontok megtartják a szokásos jogosultsági szabályokat. A `models/invalidation` böngésző-újratöltés nélkül frissíti a feliratkozott régiókat: a menümódosítások a menüket, az elrendezésmentés a keretet, a tartalom lecserélése nélkül.
 
 A modul felületi modellje `load(type, limit)` függvényt ad, `{items?, stats?, content?, messages?}` eredménnyel. A leíró mezői: `key`, fordításkulcsot tartalmazó `name` és AMD `model`. Az időrendi modul-adatfolyamok a Common.Database `IModuleCreationOrder.NewestFirst` felületét kérik; ezt a Core audit-létrehozási időpontokkal valósítja meg, így a modul nem UUID-t rendez és nem függ a Core-tól. A `CreatedAtAsync` kötegelve olvassa az első verzió létrehozási idejét, hiányzó auditbejegyzésnél null értéket ad.
+
+A modulok az `IModuleFiles` segítségével pontos típusra és szülőre szűkítve listázhatnak és nyithatnak meg VFS-fájlokat; a szülő jogosultságának ellenőrzése a hívó feladata. Az `OpenScoped` korlátos változata olvasás közben érvényesíti a bájtkorlátot.
 
 ## Fórum és nyilvános profilok
 
@@ -293,6 +316,7 @@ A modul egyetlen megváltoztathatatlan `ModuleDescriptor` objektumban (`Behind.C
 | Adminisztrációs elemek | `AdministrationPages` (névkulcs, ikon, `#/` href, hozzáférés) | megjelennek az Adminisztráció oldalon azoknak a felhasználóknak, akik rendelkeznek a hozzáféréssel |
 | Oldalak | `Routes` (`#/` útvonal, vezérlő, `Open`) | a frontend útválasztó regisztrálja őket az útvonal-alias tartalék előtt |
 | Frontend-fájlok és stílusok | `Frontend` | beágyazott `Frontend/` fájlok, amelyek összeolvadnak a Core statikus fájljaival, a `modules/<key>/` alatti névtérben |
+| Beállítások | `ConfigurationFiles`, `ConfigurationFields` | a meglévő modulfájlok fület kapnak a Beállítások oldalon; a leíró mezői adják az alapértékeket és ellenőrzik a módosításokat akkor is, ha a modul le van tiltva |
 | Adatbázis | `Database` | az egybeolvasztott DbContext entitáskonfigurációi, soft delete-je és csak olvasható nyers táblái |
 
 A `GET /modules` (nyílt, akárcsak az `/about`) közzéteszi az útvonalakat, az adminisztrációs oldalakat és a stílusokat a frontend számára, a `ModuleCatalog.Create` pedig indításkor ellenőrzi a hozzájárulásokat (kulcs- és területminták, ismétlődő hozzáférési területek, útvonalak és menüelem-azonosítók, a `modules/<key>/` alatti vezérlők és stílusok); az `AccessCatalog.From` emellett elutasítja a Core által már használt területeket és menüelem-azonosítókat, valamint az ismeretlen hozzáférést igénylő adminisztrációs oldalakat.

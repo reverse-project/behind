@@ -15,12 +15,158 @@ partial class OperatorContextSqliteModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205110951_CreateOperator";
+    public override string LastMigrationId => "20261206061831_ExternalBrowserConnection";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder.HasAnnotation("ProductVersion", "11.0.0-rc.3.26522.148");
+
+        modelBuilder.Entity("Behind.Common.Database.ActiveVersion", b =>
+            {
+                b.Property<string>("EntityType")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("EntityKey")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("EntityType", "EntityKey");
+
+                b.ToTable("ActiveVersions", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
+            });
+
+        modelBuilder.Entity("Behind.Operator.Database.OperatorConnectionRecord", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Account")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Authentication")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Database")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("PassphraseSecretId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Provider")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Role")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Schema")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("SecretId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("User")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Warehouse")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PassphraseSecretId");
+
+                b.HasIndex("SecretId");
+
+                b.ToTable("OperatorConnections");
+            });
+
+        modelBuilder.Entity("Behind.Operator.Database.OperatorDataKey", b =>
+            {
+                b.Property<Guid>("ModelKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ProtectedKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("ModelKey");
+
+                b.ToTable("OperatorDataKeys");
+            });
+
+        modelBuilder.Entity("Behind.Operator.Database.OperatorDataRecord", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("DataFingerprint")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("IdentityFingerprint")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("ModelKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("ModelVersion")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ProtectedValues")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("ModelKey", "ModelVersion");
+
+                b.HasIndex("ModelKey", "IdentityFingerprint", "Version")
+                    .IsUnique()
+                    .HasDatabaseName("UX_OperatorDataIdentityRevision");
+
+                b.ToTable("OperatorDataRecords");
+            });
+
+        modelBuilder.Entity("Behind.Operator.Database.OperatorEntityRecord", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Document")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("DocumentJson");
+
+                b.HasKey("Key", "Version");
+
+                b.ToTable("OperatorEntities");
+            });
 
         modelBuilder.Entity("Behind.Operator.Database.OperatorGraphRecord", b =>
             {
@@ -30,7 +176,7 @@ partial class OperatorContextSqliteModelSnapshot : ModelSnapshot
                 b.Property<long>("Version")
                     .HasColumnType("INTEGER");
 
-                b.Property<string>("Document")
+                b.Property<string>("Content")
                     .IsRequired()
                     .HasColumnType("TEXT")
                     .HasColumnName("DocumentJson");
@@ -64,6 +210,67 @@ partial class OperatorContextSqliteModelSnapshot : ModelSnapshot
                 b.HasIndex("GraphKey", "GraphVersion");
 
                 b.ToTable("OperatorRuns");
+            });
+
+        modelBuilder.Entity("Behind.Operator.Database.OperatorSecretRecord", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OwnersJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ProtectedValue")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PublicKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.ToTable("OperatorSecrets");
+            });
+
+        modelBuilder.Entity("Behind.Operator.Database.OperatorConnectionRecord", b =>
+            {
+                b.HasOne("Behind.Operator.Database.OperatorSecretRecord", null)
+                    .WithMany()
+                    .HasForeignKey("PassphraseSecretId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Behind.Operator.Database.OperatorSecretRecord", null)
+                    .WithMany()
+                    .HasForeignKey("SecretId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Behind.Operator.Database.OperatorDataRecord", b =>
+            {
+                b.HasOne("Behind.Operator.Database.OperatorDataKey", null)
+                    .WithMany()
+                    .HasForeignKey("ModelKey")
+                    .OnDelete(DeleteBehavior.ClientNoAction)
+                    .IsRequired();
+
+                b.HasOne("Behind.Operator.Database.OperatorEntityRecord", null)
+                    .WithMany()
+                    .HasForeignKey("ModelKey", "ModelVersion")
+                    .OnDelete(DeleteBehavior.ClientNoAction)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Behind.Operator.Database.OperatorRunRecord", b =>

@@ -37,6 +37,7 @@ public sealed class ModuleAvailabilityHttpTests : IAsyncLifetime
             ["Backend:Modules:quotes"] = "false",
             ["Backend:Modules:sport"] = "false",
             ["Backend:Modules:forum"] = "false",
+            ["Backend:Modules:operator"] = "false",
             ["Backend:Modules:markdownviewer"] = "false"
         });
         application = builder.Build().UseWeb();
@@ -64,7 +65,7 @@ public sealed class ModuleAvailabilityHttpTests : IAsyncLifetime
     {
         var routes = ((IEndpointRouteBuilder)application).DataSources.SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>().Where(endpoint => endpoint.Metadata.GetMetadata<ModuleEndpoint>() is not null).ToArray();
-        Assert.Equal(["contact", "forum", "markdownviewer", "quotes", "sport"],
+        Assert.Equal(["contact", "forum", "markdownviewer", "operator", "quotes", "sport"],
             routes.Select(route => route.Metadata.GetMetadata<ModuleEndpoint>()!.Key).Distinct().Order());
 
         foreach (var route in routes)
@@ -89,6 +90,8 @@ public sealed class ModuleAvailabilityHttpTests : IAsyncLifetime
         Assert.DoesNotContain("Forum.Read", modules.AvailableGrants);
         using var core = await client.GetAsync("/index.html");
         Assert.Equal(HttpStatusCode.OK, core.StatusCode);
+        using var openApi = await client.GetAsync("/openapi/v1.json");
+        Assert.Equal(HttpStatusCode.OK, openApi.StatusCode);
 
         application.Configuration["Backend:Modules:forum"] = "true";
         modules = await client.GetFromJsonAsync<ModulesResponse>("/modules");

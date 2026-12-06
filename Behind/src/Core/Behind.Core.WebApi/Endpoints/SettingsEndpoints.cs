@@ -27,9 +27,9 @@ public sealed class SettingsEndpoints
         var available = await locales.ListAsync(cancellationToken);
         var files = await Task.WhenAll(
             catalog.Files.Select(file => catalog.EditorOf(file).Match(
-                () => file.ToSettingsFile(available, catalog.ModuleKeys, cancellationToken),
+                () => file.ToSettingsFile(available, catalog.ModuleKeys, cancellationToken, catalog.ModuleConfigurationFields),
                 async editor => editor == ConfigurationFileCatalog.LoggingEditor
-                    ? (await file.ToSettingsFile(available, catalog.ModuleKeys, cancellationToken)) with { Editor = editor }
+                    ? (await file.ToSettingsFile(available, catalog.ModuleKeys, cancellationToken, catalog.ModuleConfigurationFields)) with { Editor = editor }
                     : new SettingsFileResponse(file.Name, [], editor))));
 
         return Results.Json(new SettingsResponse(security.Value.ReadOnlyConfiguration, files));
@@ -69,7 +69,7 @@ public sealed class SettingsEndpoints
             async configurationFile =>
             {
                 var root = await configurationFile.ReadJsonAsync(cancellationToken);
-                var changes = root.PlanChanges(configurationFile.Name, request.Values, catalog.ModuleKeys);
+                var changes = root.PlanChanges(configurationFile.Name, request.Values, catalog.ModuleKeys, catalog.ModuleConfigurationFields);
 
                 return await changes.Match(
                     () => Task.FromResult<IResult>(Results.BadRequest()),

@@ -3,6 +3,7 @@ using Behind.Core.Database.Auditing;
 using Behind.Core.Database.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -48,6 +49,16 @@ public sealed class TestDbContextFactory : IDisposable
     {
         var options = new DbContextOptionsBuilder<CoreContextSqlite>()
             .UseSqlite(_connection)
+            .Options;
+
+        return new CoreContextSqlite(options);
+    }
+
+    public CoreContextSqlite CreateContext(IInterceptor interceptor)
+    {
+        var options = new DbContextOptionsBuilder<CoreContextSqlite>()
+            .UseSqlite(_connection)
+            .AddInterceptors(interceptor)
             .Options;
 
         return new CoreContextSqlite(options);

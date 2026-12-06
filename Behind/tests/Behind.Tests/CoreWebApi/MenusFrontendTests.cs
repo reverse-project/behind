@@ -165,7 +165,7 @@ public class MenusFrontendTests
     {
         var model = Read("models/menus.js");
 
-        Assert.Contains("session.isSignedIn.subscribe(reload)", model);
+        Assert.Contains("session.generation.subscribe(function ()", model);
         Assert.Contains("session.grants.subscribe(reload)", model);
         Assert.Contains("ticket === latest", model);
     }

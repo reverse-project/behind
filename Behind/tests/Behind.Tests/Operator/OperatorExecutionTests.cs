@@ -38,12 +38,69 @@ public sealed class OperatorExecutionTests
         var nested = Assert.Single(result.Children);
         Assert.Equal(child.Id, nested.Run.GraphId);
         Assert.Equal(new[] { invocation.Id }, nested.InvocationPath);
+        Assert.Null(result.Run.Scope);
+        Assert.NotNull(nested.Run.Scope);
+        Assert.Equal(result.Run.Id.Key, nested.Run.Scope.RootRunId);
+        Assert.Equal(nested.InvocationPath, nested.Run.Scope.InvocationPath);
         Assert.Equal(result.Run.Context, nested.Run.Context);
         Assert.Equal(2, transform.Calls.Count);
         Assert.Equal(new OperatorExecutionNode(childNode.Id, childNode.Name, childNode.Capability),
             transform.Calls.Single(call => !call.Address.InvocationPath.IsEmpty).Node);
+        Assert.Equal(new OperatorText("collected"), nested.Run.Outcomes.Single().Inputs.Match(
+            () => throw new InvalidOperationException(), values => values["value"]));
+        Assert.Equal(new OperatorText("COLLECTED"), result.Run.Outcomes.Single(outcome => outcome.NodeId == parentNode.Id).Inputs.Match(
+            () => throw new InvalidOperationException(), values => values["value"]));
+        Assert.Equal(new OperatorText("COLLECTED"), result.Run.Outputs.Match(
+            () => throw new InvalidOperationException(), values => values["output"]));
+        Assert.Equal(new OperatorText("COLLECTED"), nested.Run.Outputs.Match(
+            () => throw new InvalidOperationException(), values => values["output"]));
         Assert.NotEqual(transform.Calls[0].IdempotencyKey, transform.Calls[1].IdempotencyKey);
         Assert.Equal(OperatorStage.Execution, result.Run.Stage);
+    }
+
+    [Fact]
+    public async Task Engine_ProvidesActualScopeIdentitiesForRootAndRepeatedNestedInvocations()
+    {
+        var executor = Executor("sample.identity", OperatorStage.Execution,
+            [new OperatorPort("value", OperatorDataType.Text, true)], execution => execution.Inputs["value"]);
+        var spoofedIdentity = new OperatorText(Guid.NewGuid().ToString());
+        var leaf = Graph(Node(executor, new OperatorLiteralInput(spoofedIdentity))) with
+        {
+            Id = new VersionedKey<Guid>(Guid.NewGuid(), 7)
+        };
+        var inner = Invoke(leaf);
+        var child = Graph(Node(executor, new OperatorLiteralInput(spoofedIdentity))) with
+        {
+            Id = new VersionedKey<Guid>(Guid.NewGuid(), 5),
+            Subgraphs = [inner]
+        };
+        var first = Invoke(child);
+        var second = Invoke(child);
+        var root = Graph(Node(executor, new OperatorLiteralInput(spoofedIdentity))) with
+        {
+            Id = new VersionedKey<Guid>(Guid.NewGuid(), 3),
+            Subgraphs = [first, second]
+        };
+        var rootRunId = new VersionedKey<Guid>(Guid.NewGuid(), 4);
+
+        var result = await Run(root, [executor], [child, leaf], runId: rootRunId);
+
+        Assert.Equal(OperatorRunStatus.Succeeded, result.Run.Status);
+        Assert.Equal(4, result.Children.Length);
+        Assert.Equal(5, executor.Calls.Count);
+        Assert.Equal(5, result.Children.Select(scope => scope.Run.Id).Append(result.Run.Id).Distinct().Count());
+        foreach (var scope in result.Children.Prepend(result.Root))
+        {
+            var call = Assert.Single(executor.Calls, execution =>
+                execution.Address.InvocationPath.SequenceEqual(scope.InvocationPath));
+            Assert.Equal(spoofedIdentity, call.Inputs["value"]);
+            Assert.Equal(new OperatorExecutionScopeIdentity(scope.Run.GraphId, scope.Run.Id, rootRunId),
+                call.ScopeIdentity.Match(() => throw new InvalidOperationException(), value => value));
+        }
+        Assert.Equal(root.Id, result.Run.GraphId);
+        Assert.Equal(2, result.Children.Count(scope => scope.Run.GraphId == child.Id));
+        Assert.Equal(2, result.Children.Count(scope => scope.Run.GraphId == leaf.Id));
+        Assert.DoesNotContain("ScopeIdentity", JsonSerializer.Serialize(result.Run));
     }
 
     [Theory]
@@ -128,6 +185,21 @@ public sealed class OperatorExecutionTests
         Assert.Equal(OperatorRunStatus.Failed, result.Run.Status);
         Assert.Equal(OperatorStage.Resolution, result.Run.Stage);
         Assert.Empty(executor.Calls);
+    }
+
+    [Fact]
+    public async Task Engine_CapturesSuppliedInputsAndResolvedNodeInputs()
+    {
+        var executor = Executor("sample.transform", OperatorStage.Execution,
+            [new OperatorPort("value", OperatorDataType.Text, true)], execution => execution.Inputs["value"]);
+        var node = Node(executor, new OperatorGraphInput("input"));
+        var graph = Graph(node) with { Inputs = [new OperatorPort("input", OperatorDataType.Text, true)] };
+        var inputs = ImmutableDictionary<string, OperatorValue>.Empty.Add("input", new OperatorText("captured"));
+        var result = await Run(graph, [executor], inputs: inputs);
+
+        Assert.Equal(inputs, result.Run.Inputs.Match(() => throw new InvalidOperationException(), values => values));
+        Assert.Equal(new OperatorText("captured"), result.Run.Outcomes.Single().Inputs.Match(
+            () => throw new InvalidOperationException(), values => values["value"]));
     }
 
     [Fact]
@@ -247,14 +319,16 @@ public sealed class OperatorExecutionTests
         ImmutableArray<ExecutorAdapter> executors,
         ImmutableArray<OperatorGraph> children = default,
         Option<Authorization> authorization = default,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ImmutableDictionary<string, OperatorValue>? inputs = null,
+        VersionedKey<Guid>? runId = null)
     {
         var engine = new OperatorExecutionEngine(executors, authorization.Match(() => new Authorization(), value => value),
             NullLogger<OperatorExecutionEngine>.Instance);
-        var result = await engine.ExecuteAsync(new VersionedKey<Guid>(Guid.NewGuid()), graph,
+        var result = await engine.ExecuteAsync(runId ?? new VersionedKey<Guid>(Guid.NewGuid()), graph,
             children.IsDefault ? [] : children,
             new OperatorRunContext(Guid.NewGuid(), OperatorTriggerKind.Manual, "test", DateTimeOffset.UtcNow),
-            ImmutableDictionary<string, OperatorValue>.Empty, OperatorHost.Console, cancellationToken);
+            inputs ?? ImmutableDictionary<string, OperatorValue>.Empty, OperatorHost.Console, cancellationToken);
         return result.Match(errors => throw new InvalidOperationException(string.Join("; ", errors)), value => value);
     }
 

@@ -49,6 +49,7 @@ public static class StartupSetupExtensions
             request.ConfigurationArtifact(StartupSetupRequest.EmailFileName, RenderEmail),
             request.ConfigurationArtifact(StartupSetupRequest.AppSettingsFileName, RenderAppSettings),
             request.ConfigurationArtifact(StartupSetupRequest.ForumFileName, RenderForum),
+            request.ConfigurationArtifact(StartupSetupRequest.OperatorFileName, RenderOperator),
             request.ConfigurationArtifact(StartupSetupRequest.MarkdownViewerFileName, request.RenderMarkdownViewer)
         ];
 
@@ -192,6 +193,11 @@ public static class StartupSetupExtensions
 
     private static StartupRendering RenderForum() =>
         new(new StartupForumFile(new StartupForumSection()).ToConfigurationJson(), []);
+
+    private static StartupRendering RenderOperator() =>
+        new(new StartupOperatorFile(new StartupOperatorExecutionSection(), new StartupOperatorScheduleSection(),
+            new StartupOperatorUploadSection(),
+            new StartupOperatorSection()).ToConfigurationJson(), []);
 
     private const string AspNetCoreInstrumentation = nameof(OpenTelemetryConfiguration.Instrumentation.AspNetCoreInstrumentation);
     private const string HttpClientInstrumentation = nameof(OpenTelemetryConfiguration.Instrumentation.HttpClientInstrumentation);

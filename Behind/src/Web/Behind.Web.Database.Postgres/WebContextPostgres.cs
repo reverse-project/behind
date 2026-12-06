@@ -4,6 +4,7 @@ using Behind.Contact.Domain;
 using Behind.Core.Database;
 using Behind.Forum.Database;
 using Behind.Forum.Domain;
+using Behind.Operator.Database;
 using Behind.Quotes.Database;
 using Behind.Quotes.Domain;
 using Behind.Sport.Database;
@@ -13,8 +14,16 @@ using Microsoft.EntityFrameworkCore;
 namespace Behind.Web.Database.Postgres;
 
 public sealed class WebContextPostgres(DbContextOptions<WebContextPostgres> options, ModuleCatalog modules)
-    : AbstractCoreContext(options, modules), IQuotesContext, ISportContext, IForumContext, IContactContext
+    : AbstractCoreContext(options, modules), IQuotesContext, ISportContext, IForumContext, IContactContext, IOperatorContext
 {
+    public DbSet<OperatorGraphRecord> OperatorGraphs => Set<OperatorGraphRecord>();
+
+    public DbSet<OperatorEntityRecord> OperatorEntities => Set<OperatorEntityRecord>();
+
+    public DbSet<OperatorRunRecord> OperatorRuns => Set<OperatorRunRecord>();
+    public DbSet<OperatorDataKey> OperatorDataKeys => Set<OperatorDataKey>();
+    public DbSet<OperatorDataRecord> OperatorDataRecords => Set<OperatorDataRecord>();
+
     public DbSet<ForumBoardCategory> ForumBoardCategories => Set<ForumBoardCategory>();
 
     public DbSet<ForumBoard> ForumBoards => Set<ForumBoard>();
@@ -47,6 +56,16 @@ public sealed class WebContextPostgres(DbContextOptions<WebContextPostgres> opti
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        if (!Modules.Modules.Any(module => module.Key == "operator"))
+        {
+            modelBuilder.Ignore<OperatorGraphRecord>();
+            modelBuilder.Ignore<OperatorEntityRecord>();
+            modelBuilder.Ignore<OperatorRunRecord>();
+            modelBuilder.Ignore<OperatorDataKey>();
+            modelBuilder.Ignore<OperatorDataRecord>();
+            modelBuilder.Ignore<OperatorSecretRecord>();
+            modelBuilder.Ignore<OperatorConnectionRecord>();
+        }
         if (!Modules.Modules.Any(module => module.Key == "contact"))
         {
             modelBuilder.Ignore<ContactForm>();

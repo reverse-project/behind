@@ -10,4 +10,10 @@
         <ProjectReference Include="../../Common/Behind.Common/Behind.Common.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <PackageReference Include="Lzma.Net" />
+        <PackageReference Include="SharpZipLib" />
+        <PackageReference Include="YamlDotNet" />
+    </ItemGroup>
+
 </Project>

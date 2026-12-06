@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Behind.Common;
 using Behind.Common.Configuration;
+using Behind.Common.Modules;
 using Behind.Common.WebApi.Infrastructure.Localization;
 using static Behind.Common.FunctionalExtensions;
 
@@ -14,10 +15,11 @@ public static class SettingsResponseExtensions
         public async Task<SettingsFileResponse> ToSettingsFile(
             IReadOnlyList<LocaleInfo> locales,
             IReadOnlyList<string>? moduleKeys = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IReadOnlyList<ModuleConfigurationField>? moduleFields = null)
         {
             var root = await file.ReadJsonAsync(cancellationToken);
-            var known = KnownSettings.Fields(root, file.Name, moduleKeys ?? []);
+            var known = KnownSettings.Fields(root, file.Name, moduleKeys ?? [], moduleFields);
             var paths = known.Select(field => field.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var arrays = known.Where(field => field.Value is JsonArray).Select(field => field.Path + ":").ToArray();
 

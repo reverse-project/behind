@@ -12,11 +12,15 @@ public static class DataProtectionExtensions
             string applicationName,
             string keysPath,
             string certificatePath,
-            string certificatePassword) =>
-            services
+            string certificatePassword)
+        {
+            var builder = services
                 .AddDataProtection()
                 .SetApplicationName(applicationName)
                 .PersistKeysToFileSystem(new DirectoryInfo(keysPath.EnsureDirectory()))
                 .ProtectKeysWithCertificate(certificatePath.LoadOrCreateCertificate(certificatePassword));
+            services.AddSingleton(new CertificateProtectedDataProtection());
+            return builder;
+        }
     }
 }

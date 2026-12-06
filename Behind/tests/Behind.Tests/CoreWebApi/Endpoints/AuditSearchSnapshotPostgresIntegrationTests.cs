@@ -24,7 +24,11 @@ public sealed class AuditSearchSnapshotPostgresIntegrationTests
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var writer = new CoreContextPostgres(options);
-        await writer.Database.EnsureCreatedAsync();
+        await writer.Database.MigrateAsync();
+        await using var versioning = new VersioningContextPostgres(
+            new DbContextOptionsBuilder<VersioningContextPostgres>().UseNpgsql(postgres.GetConnectionString(),
+                provider => provider.MigrationsHistoryTable(VersioningContextPostgres.MigrationsHistoryTable)).Options);
+        await versioning.Database.MigrateAsync();
         var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
         var batchSize = AuditLogEntryEndpoints.MaxPageSize;
         for (var index = 0; index <= batchSize; index++)

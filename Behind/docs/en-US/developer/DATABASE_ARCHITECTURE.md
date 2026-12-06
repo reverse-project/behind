@@ -8,10 +8,15 @@ entity-operation adapters implement `IOperatorNodeExecutor` from
 checks, not Operator.Domain internals or raw writes that bypass domain behavior.
 `Behind.Operator.Database` exposes `IOperatorContext` for the flattened host
 database and `AddOperatorDatabase` for commands/audit labels. `OperatorDatabase.Module`
-is a database-only descriptor; it does not install Operator into a host.
+is a database-only descriptor. `OperatorModule.Descriptor` composes it for the
+standard web host, whose migrator also applies the Operator migrations.
 SQLite/PostgreSQL design-time contexts and initial migrations use
 `__operatorMigrationsHistory`, alongside Core and versioning migrations in the same
 installation database, never a separate runtime database.
+
+Operator stores connection details and encrypted secret fixtures in its tables.
+Only secret references appear in graph definitions; execution checks current
+permissions before using protected secrets.
 
 `Behind.Operator.Database.Migrator` is an optional standalone console that applies
 only Operator migrations through the existing `IModuleMigrator` contract. Pass the
@@ -24,23 +29,29 @@ or an absolute data-source path. Reruns are safe, missing configuration fails
 explicitly, and migration failures exit unsuccessfully. This does not apply
 Core/versioning migrations, seed users, or register Operator in the web host.
 
-`OperatorGraphs` uses composite Key/Version identity and a schema-1.0.0 bundle
-payload. `OperatorGraphCommands.Save(document, expectedVersion)` atomically stores
-the root and independently addressable transitive children, rejecting conflicting
-content for an existing child revision. Expected version zero is for a new key;
-positive imported revisions retain their identity without synthesizing history.
-Updates require the next revision and the observed current version. Deleted graphs
-require explicit restore, not implicit resurrection through import.
+`OperatorGraphs` uses composite Key/Version identity and stores
+`OperatorGraphMapDocument` payloads in the graph-map 1.0.0 format. Graph maps
+reference reusable entity records and pin child graph revisions. The graph API
+reads and persists maps only; `OperatorGraphDocument` remains an internal
+resolved domain bundle, not a persisted graph format. Saves use the observed
+version and require the next revision; deleted graphs require explicit restore.
 
 `OperatorRuns` stores typed state snapshots and a required, non-cascading foreign
 key to the exact graph revision. `OperatorRunCommands.Save(state, expectedVersion)`
 preserves context, graph, prior outcomes, and forward stages; terminal runs cannot
 be reopened. Run JSON is internal storage, not a public import/export contract.
 Snapshots are explicitly saved by the host; automatic checkpointing is not added.
+New run snapshots are encrypted through `IOperatorRunStorage`, with a
+certificate-protected shared key ring. Older snapshots are not supported;
+stop old Operator hosts and discard their Operator data before deployment.
+See [run storage](../specs/operator-run-storage-1.0.0.md). Dataset keys and
+versioned encrypted records use the shared database; see
+[dataset storage](../specs/operator-data-storage-1.0.0.md). Authorized users
+can inspect protected run reports.
 
 Both record types use audited soft delete/restore/hard delete and audit-derived
 timestamps. Graph hard deletion rejects references from retained runs or parent
-bundles, including deleted records. Both raw tables are read-only and their JSON
+graph maps, including deleted records. Both raw tables are read-only and their JSON
 columns are sensitive; use module commands rather than bypassing revision checks.
 Graph schema 1.0.0 and the application's version are unchanged.
 
@@ -876,7 +887,7 @@ The `Article` grant area (`Article.Read`, `Write`, `Delete`, `Manage`) is admini
 - `GalleryItem`: `Description` plus the shadow `GalleryId` (the gallery key, no foreign key because the keys are composite), `ImageId` and `ThumbnailId` (both `VfsFile` keys of the `Galleries` type) and `Position`. None of these keys has a database foreign key because `VfsFile` has a composite key; `GalleryCommands` checks that every referenced image exists with the `Galleries` type. The version of an item is the version of the gallery it belongs to: every save of a gallery inserts the new gallery row and a fresh row per item, so a version is complete on its own and activating an older version shows exactly its images. Items are not soft deleted on their own; `Gallery` is registered for soft delete and hard deleting a gallery removes all its items.
 - Item descriptions are optional: they may be empty, in drafts and in published versions.
 - Thumbnails: `Behind.Common` (`ImageThumbnailExtensions`, SkiaSharp) decodes the image, applies the EXIF orientation, scales it down and encodes WebP; the original image and its thumbnail are stored as `GalleryImage` rows.
-- Gallery images are files of the `Galleries` VFS type (own upload endpoints and own size limit, but the shared `VfsFile` store). They are not soft deleted; hard deleting a gallery deletes the files that only this gallery used (its item images, item thumbnails and gallery thumbnails, through `IVfsCommands.Delete`, which also removes the content) and keeps the ones another gallery still references. Saving a gallery attaches its images to it (`IVfsCommands.Attach`, see below). Uploads that were never saved in a gallery stay in the VFS.
+- Gallery images are files of the `Galleries` VFS type (own upload endpoints and own size limit, but the shared `VfsFile` store). They are not soft deleted; hard deleting a gallery deletes the metadata of files only this gallery used through `IVfsCommands.Delete`, leaving physical removal to reconciliation, and keeps those another gallery still references. Saving a gallery attaches its images to it (`IVfsCommands.Attach`, see below). Uploads that were never saved in a gallery stay in the VFS.
 - Audit labels: `AuditLabelExtensions` names a gallery by the title of its newest version and an item by its description (shortened to 80 characters, `Image` when it has none) and a VFS file (site or gallery image) by its file name.
 - Migrations: `AddGalleries` creates `Galleries` and `GalleryItems`, `GalleriesOwnImages` creates `GalleryImages` and drops the foreign keys to `SiteImages`; both image tables are replaced by the VFS, see below.
 
@@ -916,8 +927,8 @@ The `Gallery` grant area (`Gallery.Read`, `Write`, `Delete`, `Manage`) is admini
 
 - `DownloadFolder` (`DownloadFolders`): `Slug` (a slug, unique among the active siblings ignoring case, used in the path `#/downloads/<slug>/<slug>`) and `DisplayName` plus the shadow `ParentId` (the key of the parent folder, `null` at the top, no foreign key because the keys are composite). The parent of a folder does not change.
 - `Download` (`Downloads`): `DisplayName` (defaults to the file name) plus the shadow `FolderId`, `FileId` (the key of the `VfsFile`, no foreign key) and `UploadedById` (foreign key to the human user). The size, the file name and the content type come from the `VfsFile`, the uploaded at time is the creation entry of the audit log (`AuditTimesAsync<Download>`), never a column.
-- The file is a file of the `Downloads` VFS type. `DownloadCommands.Add` stores the file (`IVfsCommands.Add`), inserts the download and then attaches the file to it (`IVfsCommands.Attach`, the content moves to `vfs/Downloads/<download uuid>/<file uuid>`); a failed save removes the file again.
-- Deletion: deleting is soft. A deleted folder hides everything below it because the folder tree is built from the active folders that are reachable from the top (`DownloadQueryExtensions.Reachable`), so the subfolders and files are not touched and come back with the folder. Restoring a folder needs an active parent and a free slug, restoring a download needs an active folder. Hard deleting a deleted folder removes its subfolders and all their downloads and deletes the VFS files (`IVfsCommands.Delete` also removes the content); hard deleting a download deletes its file.
+- The file is a file of the `Downloads` VFS type. `DownloadCommands.Add` stores the file (`IVfsCommands.Add`), inserts the download and then attaches the file to it (`IVfsCommands.Attach`, copying the content to `vfs/Downloads/<download uuid>/<file uuid>`); a rejected save removes its metadata and reconciliation removes unreferenced content.
+- Deletion: deleting is soft. A deleted folder hides everything below it because the folder tree is built from the active folders that are reachable from the top (`DownloadQueryExtensions.Reachable`), so the subfolders and files are not touched and come back with the folder. Restoring a folder needs an active parent and a free slug, restoring a download needs an active folder. Hard deleting a deleted folder removes its subfolders, downloads and VFS metadata; hard deleting a download removes its file metadata. Reconciliation removes unreferenced physical content.
 - Audit labels: `AuditLabelExtensions` names a folder and a download by the display name of the newest version.
 - Migration: `AddDownloads` creates `DownloadFolders` and `Downloads`.
 
@@ -925,12 +936,31 @@ The `Download` grant area (`Download.Read`, `Write`, `Delete`, `Manage`) is admi
 
 ## Virtual file system
 
+`IModuleFiles.ListScoped` pages metadata by filename and key using `Flipper`; `GetScoped` retrieves one file's metadata and `OpenScoped` reads bytes only when the globally latest version has the exact requested type and parent. Missing metadata or content returns `None`; `GetScoped` does not check content availability. These primitives do not authorize parent access.
+The `OpenScoped` maximum-bytes overload bounds the actual stored content during reading and throws `ContentSizeLimitExceededException` when the limit is exceeded.
+`DeleteScoped` removes all metadata versions for files whose globally latest version
+has the requested type and parent. It requires a serializable transaction, does
+not authorize the parent, and defers physical deletion to reconciliation.
+`DeleteScopedFile` applies the same rules to a single file key, returning false
+when its globally latest version does not match the requested type and parent.
+Owner deletion and file creation must both check and modify their related data
+in serializable transactions to prevent concurrent orphaned metadata.
+
+Operator execution-stage file writers use `IModuleFiles` in a serializable
+transaction after verifying the current graph revision or root run. They require
+`Operator.Read` and `Operator.Write`, create new files rather than overwriting,
+and are not retry-safe. Run reports retain node inputs. Permanent deletion of
+the graph or run removes scoped metadata in the same transaction; the scheduled
+VFS reconciliation later removes unreferenced content.
+
 Everything that is uploaded is a file of one virtual file system (VFS) instead of a blob column of its own table:
 
 - `VfsFile` (`VfsFiles` table) holds the metadata: a `VersionedKey<Guid>` id (rows are never updated, a change inserts the next version), `Type` (the kind of item the file belongs to: `Sites`, `News`, `Articles`, `NewsCategories`, `ArticleCategories`, `Galleries` or `Downloads`, see `VfsTypes`), `FileName`, the sniffed `ContentType`, `Length` and the optional `ParentId`, the key of the item the file belongs to (no foreign key). It has no time columns: the creation time is the audit entry, and the audit label of a file is its file name.
 - The content is not in the database. `IContentStore` (`Behind.Common.Storage`, implemented by `DirectoryContentStore`) writes it atomically below `<DataDirectory>/vfs`, every key is checked to stay inside that root. The layout is `vfs/<Type>/<parent uuid>/<file uuid>` for a file with a parent and `vfs/<Type>/<file uuid>` for a file without one (`VfsFile.StorageKey`, for example `vfs/Articles/<article uuid>/<file uuid>` or `vfs/Sites/<file uuid>`). The path does not contain the version.
+- `IContentStore.Copy` streams a file to a temporary destination and atomically replaces the target without removing the source. `VfsFileLock.Acquire` fences VFS commands, content reads, raw VFS edits and reconciliation for SQLite and PostgreSQL; PostgreSQL also updates existing metadata without changing its values to reject stale serializable snapshots. The scheduled `core.vfs-cleanup` action removes recognized paths and temporary files that no committed metadata version references. Referenced historical paths remain, even if they are no longer the latest. Unknown paths and symbolic links are not removed. Cleanup is retryable after failure and is not enabled automatically.
+- All hosts sharing a database and VFS directory must use this implementation; stop older hosts before enabling cleanup. Run legacy migrations with hosts and cleanup stopped, and coordinate direct SQL and external filesystem changes separately: they bypass the fence. The database and VFS directory must be restored from a consistent backup. Atomic rename is not a power-loss durability guarantee: filesystem and directory synchronization is not implemented.
 - `DataDirectory` is read from `backend.json` (`BackendConfiguration`, section `Backend`, for example `{ "Backend": { "DataDirectory": "/app/data" } }`). The file is required and the application fails at startup when `Backend:DataDirectory` is missing (`AddVfsContentStore`). The Web application and the migrator must point to the same directory, and the directory needs to be backed up together with the database.
-- `IVfsCommands.Add` writes the content first and then the row (a failed save removes the content again) and the file has no parent yet. `IVfsCommands.Attach(type, parentId, keys)` is called when the parent becomes known: it moves the content into the `<type>/<parent uuid>` folder and inserts the next version of the file with the owner `Type` and the `ParentId` (files that have a parent already are left alone, so the first parent wins; a failed save moves the content back). `GalleryCommands` attaches the item images, item thumbnails and the thumbnail of a gallery to the gallery key after every save, and the site image users attach theirs after every save (`IVfsCommands.AttachSiteImagesOf` finds the `/sites/images/<id>` URLs with `ReferencedKeys`): `SiteCommands` (content), `NewsCommands` and `ArticleCommands` (summary and content) attach to the site, news or article key, and the news and article category commands attach their header image to the category key. A site image therefore ends up in `vfs/<Sites|News|Articles|NewsCategories|ArticleCategories>/<parent uuid>/<file uuid>`; an upload that is not used yet stays in the folder of the endpoint it was uploaded to (`/sites/images`: `Sites`, `/news/images`: `News`, `/articles/images`: `Articles`). Only files of the same kind are attached: the site image types (`VfsTypes.SameKindAs`) never mix with the gallery images. `IVfsCommands.Delete` removes all the versions and the content. `IVfsQueries.Open(types, key)` returns the newest version with the bytes and only finds files of the given types. Every kind of content serves its images under its own URL: `GET /sites/images/{id}` (`Sites`), `GET /news/images/{id}` (`News`, `NewsCategories`), `GET /articles/images/{id}` (`Articles`, `ArticleCategories`) and `GET /galleries/images/{id}` (`Galleries`), and the upload endpoints answer with the URL of their content (`VfsTypes.ImageUrlOf`). The news and article content refer to their images with their own URL, `ReferencedImageUrlsOf` also accepts the old `/sites/images/<id>` URLs that are stored in older content, and `GET /sites/images/{id}` still serves every site image type so those older URLs keep working, so a gallery image is never served as a site image. A row without its content is answered as not found.
+- `IVfsCommands.Add` writes content and metadata within a file-fenced database transaction. `IVfsCommands.Attach(type, parentId, keys)` copies the content to the parent path and inserts the next metadata version; the original is preserved for rollback, and the first parent wins. `IVfsCommands.Delete` removes metadata versions; physical deletion is deferred until reconciliation. Rollbacks can leave unreferenced paths for the next cleanup. `GalleryCommands` and site image users attach their images after saving. Only files of the same kind are attached: site image types never mix with gallery images. `IVfsQueries.Open(types, key)` returns the newest matching version with its bytes, or not found when content is missing. Each kind has its own image URL; older `/sites/images/<id>` references remain supported for site image types.
 - Related tables keep plain `Guid` references without foreign keys (`NewsCategories.HeaderImageId`, `ArticleCategories.HeaderImageId`, `GalleryItems.ImageId`, `GalleryItems.ThumbnailId`, `Galleries.ThumbnailImageId`) because the key is composite; the commands check that the file exists in the right directory.
 - Migrations: `AddVfsFiles` creates `VfsFiles`, copies the metadata of `SiteImages` (the type and the parent are the site, news, article or category that uses the image, `Sites` without a parent otherwise) and `GalleryImages` (type `Galleries`, the parent is the gallery whose items or thumbnail use the image, when there is one; same keys, version 1) and drops the foreign keys from the category tables; `DropLegacyImages` drops the two old tables. The blobs cannot be moved by SQL, so the migrator runs `MigrateWithVfsAsync`: when `DropLegacyImages` is pending it migrates to `AddVfsFiles`, writes the legacy blobs into the content store at their `StorageKey` and then applies the remaining migrations. The foreign keys must not be dropped in the same migration that drops the old table, because SQLite would null the header images when the table is dropped.
 

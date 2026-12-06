@@ -1,5 +1,12 @@
 # WebApi konvenciók
 
+Az `AddCertificateProtectedDataProtection` jelölőt regisztrál a konfigurált,
+tanúsítvánnyal védett kulcstárat igénylő megbízható moduloknak. Az alapértelmezett
+Data Protection önmagában nem ad jelölőt. Az Operator titkosítási alapja ezt
+igényli; az új futási pillanatképek és az adattárolás használják. A tanúsítványt és
+a megosztott kulcstárat együtt kell menteni; elvesztésük esetén a titkosított
+adat nem állítható helyre.
+
 ## Az Operator végrehajtási adapterei
 
 A webes és konzolos hoszt ugyanazt a Domain-motort használja, és a
@@ -8,18 +15,29 @@ A webes és konzolos hoszt ugyanazt a Domain-motort használja, és a
 Az adapter feloldott típusos bemenetet és csomópont-összegzést kap
 HTTP-/Domain-függőség nélkül; a jogosultságellenőrzés a kapott kontextussal
 az aktuális jogokat és modul-elérhetőséget ellenőrzi.
-A kiemelés nem ad végpontot vagy hosztolt szolgáltatást. A gráfcsomag
-JSON 1.0.0 változatlan; a közös típusok használója most a
-`Behind.Operator.Common` névteret importálja.
+A tárolt gráfok olvasása és írása gráftérképet használ; a belső gráfcsomag
+JSON-sémája 1.0.0 továbbra is a feloldott tartományi gráfok és jelentések
+formátuma. A közös típusok használója a `Behind.Operator.Common` névteret
+importálja.
 
-A későbbi hoszt Operator.Database-hivatkozást ad, egyesített kontextusán
+A szabványos `AddOperator()` regisztrálja a védett titoktárolót és a
+Snowflake-lekérdezést. A kapcsolatok és titkos értékek az Operator felületén
+kezelhetők; nincs szükség külső titokszolgáltatásra vagy lekérdezéskötésekre.
+
+A szokásos webhoszt Operator.Database-hivatkozást ad, egyesített kontextusán
 megvalósítja az `IOperatorContext` felületet, összeállítja az
 `OperatorDatabase.Module` adatbázis-metaadatait, és az `AddOperatorDatabase`
 regisztrációt a közös auditált munkamenettel használja. Gráf-/futáspillanatképet
 modulparanccsal, megfigyelt verzióval publikál; a nyers pillanatképtáblák
 csak olvashatók. A hoszthatáron ellenőrzi a gráfhozzáférést és élő képességeket.
 A szolgáltatói kontextus migrációhoz kell, nem külön futásidejű adatbázis.
-Az adatbázisprojektek nem adnak HTTP-útvonalat vagy automatikus ellenőrzőpontot.
+A kézi futtatási végpont végrehajtás előtt menti a kezdeti futást, majd a
+végállapot verzióját; maga a motor nem készít automatikus ellenőrzőpontokat.
+Lásd az [Operator gráf API-t](../specs/operator-api-1.0.0.md).
+Az `operator.graph` ütemezett művelet rögzített gráfverziót futtat a beállított
+szolgáltatásfiókkal. Az `IModuleServiceUserAuthorization` ellenőrzi az aktív,
+nem tiltott fiókot és aktuális tényleges engedélyeit anélkül, hogy Core
+identitástípusokat tenne elérhetővé a modulok számára.
 
 ## Értesítések és böngészős/mobil feliratkozások
 
@@ -54,6 +72,17 @@ le; a kötelező mezők az API paraméterkötését követik. A felderítés nem
 hívó engedélyei szerint. A hívások egyszer a szokásos végponton és middleware-en
 haladnak át, ahol a rendszer az aktuális engedélyeket ellenőrzi. A modul
 elérhetőségének módosítása dinamikusan eltávolítja vagy megjeleníti az eszközöket.
+
+Saját konverteres típusnál a beágyazott `JsonSchemas` erőforrásra mutató
+`JsonSchemaResource` attribútum jeleníti meg a tényleges sémát az MCP
+bemenetében. A helyi hivatkozások az eszköz bemenetéhez igazodnak. Az
+attribútum nem módosítja az OpenAPI generálását.
+
+A JavaScript `Number` típusával nem biztonságosan ábrázolható számokat tartalmazó
+szerződésekhez a `models/http` `getJsonText` és `postJsonText` műveletet ad.
+Siker esetén a válasz szöveg, hiba esetén a szokásos feldolgozott válasz érkezik.
+Ugyanazt a hitelesítést, újrapróbálást, nyelvet és gyorsítótárazást használják.
+A hívónak érvényes JSON-szöveget kell adnia és pontosan feldolgoznia.
 
 Az API Explorer válaszmetaadatai alapján azonosíthatók a JSON-válaszú műveletek.
 A tényleges válasz DTO-t `.Produces<Dto>()` deklarációval kell megadni; a bináris
@@ -241,6 +270,8 @@ A generált abszolút frontendhivatkozásokhoz és a hozzáférési kulcsok ered
 - Az adatbázis kapcsolati karakterlánca és a VFS tartalomtár gyökere hatókörönként / feloldásonként kerül meghatározásra.
 
 Csak az adatvédelmi tanúsítvány és kulcsok, az OpenTelemetry beállításai és az adatbázis-szolgáltató olvasódnak be egyszer, induláskor.
+
+Az `IModuleFiles.ListScoped`, `GetScoped` vagy `OpenScoped` műveletet használó modulvégpontoknak külön ellenőrizniük kell a szülő elérésének jogosultságát; a szűkített VFS-műveletek nem jogosultságellenőrzések, és önmagukban nem hoznak létre végpontokat. A `GetScoped` a metaadatot ellenőrzi, nem a tartalom elérhetőségét.
 
 ### Statikus frontend
 

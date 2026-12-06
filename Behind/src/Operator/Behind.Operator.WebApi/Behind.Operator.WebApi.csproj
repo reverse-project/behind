@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
+    </PropertyGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="Behind.Tests" />
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+        <ProjectReference Include="../../Common/Behind.Common.WebApi/Behind.Common.WebApi.csproj" />
+        <ProjectReference Include="../Behind.Operator.Database/Behind.Operator.Database.csproj" />
+        <ProjectReference Include="../Behind.Operator.Http/Behind.Operator.Http.csproj" />
+        <ProjectReference Include="../Behind.Operator.Snowflake/Behind.Operator.Snowflake.csproj" />
+    </ItemGroup>
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" />
+        <EmbeddedResource Include="Frontend\**\*" />
+        <EmbeddedResource Include="../../../docs/schemas/operator-graph-1.0.0.schema.json"
+                          Link="Frontend/modules/operator/operator-graph-1.0.0.schema.json" />
+        <EmbeddedResource Include="../../../docs/schemas/operator-graph-1.1.0.schema.json"
+                          Link="Frontend/modules/operator/operator-graph-1.1.0.schema.json" />
+        <EmbeddedResource Include="../../../docs/schemas/operator-graph-map-1.0.0.schema.json"
+                          Link="Frontend/modules/operator/operator-graph-map-1.0.0.schema.json" />
+    </ItemGroup>
+</Project>

@@ -9,8 +9,8 @@ define(["ko", "models/settings"], function (ko, settings) {
         }
         var value = groups.reduce(function (total, group) {
             return (total << BigInt(v6 ? 16 : 8)) | BigInt(parseInt(group, v6 ? 16 : 10));
-        }, 0n);
-        return BigInt.asUintN((v6 ? 128 : 32) - prefix, value) === 0n;
+        }, BigInt(0));
+        return BigInt.asUintN((v6 ? 128 : 32) - prefix, value) === BigInt(0);
     };
 
     var validEntry = function (entry) {
@@ -32,7 +32,7 @@ define(["ko", "models/settings"], function (ko, settings) {
             var minimum = v6 ? (host.startsWith("[::ffff:") ? 120 : 64) : 24;
             return parts.length === 1 || (/^\d+$/.test(parts[1]) && prefix >= minimum &&
                 prefix <= (v6 ? 128 : 32) && networkAligned(host, v6, prefix));
-        } catch {
+        } catch (error) {
             return false;
         }
     };

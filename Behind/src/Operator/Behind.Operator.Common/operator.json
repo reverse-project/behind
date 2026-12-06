@@ -1,0 +1,73 @@
+{
+  "OperatorExecution": {
+    "DefaultRandomTextLength": 16,
+    "DefaultRandomAlphabet": "alphanumeric",
+    "DefaultRandomCharacters": "",
+    "MaximumRandomTextLength": 1024,
+    "MaximumAlphabetCharacters": 256,
+    "DefaultGeneratorCount": 1,
+    "MaximumGeneratorItems": 1000,
+    "MaximumTextCharacters": 1000000,
+    "MaximumListItems": 10000,
+    "MaximumFileEntriesPerPage": 100,
+    "MaximumStructuredDataDepth": 64,
+    "MaximumJsonSchemaEvaluations": 1000000,
+    "MaximumXmlSchemaEvaluations": 1000000,
+    "XzCompressionPreset": 0,
+    "MaximumRegexItems": 10000,
+    "MaximumRegexPatternCharacters": 2048,
+    "RegexTimeoutMilliseconds": 100,
+    "MaximumTemplateOutputCharacters": 1000000,
+    "MaximumTemplateValues": 1000,
+    "MaximumTemplateExpansions": 1000,
+    "DefaultMergeSeparator": "",
+    "DefaultMergeMode": "list",
+    "DefaultTemplateEscape": "none",
+    "DefaultStringReplacement": "",
+    "MaximumStringRepeatCount": 1000,
+    "DefaultCounterStart": 1,
+    "DefaultCounterStep": 1,
+    "DefaultCounterPad": 0,
+    "MaximumCounterPaddingCharacters": 32,
+    "DefaultTimestampFormat": "o",
+    "TimestampUnixFormat": "unix",
+    "MaximumTimestampFormatCharacters": 64,
+    "DefaultHashAlgorithm": "SHA256",
+    "DefaultHashEncoding": "hex",
+    "DefaultDateTimeFormat": "O",
+    "MaximumDateTimeFormatCharacters": 256,
+    "MaximumCalculationExpressionCharacters": 4096,
+    "MaximumCalculationOperations": 4096,
+    "MaximumCalculationNesting": 64,
+    "MaximumCalculationNodes": 500,
+    "MaximumCalculationVariables": 256
+  },
+  "OperatorSchedule": {
+    "ServiceUserId": "",
+    "GraphOptionPageSize": 100
+  },
+  "OperatorUpload": {
+    "MaximumFileBytes": 10485760,
+    "MaximumBatchBytes": 52428800,
+    "MaximumFilesPerBatch": 100,
+    "MaximumRequestOverheadBytes": 1048576,
+    "MaximumBoundaryCharacters": 128,
+    "Sites": []
+  },
+  "OperatorReportRetention": {
+    "RetentionDays": 0,
+    "MaxGroupsPerSweep": 100
+  },
+  "Operator": {
+    "Http": {
+      "TimeoutMilliseconds": 30000,
+      "MaximumResponseBytes": 1048576,
+      "MaximumRequestBytes": 1048576,
+      "MaximumResponseHeadersKilobytes": 32,
+      "MaximumRequestHeaders": 32,
+      "MaximumRequestHeaderBytes": 16384,
+      "MaximumRequestHeaderValueBytes": 4096,
+      "MaximumAuthorizationBytes": 4096
+    }
+  }
+}

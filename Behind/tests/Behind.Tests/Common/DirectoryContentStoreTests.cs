@@ -50,6 +50,21 @@ public sealed class DirectoryContentStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task BoundedRead_EnforcesActualContentSizeAndHandlesEmptyOrMissingFiles()
+    {
+        await Store.Write("file", [1, 2, 3]);
+        await Store.Write("empty", []);
+        Assert.Equal(new byte[] { 1, 2, 3 }, Bytes(await Store.Read("file", 3)));
+        await Assert.ThrowsAsync<ContentSizeLimitExceededException>(() => Store.Read("file", 2));
+        Assert.Empty(Bytes(await Store.Read("empty", 0))!);
+        Assert.Equal(None, await Store.Read("missing", 0));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Store.Read("missing", -1));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.Read("file", 3, cancelled.Token));
+    }
+
+    [Fact]
     public async Task Delete_RemovesTheContentAndIgnoresMissingKeys()
     {
         await Store.Write("a/file", [1]);
@@ -59,6 +74,62 @@ public sealed class DirectoryContentStoreTests : IDisposable
         await Store.Delete("never/existed");
 
         Assert.Equal(None, await Store.Read("a/file"));
+    }
+
+    [Fact]
+    public async Task Delete_ReportsCancellationAndInvalidTargets()
+    {
+        await Store.Write("a/file", [1]);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.Delete("a/file", cancelled.Token));
+        Assert.NotEqual(None, await Store.Read("a/file"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Store.Delete("a"));
+    }
+
+    [Fact]
+    public async Task Keys_DoesNotFollowSymbolicLinks()
+    {
+        await Store.Write("a/file", [1]);
+        File.CreateSymbolicLink(Path.Combine(_root, "file-link"), Path.Combine(_root, "a", "file"));
+        Directory.CreateSymbolicLink(Path.Combine(_root, "directory-link"), Path.Combine(_root, "a"));
+        Assert.Equal(new[] { "a/file" }, Store.Keys().ToArray());
+    }
+
+    [Fact]
+    public async Task Copy_PreservesSourceAndReplacesTarget()
+    {
+        await Store.Write("Sites/file", [1, 2]);
+        await Store.Write("Sites/parent/file", [3]);
+
+        await Store.Copy("Sites/file", "Sites/parent/file");
+
+        Assert.Equal(new byte[] { 1, 2 }, Bytes(await Store.Read("Sites/file")));
+        Assert.Equal(new byte[] { 1, 2 }, Bytes(await Store.Read("Sites/parent/file")));
+        Assert.Equal(2, Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories).Count());
+    }
+
+    [Fact]
+    public async Task Copy_MissingOrCancelledSourceDoesNotReplaceTarget()
+    {
+        await Store.Write("target/file", [3]);
+        await Assert.ThrowsAnyAsync<IOException>(() => Store.Copy("missing", "target/file"));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.Copy("missing", "target/file", cancelled.Token));
+        Assert.Equal(new byte[] { 3 }, Bytes(await Store.Read("target/file")));
+        Assert.Single(Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task Keys_EnumeratesNestedFilesAndHonorsCancellation()
+    {
+        await Store.Write("a/file", [1]);
+        await Store.Write("b/parent/file", [2]);
+        Assert.Equal(new[] { "a/file", "b/parent/file" }, Store.Keys().Order(StringComparer.Ordinal));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => Store.Keys(cancelled.Token).ToArray());
     }
 
     [Fact]

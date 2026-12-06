@@ -12,7 +12,7 @@ public sealed class NotesTestBed : IDisposable
     {
         _connection.Open();
         using var context = CreateContext();
-        context.Database.EnsureCreated();
+        TestDbContextFactory.InitializeSchema(context);
     }
 
     public NotesContextSqlite CreateContext() =>

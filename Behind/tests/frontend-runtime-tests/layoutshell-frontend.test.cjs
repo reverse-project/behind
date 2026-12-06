@@ -188,7 +188,7 @@ function widget(type, id) {
 test("public chrome and route content are rendered only by the layout engine and restored for fixed routes", async () => {
     const data = configuration([
         { rows: 1, columns: 1, width: "full", widgets: [{ ...widget("core.header", "header"), hamburgerPosition: "left" }] },
-        { rows: 1, columns: 1, width: "site", cssClass: "content-band compact", widgets: [
+        { rows: 1, columns: 1, width: "wide", cssClass: "content-band compact", widgets: [
             { ...widget("core.content", "content"), cssClass: "content-area featured" }
         ] },
         { rows: 1, columns: 1, width: "full", widgets: [widget("core.footer", "footer")] }
@@ -217,6 +217,8 @@ test("public chrome and route content are rendered only by the layout engine and
     assert.equal(host.children[0].style.zIndex, undefined);
     assert.equal(host.children[1].style.zIndex, undefined);
     assert.equal(fixture.header.parentNode.style.zIndex, undefined);
+    assert.equal(host.children[1].className, "behind-layout-band behind-layout-band-wide");
+    assert.ok(sections[1].classList.contains("behind-layout-section-wide"));
     assert.ok(sections[1].classList.contains("content-band"));
     assert.ok(sections[1].classList.contains("compact"));
     assert.ok(fixture.main.parentNode.classList.contains("featured"));

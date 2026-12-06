@@ -3,6 +3,7 @@ using Behind.Common.Configuration;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
 using Behind.Core.Domain;
+using Behind.Core.WebApi.Authorization;
 using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi.Mcp;
 using Microsoft.AspNetCore.Http;
@@ -16,6 +17,37 @@ namespace Behind.Tests.CoreWebApi.Mcp;
 
 public sealed class ServiceUserEndpointsTests
 {
+    [Fact]
+    public async Task BackgroundAuthorizationUsesCurrentAccountStatusBansAndEffectiveGrants()
+    {
+        var id = Guid.NewGuid();
+        var users = Substitute.For<IServiceUserStore>();
+        var access = Substitute.For<IAccessQueries>();
+        var bans = Substitute.For<IWallOfShameQueries>();
+        var accounts = Substitute.For<IOptionsMonitor<AccountsConfiguration>>();
+        accounts.CurrentValue.Returns(new AccountsConfiguration { ServiceUser = true });
+        users.Find(id, default).Returns(Some(new ServiceUserEntry(id, 1, new ServiceUser("agent", "", true))));
+        bans.FindActiveBan(id, Arg.Any<DateTimeOffset>(), default).Returns(None);
+        access.GetUserAccess(id, default).Returns(new UserAccess([], [new Grant("Operator.Write")], []));
+        var authorization = new ModuleServiceUserAuthorization(users, access, bans, accounts, TimeProvider.System);
+
+        Assert.True(await authorization.HoldsGrants(id, ["Operator.Write"], default));
+        access.GetUserAccess(id, default).Returns(new UserAccess([], [new Grant("Operator.Write")], [new Restriction("Operator.Write")]));
+        Assert.False(await authorization.HoldsGrants(id, ["Operator.Write"], default));
+        bans.FindActiveBan(id, Arg.Any<DateTimeOffset>(), default)
+            .Returns(Some(new IWallOfShameQueries.ActiveBan("banned", None)));
+        Assert.False(await authorization.HoldsGrants(id, [], default));
+        bans.FindActiveBan(id, Arg.Any<DateTimeOffset>(), default).Returns(None);
+        users.Find(id, default).Returns(Some(new ServiceUserEntry(id, 2, new ServiceUser("agent", "", false))));
+        Assert.False(await authorization.HoldsGrants(id, [], default));
+        users.Find(id, default).Returns(None);
+        Assert.False(await authorization.HoldsGrants(id, [], default));
+        users.Find(id, default).Returns(Some(new ServiceUserEntry(id, 3, new ServiceUser("agent", "", true))));
+        Assert.True(await authorization.HoldsGrants(id, [], default));
+        accounts.CurrentValue.Returns(new AccountsConfiguration { ServiceUser = false });
+        Assert.False(await authorization.HoldsGrants(id, [], default));
+    }
+
     private static (HttpContext Context, UserManagementGate Gate, IAccessQueries Access) Actor(bool developer = false)
     {
         var identity = ServiceUserIdentity.Create(

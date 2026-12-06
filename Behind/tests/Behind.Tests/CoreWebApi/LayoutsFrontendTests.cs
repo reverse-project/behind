@@ -204,6 +204,7 @@ public sealed class LayoutsFrontendTests
         var view = Read("views/layouts.html");
         Assert.Contains("value: width", view);
         Assert.Contains("value=\"site\"", view);
+        Assert.Contains("value=\"wide\"", view);
         Assert.Contains("value=\"full\"", view);
         var model = Read("viewmodels/layouts.js");
         Assert.Contains("width: section.width()", model);

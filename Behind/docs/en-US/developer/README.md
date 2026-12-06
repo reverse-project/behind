@@ -15,6 +15,7 @@ Comprehensive documentation for the Behind project - a modern, clean architectur
 - **[Web API Conventions](./WEBAPI_CONVENTIONS.md)** - Web API configuration, middleware, and OpenAPI documentation
 - **[Domain Model](./DOMAIN_MODEL.md)** - Domain models, aggregates, and entity design
 - **[Email Sender Implementation](./EMAIL_SENDER_IMPLEMENTATION.md)** - Email sender configuration, implementation details, and usage guide
+- **[Operator Snowflake Integration](./operator-snowflake.md)** - Snowflake query adapter registration, trusted configuration, credentials, and limits
 
 ### Operational Guides
 - **[Limitations and Issues](./LIMITATIONS_AND_ISSUES.md)** - Known limitations, current issues, and dependency vulnerabilities

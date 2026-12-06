@@ -97,7 +97,23 @@ public static class ModuleCatalogExtensions
             ..module.ConfigurationFiles.SelectMany(file => Require(
                 ConfigurationFilePattern.IsMatch(file),
                 $"Configuration file '{file}' of module '{module.Key}' must be a lowercase json file name")),
+            ..module.ConfigurationFields.SelectMany(entry => entry.ProblemsIn(module)),
+            ..module.ConfigurationFields.Duplicates(entry => $"{entry.File.ToLowerInvariant()}:{entry.Path.ToLowerInvariant()}",
+                "Configuration field"),
             ..module.Frontend.AsEnumerable().SelectMany(frontend => frontend.ProblemsIn(module))
+        ];
+    }
+
+    extension(ModuleConfigurationField field)
+    {
+        private IEnumerable<string> ProblemsIn(ModuleDescriptor module) =>
+        [
+            ..Require(module.ConfigurationFiles.Contains(field.File, StringComparer.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(field.Path)
+                && field.Path.Split(':').All(segment => !string.IsNullOrWhiteSpace(segment))
+                && field.DefaultValue.ValueKind is not (System.Text.Json.JsonValueKind.Undefined or System.Text.Json.JsonValueKind.Null)
+                && field.IsValid is not null && field.Accepts(field.DefaultValue),
+                $"Configuration field '{field.Path}' must belong to a configuration file of module '{module.Key}' and have a valid default")
         ];
     }
 

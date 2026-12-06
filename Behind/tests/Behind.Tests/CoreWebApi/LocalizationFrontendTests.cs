@@ -73,10 +73,10 @@ public class LocalizationFrontendTests
     {
         var app = Read("app.js");
 
-        Assert.Contains("session.isSignedIn() ? usersettings.load() : usersettings.clear()", app);
+        Assert.Contains("session.accessToken() ? usersettings.load() : usersettings.clear()", app);
         Assert.Contains("usersettings.locale.subscribe(i18n.useAccount)", app);
-        Assert.Contains("session.isSignedIn.subscribe(syncUserSettings)", app);
-        Assert.Contains("session.isImpersonating.subscribe(syncUserSettings)", app);
+        Assert.Contains("session.generation.subscribe(function (owner)", app);
+        Assert.Contains("syncUserSettings();", app);
     }
 
     [Fact]

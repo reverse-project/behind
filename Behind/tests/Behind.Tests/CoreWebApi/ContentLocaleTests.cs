@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 
 namespace Behind.Tests.CoreWebApi;
@@ -25,6 +26,8 @@ namespace Behind.Tests.CoreWebApi;
 public sealed class ContentLocaleTests : IDisposable
 {
     private readonly TestDbContextFactory factory = new();
+    private static readonly ServiceProvider Services = new ServiceCollection().BuildServiceProvider();
+    private static DefaultHttpContext EndpointContext() => new() { RequestServices = Services };
     private static LocaleCatalog Locales() =>
         new(new ManifestEmbeddedFileProvider(typeof(CoreModule).Assembly, "Frontend"));
     private static IAuthorizationService Authorization(bool allowed = false)
@@ -236,7 +239,7 @@ public sealed class ContentLocaleTests : IDisposable
     {
         var ids = await Seed();
         await using var context = factory.CreateContext();
-        var http = new DefaultHttpContext();
+        var http = EndpointContext();
         var request = new ContentLocaleEndpoints.SaveRequest(nameof(Site), ids.Neutral, "hu-HU");
         var forbidden = await ContentLocaleEndpoints.Save(request, http, context, Locales(), Authorization(), []);
         Assert.Equal(403, Assert.IsAssignableFrom<IStatusCodeHttpResult>(forbidden).StatusCode);
@@ -253,7 +256,7 @@ public sealed class ContentLocaleTests : IDisposable
         var ids = await Seed();
         await using var context = factory.CreateContext();
         var result = await ContentLocaleEndpoints.Get(nameof(SiteSection), ids.Child,
-            new DefaultHttpContext(), context, Authorization(true), []);
+            EndpointContext(), context, Authorization(true), []);
         var value = Assert.IsAssignableFrom<IValueHttpResult>(result).Value;
         var json = JsonSerializer.SerializeToElement(value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.Equal(JsonValueKind.Null, json.GetProperty("locale").ValueKind);
@@ -267,7 +270,7 @@ public sealed class ContentLocaleTests : IDisposable
         await using var context = factory.CreateContext();
         var request = new ContentLocaleEndpoints.QueryRequest(
             [new(nameof(Site), ids.Hungarian), new(nameof(SiteSection), ids.Child), new(nameof(Site), Guid.NewGuid())]);
-        var result = await ContentLocaleEndpoints.Query(request, new DefaultHttpContext(), context, Authorization(true), []);
+        var result = await ContentLocaleEndpoints.Query(request, EndpointContext(), context, Authorization(true), []);
         var value = Assert.IsAssignableFrom<IValueHttpResult>(result).Value;
         var json = JsonSerializer.SerializeToElement(value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var items = json.GetProperty("items").EnumerateArray().ToArray();
@@ -275,7 +278,7 @@ public sealed class ContentLocaleTests : IDisposable
         Assert.Equal(JsonValueKind.Null, items[1].GetProperty("locale").ValueKind);
         Assert.Equal("hu-HU", items[1].GetProperty("effectiveLocale").GetString());
         Assert.Equal(404, items[2].GetProperty("status").GetInt32());
-        var denied = await ContentLocaleEndpoints.Query(request, new DefaultHttpContext(), context, Authorization(), []);
+        var denied = await ContentLocaleEndpoints.Query(request, EndpointContext(), context, Authorization(), []);
         var forbidden = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(denied).Value,
             new JsonSerializerOptions(JsonSerializerDefaults.Web)).GetProperty("items").EnumerateArray();
         Assert.All(forbidden, item =>

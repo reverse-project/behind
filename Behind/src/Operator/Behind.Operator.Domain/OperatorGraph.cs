@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Behind.Common;
 using Behind.Operator.Common;
 
@@ -75,6 +76,8 @@ public sealed record OperatorTrigger(
     OperatorTriggerKind Kind,
     ImmutableDictionary<string, OperatorValue> Parameters);
 
+public sealed record OperatorCanvasPosition(int X, int Y);
+
 public sealed record OperatorGraph(
     VersionedKey<Guid> Id,
     string Name,
@@ -92,6 +95,9 @@ public sealed record OperatorGraph(
     public ImmutableArray<OperatorSubgraphInvocation> Subgraphs { get; init; } = [];
 
     public ImmutableArray<OperatorNodeReuse> ReusedNodes { get; init; } = [];
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<string, OperatorCanvasPosition>? Layout { get; init; }
 }
 
 public sealed record OperatorPlannedNode(OperatorNode Node, OperatorCapability Capability);

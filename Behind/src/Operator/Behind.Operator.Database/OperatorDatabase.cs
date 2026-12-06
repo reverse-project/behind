@@ -10,8 +10,10 @@ public static class OperatorDatabase
     {
         Database = new ModuleDatabase(typeof(OperatorGraphRecordConfiguration).Assembly)
         {
-            SoftDeletedEntities = [typeof(OperatorGraphRecord), typeof(OperatorRunRecord)],
-            ReadOnlyEntities = [nameof(OperatorGraphRecord), nameof(OperatorRunRecord)]
+            SoftDeletedEntities = [typeof(OperatorGraphRecord), typeof(OperatorEntityRecord), typeof(OperatorRunRecord), typeof(OperatorDataRecord)],
+            ReadOnlyEntities = [nameof(OperatorGraphRecord), nameof(OperatorEntityRecord), nameof(OperatorRunRecord),
+                nameof(OperatorDataKey), nameof(OperatorDataRecord), nameof(OperatorSecretRecord),
+                nameof(OperatorConnectionRecord)]
         }
     };
 }

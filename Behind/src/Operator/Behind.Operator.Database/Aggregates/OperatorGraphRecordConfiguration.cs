@@ -11,7 +11,7 @@ public sealed class OperatorGraphRecordConfiguration : IEntityTypeConfiguration<
     {
         builder.ToTable("OperatorGraphs");
         builder.HasVersionedKey();
-        var document = builder.Property(record => record.Document)
+        var document = builder.Property(record => record.Content)
             .HasColumnName("DocumentJson")
             .HasConversion(new OperatorGraphValueConverter())
             .IsRequired();

@@ -41,7 +41,7 @@ public sealed class ProfilePictureTests : IDisposable
             var image = await files.Open(UserProfiles.FileType, picture);
             Assert.Equal(bytes, image.Match(() => Array.Empty<byte>(), content => content.Bytes));
             Assert.False((await _bed.ContentStore.Read(VfsTestPaths.Of(UserProfiles.FileType, picture, _bed.AuthorId))).IsNone());
-            Assert.True((await _bed.ContentStore.Read(VfsTestPaths.Of(UserProfiles.FileType, picture))).IsNone());
+            Assert.False((await _bed.ContentStore.Read(VfsTestPaths.Of(UserProfiles.FileType, picture))).IsNone());
             var served = Assert.IsType<FileContentHttpResult>(
                 await ProfilePictureEndpoints.Image(picture, new DefaultHttpContext(), files, profiles));
             Assert.Equal(bytes, served.FileContents.ToArray());

@@ -151,7 +151,7 @@ public class SchedulesFrontendTests
             "schedules.participants.title", "schedules.runs.title", "schedules.conflict.invalidCron",
             "schedules.error.runAlreadyRunning",
             "schedules.conflict.sessionCleanupInvalidAge", "schedules.sessionCleanup.action",
-            "schedules.sessionCleanup.invalidatedAgeDays"
+            "schedules.sessionCleanup.invalidatedAgeDays", "schedules.vfsCleanup.action"
         })
         {
             Assert.True(messages.TryGetProperty(key, out var value) && !string.IsNullOrWhiteSpace(value.GetString()), key);

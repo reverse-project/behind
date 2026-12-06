@@ -604,7 +604,7 @@ public class SignInMagicLinkEndpointsTests
         _magicLinks.Consume(Arg.Any<TokenNonce>(), Now, Arg.Any<CancellationToken>())
             .Returns(Some(new MagicLinkRedemption(user.Id, MagicLinkFunction.SignIn)));
         var sender = Substitute.For<IEmailSender>();
-        await using var services = new ServiceCollection().AddSingleton(sender).BuildServiceProvider();
+        await using var services = new ServiceCollection().AddOptions().AddSingleton(sender).BuildServiceProvider();
         await using var transaction = new AuthenticationTransaction(null);
         var context = NewHttpContext();
         context.RequestServices = services;

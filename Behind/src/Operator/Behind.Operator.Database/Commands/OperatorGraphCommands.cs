@@ -1,62 +1,125 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
+using System.Data;
+using System.Data.Common;
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Common.Database.Modules;
+using Behind.Operator.Common;
 using Behind.Operator.Database.Converters;
 using Behind.Operator.Domain;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Operator.Database.Commands;
 
-public sealed class OperatorGraphCommands(IOperatorContext context)
+public sealed class OperatorGraphCommands(IOperatorContext context, IModuleFiles files)
     : OperatorRevisionCommands<OperatorGraphRecord>(context, "OperatorGraphs")
 {
+    public const string ActiveEntityType = "OperatorGraph";
+
     public Task<VersionedSaveResult> Save(
-        OperatorGraphDocument document, long expectedVersion, CancellationToken cancellationToken = default) =>
-        SaveRevision(new OperatorGraphRecord(document), document.Graph.Id, expectedVersion, cancellationToken);
+        OperatorGraphMapDocument document, long expectedVersion, CancellationToken cancellationToken = default)
+    {
+        if (document is null || document.Graph is null || document.Graph.Id is null
+            || (expectedVersion == 0 && document.Graph.Id.Version != 1))
+        {
+            return Task.FromResult<VersionedSaveResult>(new VersionedSaveResult.Rejected("operator.database.invalidRevision"));
+        }
+        return SaveRevision(new OperatorGraphRecord(document), document.Graph.Id, expectedVersion, cancellationToken);
+    }
+
+    public async Task<VersionedSaveResult> Activate(
+        VersionedKey<Guid> id, CancellationToken cancellationToken = default)
+    {
+        if (id.Key == Guid.Empty || id.Version < 1)
+        {
+            return new VersionedSaveResult.Rejected("operator.database.invalidRevision");
+        }
+
+        await using var transaction = Context.Context.Database.CurrentTransaction is null
+            ? await Context.Context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+        try
+        {
+            if (!await Context.InDeletionState(Context.OperatorGraphs, DeletionState.Active)
+                    .OfVersion(id).AnyAsync(cancellationToken))
+            {
+                return new VersionedSaveResult.NotFound();
+            }
+
+            await Context.Context.SetActiveVersionAsync(ActiveEntityType, id.Key.ToString(), id.Version, cancellationToken);
+            await Context.Context.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+            return new VersionedSaveResult.Saved(id);
+        }
+        catch (Exception exception) when (
+            UniqueConstraintViolation.Matches(exception, "PK_ActiveVersions", "ActiveVersions.EntityType, ActiveVersions.EntityKey")
+            || exception is DbException { SqlState: "40001" }
+            || exception is DbUpdateException { InnerException: DbException { SqlState: "40001" } })
+        {
+            Context.Context.ChangeTracker.Clear();
+            return new VersionedSaveResult.VersionConflict();
+        }
+    }
+
+    public new async Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default)
+    {
+        if (Context.Context.Database.CurrentTransaction is { } current
+            && current.GetDbTransaction().IsolationLevel != IsolationLevel.Serializable)
+        {
+            throw new InvalidOperationException("Operator graph permanent deletion requires a serializable transaction.");
+        }
+
+        await using var transaction = Context.Context.Database.CurrentTransaction is null
+            ? await Context.Context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+        try
+        {
+            var result = await base.HardDelete(key, cancellationToken);
+            if (result == HardDeleteResult.Deleted)
+            {
+                await files.DeleteScoped(OperatorFileTypes.GraphFiles, key, cancellationToken);
+                await Context.Context.ClearActiveVersionAsync(ActiveEntityType, key.ToString(), cancellationToken);
+                await Context.Context.SaveChangesAsync(cancellationToken);
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+            }
+            return result;
+        }
+        catch (Exception exception) when (
+            transaction is not null
+            && (exception is DbException { SqlState: "40001" }
+                || exception is DbUpdateException { InnerException: DbException { SqlState: "40001" } }))
+        {
+            Context.Context.ChangeTracker.Clear();
+            return HardDeleteResult.Rejected;
+        }
+    }
 
     protected override async Task<Option<string>> Prepare(OperatorGraphRecord record, CancellationToken cancellationToken)
     {
-        var children = new List<OperatorGraphRecord>();
         try
         {
-            OperatorGraphValueConverter.Serialize(record.Document);
-            using var scope = Context.SoftDelete.IncludeDeleted();
-            foreach (var child in record.Document.ChildGraphs)
+            OperatorGraphValueConverter.Serialize(record.Content);
+            foreach (var child in record.Content.Graph.Subgraphs)
             {
-                if (child.Id.Key == Guid.Empty || child.Id.Version < 1)
+                if (child.ChildGraphId.Key == record.Id.Key
+                    || !await Context.InDeletionState(Context.OperatorGraphs, DeletionState.Active)
+                        .OfVersion(child.ChildGraphId).AnyAsync(cancellationToken))
                 {
                     return Some("operator.database.invalidChildRevision");
-                }
-                var document = OperatorGraphDocument.Create(child, record.Document.ChildGraphs)
-                    .Match(errors => throw new JsonException(string.Join("; ", errors)), value => value);
-                var existing = await Context.OperatorGraphs.OfVersion(child.Id).SingleOrDefaultAsync(cancellationToken);
-                if (existing is not null && !JsonNode.DeepEquals(
-                        JsonNode.Parse(OperatorGraphValueConverter.Serialize(existing.Document)),
-                        JsonNode.Parse(OperatorGraphValueConverter.Serialize(document))))
-                {
-                    return Some("operator.database.conflictingChildRevision");
-                }
-                if (existing is null)
-                {
-                    if (await Context.InDeletionState(Context.OperatorGraphs.OfKey(child.Id.Key), DeletionState.Deleted)
-                            .AnyAsync(cancellationToken))
-                    {
-                        return Some("operator.database.deletedChildGraph");
-                    }
-                    children.Add(new OperatorGraphRecord(document));
                 }
             }
         }
         catch (JsonException)
         {
             return Some("operator.database.invalidGraph");
-        }
-        foreach (var child in children)
-        {
-            await Context.OperatorGraphs.AddAsync(child, cancellationToken);
-            Context.Context.Entry(child).StampVersionedKey(child.Id.Key, child.Id.Version);
         }
         return None;
     }
@@ -70,6 +133,6 @@ public sealed class OperatorGraphCommands(IOperatorContext context)
             return true;
         }
         var graphs = await Context.OperatorGraphs.ToListAsync(cancellationToken);
-        return graphs.Any(record => record.Document.ChildGraphs.Any(child => child.Id.Key == key));
+        return graphs.Any(record => record.Content.Graph.Subgraphs.Any(child => child.ChildGraphId.Key == key));
     }
 }

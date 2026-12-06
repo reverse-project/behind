@@ -8,6 +8,7 @@
 
     <ItemGroup>
       <ProjectReference Include="..\..\Common\Behind.Common\Behind.Common.csproj" />
+      <ProjectReference Include="..\..\Common\Behind.Common.Database\Behind.Common.Database.csproj" />
     </ItemGroup>
 
 </Project>

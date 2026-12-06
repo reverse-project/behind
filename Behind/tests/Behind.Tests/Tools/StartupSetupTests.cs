@@ -12,6 +12,10 @@ using Behind.Core.WebApi;
 using Behind.Core.WebApi.Settings;
 using Behind.Forum.Common;
 using Behind.MarkdownViewer.Common;
+using Behind.Operator.Common;
+using Behind.Operator.Http;
+using Behind.Operator.Snowflake;
+using Behind.Operator.WebApi;
 using Microsoft.Extensions.Configuration;
 using static Behind.Common.FunctionalExtensions;
 
@@ -41,6 +45,7 @@ public sealed class StartupSetupTests : IDisposable
     private string AppSettingsPath => Path.Combine(ConfigDirectory, "appsettings.json");
 
     private string ForumPath => Path.Combine(ConfigDirectory, "forum.json");
+    private string OperatorPath => Path.Combine(ConfigDirectory, "operator.json");
 
     private string MarkdownViewerPath => Path.Combine(ConfigDirectory, "markdownviewer.json");
 
@@ -89,6 +94,7 @@ public sealed class StartupSetupTests : IDisposable
         Assert.True(File.Exists(EmailPath));
         Assert.True(File.Exists(AppSettingsPath));
         Assert.True(File.Exists(ForumPath));
+        Assert.True(File.Exists(OperatorPath));
         Assert.True(File.Exists(MarkdownViewerPath));
         using var certificate = CertificatePath.LoadCertificate(Password);
         Assert.True(certificate.HasPrivateKey);
@@ -203,6 +209,7 @@ public sealed class StartupSetupTests : IDisposable
                         Behind.Contact.WebApi.ContactModule.Descriptor,
                         Behind.Forum.WebApi.ForumModule.Descriptor,
                         Behind.MarkdownViewer.WebApi.MarkdownViewerModule.Descriptor,
+                        Behind.Operator.WebApi.OperatorModule.Descriptor,
                         Behind.Quotes.WebApi.QuotesModule.Descriptor,
                         Behind.Sport.WebApi.SportModule.Descriptor
                     }
@@ -225,6 +232,7 @@ public sealed class StartupSetupTests : IDisposable
             Behind.Contact.WebApi.ContactModule.Descriptor,
             Behind.Forum.WebApi.ForumModule.Descriptor,
             Behind.MarkdownViewer.WebApi.MarkdownViewerModule.Descriptor,
+            Behind.Operator.WebApi.OperatorModule.Descriptor,
             Behind.Quotes.WebApi.QuotesModule.Descriptor,
             Behind.Sport.WebApi.SportModule.Descriptor
         };
@@ -356,6 +364,25 @@ public sealed class StartupSetupTests : IDisposable
         Assert.True(JsonNode.DeepEquals(
             JsonNode.Parse(new ForumSettings().ToConfigurationJson()),
             JsonNode.Parse(File.ReadAllText(ForumPath))!["Forum"]));
+        Assert.Equal(new OperatorBuiltInNodeConfiguration(),
+            Bind<OperatorBuiltInNodeConfiguration>(OperatorPath, "OperatorExecution"));
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse(new StartupOperatorExecutionSection().ToConfigurationJson()),
+            JsonNode.Parse(File.ReadAllText(OperatorPath))!["OperatorExecution"]));
+        Assert.Equal(new SnowflakeOperatorConfiguration(),
+            Bind<SnowflakeOperatorConfiguration>(OperatorPath, "OperatorExecution:Snowflake"));
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse(new SnowflakeOperatorConfiguration().ToConfigurationJson()),
+            JsonNode.Parse(File.ReadAllText(OperatorPath))!["OperatorExecution"]!["Snowflake"]));
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse(new OperatorScheduleConfiguration().ToConfigurationJson()),
+            JsonNode.Parse(File.ReadAllText(OperatorPath))!["OperatorSchedule"]));
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse(new OperatorUploadConfiguration().ToConfigurationJson()),
+            JsonNode.Parse(File.ReadAllText(OperatorPath))!["OperatorUpload"]));
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse(new OperatorHttpConfiguration().ToConfigurationJson()),
+            JsonNode.Parse(File.ReadAllText(OperatorPath))!["Operator"]!["Http"]));
         var markdownViewer = Bind<MarkdownViewerConfiguration>(MarkdownViewerPath, MarkdownViewerConfiguration.SectionName);
         Assert.Equal(MarkdownViewerConfiguration.DefaultTitle, markdownViewer.Title);
         Assert.Equal(MarkdownViewerConfiguration.DefaultDocumentName, markdownViewer.DefaultDocument);

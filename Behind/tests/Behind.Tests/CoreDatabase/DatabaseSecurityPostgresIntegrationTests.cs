@@ -35,17 +35,29 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
         await using var context = new CoreContextPostgres(new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString())
             .AddInterceptors(Auditing()).Options);
+        await using var versioning = new VersioningContextPostgres(new DbContextOptionsBuilder<VersioningContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString(), options =>
+                options.MigrationsHistoryTable(VersioningContextPostgres.MigrationsHistoryTable)).Options);
+        await versioning.Database.MigrateAsync();
+        Guid issuer;
         if (upgrade)
         {
             await context.GetService<IMigrator>().MigrateAsync("20261117120000_RoleNameUniqueness");
+            issuer = Guid.NewGuid();
+            var target = Guid.NewGuid();
+            await context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "Users" ("Id", "DisplayName") VALUES ({issuer}, {"Issuer"}), ({target}, {"Target"});
+                INSERT INTO "WallOfShameEntries" ("Id", "UserId", "GivenById", "Reason")
+                    VALUES ({Guid.NewGuid()}, {target}, {issuer}, {"Misconduct"});
+                """);
         }
         else
         {
             await context.Database.MigrateAsync();
+            issuer = await PostgresSecuritySeed.User(context, "issuer@test.com");
+            var target = await PostgresSecuritySeed.User(context, "banned@test.com");
+            await new WallOfShameCommands(context).Ban(target, issuer, new Reason("Misconduct"));
         }
-        var issuer = await PostgresSecuritySeed.User(context, "issuer@test.com");
-        var target = await PostgresSecuritySeed.User(context, "banned@test.com");
-        await new WallOfShameCommands(context).Ban(target, issuer, new Reason("Misconduct"));
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
         await new UserCommands(context).Delete(issuer);
@@ -65,6 +77,10 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
             .UseNpgsql(postgres.GetConnectionString())
             .AddInterceptors(Auditing()).Options);
         await context.Database.MigrateAsync();
+        await using var versioning = new VersioningContextPostgres(new DbContextOptionsBuilder<VersioningContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString(), options =>
+                options.MigrationsHistoryTable(VersioningContextPostgres.MigrationsHistoryTable)).Options);
+        await versioning.Database.MigrateAsync();
 
         var primaryId = await PostgresSecuritySeed.User(context, "primary@test.com");
         var childId = await PostgresSecuritySeed.User(context, "child@test.com");

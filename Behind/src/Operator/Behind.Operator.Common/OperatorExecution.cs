@@ -36,12 +36,20 @@ public sealed record OperatorNodeAddress(ImmutableArray<Guid> InvocationPath, Gu
 
 public sealed record OperatorExecutionNode(Guid Id, string Name, OperatorCapabilityReference Capability);
 
+public sealed record OperatorExecutionScopeIdentity(
+    VersionedKey<Guid> GraphId,
+    VersionedKey<Guid> RunId,
+    VersionedKey<Guid> RootRunId);
+
 public sealed record OperatorNodeExecution(
     OperatorNodeAddress Address,
     OperatorExecutionNode Node,
     OperatorRunContext Context,
     ImmutableDictionary<string, OperatorValue> Inputs,
-    string IdempotencyKey);
+    string IdempotencyKey)
+{
+    public Option<OperatorExecutionScopeIdentity> ScopeIdentity { get; init; }
+}
 
 public interface IOperatorNodeExecutor
 {

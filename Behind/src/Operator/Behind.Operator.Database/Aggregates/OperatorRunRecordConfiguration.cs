@@ -1,5 +1,4 @@
 using Behind.Common.Database;
-using Behind.Operator.Database.Converters;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -11,11 +10,10 @@ public sealed class OperatorRunRecordConfiguration : IEntityTypeConfiguration<Op
     {
         builder.ToTable("OperatorRuns");
         builder.HasVersionedKey();
-        var state = builder.Property(record => record.State)
+        builder.Ignore(record => record.PendingRun);
+        builder.Property(record => record.State)
             .HasColumnName("StateJson")
-            .HasConversion(new OperatorRunValueConverter())
             .IsRequired();
-        state.Metadata.SetValueComparer(OperatorRunValueConverter.Comparer);
         builder.Property<Guid>("GraphKey").ValueGeneratedNever();
         builder.Property<long>("GraphVersion").ValueGeneratedNever();
         builder.HasOne<OperatorGraphRecord>().WithMany()

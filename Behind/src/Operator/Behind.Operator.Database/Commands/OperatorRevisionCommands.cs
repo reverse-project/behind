@@ -74,7 +74,6 @@ public abstract class OperatorRevisionCommands<TEntity>(IOperatorContext context
         }
         catch (Exception exception) when (
             UniqueConstraintViolation.Matches(exception, $"PK_{table}", $"{table}.Key, {table}.Version")
-            || UniqueConstraintViolation.Matches(exception, "PK_OperatorGraphs", "OperatorGraphs.Key, OperatorGraphs.Version")
             || exception is DbException { SqlState: "40001" }
             || exception is DbUpdateException { InnerException: DbException { SqlState: "40001" } })
         {

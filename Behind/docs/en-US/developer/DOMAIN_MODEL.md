@@ -8,11 +8,28 @@ addresses, policies, and executor/authorization contracts. It references only
 `OperatorNodeExecution.Node` is an `OperatorExecutionNode` identity/name/capability
 summary; adapters receive resolved inputs, not Domain graph binding definitions.
 
+Secret fixtures contain references rather than credentials. The standard web
+host stores their protected values and uses them during authorized execution.
+
 `Behind.Operator.Domain` is a host-independent, in-memory domain layer that references
 `Behind.Operator.Common` and `Behind.Common`. `OperatorGraph` holds a versioned graph identity, immutable
 nodes, dependencies, fixtures, triggers, error policy, and optional classification.
 Typed values include text, text lists, numbers, booleans, dates/times, lists,
 objects, and protected secret references rather than resolved credentials.
+
+`OperatorDataModel` defines typed fields and a composite identifier. Its keyed
+fingerprints canonicalize field and object ordering, preserve value types and
+list order, and distinguish record identity from data changes. The model
+revision alone does not change a fingerprint. Encrypted record revisions and
+durable per-model fingerprint keys are stored in the shared database. Graph
+mappings, record management and reports are not yet implemented.
+The fingerprint key must be securely generated, stable and shared between
+hosts; changing it requires reindexing. Fingerprinting is not encryption.
+`OperatorPayloadProtection` and `OperatorRunSnapshotProtection` protect new run
+snapshots using certificate-gated, identity-bound encryption. Existing plaintext
+snapshots remain unchanged. New child snapshots retain their root run and
+invocation path, including repeated nested invocations. Older snapshots lack
+these relationships. No report view is available.
 
 `OperatorCapability` is a domain snapshot, not a shared module-registration contract.
 Nodes pin capability keys/versions and bind inputs to literals, fixtures, or node
@@ -28,12 +45,13 @@ cannot carry fabricated outputs; final runs remain degraded after skipped/failed
 nodes. Classification reports distinguish passed, ignored, missing, and extra items
 from rule violations and execution failures.
 
-The database projects persist graphs/runs through `OperatorGraphRecord` and
-`OperatorRunRecord`, retaining pinned identities and typed payloads. Bundles also
-materialize child revisions independently. Publication/state snapshots use
-observed-version checks, audited deletion, and exact graph references without
-moving the execution engine into persistence. Module host installation, HTTP
-endpoints, and automatic checkpoint workers remain planned.
+The database projects persist graph maps/runs through `OperatorGraphRecord` and
+`OperatorRunRecord`, retaining pinned identities and typed payloads. Graph maps
+reference reusable entity records and pinned child graph revisions. Publication/
+state snapshots use observed-version checks, audited deletion, and exact graph
+references without moving the execution engine into persistence. The web host
+exposes graph-map management and validation endpoints; execution hosting and
+automatic checkpoints remain planned.
 
 `OperatorGraph.Subgraphs` contains `OperatorSubgraphInvocation` records with a
 versioned `ChildGraphId`, parent-to-child input bindings, optional output aliases,
@@ -56,9 +74,10 @@ and computes optional classification without conflating comparison failure with
 execution failure. Required dependencies block consumers; optional inputs can be
 absent. It does not provide retries, durable ownership, or provider implementations.
 
-`OperatorGraphDocument` serializes/imports a self-contained root plus transitive
-child revisions using JSON Schema 1.0.0 and discoverable TypeDescriptor conversion.
-See [the first contract](../specs/operator-graph-1.0.0.md).
+`OperatorGraphDocument` serializes/imports an internal self-contained resolved
+root plus transitive child revisions using JSON Schema 1.0.0 and discoverable
+TypeDescriptor conversion. This remains a domain/report contract, not the
+persisted graph format. See [the first contract](../specs/operator-graph-1.0.0.md).
 See [Operator architecture](../../../src/Operator/ARCHITECTURE.md).
 
 ## In-app notifications
@@ -107,7 +126,7 @@ A content locale is optional visibility metadata. Content without a locale is sh
 
 ## Layout configuration model
 
-`LayoutConfiguration` contains a revision, default layout id, layouts and route assignments. `SiteLayout` contains named grid sections and a deletion flag; `LayoutSection` defines 1–12 rows and columns and a `Width` (`"site"`, the default, or `"full"`; stored layouts without it load as `"site"`, any other value is invalid). Its `Overlap` moves it upward by 0–2000 pixels relative to the preceding section, and `Layer` (-100–100) controls section stacking. Each `LayoutWidget` has a unique placement id, catalog type, title, 1-based position, row/column spans, its own `Layer` (-100–100) and type-specific settings (menu name, custom content/editor, item limit). Widgets must fit within the grid but may overlap; every layout must contain exactly one `core.content`. Missing overlap and layer fields default to zero. Exact routes beat equally specific prefix patterns; the longest matching route wins. Assignments may only reference active layouts. Custom HTML is sanitized on save and read.
+`LayoutConfiguration` contains a revision, default layout id, layouts and route assignments. `SiteLayout` contains named grid sections and a deletion flag; `LayoutSection` defines 1–12 rows and columns and a `Width` (`"site"`, the default, `"wide"` or `"full"`; stored layouts without it load as `"site"`, any other value is invalid). Its `Overlap` moves it upward by 0–2000 pixels relative to the preceding section, and `Layer` (-100–100) controls section stacking. Each `LayoutWidget` has a unique placement id, catalog type, title, 1-based position, row/column spans, its own `Layer` (-100–100) and type-specific settings (menu name, custom content/editor, item limit). Widgets must fit within the grid but may overlap; every layout must contain exactly one `core.content`. Missing overlap and layer fields default to zero. Exact routes beat equally specific prefix patterns; the longest matching route wins. Assignments may only reference active layouts. Custom HTML is sanitized on save and read.
 
 `ModuleWidget` descriptors are Common integration metadata, not domain entities. Only installed modules contribute widget choices; missing module widgets must not execute arbitrary frontend code. Layout configuration does not create versioned database entities.
 
@@ -130,6 +149,8 @@ A `Schedule` holds a name, a validated `CronExpression` (five UTC fields: minute
 ## Chat messages
 
 `ChatMessage(VersionedKey<Guid> Id, AuthorId, Text, ReplyToId?)` stores plain text (1–1,000 characters) as immutable versions. Creation and last edit times come from the audit log; no timestamp columns are stored. Authors can add versions only before creation plus five minutes, regardless of earlier edits. The expected version prevents lost updates. Messages appear immediately. Guests can read; signed-in users require `Chat.Read` and additionally `Chat.Write` to post, reply or edit. `Chat.Delete` removes one's own messages; `Chat.Manage` moderates any message. Removal is audited and soft deletes every version. Replies reference the logical message key and show the latest visible parent, or an unavailable placeholder after removal. Profile labels and pictures reuse `IModuleUsers`.
+
+Scoped VFS metadata exposes the logical file id, latest version, filename, content type and length; its type and parent must match the requested scope.
 
 ## Forum domain
 

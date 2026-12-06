@@ -4,7 +4,7 @@ Az ütemezések előre meghatározott műveleteket futtatnak ötmezős, UTC szer
 
 ## Ütemezés létrehozása
 
-Adjon meg egy nevet, válassza ki, hogy az ütemezés engedélyezett legyen-e, majd válasszon műveletet. A műveleteket a Core és a telepített modulok biztosítják: a Core a **Munkamenetek takarítása** (`core.session-cleanup`) műveletet adja. A művelet paraméterei és választható értékei dinamikusan jelennek meg. A sablonparaméterek kattintható `{{helyőrző}}` elemeket mutathatnak; ezek a kurzor pozíciójára szúrhatók be.
+Adjon meg egy nevet, válassza ki, hogy az ütemezés engedélyezett legyen-e, majd válasszon műveletet. A műveleteket a Core és a telepített modulok biztosítják: a Core a **Munkamenetek takarítása** (`core.session-cleanup`) és az **Árva fájlok takarítása** (`core.vfs-cleanup`) műveletet adja. A műveletek paraméterei és választható értékei dinamikusan jelennek meg. A sablonparaméterek kattintható `{{helyőrző}}` elemeket mutathatnak; ezek a kurzor pozíciójára szúrhatók be.
 
 A cron kifejezés öt, szóközzel elválasztott mezőből áll:
 
@@ -21,6 +21,10 @@ A `*` minden értéket jelent, a `*/N` minden N-edik értéket, az `a,b,c` felso
 ## Munkamenetek takarítása
 
 A **Munkamenetek takarítása** művelet véglegesen törli azokat a munkameneteket, amelyeket az ütemezett futási időponthoz képest több mint **Érvénytelenített munkamenet kora (nap)** nappal ezelőtt érvénytelenítettek (kijelentkezés, rendszergazdai lezárás vagy csere miatt). A kor egész számú nap; üresen hagyva az alapértelmezett 30 nap érvényes (vagy a felső korlát, ha az kisebb). A felső korlát 3650 nap, hacsak az üzemeltető nem módosítja a `Backend:Scheduler:MaxSessionCleanupAgeDays` beállítást. Az aktív munkamenetek és az érvénytelenítési időpont nélküli érvénytelen munkamenetek soha nem törlődnek. A futás összegzése megadja a törölt munkamenetek számát; a művelet nem ad eredményhivatkozást. Például a `0 3 * * *` cron kifejezés minden nap 03:00 UTC-kor futtatja a takarítást.
+
+## Árva fájlok takarítása
+
+Az **Árva fájlok takarítása** művelet eltávolítja az ismert VFS-tartalmat és ideiglenes fájlokat, amelyekhez nem tartozik véglegesített metaadatverzió. Megőrzi a bármely verzió által hivatkozott fájlokat, az ismeretlen útvonalakat és a szimbolikus hivatkozásokat. Nem indul automatikusan: törlések vagy sikertelen tranzakciók utáni tárhelyfelszabadításhoz hozzon létre és engedélyezzen ütemezést. Az összegzés tartalmazza a vizsgált, törölt és ismeretlen útvonalak számát; a sikertelen futás ismételhető. Bekapcsolás előtt kérje meg az üzemeltetőt a régi hosztok leállítására, valamint a migrációk, külső fájlmódosítások és közvetlen SQL koordinálására.
 
 ## Résztvevők és e-mail
 

@@ -37,7 +37,8 @@ public sealed class OperatorExecutionEngine
         OperatorRunContext context,
         ImmutableDictionary<string, OperatorValue> inputs,
         OperatorHost host,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ImmutableArray<VersionedKey<Guid>> entityRevisions = default)
     {
         var started = OperatorRun.Start(runId, graph, context);
         if (!started.IsValid)
@@ -45,7 +46,11 @@ public sealed class OperatorExecutionEngine
             return started.Match(errors => Invalid<OperatorExecutionResult>(errors), _ => throw new InvalidOperationException());
         }
 
-        var rootRun = Require(started);
+        var rootRun = Require(started) with
+        {
+            EntityRevisions = entityRevisions.IsDefault ? [] : entityRevisions,
+            Inputs = inputs
+        };
         var resolution = graph.Resolve(_executors.Values.Select(executor => executor.Capability), host, childGraphs);
         if (!resolution.IsValid)
         {
@@ -69,7 +74,12 @@ public sealed class OperatorExecutionEngine
 
         var scopes = plan.Scopes.ToDictionary(binding => PathKey(binding.InvocationPath), binding =>
             new Scope(binding, binding.InvocationPath.IsEmpty ? rootRun
-                : Require(OperatorRun.Start(new VersionedKey<Guid>(Guid.NewGuid()), binding.Plan.Graph, rootRun.Context))));
+                : Require(OperatorRun.Start(new VersionedKey<Guid>(Guid.NewGuid()), binding.Plan.Graph, rootRun.Context))
+                    with
+                    {
+                        EntityRevisions = rootRun.EntityRevisions,
+                        Scope = new OperatorRunScope(rootRun.Id.Key, binding.InvocationPath)
+                    }));
         var nodes = plan.Scopes.SelectMany(binding => binding.Plan.Nodes.Select(node =>
                 (Address: new OperatorNodeAddress(binding.InvocationPath, node.Node.Id), Node: node)))
             .ToDictionary(entry => entry.Address, entry => entry.Node);
@@ -184,7 +194,10 @@ public sealed class OperatorExecutionEngine
                     {
                         var skipped = new OperatorNodeOutcome(address.NodeId, stage, OperatorNodeStatus.Skipped,
                             ImmutableDictionary<string, OperatorValue>.Empty,
-                            new OperatorDiagnostic("operator.dependency.unavailable", "Required input or dependency did not succeed.", address.NodeId));
+                            new OperatorDiagnostic("operator.dependency.unavailable", "Required input or dependency did not succeed.", address.NodeId))
+                        {
+                            Inputs = nodeInputs.ToImmutable()
+                        };
                         scope.Run = Require(scope.Run.Record(skipped));
                         outcomes.Add(address, skipped);
                         continue;
@@ -205,7 +218,11 @@ public sealed class OperatorExecutionEngine
                             new OperatorNodeExecution(address,
                                 new OperatorExecutionNode(node.Node.Id, node.Node.Name, node.Node.Capability),
                                 scope.Run.Context, nodeInputs.ToImmutable(),
-                                $"{runId.Key}:{runId.Version}:{PathKey(address.InvocationPath)}:{address.NodeId}"),
+                                $"{runId.Key}:{runId.Version}:{PathKey(address.InvocationPath)}:{address.NodeId}")
+                            {
+                                ScopeIdentity = new OperatorExecutionScopeIdentity(
+                                    scope.Run.GraphId, scope.Run.Id, rootRun.Id)
+                            },
                             cancellationToken);
                     }
                     catch (OperatorExecutionException exception)
@@ -225,7 +242,8 @@ public sealed class OperatorExecutionEngine
                         errors => new OperatorNodeOutcome(address.NodeId, stage, OperatorNodeStatus.Failed,
                             ImmutableDictionary<string, OperatorValue>.Empty,
                             new OperatorDiagnostic("operator.node.failed", string.Join("; ", errors), address.NodeId)),
-                        values => new OperatorNodeOutcome(address.NodeId, stage, OperatorNodeStatus.Succeeded, values, None));
+                        values => new OperatorNodeOutcome(address.NodeId, stage, OperatorNodeStatus.Succeeded, values, None))
+                        with { Inputs = nodeInputs.ToImmutable() };
                     outcomes.Add(address, outcome);
                     scope.Run = Require(scope.Run.Record(outcome));
                     if (outcome.Status == OperatorNodeStatus.Failed)
@@ -287,7 +305,7 @@ public sealed class OperatorExecutionEngine
                 if (scope.Run.Status == OperatorRunStatus.Running)
                 {
                     scope.Outputs = exported.ToImmutable();
-                    scope.Run = Require(scope.Run.Complete(report));
+                    scope.Run = Require(scope.Run.Complete(report)) with { Outputs = scope.Outputs };
                     if (scope.HadFailure)
                     {
                         scope.Run = scope.Run with { Status = OperatorRunStatus.Degraded };

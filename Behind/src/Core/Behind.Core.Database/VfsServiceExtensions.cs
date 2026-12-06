@@ -33,6 +33,7 @@ public static class VfsServiceExtensions
             services.AddScoped<IVfsQueries, VfsQueries>();
             services.AddScoped<IVfsCommands, VfsCommands>();
             services.AddScoped<IModuleFiles, ModuleFiles>();
+            services.AddScoped<VfsReconciler>();
 
             return services;
         }

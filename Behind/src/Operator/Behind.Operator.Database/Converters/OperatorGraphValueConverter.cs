@@ -1,23 +1,24 @@
 using System.ComponentModel;
+using System.Text.Json;
 using Behind.Operator.Domain;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Behind.Operator.Database.Converters;
 
-public sealed class OperatorGraphValueConverter() : ValueConverter<OperatorGraphDocument, string>(
+public sealed class OperatorGraphValueConverter() : ValueConverter<OperatorGraphMapDocument, string>(
     value => Serialize(value), json => Deserialize(json))
 {
-    public static ValueComparer<OperatorGraphDocument> Comparer { get; } = new(
+    public static ValueComparer<OperatorGraphMapDocument> Comparer { get; } = new(
         (left, right) => Serialize(left!) == Serialize(right!),
         value => Serialize(value).GetHashCode(),
         value => Deserialize(Serialize(value)));
 
-    public static string Serialize(OperatorGraphDocument value) =>
-        TypeDescriptor.GetConverter(typeof(OperatorGraphDocument)).ConvertToInvariantString(value)
-        ?? throw new InvalidOperationException("A persisted graph bundle is required.");
+    public static string Serialize(OperatorGraphMapDocument value) =>
+        TypeDescriptor.GetConverter(typeof(OperatorGraphMapDocument)).ConvertToInvariantString(value)
+        ?? throw new InvalidOperationException("A persisted graph map is required.");
 
-    public static OperatorGraphDocument Deserialize(string json) =>
-        (OperatorGraphDocument)(TypeDescriptor.GetConverter(typeof(OperatorGraphDocument)).ConvertFromInvariantString(json)
-            ?? throw new InvalidOperationException("A persisted graph bundle is required."));
+    public static OperatorGraphMapDocument Deserialize(string json) =>
+        (OperatorGraphMapDocument)(TypeDescriptor.GetConverter(typeof(OperatorGraphMapDocument)).ConvertFromInvariantString(json)
+            ?? throw new JsonException("A persisted graph map is required."));
 }

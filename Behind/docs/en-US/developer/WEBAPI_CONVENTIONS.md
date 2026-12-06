@@ -2,21 +2,39 @@
 
 ## Operator execution adapters
 
+`AddCertificateProtectedDataProtection` registers a marker for trusted modules
+that require the configured certificate-protected key ring. Default Data
+Protection alone does not provide the marker. Operator's payload protection
+primitive requires it. New run snapshots and dataset storage use it.
+Back up the certificate and shared key ring together; ciphertext cannot be
+recovered if those keys are lost.
+
 Web and console hosts share the Domain execution engine and supply
 `IOperatorNodeExecutor` and `IOperatorExecutionAuthorization` from
 `Behind.Operator.Common`. Adapters receive resolved typed inputs and node
 summaries without HTTP/Domain dependencies; authorization uses the supplied
 execution context and must check current permissions/module availability.
-This extraction adds no endpoints or hosted service. Graph bundle JSON 1.0.0
-is unchanged; shared-type consumers now import `Behind.Operator.Common`.
+Persisted graph reads and writes use graph maps; internal graph bundle JSON
+Schema 1.0.0 remains for resolved domain graphs and reports. Shared-type
+consumers import `Behind.Operator.Common`.
 
-Future hosts reference Operator.Database, implement `IOperatorContext` on their
+The standard `AddOperator()` registration supplies the protected secret store and
+Snowflake query executor. Connections and secret fixtures are managed through
+Operator; no external secret service or configured query bindings are needed.
+
+The standard web host references Operator.Database, implements `IOperatorContext` on its
 flattened context, compose `OperatorDatabase.Module` database metadata, and register
 `AddOperatorDatabase` with the shared audited unit of work. Publish graph/run
 snapshots through module commands with observed versions; raw snapshot tables are
 read-only. Authorize graph access and live capabilities at the host boundary.
 The provider contexts are for migrations, not separate runtime databases.
-Database projects do not add HTTP routes or automatic engine checkpoints.
+The manual execution endpoint persists an initial run before executing and a
+terminal revision afterward; the engine itself has no automatic checkpoints.
+See [Operator graph API](../specs/operator-api-1.0.0.md).
+The `operator.graph` scheduled action executes a pinned graph revision using a
+configured service user. `IModuleServiceUserAuthorization` verifies the enabled,
+unbanned service user and its current effective grants without exposing Core
+identity types to modules.
 
 ## Notifications and browser/mobile subscriptions
 
@@ -49,6 +67,17 @@ typed query parameters and JSON request bodies; required fields follow API
 binding. Discovery does not filter by the caller's grants. Calls dispatch once
 through the ordinary endpoint and middleware pipeline, where live permissions
 are enforced. Module availability changes remove tools dynamically.
+
+For a custom-converted type with an embedded `JsonSchemas` resource, annotate
+the type with `JsonSchemaResource` to expose that wire schema in MCP inputs.
+Local references are rebased into the tool input. This annotation does not
+change OpenAPI generation.
+
+For contracts with numbers that cannot safely pass through JavaScript `Number`,
+`models/http` offers `getJsonText` and `postJsonText`. Successful responses are
+returned as text; errors retain the ordinary parsed response. These calls use
+the same authentication, retry, locale and cache handling as other requests.
+Callers must supply valid JSON text and parse it without losing precision.
 
 API Explorer response metadata determines which operations return JSON. Declare
 the actual response DTO with `.Produces<Dto>()`; identify binary or otherwise
@@ -236,6 +265,8 @@ Generated absolute frontend links and passkey origins require an explicitly conf
 - The database connection string and the VFS content store root are resolved per scope / per resolution.
 
 Only the data protection certificate and keys, the OpenTelemetry settings and the database provider are read once at startup.
+
+Module endpoints using `IModuleFiles.ListScoped`, `GetScoped` or `OpenScoped` must separately authorize access to the parent; scoped VFS operations are not authorization checks and expose no endpoints themselves. `GetScoped` checks metadata, not content availability.
 
 ### Static Frontend
 

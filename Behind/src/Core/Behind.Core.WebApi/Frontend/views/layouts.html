@@ -33,7 +33,7 @@
                 <h2 class="h5" data-bind="t: 'layouts.preview'">Layout preview</h2>
                 <div class="behind-layout-preview mb-4" data-bind="foreach: sections">
                     <div class="behind-layout-band" data-bind="style: { marginTop: $index() ? -Number(overlap()) + 'px' : '0px', zIndex: layer() }">
-                        <div class="behind-layout-section" style="pointer-events: none !important" data-bind="attr: { class: 'behind-layout-section ' + (cssClass() || '') }, css: { 'behind-layout-preview-full': width() === 'full' }, style: { gridTemplateColumns: 'repeat(' + Math.max(1, Math.min(12, Number(columns()))) + ', minmax(0, 1fr))', gridTemplateRows: 'repeat(' + Math.max(1, Math.min(12, Number(rows()))) + ', minmax(3rem, auto))' }, foreach: widgets">
+                        <div class="behind-layout-section" style="pointer-events: none !important" data-bind="attr: { class: 'behind-layout-section ' + (cssClass() || '') }, css: { 'behind-layout-preview-full': width() === 'full', 'behind-layout-preview-wide': width() === 'wide' }, style: { gridTemplateColumns: 'repeat(' + Math.max(1, Math.min(12, Number(columns()))) + ', minmax(0, 1fr))', gridTemplateRows: 'repeat(' + Math.max(1, Math.min(12, Number(rows()))) + ', minmax(3rem, auto))' }, foreach: widgets">
                             <div class="behind-layout-preview-cell" style="pointer-events: none !important" data-bind="attr: { class: 'behind-layout-preview-cell ' + (cssClass() || '') }, style: { gridRow: row() + ' / span ' + rowSpan(), gridColumn: column() + ' / span ' + columnSpan(), zIndex: layer() }, text: title() || $root.widgetName(type())"></div>
                         </div>
                     </div>
@@ -70,6 +70,7 @@
                             <label><span data-bind="t: 'layouts.width'">Width</span>
                                 <select class="form-select" data-bind="value: width">
                                     <option value="site" data-bind="t: 'layouts.width.site'">Site width</option>
+                                    <option value="wide" data-bind="t: 'layouts.width.wide'">Wide</option>
                                     <option value="full" data-bind="t: 'layouts.width.full'">Full width</option>
                                 </select>
                                 <span class="form-text" data-bind="t: 'layouts.widthHelp'">Full-page layouts apply only to public pages. Management and sign-in retain their fixed shell.</span>

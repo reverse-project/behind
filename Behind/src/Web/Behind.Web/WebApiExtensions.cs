@@ -9,6 +9,7 @@ using Behind.Core.Database.Sqlite;
 using Behind.Core.WebApi;
 using Behind.Forum.WebApi;
 using Behind.MarkdownViewer.WebApi;
+using Behind.Operator.WebApi;
 using Behind.Quotes.WebApi;
 using Behind.Sport.WebApi;
 using Behind.Web.Database.Postgres;
@@ -31,6 +32,7 @@ public static class WebApiExtensions
             .AddQuotes()
             .AddSport()
             .AddForum()
+            .AddOperator()
             .AddMarkdownViewer();
 
         WebApplicationBuilder AddWebDatabase()
@@ -54,6 +56,7 @@ public static class WebApiExtensions
             application.UseQuotes();
             application.UseSport();
             application.UseForum();
+            application.UseOperator();
             application.UseMarkdownViewer();
             application.MapScalarApiReference();
             

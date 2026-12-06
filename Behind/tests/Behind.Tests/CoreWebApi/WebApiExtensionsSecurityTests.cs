@@ -5,6 +5,7 @@ using Behind.Core.Common;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
 using Behind.Core.Database.Commands;
+using Behind.Core.Database.Sqlite;
 using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi;
 using Behind.Core.WebApi.Identity;
@@ -136,7 +137,11 @@ public sealed class WebApiExtensionsSecurityTests : IDisposable
             await db.Database.MigrateAsync();
             var versioning = scope.ServiceProvider.GetRequiredService<AbstractVersioningContext>();
             await versioning.Database.MigrateAsync();
-            await db.EnsureBuiltInUsersAsync();
+            await using (var seed = new CoreContextSqlite(new DbContextOptionsBuilder<CoreContextSqlite>()
+                .UseSqlite($"Data Source={Path.Combine(_contentRoot, "test.db")}").Options))
+            {
+                await seed.EnsureBuiltInUsersAsync();
+            }
             await db.EnsureBuiltInRolesAsync(scope.ServiceProvider.GetRequiredService<AccessCatalog>());
             var adult = new HumanUser("Adult", [new Email("adult@example.test")], None);
             var child = new HumanUser("Child", [new Email("child@example.test")], None);

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Reflection;
 using Behind.Common.Configuration;
+using Behind.Common.Modules;
 using Behind.Common.WebApi.Infrastructure.StaticFiles;
 using Behind.Core.Common.Configuration;
 
@@ -19,9 +20,7 @@ public static class KnownSettings
             ["frontend.json"] = ["Frontend"],
             ["security.json"] = ["Security"],
             ["database.json"] = ["Database", "ConnectionStrings"],
-            ["caching.json"] = ["Caching", "ConnectionStrings"],
-            ["forum.json"] = ["Forum"],
-            ["markdownviewer.json"] = ["MarkdownViewer"]
+            ["caching.json"] = ["Caching", "ConnectionStrings"]
         };
 
     private static readonly IReadOnlyDictionary<string, object> Defaults = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
@@ -61,17 +60,11 @@ public static class KnownSettings
         || path.Equals("OpenTelemetry", StringComparison.OrdinalIgnoreCase)
         || path.StartsWith("OpenTelemetry:", StringComparison.OrdinalIgnoreCase);
 
-    public static IReadOnlyList<Field> Fields(JsonObject root, string file, IReadOnlyList<string> moduleKeys)
+    public static IReadOnlyList<Field> Fields(JsonObject root, string file, IReadOnlyList<string> moduleKeys,
+        IReadOnlyList<ModuleConfigurationField>? moduleFields = null)
     {
         var result = new List<Field>();
-        var sections = Sections.GetValueOrDefault(file);
-        if (sections is null)
-        {
-            var name = Path.GetFileNameWithoutExtension(file);
-            sections = [..Schema["properties"]!.AsObject()
-                .Where(property => string.Equals(property.Key, name, StringComparison.OrdinalIgnoreCase))
-                .Select(property => property.Key)];
-        }
+        var sections = Sections.GetValueOrDefault(file) ?? [];
         foreach (var section in sections)
         {
             if (Schema["properties"]?[section] is JsonObject definition)
@@ -102,6 +95,26 @@ public static class KnownSettings
         if (string.Equals(file, ConfigurationFileCatalog.BackendFile, StringComparison.OrdinalIgnoreCase))
         {
             AddMcpFields(result, root);
+        }
+
+        foreach (var field in moduleFields ?? [])
+        {
+            if (!string.Equals(file, field.File, StringComparison.OrdinalIgnoreCase)
+                || !CanTraverse(root, field.Path.Split(':')[..^1])
+                || result.Any(item => item.Path.Equals(field.Path, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            var path = ActualPath(root, field.Path);
+            var current = FindNode(root, path);
+            if (current is null)
+            {
+                result.Add(new Field(path, JsonNode.Parse(field.DefaultValue.GetRawText())!));
+            }
+            else if (field.Accepts(JsonSerializer.SerializeToElement(current)))
+            {
+                result.Add(new Field(path, current.DeepClone()));
+            }
         }
 
         return result;

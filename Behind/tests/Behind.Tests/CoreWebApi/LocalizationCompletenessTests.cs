@@ -20,8 +20,23 @@ public partial class LocalizationCompletenessTests
 
     private static readonly string[] TechnicalSuffixes = ["json", "js", "html", "css", "txt", "png", "svg"];
 
+    private static readonly string[] NotificationTitleKeys =
+    [
+        "notifications.contactRequest",
+        "notifications.forumModeration",
+        "notifications.forumReview",
+        "notifications.privateMessage",
+        "notifications.registrationApproval",
+        "notifications.registrationApproved",
+        "notifications.report",
+        "notifications.scheduleRun"
+    ];
+
     [GeneratedRegex(@"[""']((?:[a-z][A-Za-z0-9]*)(?:\.[A-Za-z0-9]+)+)[""']")]
     private static partial Regex QuotedKeyPattern();
+
+    [GeneratedRegex(@"(?:\b(?:t|text)\s*\(\s*|\bt\s*:\s*)[""']((?:[a-z][A-Za-z0-9]*)(?:\.[A-Za-z0-9]+)+)[""']")]
+    private static partial Regex TranslationKeyPattern();
 
     [GeneratedRegex(@"<(?<tag>[a-zA-Z][a-zA-Z0-9-]*)(?<attributes>(?:[^<>""']|""[^""]*""|'[^']*')*)>(?<text>[^<>]+)")]
     private static partial Regex TextNodePattern();
@@ -65,11 +80,13 @@ public partial class LocalizationCompletenessTests
             .ToDictionary(property => property.Name, property => property.Value.GetString()!);
     }
 
-    private static IEnumerable<string> KeyLikeLiterals(string source, IReadOnlySet<string> prefixes) =>
+    private static IEnumerable<string> KeyLikeLiterals(
+        string source, IReadOnlySet<string> prefixes, IReadOnlySet<string> knownKeys) =>
         QuotedKeyPattern().Matches(source)
             .Select(match => match.Groups[1].Value)
+            .Where(literal => knownKeys.Contains(literal) || !TechnicalSuffixes.Contains(literal.Split('.')[^1]))
+            .Concat(TranslationKeyPattern().Matches(source).Select(match => match.Groups[1].Value))
             .Where(literal => prefixes.Contains(literal.Split('.')[0]))
-            .Where(literal => !TechnicalSuffixes.Contains(literal.Split('.')[^1]))
             .Distinct();
 
     private static IReadOnlySet<string> Prefixes() =>
@@ -80,9 +97,10 @@ public partial class LocalizationCompletenessTests
     {
         var english = Messages("en-US");
         var prefixes = Prefixes();
+        var knownKeys = english.Keys.ToHashSet();
 
         var missing = SourceFiles()
-            .SelectMany(path => KeyLikeLiterals(Read(path), prefixes).Select(key => $"{path}: {key}"))
+            .SelectMany(path => KeyLikeLiterals(Read(path), prefixes, knownKeys).Select(key => $"{path}: {key}"))
             .Where(entry => !english.ContainsKey(entry[(entry.IndexOf(": ", StringComparison.Ordinal) + 2)..]))
             .ToList();
 
@@ -94,12 +112,13 @@ public partial class LocalizationCompletenessTests
     {
         var english = Messages("en-US");
         var prefixes = Prefixes();
+        var knownKeys = english.Keys.ToHashSet();
 
         var sources = SourceFiles()
             .Select(path => Read(path))
             .ToArray();
         var used = sources
-            .SelectMany(source => KeyLikeLiterals(source, prefixes))
+            .SelectMany(source => KeyLikeLiterals(source, prefixes, knownKeys))
             .ToHashSet();
         used.UnionWith(CoreModule.Descriptor.Widgets.Select(widget => widget.Name));
         var schedulerOptions = Substitute.For<IOptionsMonitor<SchedulerConfiguration>>();
@@ -107,6 +126,18 @@ public partial class LocalizationCompletenessTests
         var scheduledAction = new SessionCleanupScheduledAction(Substitute.For<ISessionCommands>(), schedulerOptions).Descriptor;
         used.Add(scheduledAction.NameKey);
         used.UnionWith(scheduledAction.Parameters.Select(parameter => parameter.LabelKey));
+        used.Add(VfsCleanupScheduledAction.ActionDescriptor.NameKey);
+        if (sources.Any(source => source.Contains("$parent.t(titleKey)", StringComparison.Ordinal)))
+        {
+            Assert.All(NotificationTitleKeys, key => Assert.Contains(key, english.Keys));
+            used.UnionWith(NotificationTitleKeys);
+        }
+        if (sources.Any(source => source.Contains("\"subaccount.profileType.\" + type", StringComparison.Ordinal)))
+        {
+            var profileTypeKeys = new[] { "subaccount.profileType.adult", "subaccount.profileType.child" };
+            Assert.All(profileTypeKeys, key => Assert.Contains(key, english.Keys));
+            used.UnionWith(profileTypeKeys);
+        }
         if (sources.Any(source => source.Contains("\"audit.entities.\" + name", StringComparison.Ordinal)))
         {
             used.UnionWith(english.Keys.Where(key => key.StartsWith("audit.entities.", StringComparison.Ordinal)));
@@ -119,6 +150,17 @@ public partial class LocalizationCompletenessTests
         var unused = english.Keys.Where(key => !used.Contains(key)).Order().ToList();
 
         Assert.True(unused.Count == 0, string.Join(", ", unused));
+    }
+
+    [Fact]
+    public void KeyLikeLiterals_IncludesTranslationKeysWithTechnicalSuffixesButExcludesFiles()
+    {
+        var literals = KeyLikeLiterals(
+            """'settings.structured.json' 'settings.schema.json' 'settings.missing' t('settings.missing.json')""",
+            new HashSet<string> { "settings" },
+            new HashSet<string> { "settings.structured.json" });
+
+        Assert.Equal(new[] { "settings.structured.json", "settings.missing", "settings.missing.json" }, literals);
     }
 
     [Fact]

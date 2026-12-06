@@ -151,7 +151,11 @@ public static class WebApiExtensions
             builder.Services.AddSingleton(services => ConfigurationFileCatalog.For(
                 builder.Environment.ContentRootPath,
                 services.GetRequiredService<ModuleCatalog>().ConfigurationFiles,
-                services.GetRequiredService<ModuleCatalog>().Modules.Select(module => module.Key)));
+                services.GetRequiredService<ModuleCatalog>().Modules.Select(module => module.Key)) with
+                {
+                    ModuleConfigurationFields = [..services.GetRequiredService<ModuleCatalog>().Modules
+                        .SelectMany(module => module.ConfigurationFields)]
+                });
             builder.Services.AddMagicLink(
                 new FileInfo(Path.Combine(builder.Environment.ContentRootPath, "security.json"))
             );
@@ -239,6 +243,7 @@ public static class WebApiExtensions
             builder.Services.AddScoped<UserProfiles>();
             builder.Services.AddScoped<Behind.Common.Database.Modules.IModuleUsers>(
                 provider => provider.GetRequiredService<UserProfiles>());
+            builder.Services.AddScoped<Behind.Common.Database.Modules.IModulePrincipals, ModulePrincipals>();
             builder.Services.AddScoped<IModuleIdentity, ModuleIdentity>();
             builder.Services.AddScoped<IContentLocalePermission, NewsCommentLocalePermission>();
             builder.Services.AddScoped<IContentLocalePermission, ChatMessageLocalePermission>();
@@ -306,6 +311,7 @@ public static class WebApiExtensions
             builder.Services.AddScoped<IScheduleRunCommands, ScheduleRunCommands>();
             builder.Services.AddScoped<IScheduleParticipantQueries, ScheduleParticipantQueries>();
             builder.Services.AddScoped<IScheduledAction, SessionCleanupScheduledAction>();
+            builder.Services.AddScoped<IScheduledAction, VfsCleanupScheduledAction>();
             builder.Services.AddSingleton<IScheduleRunner, ScheduleRunner>();
             builder.Services.AddHostedService<ScheduleService>();
             builder.Services.AddScoped<IAccessSettingsQueries, AccessSettingsQueries>();

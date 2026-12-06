@@ -8,6 +8,8 @@ using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi.MagicLinks;
 using Behind.Core.WebApi.Settings;
 using Behind.Core.WebApi.WebPush;
+using Behind.Forum.WebApi;
+using Behind.MarkdownViewer.WebApi;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
@@ -92,6 +94,28 @@ public sealed class SettingsEndpointsTests : IDisposable
 
         Assert.Equal(["backend.json", "security.json"], response.Files.Select(file => file.Name));
         Assert.False(response.ReadOnly);
+    }
+
+    [Fact]
+    public async Task InstalledModuleFieldsRemainEditableWhenModuleIsDisabled()
+    {
+        File.WriteAllText(PathOf("backend.json"), """{"Backend":{"Modules":{"forum":false}}}""");
+        File.WriteAllText(PathOf("forum.json"), "{}");
+        File.WriteAllText(PathOf("markdownviewer.json"), "{}");
+        var modules = ModuleCatalog.Create([ForumModule.Descriptor]).GetOrElse(ModuleCatalog.Empty);
+        var catalog = ConfigurationFileCatalog.For(_directory, modules.ConfigurationFiles,
+            modules.Modules.Select(module => module.Key)) with
+        {
+            ModuleConfigurationFields = [..modules.Modules.SelectMany(module => module.ConfigurationFields)]
+        };
+        var response = Assert.IsType<JsonHttpResult<SettingsResponse>>(
+            await SettingsEndpoints.Get(catalog, TestLocales.Embedded, Security(), CancellationToken.None)).Value!;
+        Assert.Equal("Post", Field(response, "forum.json", "Forum:Moderation").Value);
+        Assert.DoesNotContain(response.Files, file => file.Name == MarkdownViewerModule.Descriptor.ConfigurationFiles[0]);
+        var result = await SettingsEndpoints.Update("forum.json", Update(("Forum:Moderation", "\"Pre\"")),
+            catalog, TestLocales.Embedded, Security(), _logger, CancellationToken.None);
+        Assert.IsType<NoContent>(result);
+        Assert.Equal("Pre", (string?)Read("forum.json")["Forum"]!["Moderation"]);
     }
 
     [Fact]

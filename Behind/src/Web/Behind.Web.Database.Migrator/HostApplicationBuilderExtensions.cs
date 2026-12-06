@@ -13,6 +13,10 @@ using Behind.Forum.Database.Sqlite;
 using Behind.Forum.Database.Postgres;
 using Behind.Forum.WebApi;
 using Behind.MarkdownViewer.WebApi;
+using Behind.Operator.Database;
+using Behind.Operator.Database.Sqlite;
+using Behind.Operator.Database.Postgres;
+using Behind.Operator.WebApi;
 using Behind.Quotes.Database;
 using Behind.Quotes.Database.Postgres;
 using Behind.Quotes.Database.Sqlite;
@@ -41,6 +45,8 @@ public static class HostApplicationBuilderExtensions
                 .AddModule(ForumModule.Descriptor)
                 .AddForumDatabase()
                 .AddModule(MarkdownViewerModule.Descriptor)
+                .AddModule(OperatorModule.Descriptor)
+                .AddOperatorDatabase()
                 .AddModule(QuotesModule.Descriptor)
                 .AddQuotesDatabase()
                 .AddModule(SportModule.Descriptor)
@@ -53,6 +59,8 @@ public static class HostApplicationBuilderExtensions
                 database.RegisterPostgresModule<ContactContextPostgres>(host, ContactModule.Descriptor);
                 database.RegisterSqliteModule<ForumContextSqlite>(host, ForumModule.Descriptor);
                 database.RegisterPostgresModule<ForumContextPostgres>(host, ForumModule.Descriptor);
+                database.RegisterSqliteModule<OperatorContextSqlite>(host, OperatorModule.Descriptor);
+                database.RegisterPostgresModule<OperatorContextPostgres>(host, OperatorModule.Descriptor);
                 database.RegisterSqliteModule<QuotesContextSqlite>(host, QuotesModule.Descriptor);
                 database.RegisterPostgresModule<QuotesContextPostgres>(host, QuotesModule.Descriptor);
                 database.RegisterSqliteModule<SportContextSqlite>(host, SportModule.Descriptor);

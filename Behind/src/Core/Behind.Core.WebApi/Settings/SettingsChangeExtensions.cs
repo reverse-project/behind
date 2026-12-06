@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Behind.Common;
 using Behind.Common.Configuration;
+using Behind.Common.Modules;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Settings;
@@ -13,10 +14,13 @@ public static class SettingsChangeExtensions
         public Option<IReadOnlyDictionary<string, JsonNode?>> PlanChanges(
             string file,
             IReadOnlyDictionary<string, JsonElement> values,
-            IReadOnlyList<string>? moduleKeys = null)
+            IReadOnlyList<string>? moduleKeys = null,
+            IReadOnlyList<ModuleConfigurationField>? moduleFields = null)
         {
-            var known = KnownSettings.Fields(root, file, moduleKeys ?? []);
-            var planned = values.Select(pair => root.PlanChange(file, pair.Key, pair.Value, known, moduleKeys ?? [])).ToList();
+            var fields = (moduleFields ?? []).Where(field =>
+                string.Equals(file, field.File, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var known = KnownSettings.Fields(root, file, moduleKeys ?? [], fields);
+            var planned = values.Select(pair => root.PlanChange(file, pair.Key, pair.Value, known, moduleKeys ?? [], fields)).ToList();
             var overlapping = values.Keys.Any(path => values.Keys.Any(other =>
                 other.StartsWith(path + ":", StringComparison.OrdinalIgnoreCase)));
 
@@ -29,8 +33,14 @@ public static class SettingsChangeExtensions
 
         private Option<KeyValuePair<string, JsonNode?>> PlanChange(
             string file, string path, JsonElement incoming, IReadOnlyList<KnownSettings.Field> known,
-            IReadOnlyList<string> moduleKeys)
+            IReadOnlyList<string> moduleKeys, IReadOnlyList<ModuleConfigurationField> moduleFields)
         {
+            var moduleField = moduleFields.FirstOrDefault(item => path.Equals(item.Path, StringComparison.OrdinalIgnoreCase));
+            if (moduleFields.Any(item => path.StartsWith(item.Path + ":", StringComparison.OrdinalIgnoreCase))
+                || moduleField is not null && !moduleField.Accepts(incoming))
+            {
+                return None;
+            }
             var modulePath = path.Equals("Backend:Modules", StringComparison.OrdinalIgnoreCase)
                 || path.StartsWith("Backend:Modules:", StringComparison.OrdinalIgnoreCase);
             var allowedModule = !modulePath || string.Equals(file, ConfigurationFileCatalog.BackendFile, StringComparison.OrdinalIgnoreCase)

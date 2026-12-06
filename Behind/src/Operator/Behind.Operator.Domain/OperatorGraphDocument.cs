@@ -14,6 +14,7 @@ namespace Behind.Operator.Domain;
 
 [TypeConverter(typeof(OperatorGraphDocumentTypeConverter))]
 [JsonConverter(typeof(OperatorGraphDocumentJsonConverterFactory))]
+[JsonSchemaResource("operator-graph-1.0.0")]
 public sealed record OperatorGraphDocument(OperatorGraph Graph, ImmutableArray<OperatorGraph> ChildGraphs)
 {
     public const string SchemaVersion = "1.0.0";

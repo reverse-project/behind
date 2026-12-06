@@ -35,6 +35,12 @@ public sealed class NewsTestBed : IDisposable
 
     public CoreContextSqlite Read() => _factory.CreateContext();
 
+    public async Task ReconcileFilesAsync()
+    {
+        await using var context = Read();
+        await new VfsReconciler(context, ContentStore).Run();
+    }
+
     public VersioningContextSqlite ReadVersions() => _factory.CreateVersioningContext();
 
     public CoreContextSqlite Write(DateTimeOffset? at = null) =>

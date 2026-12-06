@@ -9,6 +9,9 @@ nem kell Domain- vagy Web API-függőség. Az `OperatorNodeExecution.Node`
 egy `OperatorExecutionNode` azonosság-/név-/képesség-összegzés;
 az adapter feloldott bemenetet kap, nem tartományi gráfkötési definíciót.
 
+A titkos értékek a hitelesítőadat helyett hivatkozást tartalmaznak. A szabványos
+webhoszt védetten tárolja az értékeket és jogosult futtatáskor használja őket.
+
 A `Behind.Operator.Domain` hosztfüggetlen, memóriabeli tartományi réteg,
 amely a `Behind.Operator.Common` és `Behind.Common` projektre hivatkozik. Az `OperatorGraph`
 verziózott gráfazonosítót, változtathatatlan csomópontokat, függőségeket,
@@ -16,6 +19,22 @@ bemeneti készleteket, indítókat, hibakezelési szabályt és opcionális
 osztályozást tartalmaz. A típusos értékek szöveget, szöveglistát, számot,
 logikai értéket, dátumot/időt, listát, objektumot és feloldott hitelesítő
 adatok helyett védett titokhivatkozást képviselnek.
+
+Az `OperatorDataModel` típusos mezőket és összetett azonosítót határoz meg.
+Kulcsos ujjlenyomatai egységesítik a mezők és objektumok sorrendjét, megőrzik
+az értéktípusokat és a listák sorrendjét, valamint megkülönböztetik a rekord
+azonosságát az adat változásától. A modell verziójának változása önmagában
+nem módosítja az ujjlenyomatot. A titkosított rekordverziók és a modellenkénti
+tartós ujjlenyomatkulcsok a közös adatbázisba kerülnek. A gráfleképezés,
+rekordkezelés és jelentések még nem valósultak meg.
+Az ujjlenyomat kulcsát biztonságosan kell generálni, és a hosztok között
+változatlanul megosztani; cseréje újraindexelést igényel. Az ujjlenyomat nem titkosítás.
+Az `OperatorPayloadProtection` és az `OperatorRunSnapshotProtection` az új
+futási pillanatképeket tanúsítványhoz és azonosítóhoz kötött titkosítással
+védi. A meglévő nyílt szövegű pillanatképek változatlanok. Az új gyermekfutások
+megőrzik a gyökérfutást és a hívási útvonalat, az ismételt beágyazott
+hívásokat is beleértve. A régi pillanatképekben nincsenek ilyen kapcsolatok.
+Jelentésnézet még nincs.
 
 Az `OperatorCapability` tartományi pillanatkép, nem közös modulregisztrációs
 szerződés. A csomópontok képességkulcsot/verziót rögzítenek; bemeneteik
@@ -35,11 +54,13 @@ hagyott, hiányzó és többlet elemeket külön kezeli a szabálysértésektől
 és végrehajtási hibáktól.
 
 Az adatbázisprojektek `OperatorGraphRecord` és `OperatorRunRecord` segítségével
-tárolják a gráfot/futást, a rögzített azonosság és típusos adat megőrzésével.
-A csomag gyermekverzióit önállóan is tárolják. A publikálás/állapotmentés
-megfigyelt verziót ellenőriz, auditált törlést és pontos gráfhivatkozást használ,
-a végrehajtómotor tárolási rétegbe helyezése nélkül. A hoszttelepítés,
-HTTP-végpont és automatikus ellenőrzőpont-munkás továbbra is tervezett.
+gráftérképeket/futásokat tárolnak, a rögzített azonosság és típusos adat
+megőrzésével. A gráftérképek újrafelhasználható entitásrekordokra és rögzített
+gyermekgráf-verziókra hivatkoznak. A publikálás/állapotmentés megfigyelt verziót
+ellenőriz, auditált törlést és pontos gráfhivatkozást használ, a végrehajtómotor
+adattárolási rétegbe helyezése nélkül. A webhoszt gráftérkép-kezelő és
+ellenőrző végpontokat biztosít; a végrehajtás hosztolása és az automatikus
+ellenőrzőpontok továbbra is tervezettek.
 
 Az `OperatorGraph.Subgraphs` elemei `OperatorSubgraphInvocation` rekordok:
 verziózott `ChildGraphId`, szülőből gyermekbe kötött bemenetek, opcionális
@@ -66,9 +87,10 @@ osztályozást végez az összehasonlítási és végrehajtási hibák összemos
 A kötelező függőség blokkolja a fogyasztót, opcionális bemenet hiányozhat.
 Nem ad újrapróbálást, tartós foglalást vagy szolgáltatómegvalósítást.
 
-Az `OperatorGraphDocument` önálló csomagban szerializálja/importálja a gyökeret
-és közvetett gyermekverzióit, JSON-séma 1.0.0-val és felderíthető TypeDescriptor
-átalakítással. Lásd az [első szerződést](../specs/operator-graph-1.0.0.md).
+Az `OperatorGraphDocument` belső, önálló feloldott csomagként szerializálja/
+importálja a gyökeret és közvetett gyermekverzióit, JSON-séma 1.0.0-val és
+felderíthető TypeDescriptor átalakítással. Ez a tartományi/jelentési szerződés,
+nem a tárolt gráfok formátuma. Lásd az [első szerződést](../specs/operator-graph-1.0.0.md).
 Lásd az [Operator architektúráját](../../../src/Operator/ARCHITECTURE.md).
 
 ## Alkalmazáson belüli értesítések
@@ -117,7 +139,7 @@ A `ContentRestriction` egy tartalmi entitáshoz számként tárolt korhatárt re
 
 ## Elrendezéskonfiguráció modellje
 
-A `LayoutConfiguration` revíziót, alapelrendezés-azonosítót, elrendezéseket és útvonal-hozzárendeléseket tartalmaz. A `SiteLayout` elnevezett rácsos szakaszokat és törlésjelzőt ad; a `LayoutSection` 1–12 sort és oszlopot, valamint `Width` értéket (`"site"`, alapértelmezett, vagy `"full"`; a nélküle tárolt elrendezések `"site"` értékkel töltődnek be, minden más érték érvénytelen) határoz meg. Az `Overlap` az előző szakaszhoz képest 0–2000 képponttal feljebb mozgatja, a `Layer` (-100–100) a szakaszok rétegsorrendjét adja meg. Minden `LayoutWidget` egyedi elhelyezésazonosítót, katalógustípust, címet, 1-től számozott pozíciót, sor-/oszlopátfogást, saját `Layer` értéket (-100–100) és típusfüggő beállításokat (menünév, egyéni tartalom/szerkesztő, elemszám) tartalmaz. A widgetek átfedhetik egymást, de a rácson belül kell maradniuk; minden elrendezésben pontosan egy `core.content` lehet. A hiányzó átfedési és rétegmezők alapértéke nulla. Az azonos pontosságú előtagmintával szemben a pontos útvonal nyer; a leghosszabb illeszkedő útvonal érvényesül. Csak aktív elrendezés rendelhető hozzá. Az egyéni HTML mentéskor és olvasáskor tisztításon esik át.
+A `LayoutConfiguration` revíziót, alapelrendezés-azonosítót, elrendezéseket és útvonal-hozzárendeléseket tartalmaz. A `SiteLayout` elnevezett rácsos szakaszokat és törlésjelzőt ad; a `LayoutSection` 1–12 sort és oszlopot, valamint `Width` értéket (`"site"`, alapértelmezett, `"wide"` vagy `"full"`; a nélküle tárolt elrendezések `"site"` értékkel töltődnek be, minden más érték érvénytelen) határoz meg. Az `Overlap` az előző szakaszhoz képest 0–2000 képponttal feljebb mozgatja, a `Layer` (-100–100) a szakaszok rétegsorrendjét adja meg. Minden `LayoutWidget` egyedi elhelyezésazonosítót, katalógustípust, címet, 1-től számozott pozíciót, sor-/oszlopátfogást, saját `Layer` értéket (-100–100) és típusfüggő beállításokat (menünév, egyéni tartalom/szerkesztő, elemszám) tartalmaz. A widgetek átfedhetik egymást, de a rácson belül kell maradniuk; minden elrendezésben pontosan egy `core.content` lehet. A hiányzó átfedési és rétegmezők alapértéke nulla. Az azonos pontosságú előtagmintával szemben a pontos útvonal nyer; a leghosszabb illeszkedő útvonal érvényesül. Csak aktív elrendezés rendelhető hozzá. Az egyéni HTML mentéskor és olvasáskor tisztításon esik át.
 
 A `ModuleWidget` leíró Common-integrációs metaadat, nem tartományi entitás. Csak a telepített modulok kínálnak választható widgeteket; hiányzó modul widgetje nem hajthat végre tetszőleges felületi kódot. Az elrendezéskonfiguráció nem hoz létre verziózott adatbázis-entitásokat.
 
@@ -140,6 +162,8 @@ A `Schedule` nevet, ellenőrzött `CronExpression` értéket (öt UTC mező: per
 ## Csevegőüzenetek
 
 A `ChatMessage(VersionedKey<Guid> Id, AuthorId, Text, ReplyToId?)` egyszerű szöveget (1–1 000 karaktert) tárol változtathatatlan verziókban. A létrehozási és utolsó szerkesztési idő az auditnaplóból származik; nincs időbélyegoszlop. A szerző csak a létrehozást követő öt perc lejárta előtt hozhat létre új verziót, a korábbi szerkesztésektől függetlenül. Az elvárt verzió megakadályozza a módosítások elvesztését. Az üzenetek azonnal megjelennek. Vendégek olvashatnak; bejelentkezve `Chat.Read`, küldéshez, válaszhoz és szerkesztéshez ezen felül `Chat.Write` kell. A `Chat.Delete` saját üzenet eltávolítására, a `Chat.Manage` bármely üzenet moderálására jogosít. Az eltávolítás minden verzió auditált átmeneti törlése. A válasz a logikai üzenetkulcsra hivatkozik, és a legújabb látható szülőt vagy eltávolítás után helyettesítő szöveget mutat. A nyilvános nevekhez és képekhez az `IModuleUsers` használatos.
+
+A szűkített VFS-metaadat a logikai fájlazonosítót, a legújabb verziót, a fájlnevet, a tartalomtípust és a méretet tartalmazza; a típusnak és szülőnek egyeznie kell a kért hatókörrel.
 
 ## A Fórum tartománya
 

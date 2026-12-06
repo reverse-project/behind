@@ -12,5 +12,9 @@ public interface IVfsCommands
         IReadOnlyCollection<Guid> keys,
         CancellationToken cancellationToken = default);
 
+    Task DeleteScoped(string type, Guid parentId, CancellationToken cancellationToken = default);
+
+    Task<bool> DeleteScopedFile(string type, Guid parentId, Guid key, CancellationToken cancellationToken = default);
+
     Task Delete(IReadOnlyCollection<Guid> keys, CancellationToken cancellationToken = default);
 }

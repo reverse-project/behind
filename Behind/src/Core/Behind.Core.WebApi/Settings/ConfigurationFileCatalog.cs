@@ -1,4 +1,5 @@
 using Behind.Common;
+using Behind.Common.Modules;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Settings;
@@ -6,6 +7,8 @@ namespace Behind.Core.WebApi.Settings;
 public sealed record ConfigurationFileCatalog(DirectoryInfo Root, IReadOnlyList<string> Names)
 {
     public IReadOnlyList<string> ModuleKeys { get; init; } = [];
+
+    public IReadOnlyList<ModuleConfigurationField> ModuleConfigurationFields { get; init; } = [];
 
     public const string BackendFile = "backend.json";
     public const string EmailEditor = "email";

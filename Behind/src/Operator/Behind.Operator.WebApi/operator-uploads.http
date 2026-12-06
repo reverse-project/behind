@@ -1,0 +1,28 @@
+@baseUrl = http://localhost:5000
+@siteId = 00000000-0000-0000-0000-000000000001
+@token = replace-with-access-token
+
+### List configured upload sites
+GET {{baseUrl}}/operator/upload-sites
+Authorization: Bearer {{token}}
+
+### Upload two files and start one run
+POST {{baseUrl}}/operator/upload-sites/{{siteId}}/runs
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=example-boundary
+
+--example-boundary
+Content-Disposition: form-data; name="files"; filename="first.txt"
+Content-Type: text/plain
+
+first file
+--example-boundary
+Content-Disposition: form-data; name="files"; filename="second.txt"
+Content-Type: text/plain
+
+second file
+--example-boundary
+Content-Disposition: form-data; name="inputs"
+
+{}
+--example-boundary--

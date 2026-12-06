@@ -1,0 +1,142 @@
+<section id="operator-reports" class="behind-full operator-reports">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h1 class="mb-0" data-bind="t: 'operator.reports.title'">Operator reports</h1>
+    </div>
+    <p data-bind="visible: !isSignedIn()"><span data-bind="t: 'common.notSignedIn'">You are not signed in.</span> <a href="#/sign-in" data-bind="t: 'app.signIn'">Sign in</a></p>
+    <div class="alert alert-warning" role="alert" data-bind="visible: isDenied, t: 'operator.reports.denied'">You need Operator read access.</div>
+    <div data-bind="visible: canRead">
+        <div class="alert alert-danger" role="alert" data-bind="visible: message, text: message"></div>
+        <p role="status" data-bind="visible: loading, t: 'operator.reports.loading'">Loading reports…</p>
+        <p data-bind="visible: !loading() && !items().length && !message(), t: 'operator.reports.empty'">No reports.</p>
+        <ul class="list-group mb-3" data-bind="foreach: items">
+            <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                <div class="me-auto operator-report-break">
+                    <strong data-bind="text: $component.model.text(graphName)"></strong>
+                    <div><span data-bind="t: 'operator.reports.run'">Run</span>: <span data-bind="text: $component.model.text(id)"></span> / <span data-bind="text: $component.model.text(version)"></span></div>
+                    <div><span data-bind="t: 'operator.reports.graph'">Graph</span>: <span data-bind="text: $component.model.text(graphId)"></span> / <span data-bind="text: $component.model.text(graphVersion)"></span></div>
+                    <div><span data-bind="text: $component.model.text(status)"></span> · <span data-bind="text: $component.model.text(stage)"></span> · <time data-bind="text: $component.model.text(clock)"></time></div>
+                </div>
+                <button type="button" class="btn btn-outline-primary" data-bind="click: $component.model.open, t: 'operator.reports.open'">Open</button>
+            </li>
+        </ul>
+        <fieldset data-bind="disable: loading"><legend class="visually-hidden" data-bind="t: 'operator.reports.pages'">Report pages</legend><pager class="d-block mb-4" params="pager: pager"></pager></fieldset>
+        <div class="alert alert-danger" role="alert" data-bind="visible: detailMessage, text: detailMessage"></div>
+        <p role="status" data-bind="visible: detailLoading, t: 'operator.reports.loadingDetail'">Loading report…</p>
+        <div class="card card-body" data-bind="visible: scopes().length">
+            <div class="d-flex flex-wrap align-items-end gap-2 mb-3">
+                <label class="flex-grow-1"><span data-bind="t: 'operator.reports.scope'">Graph scope</span>
+                    <select class="form-select" data-bind="options: scopes, optionsText: 'label', value: selectedScope"></select>
+                </label>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: close, t: 'common.close'">Close</button>
+            </div>
+            <p class="form-text" data-bind="t: 'operator.reports.snapshotNotice'">Only retained snapshots are shown. Inputs and child runs may be unavailable; this view does not imply a complete run group.</p>
+            <section class="operator-explorer" data-bind="with: explorer">
+                <h2 class="h5" data-bind="t: 'operator.reports.explorer'">Captured data explorer</h2>
+                <p class="form-text" data-bind="t: 'operator.reports.explorerNotice'">Containment shows captured structure. Captured endpoint links require explicit graph wiring and matching captured values; they do not prove runtime provenance. Definition wiring is listed separately below.</p>
+                <div class="operator-explorer-toolbar">
+                    <label class="operator-explorer-search"><span data-bind="t: 'operator.reports.search'">Search captured data</span>
+                        <input type="search" class="form-control" data-bind="textInput: query">
+                    </label>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: zoomIn, tAttr: { 'aria-label': 'operator.reports.zoomIn' }">+</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: zoomOut, tAttr: { 'aria-label': 'operator.reports.zoomOut' }">−</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: fit, t: 'operator.reports.fit'">Fit</button>
+                    <label><input type="checkbox" class="form-check-input" data-bind="checked: connectedOnly, enable: selected"> <span data-bind="t: 'operator.reports.connectedOnly'">Connected only</span></label>
+                </div>
+                <p class="form-text" data-bind="t: 'operator.reports.canvasHelp'">Drag to pan. Use arrow keys to pan, + or − to zoom, and 0 to fit. Select nodes and links with Enter or Space.</p>
+                <div class="operator-explorer-legend">
+                    <span data-bind="t: 'operator.reports.contains'">Captured containment</span> ·
+                    <span data-bind="t: 'operator.reports.invocation'">Recorded invocation scope</span> ·
+                    <span data-bind="t: 'operator.reports.capturedConnection'">Bound, matching captured endpoints</span>
+                </div>
+                <svg class="operator-explorer-canvas" tabindex="0" role="group" data-bind="operatorReportExplorer: $data"></svg>
+                <div class="operator-explorer-grid">
+                    <section>
+                        <h3 class="h6"><span data-bind="t: 'operator.reports.matches'">Matching nodes</span> (<span data-bind="text: matches().length"></span>)</h3>
+                        <p data-bind="visible: !matches().length, t: 'operator.reports.noMatches'">No matching nodes.</p>
+                        <div class="operator-explorer-list" data-bind="foreach: matches">
+                            <button type="button" class="operator-explorer-list-item" data-bind="click: $parent.select, css: { active: $parent.selected() === $data }, attr: { 'aria-pressed': $parent.selected() === $data }">
+                                <strong data-bind="text: label"></strong><span data-bind="text: type"></span><span data-bind="text: status"></span>
+                            </button>
+                        </div>
+                    </section>
+                    <section>
+                        <h3 class="h6" data-bind="t: 'operator.reports.inspector'">Inspector</h3>
+                        <p data-bind="visible: !selected() && !selectedEdge(), t: 'operator.reports.selectNode'">Select a node or connection.</p>
+                        <!-- ko if: selected -->
+                        <div data-bind="with: selected">
+                            <strong class="operator-report-break" data-bind="text: label"></strong>
+                            <p><span data-bind="text: type"></span> · <span data-bind="text: status"></span> · <span data-bind="text: scope"></span></p>
+                            <p data-bind="visible: stage"><span data-bind="t: 'operator.reports.stage'">Stage</span>: <span data-bind="text: stage"></span></p>
+                            <p data-bind="visible: inputsAvailable === false, t: 'operator.reports.inputsUnavailable'">Runtime inputs are unavailable.</p>
+                            <p data-bind="visible: outputsAvailable === false, t: 'operator.reports.outputsUnavailable'">Runtime outputs are unavailable.</p>
+                            <pre data-bind="visible: value !== undefined, text: display"></pre>
+                            <p data-bind="visible: diagnostic, text: diagnostic"></p>
+                        </div>
+                        <h4 class="h6 mt-2" data-bind="t: 'operator.reports.connections'">Connections</h4>
+                        <ul data-bind="foreach: connections">
+                            <li><button type="button" class="btn btn-link p-0 text-start" data-bind="click: $parent.selectEdge, text: source.label + ' → ' + target.label"></button> <span data-bind="text: label"></span></li>
+                        </ul>
+                        <!-- /ko -->
+                        <!-- ko if: selectedEdge -->
+                        <div class="border rounded p-2 mt-2" data-bind="with: selectedEdge">
+                            <h4 class="h6" data-bind="t: 'operator.reports.edgeDetails'">Connection details</h4>
+                            <p data-bind="text: label"></p>
+                            <button type="button" class="btn btn-link p-0 text-start" data-bind="click: function () { $parent.select(source); }, text: source.label"></button>
+                            <span aria-hidden="true"> → </span>
+                            <button type="button" class="btn btn-link p-0 text-start" data-bind="click: function () { $parent.select(target); }, text: target.label"></button>
+                            <p class="form-text" data-bind="visible: kind === 'captured', t: 'operator.reports.edgeNotice'">The graph binds these ports and the captured values agree. Actual provenance is not recorded.</p>
+                        </div>
+                        <!-- /ko -->
+                    </section>
+                </div>
+            </section>
+            <!-- ko with: selectedScope -->
+            <h2 class="h4 operator-report-break" data-bind="text: label"></h2>
+            <dl class="operator-report-meta">
+                <dt data-bind="t: 'operator.reports.path'">Invocation path</dt><dd data-bind="text: path"></dd>
+                <dt data-bind="t: 'operator.reports.run'">Run</dt><dd data-bind="text: $component.model.text(run.id && run.id.key) + ' / ' + $component.model.text(run.id && run.id.version)"></dd>
+                <dt data-bind="t: 'operator.reports.graph'">Graph</dt><dd data-bind="text: $component.model.text(run.graphId && run.graphId.key) + ' / ' + $component.model.text(run.graphId && run.graphId.version)"></dd>
+                <dt data-bind="t: 'operator.reports.status'">Status</dt><dd data-bind="text: $component.model.text(run.status)"></dd>
+                <dt data-bind="t: 'operator.reports.stage'">Stage</dt><dd data-bind="text: $component.model.text(run.stage)"></dd>
+                <dt data-bind="t: 'operator.reports.clock'">Clock</dt><dd data-bind="text: $component.model.text(run.clock)"></dd>
+            </dl>
+            <h3 class="h5" data-bind="t: 'operator.reports.outcomes'">Node outcomes</h3>
+            <p data-bind="visible: !outcomes.length, t: 'operator.reports.noOutcomes'">No node outcomes available.</p>
+            <div data-bind="foreach: outcomes">
+                <article class="border rounded p-2 mb-2">
+                    <h4 class="h6 operator-report-break" data-bind="text: name"></h4>
+                    <div><span data-bind="text: status"></span> · <span data-bind="text: stage"></span></div>
+                    <pre data-bind="visible: diagnostic, text: diagnostic"></pre>
+                    <p class="form-text" data-bind="visible: !outputs.length, t: 'operator.reports.noOutputs'">No outputs available.</p>
+                    <dl class="operator-report-values" data-bind="foreach: outputs">
+                        <dt data-bind="text: name"></dt><dd><pre data-bind="text: value"></pre></dd>
+                    </dl>
+                </article>
+            </div>
+            <h3 class="h5 mt-3" data-bind="t: 'operator.reports.classification'">Classification</h3>
+            <p data-bind="visible: !classification, t: 'operator.reports.classificationUnavailable'">Classification is unavailable.</p>
+            <!-- ko if: classification -->
+            <div data-bind="with: classification">
+                <p><span data-bind="t: 'operator.reports.complete'">Complete</span>: <span data-bind="text: complete"></span> · <span data-bind="t: 'operator.reports.satisfied'">Satisfied</span>: <span data-bind="text: satisfied"></span></p>
+                <ul data-bind="foreach: items"><li><strong data-bind="text: status"></strong> · <span data-bind="text: key"></span> · <span data-bind="text: reason"></span></li></ul>
+                <h4 class="h6" data-bind="t: 'operator.reports.violations'">Rule violations</h4>
+                <p data-bind="visible: !violations.length, t: 'operator.reports.noViolations'">No violations recorded.</p>
+                <ul data-bind="foreach: violations"><li><strong data-bind="text: node"></strong> · <span data-bind="text: key"></span> · <span data-bind="text: reason"></span></li></ul>
+            </div>
+            <!-- /ko -->
+            <h3 class="h5 mt-3" data-bind="t: 'operator.reports.connections'">Graph bindings and connections</h3>
+            <p class="form-text" data-bind="t: 'operator.reports.bindingNotice'">These are graph definitions, not captured runtime inputs.</p>
+            <p data-bind="visible: !connections.length, t: 'operator.reports.noConnections'">No connections available.</p>
+            <ul class="operator-report-connections" data-bind="foreach: connections">
+                <li><span data-bind="text: source"></span><span aria-hidden="true"> → </span><span class="visually-hidden" data-bind="t: 'operator.reports.to'">to</span><strong data-bind="text: target"></strong></li>
+            </ul>
+            <h3 class="h5 mt-3" data-bind="t: 'operator.reports.graphInputs'">Declared graph inputs</h3>
+            <p class="form-text" data-bind="visible: !runtimeInputsAvailable, t: 'operator.reports.inputsUnavailable'">Runtime input values are unavailable in this snapshot.</p>
+            <ul data-bind="foreach: inputs"><li><span data-bind="text: name"></span> · <span data-bind="text: type"></span> · <span data-bind="t: 'operator.reports.required'">Required</span>: <span data-bind="text: required"></span></li></ul>
+            <dl class="operator-report-values" data-bind="foreach: runtimeInputs"><dt data-bind="text: name"></dt><dd><pre data-bind="text: value"></pre></dd></dl>
+            <h3 class="h5 mt-3" data-bind="t: 'operator.reports.fixtures'">Fixture definitions</h3>
+            <dl class="operator-report-values" data-bind="foreach: fixtures"><dt data-bind="text: name"></dt><dd><pre data-bind="text: value"></pre></dd></dl>
+            <!-- /ko -->
+        </div>
+    </div>
+</section>

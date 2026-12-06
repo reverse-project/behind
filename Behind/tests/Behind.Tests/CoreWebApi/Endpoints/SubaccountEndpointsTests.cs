@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using System.Security.Claims;
 using System.Text.Json;
 using Behind.Common.Database;
@@ -17,6 +18,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Testcontainers.PostgreSql;
@@ -91,8 +93,9 @@ public sealed class SubaccountEndpointsTests
     public async Task SqliteConcurrentSwitchedAdultPinSetupPreservesWinner()
     {
         using var factory = new TestDbContextFactory();
-        await using var db = factory.CreateContext();
-        await VerifyConcurrentSwitchedAdultPinSetup(db, factory.CreateContext);
+        var interceptor = new BeforeTransaction();
+        await using var db = factory.CreateContext(interceptor);
+        await VerifyConcurrentSwitchedAdultPinSetup(db, factory.CreateContext, interceptor);
     }
 
     [Fact]
@@ -104,13 +107,16 @@ public sealed class SubaccountEndpointsTests
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
         await using var container = new PostgreSqlBuilder(image).Build();
         await container.StartAsync();
-        var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(container.GetConnectionString()).Options;
+        var interceptor = new BeforeTransaction();
+        var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(container.GetConnectionString())
+            .AddInterceptors(interceptor).Options;
         await using var db = new CoreContextPostgres(options);
         await db.Database.MigrateAsync();
-        await VerifyConcurrentSwitchedAdultPinSetup(db, () => new CoreContextPostgres(options));
+        await VerifyConcurrentSwitchedAdultPinSetup(db, () => new CoreContextPostgres(options), interceptor);
     }
 
-    private static async Task VerifyConcurrentSwitchedAdultPinSetup(AbstractCoreContext db, Func<AbstractCoreContext> createContext)
+    private static async Task VerifyConcurrentSwitchedAdultPinSetup(
+        AbstractCoreContext db, Func<AbstractCoreContext> createContext, BeforeTransaction interceptor)
     {
         var adult = new HumanUser("Adult", [new Email("adult@example.test")], None);
         var child = new HumanUser("Child", [new Email("child@example.test")], None);
@@ -120,8 +126,12 @@ public sealed class SubaccountEndpointsTests
         var actor = AsUser(adultId, db.GetKey(child));
         var proof = await SetPassword(db, adultId, actor.Http);
         var winningHash = PasswordHash.Create("9876").ToString();
-        db.SavingChanges += (_, _) => db.Database.ExecuteSql(
-            $"""INSERT INTO "UserSwitchPins" ("UserId", "PinHash") VALUES ({adultId}, {winningHash})""");
+        interceptor.Action = async () =>
+        {
+            await using var winner = createContext();
+            await winner.Database.ExecuteSqlAsync(
+                $"""INSERT INTO "UserSwitchPins" ("UserId", "PinHash") VALUES ({adultId}, {winningHash})""");
+        };
 
         var result = await SubaccountEndpoints.ChangePin(adultId, new("1234", false, proof), actor.Http, actor.Queries, db);
         Assert.Equal(StatusCodes.Status409Conflict, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
@@ -718,14 +728,19 @@ public sealed class SubaccountEndpointsTests
     public async Task ConcurrentPrimaryPinSetupPreservesWinningPinAndRollsBackNewChild()
     {
         using var factory = new TestDbContextFactory();
-        await using var db = factory.CreateContext();
+        var interceptor = new BeforeTransaction();
+        await using var db = factory.CreateContext(interceptor);
         var primary = await DatabaseSeedHelper.SeedHumanUserAsync(db);
         var parent = AsUser(primary);
         var roles = Substitute.For<IRoleCommands>();
         var proof = await SetPassword(db, primary, parent.Http);
         var winningHash = PasswordHash.Create("000789").ToString();
-        db.SavingChanges += (_, _) => db.Database.ExecuteSql(
-            $"INSERT INTO UserSwitchPins (UserId, PinHash) VALUES ({primary}, {winningHash})");
+        interceptor.Action = async () =>
+        {
+            await using var winner = factory.CreateContext();
+            await winner.Database.ExecuteSqlAsync(
+                $"INSERT INTO UserSwitchPins (UserId, PinHash) VALUES ({primary}, {winningHash})");
+        };
 
         var response = await SubaccountEndpoints.Create(new("Child", null, null, true, "001234", "002345", proof),
             parent.Http, parent.Queries, db, roles, TimeProvider.System);
@@ -741,8 +756,9 @@ public sealed class SubaccountEndpointsTests
     public async Task SqliteConcurrentFirstChildPinUpdatePreservesWinningPinAndProfile()
     {
         using var factory = new TestDbContextFactory();
-        await using var db = factory.CreateContext();
-        await VerifyConcurrentFirstChildPinUpdate(db, factory.CreateContext);
+        var interceptor = new BeforeTransaction();
+        await using var db = factory.CreateContext(interceptor);
+        await VerifyConcurrentFirstChildPinUpdate(db, factory.CreateContext, interceptor);
     }
 
     [Fact]
@@ -754,13 +770,16 @@ public sealed class SubaccountEndpointsTests
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
         await using var container = new PostgreSqlBuilder(image).Build();
         await container.StartAsync();
-        var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(container.GetConnectionString()).Options;
+        var interceptor = new BeforeTransaction();
+        var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(container.GetConnectionString())
+            .AddInterceptors(interceptor).Options;
         await using var db = new CoreContextPostgres(options);
         await db.Database.MigrateAsync();
-        await VerifyConcurrentFirstChildPinUpdate(db, () => new CoreContextPostgres(options));
+        await VerifyConcurrentFirstChildPinUpdate(db, () => new CoreContextPostgres(options), interceptor);
     }
 
-    private static async Task VerifyConcurrentFirstChildPinUpdate(AbstractCoreContext db, Func<AbstractCoreContext> createContext)
+    private static async Task VerifyConcurrentFirstChildPinUpdate(
+        AbstractCoreContext db, Func<AbstractCoreContext> createContext, BeforeTransaction interceptor)
     {
         var primary = new HumanUser("Parent", [new Email("parent@example.test")], None);
         var child = new HumanUser("Child", [new Email("child@example.test")], None);
@@ -770,8 +789,12 @@ public sealed class SubaccountEndpointsTests
         var childId = db.GetKey(child);
         var proof = await SetPassword(db, db.GetKey(primary), parent.Http);
         var winningHash = PasswordHash.Create("000789").ToString();
-        db.SavingChanges += (_, _) => db.Database.ExecuteSql(
-            $"""INSERT INTO "UserSwitchPins" ("UserId", "PinHash") VALUES ({childId}, {winningHash})""");
+        interceptor.Action = async () =>
+        {
+            await using var winner = createContext();
+            await winner.Database.ExecuteSqlAsync(
+                $"""INSERT INTO "UserSwitchPins" ("UserId", "PinHash") VALUES ({childId}, {winningHash})""");
+        };
 
         var response = await SubaccountEndpoints.Update(childId, new("Losing name", null, false, "001234", false, proof),
             parent.Http, parent.Queries, db, TimeProvider.System);
@@ -849,5 +872,23 @@ public sealed class SubaccountEndpointsTests
         Assert.IsType<NoContent>(await SubaccountEndpoints.Update(childId, update, parent.Http, parent.Queries, db, TimeProvider.System));
         Assert.False(await db.UserSwitchPins.AnyAsync());
         Assert.IsType<JsonHttpResult<SignInEndpoints.SignInResponse>>(await Switch(null));
+    }
+
+    private sealed class BeforeTransaction : DbTransactionInterceptor
+    {
+        public Func<Task>? Action { get; set; }
+
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            var action = Action;
+            Action = null;
+            if (action is not null)
+            {
+                await action();
+            }
+            return result;
+        }
     }
 }

@@ -484,12 +484,13 @@ public sealed class LayoutConfigurationTests : IDisposable
 
     [Theory]
     [InlineData("site", true)]
+    [InlineData("wide", true)]
     [InlineData("full", true)]
-    [InlineData("wide", false)]
+    [InlineData("Wide", false)]
     [InlineData("Full", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
-    public void SectionWidth_AcceptsOnlySiteAndFull(string? width, bool valid)
+    public void SectionWidth_AcceptsOnlySiteWideAndFull(string? width, bool valid)
     {
         var configuration = new LayoutConfiguration
         {

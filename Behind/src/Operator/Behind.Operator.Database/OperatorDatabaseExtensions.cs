@@ -11,7 +11,10 @@ public static class OperatorDatabaseExtensions
         public IServiceCollection AddOperatorDatabase() => services
             .AddModuleContext<IOperatorContext>()
             .AddScoped<OperatorGraphCommands>()
+            .AddScoped<OperatorGraphMaterializer>()
+            .AddScoped<OperatorEntityCommands>()
             .AddScoped<OperatorRunCommands>()
+            .AddScoped<OperatorDataCommands>()
             .AddScoped<IAuditLabelSource, OperatorAuditLabelSource>();
     }
 }

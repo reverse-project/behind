@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Behind.Common;
 using Behind.Operator.Common;
 using static Behind.Common.FunctionalExtensions;
@@ -29,7 +30,13 @@ public sealed record OperatorNodeOutcome(
     OperatorStage Stage,
     OperatorNodeStatus Status,
     ImmutableDictionary<string, OperatorValue> Outputs,
-    Option<OperatorDiagnostic> Diagnostic);
+    Option<OperatorDiagnostic> Diagnostic)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Option<ImmutableDictionary<string, OperatorValue>> Inputs { get; init; }
+}
+
+public sealed record OperatorRunScope(Guid RootRunId, ImmutableArray<Guid> InvocationPath);
 
 public sealed record OperatorRun(
     VersionedKey<Guid> Id,
@@ -42,6 +49,17 @@ public sealed record OperatorRun(
     Option<OperatorClassificationReport> Classification,
     Option<OperatorDiagnostic> Diagnostic)
 {
+    public ImmutableArray<VersionedKey<Guid>> EntityRevisions { get; init; } = [];
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Option<ImmutableDictionary<string, OperatorValue>> Inputs { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Option<ImmutableDictionary<string, OperatorValue>> Outputs { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OperatorRunScope? Scope { get; init; }
+
     public static Validation<OperatorRun> Start(
         VersionedKey<Guid> id,
         OperatorGraph graph,

@@ -15,6 +15,7 @@
 - **[Web API-konvenciók](./WEBAPI_CONVENTIONS.md)** - Web API konfiguráció, middleware és OpenAPI dokumentáció
 - **[Domainmodell](./DOMAIN_MODEL.md)** - Domain modellek, aggregátumok és entitástervezés
 - **[E-mail-küldő megvalósítása](./EMAIL_SENDER_IMPLEMENTATION.md)** - Az e-mail-küldő konfigurációja, megvalósítási részletei és használati útmutatója
+- **[Operator Snowflake-integráció](./operator-snowflake.md)** - A Snowflake-lekérdezésadapter regisztrációja, megbízható konfigurációja, hitelesítőadatai és korlátai
 
 ### Üzemeltetési útmutatók
 - **[Korlátozások és problémák](./LIMITATIONS_AND_ISSUES.md)** - Ismert korlátozások, aktuális hibák és függőségi sebezhetőségek

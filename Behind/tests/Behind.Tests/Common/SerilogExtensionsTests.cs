@@ -10,6 +10,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Behind.Tests.Common;
 
+[CollectionDefinition("Console output", DisableParallelization = true)]
+public sealed class ConsoleOutputCollection;
+
+[Collection("Console output")]
 public class SerilogExtensionsTests
 {
     private static async Task<string> CaptureAsync(Func<IHost, Task> act, IDictionary<string, string?>? overrides = null)

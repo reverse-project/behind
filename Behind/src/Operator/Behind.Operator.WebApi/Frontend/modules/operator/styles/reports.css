@@ -1,0 +1,149 @@
+.operator-reports .operator-report-break,
+.operator-reports dd,
+.operator-reports li {
+    overflow-wrap: anywhere;
+}
+
+.operator-reports pre {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.operator-report-meta,
+.operator-report-values {
+    display: grid;
+    grid-template-columns: minmax(8rem, auto) minmax(0, 1fr);
+    gap: .25rem 1rem;
+}
+
+.operator-report-meta dd,
+.operator-report-values dd {
+    min-width: 0;
+    margin-bottom: .5rem;
+}
+
+.operator-report-connections {
+    padding-left: 1.5rem;
+}
+
+.operator-explorer {
+    margin-bottom: 1.5rem;
+}
+
+.operator-explorer-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .5rem;
+}
+
+.operator-explorer-search {
+    flex: 1 1 16rem;
+}
+
+.operator-explorer-legend {
+    overflow-wrap: anywhere;
+}
+
+.operator-explorer-canvas {
+    display: block;
+    width: 100%;
+    height: min(60vh, 36rem);
+    min-height: 16rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .375rem;
+    background: var(--bs-body-bg);
+    touch-action: none;
+}
+
+.operator-explorer-node rect {
+    fill: var(--bs-body-bg);
+    stroke: var(--bs-secondary-color);
+    stroke-width: 2;
+}
+
+.operator-explorer-node text {
+    fill: var(--bs-body-color);
+    font-size: 15px;
+}
+
+.operator-explorer-node .operator-explorer-type {
+    font-size: 12px;
+}
+
+.operator-explorer-node:focus rect,
+.operator-explorer-selected rect {
+    stroke: var(--bs-primary);
+    stroke-width: 4;
+}
+
+.operator-explorer-edge line {
+    stroke: var(--bs-secondary-color);
+    stroke-width: 3;
+    pointer-events: stroke;
+}
+
+.operator-explorer-edge path {
+    fill: none;
+    stroke: var(--bs-secondary-color);
+    stroke-width: 3;
+}
+
+.operator-explorer-edge-captured line {
+    stroke: var(--bs-primary);
+    stroke-dasharray: 8 4;
+}
+
+.operator-explorer-edge-captured path {
+    stroke: var(--bs-primary);
+}
+
+.operator-explorer-edge-scope line {
+    stroke: var(--bs-warning);
+    stroke-dasharray: 2 4;
+}
+
+.operator-explorer-edge-scope path {
+    stroke: var(--bs-warning);
+}
+
+.operator-explorer-edge:focus line {
+    stroke-width: 7;
+}
+
+.operator-explorer-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.operator-explorer-list {
+    max-height: 24rem;
+    overflow: auto;
+}
+
+.operator-explorer-list-item {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    text-align: left;
+    overflow-wrap: anywhere;
+    padding: .5rem;
+    border: 1px solid var(--bs-border-color);
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+}
+
+.operator-explorer-list-item.active {
+    border-color: var(--bs-primary);
+}
+
+@media (max-width: 575px) {
+    .operator-report-meta,
+    .operator-report-values,
+    .operator-explorer-grid {
+        display: block;
+    }
+}

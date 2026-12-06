@@ -1,0 +1,189 @@
+@baseUrl = http://localhost:5000
+@token = replace-with-access-token
+@graphId = 12345678-1234-4234-8234-123456789abc
+@graphVersion = 1
+@entityId = 12345678-1234-4234-8234-123456789abc
+@modelId = 12345678-1234-4234-8234-123456789abc
+@recordId = 87654321-4321-4321-8321-cba987654321
+@modelVersion = 1
+@recordVersion = 1
+@secretId = 12345678-1234-4234-8234-123456789abc
+@secretVersion = 1
+@connectionId = 87654321-4321-4321-8321-cba987654321
+
+### List graphs
+GET {{baseUrl}}/operator/graphs
+Authorization: Bearer {{token}}
+
+### Read a graph
+GET {{baseUrl}}/operator/graphs/{{graphId}}
+Authorization: Bearer {{token}}
+
+### Available capabilities
+GET {{baseUrl}}/operator/capabilities
+Authorization: Bearer {{token}}
+
+### Create a secret fixture (copy its returned ID into secretId)
+POST {{baseUrl}}/operator/secrets
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Snowflake token", "value": "replace-with-credential" }
+
+### Find user and role owners
+GET {{baseUrl}}/operator/secrets/owners?search=admin
+Authorization: Bearer {{token}}
+
+### Rotate in place (update secretVersion from the response)
+PUT {{baseUrl}}/operator/secrets/{{secretId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "expectedVersion": {{secretVersion}}, "value": "replacement-credential", "generate": false, "passphrase": null, "owners": [] }
+
+### Generate an RSA fixture
+POST {{baseUrl}}/operator/secrets
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Snowflake RSA key", "kind": "rsa", "generate": true, "owners": [] }
+
+### Explicitly reveal the active secret revision (requires OperatorFixtureSecrets.Read)
+POST {{baseUrl}}/operator/secrets/{{secretId}}/value?version={{secretVersion}}
+Authorization: Bearer {{token}}
+
+### Save a reusable Snowflake connection
+PUT {{baseUrl}}/operator/connections/{{connectionId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Reporting", "account": "org-account", "user": "operator",
+  "warehouse": "REPORTING_WH", "database": "REPORTING", "schema": "PUBLIC",
+  "role": "REPORTING_READ", "authentication": "PersonalAccessToken",
+  "secretId": "{{secretId}}", "passphraseSecretId": null
+}
+
+### Save an interactive Snowflake connection (opens a browser on the Operator server)
+PUT {{baseUrl}}/operator/connections/{{connectionId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Interactive reporting", "account": "org-account", "user": "operator",
+  "warehouse": "REPORTING_WH", "database": "REPORTING", "schema": "PUBLIC",
+  "role": "REPORTING_READ", "authentication": "ExternalBrowser",
+  "secretId": null, "passphraseSecretId": null
+}
+
+### List connections
+GET {{baseUrl}}/operator/connections
+Authorization: Bearer {{token}}
+
+### Save a new graph map
+POST {{baseUrl}}/operator/graph-maps
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": 0,
+  "document": {
+    "schemaVersion": "1.0.0",
+    "graph": {
+      "id": { "key": "{{graphId}}", "version": 1 },
+      "name": "Example",
+      "nodes": [], "fixtures": [], "inputs": [], "outputs": [],
+      "triggers": [], "dependencies": [], "subgraphs": [],
+      "errorPolicy": "stop", "classification": null, "layout": {}
+    }
+  }
+}
+
+### Validate an unsaved graph map
+POST {{baseUrl}}/operator/graph-maps/validate
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "document": {
+    "schemaVersion": "1.0.0",
+    "graph": {
+      "id": { "key": "{{graphId}}", "version": 1 },
+      "name": "Draft map",
+      "nodes": [], "fixtures": [], "inputs": [], "outputs": [],
+      "triggers": [], "dependencies": [], "subgraphs": [],
+      "errorPolicy": "stop", "classification": null, "layout": {}
+    }
+  },
+  "entities": []
+}
+
+### Execute the exact saved graph revision
+POST {{baseUrl}}/operator/graphs/{{graphId}}/versions/{{graphVersion}}/runs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "inputs": {}
+}
+
+### Delete, restore, or permanently delete
+POST {{baseUrl}}/operator/graphs/{{graphId}}/delete
+Authorization: Bearer {{token}}
+
+###
+POST {{baseUrl}}/operator/graphs/{{graphId}}/restore
+Authorization: Bearer {{token}}
+
+###
+POST {{baseUrl}}/operator/graphs/{{graphId}}/hard/delete
+Authorization: Bearer {{token}}
+
+### Permanently delete a soft-deleted, unreferenced reusable entity
+POST {{baseUrl}}/operator/entities/{{entityId}}/hard/delete
+Authorization: Bearer {{token}}
+
+### List active (or add ?deleted=true for deleted) dataset records
+GET {{baseUrl}}/operator/data-models/{{modelId}}/records?page=1&pageSize=10
+Authorization: Bearer {{token}}
+
+### Record history
+GET {{baseUrl}}/operator/data-models/{{modelId}}/records/{{recordId}}/versions
+Authorization: Bearer {{token}}
+
+### Read an exact record revision
+GET {{baseUrl}}/operator/data-models/{{modelId}}/records/{{recordId}}/versions/{{recordVersion}}
+Authorization: Bearer {{token}}
+
+### Create a record for a model whose required identifier is named id
+POST {{baseUrl}}/operator/data-models/{{modelId}}/versions/{{modelVersion}}/records
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": 0,
+  "values": { "id": { "kind": "text", "value": "example" } }
+}
+
+### Revise a previously observed record (use its current key and version)
+POST {{baseUrl}}/operator/data-models/{{modelId}}/versions/{{modelVersion}}/records
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{recordVersion}},
+  "expectedKey": "{{recordId}}",
+  "values": { "id": { "kind": "text", "value": "example" } }
+}
+
+### Delete, restore, or permanently delete a record
+POST {{baseUrl}}/operator/data-models/{{modelId}}/records/{{recordId}}/delete
+Authorization: Bearer {{token}}
+
+###
+POST {{baseUrl}}/operator/data-models/{{modelId}}/records/{{recordId}}/restore
+Authorization: Bearer {{token}}
+
+###
+POST {{baseUrl}}/operator/data-models/{{modelId}}/records/{{recordId}}/hard/delete
+Authorization: Bearer {{token}}

@@ -1,9 +1,18 @@
+:root {
+    --behind-wide-gutter: clamp(.75rem, 1.5vw, 1.5rem);
+}
+
 .behind-main {
     max-width: 40rem;
 }
 
 .behind-main:has(.behind-wide) {
     max-width: 64rem;
+}
+
+.behind-main:has(.behind-full) {
+    max-width: none;
+    padding-inline: var(--behind-wide-gutter);
 }
 
 .behind-layout {
@@ -114,6 +123,10 @@
     margin-bottom: 1rem;
 }
 
+.behind-layout-band-wide {
+    padding-inline: var(--behind-wide-gutter);
+}
+
 .behind-layout-section-full {
     gap: 0;
     margin-bottom: 0;
@@ -160,6 +173,12 @@
 .behind-layout-preview-full {
     border-top: 2px solid var(--bs-primary);
     border-bottom: 2px solid var(--bs-primary);
+    padding: 0.25rem 0;
+}
+
+.behind-layout-preview-wide {
+    border-top: 2px dashed var(--bs-primary);
+    border-bottom: 2px dashed var(--bs-primary);
     padding: 0.25rem 0;
 }
 

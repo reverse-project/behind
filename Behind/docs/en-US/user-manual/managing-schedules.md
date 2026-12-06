@@ -4,7 +4,7 @@ Schedules run predefined actions on a five-field cron expression in UTC. Open **
 
 ## Creating a schedule
 
-Enter a name, choose whether the schedule is enabled, and select an action. Actions are supplied by Core and installed modules: Core provides **Session cleanup** (`core.session-cleanup`). Its available parameters and choices are provided by the action and shown dynamically. A template parameter can expose clickable `{{placeholder}}` chips; clicking a chip inserts it at the cursor.
+Enter a name, choose whether the schedule is enabled, and select an action. Actions are supplied by Core and installed modules: Core provides **Session cleanup** (`core.session-cleanup`) and **Orphaned file cleanup** (`core.vfs-cleanup`). Available parameters and choices are provided by each action and shown dynamically. A template parameter can expose clickable `{{placeholder}}` chips; clicking a chip inserts it at the cursor.
 
 A cron expression has five whitespace-separated fields:
 
@@ -21,6 +21,10 @@ Use `*` for every value, `*/N` for every N values, `a,b,c` for selected values, 
 ## Session cleanup
 
 The **Session cleanup** action permanently deletes sessions that were invalidated (signed out, ended by an administrator, or replaced) more than **Invalidated session age (days)** ago, measured from the scheduled run time. The age is a whole number of days; leaving it empty uses the default of 30 days (or the upper limit, when that is lower). The upper limit is 3650 days unless the operator changes `Backend:Scheduler:MaxSessionCleanupAgeDays`. Active sessions, and invalidated sessions without an invalidation time, are never removed. The run summary reports how many sessions were deleted; the action does not produce a result link. For example, the cron expression `0 3 * * *` runs the cleanup every day at 03:00 UTC.
+
+## Orphaned file cleanup
+
+The **Orphaned file cleanup** action removes recognized VFS content and temporary files without a matching committed metadata version. It keeps files referenced by any version, unknown paths and symbolic links. It is not scheduled automatically: create and enable a schedule to reclaim disk space after deletions or failed transactions. The run summary reports examined, removed and unrecognized paths; a failed run can be retried. Ask the operator to stop older hosts and coordinate migrations, external file changes and direct SQL before enabling it.
 
 ## Participants and email
 

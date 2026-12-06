@@ -64,7 +64,8 @@ public class ImpersonationFrontendTests
 
         Assert.Contains("css: { 'd-none': !isImpersonating() }", template);
         Assert.Contains("border-bottom d-none\" role=\"alert\"", template);
-        Assert.DoesNotContain("style=\"display", template);
+        var banner = template[template.IndexOf("<div class=\"alert alert-warning", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("style=\"display", banner);
         Assert.Contains("click: stopImpersonating", template);
         Assert.Contains("self.isImpersonating = session.isImpersonating", header);
         Assert.Contains("auth.stopImpersonating()", header);

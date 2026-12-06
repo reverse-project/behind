@@ -869,7 +869,8 @@ public sealed class OperatorManualExecutionHttpTests
 
         executor.BlockNext();
         using var cancellation = new CancellationTokenSource();
-        var http = new DefaultHttpContext();
+        using var scope = server.Services.CreateScope();
+        var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
         http.User = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.NameIdentifier, UserId.ToString()),

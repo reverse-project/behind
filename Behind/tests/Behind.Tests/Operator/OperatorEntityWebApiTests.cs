@@ -212,6 +212,8 @@ public sealed class OperatorEntityWebApiTests
         builder.AddOperator();
         builder.Services.AddAuthorization();
         builder.Services.AddOpenApi();
+        builder.Services.AddSingleton(Substitute.For<IModuleFiles>());
+        builder.Services.AddSingleton(Substitute.For<Behind.Common.WebApi.IModuleServiceUserAuthorization>());
         builder.Services.AddScoped(_ => Substitute.For<Behind.Common.WebApi.IModuleIdentity>());
         builder.Services.AddSingleton(Behind.Common.Modules.ModuleCatalog.Empty);
         builder.Services.AddSingleton<Behind.Common.Modules.ModuleAvailability>();

@@ -1,5 +1,60 @@
 # Database Architecture
 
+## Operator adapter boundary
+
+Operator's Common contracts have no database dependency. Database-query and
+entity-operation adapters implement `IOperatorNodeExecutor` from
+`Behind.Operator.Common` and use the owning module's context/commands and access
+checks, not Operator.Domain internals or raw writes that bypass domain behavior.
+`Behind.Operator.Database` exposes `IOperatorContext` for the flattened host
+database and `AddOperatorDatabase` for commands/audit labels. `OperatorDatabase.Module`
+is a database-only descriptor. `OperatorModule.Descriptor` composes it for the
+standard web host, whose migrator also applies the Operator migrations.
+SQLite/PostgreSQL design-time contexts and initial migrations use
+`__operatorMigrationsHistory`, alongside Core and versioning migrations in the same
+installation database, never a separate runtime database.
+
+Operator stores connection details and encrypted secret fixtures in its tables.
+Only secret references appear in graph definitions; execution checks current
+permissions before using protected secrets.
+
+`Behind.Operator.Database.Migrator` is an optional standalone console that applies
+only Operator migrations through the existing `IModuleMigrator` contract. Pass the
+installation's existing `database.json` with `--config <path>` (default: the file
+in the current working directory). `Database:Provider` must be `Sqlite` or `Postgres`,
+`Database:Key` must identify a nonempty connection string. Environment variables
+and command-line settings override the JSON. No default connection is shipped.
+Relative SQLite paths follow the working directory; use the installation directory
+or an absolute data-source path. Reruns are safe, missing configuration fails
+explicitly, and migration failures exit unsuccessfully. This does not apply
+Core/versioning migrations, seed users, or register Operator in the web host.
+
+`OperatorGraphs` uses composite Key/Version identity and stores
+`OperatorGraphMapDocument` payloads in the graph-map 1.0.0 format. Graph maps
+reference reusable entity records and pin child graph revisions. The graph API
+reads and persists maps only; `OperatorGraphDocument` remains an internal
+resolved domain bundle, not a persisted graph format. Saves use the observed
+version and require the next revision; deleted graphs require explicit restore.
+
+`OperatorRuns` stores typed state snapshots and a required, non-cascading foreign
+key to the exact graph revision. `OperatorRunCommands.Save(state, expectedVersion)`
+preserves context, graph, prior outcomes, and forward stages; terminal runs cannot
+be reopened. Run JSON is internal storage, not a public import/export contract.
+Snapshots are explicitly saved by the host; automatic checkpointing is not added.
+New run snapshots are encrypted through `IOperatorRunStorage`, with a
+certificate-protected shared key ring. Older snapshots are not supported;
+stop old Operator hosts and discard their Operator data before deployment.
+See [run storage](../specs/operator-run-storage-1.0.0.md). Dataset keys and
+versioned encrypted records use the shared database; see
+[dataset storage](../specs/operator-data-storage-1.0.0.md). Authorized users
+can inspect protected run reports.
+
+Both record types use audited soft delete/restore/hard delete and audit-derived
+timestamps. Graph hard deletion rejects references from retained runs or parent
+graph maps, including deleted records. Both raw tables are read-only and their JSON
+columns are sensitive; use module commands rather than bypassing revision checks.
+Graph schema 1.0.0 and the application's version are unchanged.
+
 ## Notification persistence
 
 `Notification`, `NotificationReceipt`, `WebPushSubscription` and `WebPushDelivery`
@@ -890,6 +945,13 @@ not authorize the parent, and defers physical deletion to reconciliation.
 when its globally latest version does not match the requested type and parent.
 Owner deletion and file creation must both check and modify their related data
 in serializable transactions to prevent concurrent orphaned metadata.
+
+Operator execution-stage file writers use `IModuleFiles` in a serializable
+transaction after verifying the current graph revision or root run. They require
+`Operator.Read` and `Operator.Write`, create new files rather than overwriting,
+and are not retry-safe. Run reports retain node inputs. Permanent deletion of
+the graph or run removes scoped metadata in the same transaction; the scheduled
+VFS reconciliation later removes unreferenced content.
 
 Everything that is uploaded is a file of one virtual file system (VFS) instead of a blob column of its own table:
 

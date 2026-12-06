@@ -1,11 +1,50 @@
 # Projekt áttekintés
 
-## Modulkonfigurációs mezők
+Az Operator az új futási pillanatképeket a hoszt tanúsítvánnyal védett Data
+Protection regisztrációjával titkosítja. A meglévő nyílt szövegű pillanatképek
+változatlanok; jelentések nem érhetők el.
+
+## Operator közös könyvtár
+
+A `Behind.Operator.Common` az Operator hosztfüggetlen szerződéskönyvtára:
+képességek, típusos értékek, végrehajtási/jogosultsági felületek és kontextus.
+Más modulok e Common projektre hivatkozva készíthetnek adaptert Operator.Domain-,
+Web API- vagy adatbázis-függőség nélkül. A végrehajtómotor, gráftervezés,
+futásállapot és belső gráfcsomag-átalakítás az Operator.Domain része marad.
+A tárolt gráfverziók és a gráfolvasások `OperatorGraphMapDocument` formátumúak;
+a jelentések feloldott tartományi gráfot használhatnak.
+A hoszt a motor meglévő konstruktorával állítja össze az adaptereket;
+a webhoszt a modulleíró végrehajtó-hozzájárulásait is felfedezi.
+A belső gráf JSON-séma 1.0.0 változatlan. Lásd a
+[tartományi modellt](./DOMAIN_MODEL.md#az-operator-tartományi-alapja).
+
+A szabványos `AddOperator()` gazdagép regisztrálja a Snowflake-lekérdezést és
+a védett titoktárolót. A felhasználók újrahasználható kapcsolatokat állítanak
+be és a gráfban adják meg a lekérdezést. Lásd a
+[Snowflake-integrációt](./operator-snowflake.md).
+
+A `Behind.Operator.Database`, `.Database.Sqlite` és `.Database.Postgres`
+egyesített kontextusfelületet, változtathatatlan gráf-/futáspillanatképet,
+verzióparancsokat, auditcímkéket és elkülönített szolgáltatói migrációkat ad.
+A mentett gráftérképek újrafelhasználható entitásokra és rögzített
+gyermekgráf-verziókra hivatkoznak.
+A szokásos webhoszt telepíti a gráf API-t és a közös adatbázis migrációit.
+A kézi futtatási végpont menti a kezdeti és végállapotot; a motor automatikus
+ellenőrzőpontjai külön feladatot jelentenek.
+Lásd az [adatbázis-architektúrát](./DATABASE_ARCHITECTURE.md#az-operator-adapterhatára)
+és az [API-t](../specs/operator-api-1.0.0.md).
 
 A modul a leírójában nem érzékeny `ModuleConfigurationField` mezőket
 deklarálhat a Beállításokhoz. Minden mező megadja a saját fájlt, útvonalat,
 alapértéket és ellenőrzőt; beágyazott érzékeny mező nem fogadható el, a
-leszármazott útvonalak nem kerülhetik meg az ellenőrzést.
+leszármazott útvonalak nem kerülhetik meg az ellenőrzést. Az Operator ezt a
+feltöltési korlátokhoz és az oldalak tömbjéhez használja.
+
+Az önálló `Behind.Operator.Database.Migrator` konzol kizárólag az Operator
+SQLite/PostgreSQL migrációit alkalmazza a `database.json` vagy
+`--config <útvonal>` által megadott telepítési kapcsolaton, majd kilép.
+A közös migrációs felületet használja webhoszt-telepítés és Core/verziózási
+kezdőadat-létrehozás nélkül.
 
 ## Közös értesítések
 

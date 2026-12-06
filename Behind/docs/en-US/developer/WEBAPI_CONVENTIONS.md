@@ -1,20 +1,47 @@
 # WebApi Conventions
 
-## Module services and background authorization
+## Operator execution adapters
 
 `AddCertificateProtectedDataProtection` registers a marker for trusted modules
 that require the configured certificate-protected key ring. Default Data
-Protection alone does not provide the marker.
+Protection alone does not provide the marker. Operator's payload protection
+primitive requires it. New run snapshots and dataset storage use it.
 Back up the certificate and shared key ring together; ciphertext cannot be
 recovered if those keys are lost.
 
-Modules declare typed services in `ModuleDescriptor.ServiceContributions`.
-`AddModule` registers each distinct concrete type scoped unless already
-registered; dependencies remain host-owned. Consumers select their contribution
-types from the installed catalog and enforce availability and authorization.
+Web and console hosts share the Domain execution engine and supply
+`IOperatorNodeExecutor` and `IOperatorExecutionAuthorization` from
+`Behind.Operator.Common`. Adapters receive resolved typed inputs and node
+summaries without HTTP/Domain dependencies; authorization uses the supplied
+execution context and must check current permissions/module availability.
+Persisted graph reads and writes use graph maps; internal graph bundle JSON
+Schema 1.0.0 remains for resolved domain graphs and reports. Shared-type
+consumers import `Behind.Operator.Common`.
 
-Background actions running as a configured service user use
-`IModuleServiceUserAuthorization` from `Behind.Common.WebApi` to verify the enabled,
+Modules declare `OperatorExecutorContribution.For<T>()` in
+`ModuleDescriptor.ServiceContributions`. `AddModule` registers the concrete
+executor scoped unless already registered; its dependencies remain host-owned.
+The web host adds enabled installed contributions to explicit host executors for
+discovery, graph validation, manual, upload and scheduled execution. Capability
+keys must start with the owning module key; web host support, live module
+availability, provider availability and grants still apply. Do not register the
+same capability twice. Non-web hosts compose contributions themselves.
+
+The standard `AddOperator()` registration supplies the protected secret store and
+Snowflake query executor. Connections and secret fixtures are managed through
+Operator; no external secret service or configured query bindings are needed.
+
+The standard web host references Operator.Database, implements `IOperatorContext` on its
+flattened context, compose `OperatorDatabase.Module` database metadata, and register
+`AddOperatorDatabase` with the shared audited unit of work. Publish graph/run
+snapshots through module commands with observed versions; raw snapshot tables are
+read-only. Authorize graph access and live capabilities at the host boundary.
+The provider contexts are for migrations, not separate runtime databases.
+The manual execution endpoint persists an initial run before executing and a
+terminal revision afterward; the engine itself has no automatic checkpoints.
+See [Operator graph API](../specs/operator-api-1.0.0.md).
+The `operator.graph` scheduled action executes a pinned graph revision using a
+configured service user. `IModuleServiceUserAuthorization` verifies the enabled,
 unbanned service user and its current effective grants without exposing Core
 identity types to modules.
 

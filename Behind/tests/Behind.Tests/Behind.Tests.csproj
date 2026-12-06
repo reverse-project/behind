@@ -19,6 +19,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/Operator/Behind.Operator.Domain/Behind.Operator.Domain.csproj" />
+    <ProjectReference Include="../../src/Operator/Behind.Operator.Http/Behind.Operator.Http.csproj" />
+    <ProjectReference Include="../../src/Operator/Behind.Operator.Snowflake/Behind.Operator.Snowflake.csproj" />
+    <ProjectReference Include="../../src/Operator/Behind.Operator.Database.Sqlite/Behind.Operator.Database.Sqlite.csproj" />
+    <ProjectReference Include="../../src/Operator/Behind.Operator.Database.Postgres/Behind.Operator.Database.Postgres.csproj" />
+    <ProjectReference Include="../../src/Operator/Behind.Operator.Database.Migrator/Behind.Operator.Database.Migrator.csproj" />
     <ProjectReference Include="../../src/Web/Behind.Web/Behind.Web.csproj" />
     <ProjectReference Include="../../src/Contact/Behind.Contact.WebApi/Behind.Contact.WebApi.csproj" />
     <ProjectReference Include="../../src/Contact/Behind.Contact.Database.Sqlite/Behind.Contact.Database.Sqlite.csproj" />

@@ -1,5 +1,14 @@
 [
   {
+    "name": "CsvHelper",
+    "version": "33.1.0",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2009-2024 Josh Close",
+    "url": "https://github.com/JoshClose/CsvHelper",
+    "scope": "server",
+    "text": "licenses/Apache-2.0.txt"
+  },
+  {
     "name": "AngleSharp",
     "version": "1.7.2",
     "license": "MIT",
@@ -16,6 +25,24 @@
     "url": "https://anglesharp.github.io/",
     "scope": "server",
     "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Apache.Arrow",
+    "version": "23.0.0",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2016-2025 The Apache Software Foundation",
+    "url": "https://arrow.apache.org/",
+    "scope": "server",
+    "text": "licenses/nuget-Apache.Arrow-23.0.0.txt"
+  },
+  {
+    "name": "Apache.Arrow.Scalars",
+    "version": "23.0.0",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2016-2025 The Apache Software Foundation",
+    "url": "https://arrow.apache.org/",
+    "scope": "server",
+    "text": "licenses/nuget-Apache.Arrow.Scalars-23.0.0.txt"
   },
   {
     "name": "Aspire.AppHost.Sdk",
@@ -88,6 +115,51 @@
     "url": "https://github.com/microsoft/aspire",
     "scope": "development",
     "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "AWSSDK.Core",
+    "version": "4.0.100.8",
+    "license": "Apache-2.0",
+    "copyright": "Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.",
+    "url": "https://github.com/aws/aws-sdk-net/",
+    "scope": "server",
+    "text": "licenses/nuget-AWSSDK.Core-4.0.100.8.txt"
+  },
+  {
+    "name": "AWSSDK.S3",
+    "version": "4.0.101.4",
+    "license": "Apache-2.0",
+    "copyright": "Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.",
+    "url": "https://github.com/aws/aws-sdk-net/",
+    "scope": "server",
+    "text": "licenses/nuget-AWSSDK.S3-4.0.101.4.txt"
+  },
+  {
+    "name": "Azure.Core",
+    "version": "1.55.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://github.com/Azure/azure-sdk-for-net/blob/Azure.Core_1.55.0/sdk/core/Azure.Core/README.md",
+    "scope": "server",
+    "text": "licenses/nuget-Azure.Core-1.55.0.txt"
+  },
+  {
+    "name": "Azure.Storage.Blobs",
+    "version": "12.29.1",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://github.com/Azure/azure-sdk-for-net/blob/Azure.Storage.Blobs_12.29.1/sdk/storage/Azure.Storage.Blobs/README.md",
+    "scope": "server",
+    "text": "licenses/nuget-Azure.Storage.Blobs-12.29.1.txt"
+  },
+  {
+    "name": "Azure.Storage.Common",
+    "version": "12.28.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://github.com/Azure/azure-sdk-for-net/blob/Azure.Storage.Common_12.28.0/sdk/storage/Azure.Storage.Common/README.md",
+    "scope": "server",
+    "text": "licenses/nuget-Azure.Storage.Common-12.28.0.txt"
   },
   {
     "name": "BCrypt.Net-Next",
@@ -236,6 +308,69 @@
     "note": "Icons: CC BY 4.0. Fonts: SIL OFL 1.1. Code: MIT."
   },
   {
+    "name": "Google.Api.Gax",
+    "version": "4.13.1",
+    "license": "BSD-3-Clause",
+    "copyright": "Copyright 2020 Google LLC",
+    "url": "https://github.com/googleapis/gax-dotnet",
+    "scope": "server",
+    "text": "licenses/nuget-Google.Api.Gax-4.13.1.txt"
+  },
+  {
+    "name": "Google.Api.Gax.Rest",
+    "version": "4.13.1",
+    "license": "BSD-3-Clause",
+    "copyright": "Copyright 2020 Google LLC",
+    "url": "https://github.com/googleapis/gax-dotnet",
+    "scope": "server",
+    "text": "licenses/nuget-Google.Api.Gax.Rest-4.13.1.txt"
+  },
+  {
+    "name": "Google.Apis",
+    "version": "1.74.0",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2021 Google LLC",
+    "url": "https://github.com/googleapis/google-api-dotnet-client",
+    "scope": "server",
+    "text": "licenses/nuget-Google.Apis-1.74.0.txt"
+  },
+  {
+    "name": "Google.Apis.Auth",
+    "version": "1.74.0",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2021 Google LLC",
+    "url": "https://github.com/googleapis/google-api-dotnet-client",
+    "scope": "server",
+    "text": "licenses/nuget-Google.Apis.Auth-1.74.0.txt"
+  },
+  {
+    "name": "Google.Apis.Core",
+    "version": "1.74.0",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2021 Google LLC",
+    "url": "https://github.com/googleapis/google-api-dotnet-client",
+    "scope": "server",
+    "text": "licenses/nuget-Google.Apis.Core-1.74.0.txt"
+  },
+  {
+    "name": "Google.Apis.Storage.v1",
+    "version": "1.74.0.4115",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2026 Google LLC",
+    "url": "https://github.com/google/google-api-dotnet-client",
+    "scope": "server",
+    "text": "licenses/nuget-Google.Apis.Storage.v1-1.74.0.4115.txt"
+  },
+  {
+    "name": "Google.Cloud.Storage.V1",
+    "version": "4.15.0",
+    "license": "Apache-2.0",
+    "copyright": "Copyright 2026 Google LLC",
+    "url": "https://github.com/googleapis/google-cloud-dotnet",
+    "scope": "server",
+    "text": "licenses/nuget-Google.Cloud.Storage.V1-4.15.0.txt"
+  },
+  {
     "name": "HtmlSanitizer",
     "version": "9.2.1039",
     "license": "MIT",
@@ -306,6 +441,15 @@
     "url": "https://knockoutjs.com/",
     "scope": "frontend",
     "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Lzma.Net",
+    "version": "5.8.5.1",
+    "license": "0BSD",
+    "copyright": "Copyright (c) 2026 Zoltan Csizmadia",
+    "url": "https://github.com/zcsizmadia/Lzma.Net",
+    "scope": "server",
+    "text": "licenses/nuget-Lzma.Net-5.8.5.1.txt"
   },
   {
     "name": "Lib.Net.Http.EncryptedContentEncoding",
@@ -388,6 +532,24 @@
     "url": "https://asp.net/",
     "scope": "server",
     "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.Bcl.AsyncInterfaces",
+    "version": "10.0.3",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/nuget-Microsoft.Bcl.AsyncInterfaces-10.0.3.txt"
+  },
+  {
+    "name": "Microsoft.Bcl.Cryptography",
+    "version": "10.0.2",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/nuget-Microsoft.Bcl.Cryptography-10.0.2.txt"
   },
   {
     "name": "Microsoft.Bcl.Memory",
@@ -894,6 +1056,24 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "Microsoft.Identity.Client",
+    "version": "4.83.1",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://go.microsoft.com/fwlink/?linkid=844761",
+    "scope": "server",
+    "text": "licenses/nuget-Microsoft.Identity.Client-4.83.1.txt"
+  },
+  {
+    "name": "Microsoft.Identity.Client.Extensions.Msal",
+    "version": "4.83.1",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://go.microsoft.com/fwlink/?linkid=844761",
+    "scope": "server",
+    "text": "licenses/nuget-Microsoft.Identity.Client.Extensions.Msal-4.83.1.txt"
+  },
+  {
     "name": "Microsoft.IdentityModel.Abstractions",
     "version": "8.2.0",
     "license": "MIT",
@@ -901,6 +1081,15 @@
     "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
     "scope": "server",
     "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.IdentityModel.Abstractions",
+    "version": "8.21.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "scope": "server",
+    "text": "licenses/nuget-Microsoft.IdentityModel.Abstractions-8.21.0.txt"
   },
   {
     "name": "Microsoft.IdentityModel.JsonWebTokens",
@@ -912,6 +1101,15 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "Microsoft.IdentityModel.JsonWebTokens",
+    "version": "8.21.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "scope": "server",
+    "text": "licenses/nuget-Microsoft.IdentityModel.JsonWebTokens-8.21.0.txt"
+  },
+  {
     "name": "Microsoft.IdentityModel.Logging",
     "version": "8.2.0",
     "license": "MIT",
@@ -919,6 +1117,15 @@
     "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
     "scope": "server",
     "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.IdentityModel.Logging",
+    "version": "8.21.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "scope": "server",
+    "text": "licenses/nuget-Microsoft.IdentityModel.Logging-8.21.0.txt"
   },
   {
     "name": "Microsoft.IdentityModel.Protocols",
@@ -946,6 +1153,15 @@
     "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
     "scope": "server",
     "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.IdentityModel.Tokens",
+    "version": "8.21.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "scope": "server",
+    "text": "licenses/nuget-Microsoft.IdentityModel.Tokens-8.21.0.txt"
   },
   {
     "name": "Microsoft.NET.Test.Sdk",
@@ -993,6 +1209,15 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "Mono.Unix",
+    "version": "7.1.0-final.1.21458.1",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://github.com/mono/mono.posix",
+    "scope": "server",
+    "text": "licenses/nuget-Mono.Unix-7.1.0-final.1.21458.1.txt"
+  },
+  {
     "name": "Newtonsoft.Json",
     "version": "13.0.3",
     "license": "MIT",
@@ -1000,6 +1225,15 @@
     "url": "https://www.newtonsoft.com/json",
     "scope": "server",
     "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Newtonsoft.Json",
+    "version": "13.0.4",
+    "license": "MIT",
+    "copyright": "Copyright © James Newton-King 2008",
+    "url": "https://www.newtonsoft.com/json",
+    "scope": "server",
+    "text": "licenses/nuget-Newtonsoft.Json-13.0.4.txt"
   },
   {
     "name": "Npgsql",
@@ -1298,7 +1532,7 @@
     "license": "MIT",
     "copyright": "Copyright (c) 2000-2022 SharpZipLib Contributors",
     "url": "https://github.com/icsharpcode/SharpZipLib",
-    "scope": "development",
+    "scope": "server",
     "text": "licenses/MIT.txt"
   },
   {
@@ -1339,6 +1573,15 @@
     "scope": "server",
     "text": "licenses/MIT.txt",
     "note": "Bundles the Skia graphics library, which is licensed under BSD-3-Clause (Copyright 2006 Google Inc.)."
+  },
+  {
+    "name": "Snowflake.Data",
+    "version": "6.5.0",
+    "license": "Apache-2.0",
+    "copyright": "Copyright Snowflake Inc.",
+    "url": "https://github.com/snowflakedb/snowflake-connector-net",
+    "scope": "server",
+    "text": "licenses/nuget-Snowflake.Data-6.5.0.txt"
   },
   {
     "name": "SQLitePCLRaw.bundle_e_sqlite3",
@@ -1395,6 +1638,15 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "System.ClientModel",
+    "version": "1.11.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://github.com/Azure/azure-sdk-for-net/blob/System.ClientModel_1.11.0/sdk/core/System.ClientModel/README.md",
+    "scope": "server",
+    "text": "licenses/nuget-System.ClientModel-1.11.0.txt"
+  },
+  {
     "name": "System.CodeDom",
     "version": "6.0.0",
     "license": "MIT",
@@ -1402,6 +1654,15 @@
     "url": "https://dot.net/",
     "scope": "server",
     "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "System.CodeDom",
+    "version": "7.0.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/nuget-System.CodeDom-7.0.0.txt"
   },
   {
     "name": "System.CommandLine",
@@ -1503,6 +1764,24 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "System.IdentityModel.Tokens.Jwt",
+    "version": "8.21.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+    "scope": "server",
+    "text": "licenses/nuget-System.IdentityModel.Tokens.Jwt-8.21.0.txt"
+  },
+  {
+    "name": "System.IO.Hashing",
+    "version": "10.0.3",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/nuget-System.IO.Hashing-10.0.3.txt"
+  },
+  {
     "name": "System.Linq.Dynamic.Core",
     "version": "1.7.3",
     "license": "Apache-2.0",
@@ -1510,6 +1789,33 @@
     "url": "https://dynamic-linq.net/",
     "scope": "server",
     "text": "licenses/Apache-2.0.txt"
+  },
+  {
+    "name": "System.Management",
+    "version": "7.0.2",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/nuget-System.Management-7.0.2.txt"
+  },
+  {
+    "name": "System.Memory.Data",
+    "version": "10.0.3",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/nuget-System.Memory.Data-10.0.3.txt"
+  },
+  {
+    "name": "System.Security.Cryptography.ProtectedData",
+    "version": "4.5.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation.  All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/nuget-System.Security.Cryptography.ProtectedData-4.5.0.txt"
   },
   {
     "name": "Testcontainers",
@@ -1530,6 +1836,24 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "TimeZoneConverter",
+    "version": "7.2.0",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2017 Matt Johnson-Pint",
+    "url": "https://github.com/mattjohnsonpint/TimeZoneConverter",
+    "scope": "server",
+    "text": "licenses/nuget-TimeZoneConverter-7.2.0.txt"
+  },
+  {
+    "name": "Tomlyn.Signed",
+    "version": "2.10.1",
+    "license": "BSD-2-Clause",
+    "copyright": "Alexandre Mutel",
+    "url": "https://xoofx.github.io/Tomlyn/",
+    "scope": "server",
+    "text": "licenses/nuget-Tomlyn.Signed-2.10.1.txt"
+  },
+  {
     "name": "xunit",
     "version": "2.9.2",
     "license": "Apache-2.0",
@@ -1546,5 +1870,14 @@
     "url": "https://www.nuget.org/packages/xunit.runner.visualstudio",
     "scope": "development",
     "text": "licenses/Apache-2.0.txt"
+  },
+  {
+    "name": "YamlDotNet",
+    "version": "18.1.1",
+    "license": "MIT",
+    "copyright": "Copyright (c) Antoine Aubry and contributors",
+    "url": "https://github.com/aaubry/YamlDotNet",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
   }
 ]

@@ -1,5 +1,100 @@
 # Tartományi modell tervezése
 
+## Az Operator tartományi alapja
+
+A `Behind.Operator.Common` hosztfüggetlen képesség-/értéktípusokat,
+kontextust, címeket, szabályokat és végrehajtási/jogosultsági felületeket ad.
+Kizárólag a `Behind.Common` projektre hivatkozik, így a közreműködőnek
+nem kell Domain- vagy Web API-függőség. Az `OperatorNodeExecution.Node`
+egy `OperatorExecutionNode` azonosság-/név-/képesség-összegzés;
+az adapter feloldott bemenetet kap, nem tartományi gráfkötési definíciót.
+
+A titkos értékek a hitelesítőadat helyett hivatkozást tartalmaznak. A szabványos
+webhoszt védetten tárolja az értékeket és jogosult futtatáskor használja őket.
+
+A `Behind.Operator.Domain` hosztfüggetlen, memóriabeli tartományi réteg,
+amely a `Behind.Operator.Common` és `Behind.Common` projektre hivatkozik. Az `OperatorGraph`
+verziózott gráfazonosítót, változtathatatlan csomópontokat, függőségeket,
+bemeneti készleteket, indítókat, hibakezelési szabályt és opcionális
+osztályozást tartalmaz. A típusos értékek szöveget, szöveglistát, számot,
+logikai értéket, dátumot/időt, listát, objektumot és feloldott hitelesítő
+adatok helyett védett titokhivatkozást képviselnek.
+
+Az `OperatorDataModel` típusos mezőket és összetett azonosítót határoz meg.
+Kulcsos ujjlenyomatai egységesítik a mezők és objektumok sorrendjét, megőrzik
+az értéktípusokat és a listák sorrendjét, valamint megkülönböztetik a rekord
+azonosságát az adat változásától. A modell verziójának változása önmagában
+nem módosítja az ujjlenyomatot. A titkosított rekordverziók és a modellenkénti
+tartós ujjlenyomatkulcsok a közös adatbázisba kerülnek. A gráfleképezés,
+rekordkezelés és jelentések még nem valósultak meg.
+Az ujjlenyomat kulcsát biztonságosan kell generálni, és a hosztok között
+változatlanul megosztani; cseréje újraindexelést igényel. Az ujjlenyomat nem titkosítás.
+Az `OperatorPayloadProtection` és az `OperatorRunSnapshotProtection` az új
+futási pillanatképeket tanúsítványhoz és azonosítóhoz kötött titkosítással
+védi. A meglévő nyílt szövegű pillanatképek változatlanok. Az új gyermekfutások
+megőrzik a gyökérfutást és a hívási útvonalat, az ismételt beágyazott
+hívásokat is beleértve. A régi pillanatképekben nincsenek ilyen kapcsolatok.
+Jelentésnézet még nincs.
+
+Az `OperatorCapability` tartományi pillanatkép, nem közös modulregisztrációs
+szerződés. A csomópontok képességkulcsot/verziót rögzítenek; bemeneteik
+literálra, készletre vagy más csomópont kimenetére hivatkoznak.
+Az `OperatorGraph.Resolve` a verziók, hoszttámogatás, portok, szakaszfüggőségek
+és ciklusok ellenőrzése után `Validation<OperatorExecutionPlan>` eredményt ad.
+A kapott katalógusnak már a telepített/engedélyezett képességeket kell
+tartalmaznia; a feloldás nem hajt végre lekérdezést vagy élő jogosultság-ellenőrzést.
+
+Az `OperatorRun` rögzíti a gráfverziót és az engedélyezett végrehajtó
+azonosságát, UTC órát őriz, és feloldási, adatgyűjtési, végrehajtási,
+majd opcionális osztályozási szakaszon halad át. Az állapotváltások új
+rekordot adnak. A kihagyott hibák diagnosztikát igényelnek, és nem hordozhatnak
+hamis sikeres kimenetet; kihagyott/hibás csomópont után a végállapot
+csökkentett sikerű marad. Az osztályozási jelentés a sikeres, figyelmen kívül
+hagyott, hiányzó és többlet elemeket külön kezeli a szabálysértésektől
+és végrehajtási hibáktól.
+
+Az adatbázisprojektek `OperatorGraphRecord` és `OperatorRunRecord` segítségével
+gráftérképeket/futásokat tárolnak, a rögzített azonosság és típusos adat
+megőrzésével. A gráftérképek újrafelhasználható entitásrekordokra és rögzített
+gyermekgráf-verziókra hivatkoznak. A publikálás/állapotmentés megfigyelt verziót
+ellenőriz, auditált törlést és pontos gráfhivatkozást használ, a végrehajtómotor
+adattárolási rétegbe helyezése nélkül. A webhoszt gráftérkép-kezelő és
+ellenőrző végpontokat biztosít; a végrehajtás hosztolása és az automatikus
+ellenőrzőpontok továbbra is tervezettek.
+
+Az `OperatorGraph.Subgraphs` elemei `OperatorSubgraphInvocation` rekordok:
+verziózott `ChildGraphId`, szülőből gyermekbe kötött bemenetek, opcionális
+kimeneti álnevek és hibakezelési szabály. A gráfok nyilvános `Inputs` és
+`Outputs` portokat adnak meg, és önállóan is használhatók.
+Az `OperatorEntityInput` egy `OperatorEntityReference` hívási útvonalán
+keresztül beágyazott gráfbemenetre/-kimenetre, készletre vagy csomópont
+bemenetére/eredményére hivatkozik. Az `OperatorNodeReuse` önálló példányt
+készít a hivatkozott csomópontdefinícióból, örökölt kontextusbeli bemenetekkel
+és opcionális felülírásokkal; már újrafelhasznált definícióra is hivatkozhat.
+
+A feloldó gyermekgráf-verziókat fogad, elutasítja a rekurzív hívást,
+valamint a hivatkozási/adatfolyam-ciklusokat, és ellenőrzi a hatókörök
+közötti típusokat és szakaszhatárokat. A terv `Steps` mezője a gyermekek
+hierarchiáját őrzi; az `ExecutionOrder` és `Dependencies` a teljes,
+hívási hatókörrel azonosított csomópontsorrendet és adatfolyamot tartalmazza.
+A helyi `Nodes` lista önmagában nem összetett végrehajtási sorrend.
+
+Az `OperatorExecutionEngine` hoszt által adott adapterekkel hajtja végre az
+összetett tervet. Befogadás és minden hívás előtt jogosultságot ellenőriz,
+megőrzi a gyökér-/gyermekhatókört és UTC órát, ellenőrzi a kimeneteket,
+továbbítja a kihagyási/leállítási szabályt és megszakítást, és opcionális
+osztályozást végez az összehasonlítási és végrehajtási hibák összemosása nélkül.
+A kötelező függőség blokkolja a fogyasztót, opcionális bemenet hiányozhat.
+Nem ad újrapróbálást, tartós foglalást vagy szolgáltatómegvalósítást.
+
+Az `OperatorGraphDocument` belső, önálló feloldott csomagként szerializálja/
+importálja a gyökeret és közvetett gyermekverzióit, verziózott JSON-sémákkal és
+felderíthető TypeDescriptor átalakítással. A vászonelrendezéssel rendelkező és
+az anélküli csomagok is az 1.0.0 sémát használják. Ez tartományi/jelentési
+szerződés, nem a tárolt gráfok formátuma. Lásd az
+[aktuális szerződést](../specs/operator-graph-1.0.0.md).
+Lásd az [Operator architektúráját](../../../src/Operator/ARCHITECTURE.md).
+
 ## Alkalmazáson belüli értesítések
 
 A `ModuleNotification` idempotens moduleseményt, fordítási címet, biztonságos

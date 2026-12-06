@@ -24,6 +24,7 @@ public sealed record StartupSetupRequest(
     public const string FrontendFileName = "frontend.json";
     public const string EmailFileName = "email.json";
     public const string ForumFileName = "forum.json";
+    public const string OperatorFileName = "operator.json";
     public const string MarkdownViewerFileName = "markdownviewer.json";
     public const string CertificateFileName = "dataprotection.pfx";
     public const string KeysDirectoryName = "DataProtection-Keys";
@@ -116,6 +117,7 @@ public sealed record StartupBackendSection(
         ["quotes"] = true,
         ["sport"] = true,
         ["forum"] = true,
+        ["operator"] = true,
         ["markdownviewer"] = true
     };
 
@@ -207,6 +209,102 @@ public sealed record StartupOtlpLoggingSection(
 // Module configuration files: modules never become dependencies of Core, so their defaults are mirrored
 // here and StartupSetupTests binds them back to the module records.
 public sealed record StartupForumFile(StartupForumSection Forum);
+
+public sealed record StartupOperatorFile(
+    StartupOperatorExecutionSection OperatorExecution,
+    StartupOperatorScheduleSection OperatorSchedule,
+    StartupOperatorUploadSection OperatorUpload,
+    StartupOperatorSection Operator);
+
+public sealed record StartupOperatorUploadSection
+{
+    public int MaximumFileBytes { get; init; } = 10_485_760;
+    public int MaximumBatchBytes { get; init; } = 52_428_800;
+    public int MaximumFilesPerBatch { get; init; } = 100;
+    public int MaximumRequestOverheadBytes { get; init; } = 1_048_576;
+    public int MaximumBoundaryCharacters { get; init; } = 128;
+    public IReadOnlyList<object> Sites { get; init; } = [];
+}
+
+public sealed record StartupOperatorExecutionSection
+{
+    public StartupOperatorSnowflakeSection Snowflake { get; init; } = new();
+    public int DefaultRandomTextLength { get; init; } = 16;
+    public string DefaultRandomAlphabet { get; init; } = "alphanumeric";
+    public string DefaultRandomCharacters { get; init; } = "";
+    public int MaximumRandomTextLength { get; init; } = 1024;
+    public int MaximumAlphabetCharacters { get; init; } = 256;
+    public int DefaultGeneratorCount { get; init; } = 1;
+    public int MaximumGeneratorItems { get; init; } = 1000;
+    public int MaximumTextCharacters { get; init; } = 1_000_000;
+    public int MaximumListItems { get; init; } = 10_000;
+    public int MaximumFileEntriesPerPage { get; init; } = 100;
+    public int MaximumStructuredDataDepth { get; init; } = 64;
+    public long MaximumJsonSchemaEvaluations { get; init; } = 1_000_000;
+    public long MaximumXmlSchemaEvaluations { get; init; } = 1_000_000;
+    public int XzCompressionPreset { get; init; }
+    public int MaximumRegexItems { get; init; } = 10_000;
+    public int MaximumRegexPatternCharacters { get; init; } = 2048;
+    public int RegexTimeoutMilliseconds { get; init; } = 100;
+    public int MaximumTemplateOutputCharacters { get; init; } = 1_000_000;
+    public int MaximumTemplateValues { get; init; } = 1_000;
+    public int MaximumTemplateExpansions { get; init; } = 1000;
+    public string DefaultMergeSeparator { get; init; } = "";
+    public string DefaultMergeMode { get; init; } = "list";
+    public string DefaultTemplateEscape { get; init; } = "none";
+    public string DefaultStringReplacement { get; init; } = "";
+    public int MaximumStringRepeatCount { get; init; } = 1000;
+    public long DefaultCounterStart { get; init; } = 1;
+    public long DefaultCounterStep { get; init; } = 1;
+    public int DefaultCounterPad { get; init; }
+    public int MaximumCounterPaddingCharacters { get; init; } = 32;
+    public string DefaultTimestampFormat { get; init; } = "o";
+    public string TimestampUnixFormat { get; init; } = "unix";
+    public int MaximumTimestampFormatCharacters { get; init; } = 64;
+    public string DefaultHashAlgorithm { get; init; } = "SHA256";
+    public string DefaultHashEncoding { get; init; } = "hex";
+    public string DefaultDateTimeFormat { get; init; } = "O";
+    public int MaximumDateTimeFormatCharacters { get; init; } = 256;
+    public int MaximumCalculationExpressionCharacters { get; init; } = 4096;
+    public int MaximumCalculationOperations { get; init; } = 4096;
+    public int MaximumCalculationNesting { get; init; } = 64;
+    public int MaximumCalculationNodes { get; init; } = 500;
+    public int MaximumCalculationVariables { get; init; } = 256;
+}
+
+public sealed record StartupOperatorSnowflakeSection
+{
+    public int TimeoutSeconds { get; init; } = 300;
+    public long MaximumResultBytes { get; init; } = 16_777_216;
+    public int MaximumRows { get; init; } = 1_000;
+    public int MaximumColumns { get; init; } = 64;
+    public int MaximumParameters { get; init; } = 256;
+    public int MaximumParameterCharacters { get; init; } = 1_000_000;
+    public int MaximumQueryCharacters { get; init; } = 1_000_000;
+}
+
+public sealed record StartupOperatorScheduleSection
+{
+    public string ServiceUserId { get; init; } = "";
+    public int GraphOptionPageSize { get; init; } = 100;
+}
+
+public sealed record StartupOperatorSection
+{
+    public StartupOperatorHttpSection Http { get; init; } = new();
+}
+
+public sealed record StartupOperatorHttpSection
+{
+    public int TimeoutMilliseconds { get; init; } = 30000;
+    public int MaximumResponseBytes { get; init; } = 1048576;
+    public int MaximumRequestBytes { get; init; } = 1048576;
+    public int MaximumResponseHeadersKilobytes { get; init; } = 32;
+    public int MaximumRequestHeaders { get; init; } = 32;
+    public int MaximumRequestHeaderBytes { get; init; } = 16384;
+    public int MaximumRequestHeaderValueBytes { get; init; } = 4096;
+    public int MaximumAuthorizationBytes { get; init; } = 4096;
+}
 
 public sealed record StartupForumSection
 {

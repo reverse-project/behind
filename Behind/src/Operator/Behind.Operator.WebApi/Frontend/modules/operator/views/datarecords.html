@@ -1,0 +1,90 @@
+<section class="border rounded p-3 mt-3" aria-labelledby="operator-records-heading">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h3 id="operator-records-heading" class="h5 mb-0" data-bind="t: 'operator.records.title'">Dataset records</h3>
+        <button type="button" class="btn btn-sm btn-primary ms-auto" data-bind="visible: editor.canWrite, enable: !busy() && !editor.isDirty() && !showDeleted(), click: newRecord, t: 'operator.records.new'">New record</button>
+    </div>
+    <p class="form-text" data-bind="visible: editor.isDirty, t: 'operator.records.saveModel'">Save or discard schema changes before editing records.</p>
+    <label class="form-check mb-2" data-bind="visible: editor.canManageDeleted">
+        <input class="form-check-input" type="checkbox" data-bind="checked: showDeleted, enable: !busy()">
+        <span data-bind="t: 'operator.records.showDeleted'">Show deleted records</span>
+    </label>
+    <p class="form-text" data-bind="visible: !items().length && !busy(), t: 'operator.records.empty'">No records.</p>
+    <div data-bind="foreach: items">
+        <div class="border rounded p-2 mb-2 d-flex flex-wrap align-items-center gap-2">
+            <div class="me-auto text-break">
+                <div class="font-monospace" data-bind="text: id"></div>
+                <small><span data-bind="t: 'operator.records.version'">Record version</span>: <span data-bind="text: version"></span>
+                    · <span data-bind="t: 'operator.entityManager.version'">Entity version</span>: <span data-bind="text: modelVersion"></span></small>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-bind="visible: !$component.showDeleted(), enable: !$component.busy(), click: $component.open, t: 'operator.records.open'">Open</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-bind="visible: !$component.showDeleted() && $component.editor.canDelete(), enable: !$component.busy(), click: $component.remove, t: 'common.delete'">Delete</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-bind="visible: $component.showDeleted() && $component.editor.canManageDeleted(), enable: !$component.busy(), click: $component.restore, t: 'common.restore'">Restore</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-bind="visible: $component.showDeleted() && $component.editor.canManageDeleted(), enable: !$component.busy(), click: $component.hardDelete, t: 'operator.records.hardDelete'">Permanently delete</button>
+        </div>
+    </div>
+    <div class="d-flex align-items-center gap-2 mb-3" data-bind="visible: pager.hasItems">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: pager.previous, enable: pager.hasPrevious() && !busy(), t: 'operator.records.previous'">Previous</button>
+        <span data-bind="text: pager.label"></span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: pager.next, enable: pager.hasNext() && !busy(), t: 'operator.records.next'">Next</button>
+    </div>
+    <!-- ko if: opened -->
+    <div class="border rounded p-3">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h4 class="h6 mb-0" data-bind="t: 'operator.records.editor'">Record editor</h4>
+            <button type="button" class="btn btn-sm btn-primary ms-auto" data-bind="visible: editor.canWrite, enable: canEdit, click: save, t: 'common.save'">Save</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="enable: !busy(), click: cancel, t: 'common.close'">Close</button>
+        </div>
+        <div class="d-flex flex-wrap align-items-end gap-2 mb-2" data-bind="visible: history().length">
+            <label><span data-bind="t: 'operator.records.version'">Record version</span>
+                <select class="form-select form-select-sm" data-bind="options: history, optionsText: function (item) { return String(item.version) + ' · ' + String(item.modelVersion); }, optionsValue: function (item) { return String(item.version); }, value: selectedVersion, valueAllowUnset: true, enable: !busy()"></select>
+            </label>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: loadVersion, enable: !busy(), t: 'operator.version.load'">Load</button>
+        </div>
+        <p class="form-text" data-bind="visible: schemaMismatch, t: 'operator.records.schemaMismatch'">This record uses a different entity version. Load that version to edit it.</p>
+        <p class="form-text" data-bind="t: 'operator.records.identityHelp'">Identifier fields cannot be changed on an existing record.</p>
+        <fieldset data-bind="disable: !canEdit()">
+            <legend class="visually-hidden" data-bind="t: 'operator.records.editor'">Record editor</legend>
+            <div data-bind="foreach: form.ports">
+                <div class="border rounded p-2 mb-2">
+                    <div class="fw-semibold" data-bind="text: port.name + ' (' + $component.optionLabel(port.type) + ')'"></div>
+                    <span class="form-text" data-bind="visible: port.required, t: 'operator.option.required'">Required</span>
+                    <!-- ko if: !present() -->
+                    <button type="button" class="btn btn-sm btn-outline-secondary d-block" data-bind="click: add, t: 'operator.node.addLiteral'">Set value</button>
+                    <!-- /ko -->
+                    <!-- ko if: present() && supported() -->
+                    <!-- ko if: port.type === 'text' -->
+                    <textarea class="form-control" rows="2" data-bind="textInput: text, attr: { 'aria-label': port.name }"></textarea>
+                    <!-- /ko -->
+                    <!-- ko if: ['number', 'date', 'time', 'dateTime'].includes(port.type) -->
+                    <input class="form-control" type="text" data-bind="textInput: text, attr: { 'aria-label': port.name, inputmode: port.type === 'number' ? 'decimal' : null, 'aria-invalid': numberInvalid() ? 'true' : null }">
+                    <!-- /ko -->
+                    <!-- ko if: port.type === 'boolean' -->
+                    <input class="form-check-input" type="checkbox" data-bind="checked: checked, attr: { 'aria-label': port.name }">
+                    <!-- /ko -->
+                    <!-- ko if: port.type === 'secret' -->
+                    <label class="form-label d-block"><span data-bind="text: $component.editor.fieldLabel('provider')"></span><input class="form-control" data-bind="textInput: provider"></label>
+                    <label class="form-label d-block"><span data-bind="text: $component.editor.fieldLabel('key')"></span><input class="form-control" data-bind="textInput: key"></label>
+                    <!-- /ko -->
+                    <!-- ko if: port.type === 'textList' -->
+                    <div data-bind="foreach: items">
+                        <textarea class="form-control mb-1" rows="2" data-bind="textInput: $data, attr: { 'aria-label': $parent.port.name }"></textarea>
+                        <button type="button" class="btn btn-sm btn-outline-danger mb-2" data-bind="click: $parent.removeItem, t: 'operator.removeItem'">Remove</button>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: addItem, t: 'operator.addItem'">Add</button>
+                    <!-- /ko -->
+                    <!-- /ko -->
+                    <span class="form-text" data-bind="visible: present() && !supported(), t: 'operator.node.advanced'">Advanced</span>
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-bind="visible: present, click: remove, t: 'operator.removeField'">Remove field</button>
+                </div>
+            </div>
+            <details>
+                <summary data-bind="t: 'operator.node.advanced'">Advanced</summary>
+                <label class="form-label d-block"><span data-bind="t: 'operator.records.values'">Typed values (JSON)</span>
+                    <textarea class="form-control font-monospace" rows="8" spellcheck="false" data-bind="textInput: payload"></textarea></label>
+                <p class="form-text" data-bind="t: 'operator.entityManager.jsonHelp'"></p>
+            </details>
+        </fieldset>
+    </div>
+    <!-- /ko -->
+    <div class="alert alert-info mt-2 mb-0" role="status" data-bind="visible: message, text: message"></div>
+</section>

@@ -2,20 +2,51 @@
 
 Az `AddCertificateProtectedDataProtection` jelölőt regisztrál a konfigurált,
 tanúsítvánnyal védett kulcstárat igénylő megbízható moduloknak. Az alapértelmezett
-Data Protection önmagában nem ad jelölőt. A tanúsítványt és
+Data Protection önmagában nem ad jelölőt. Az Operator titkosítási alapja ezt
+igényli; az új futási pillanatképek és az adattárolás használják. A tanúsítványt és
 a megosztott kulcstárat együtt kell menteni; elvesztésük esetén a titkosított
 adat nem állítható helyre.
 
-## Modulszolgáltatások és háttérműveletek jogosultságai
+## Az Operator végrehajtási adapterei
 
-A modul a `ModuleDescriptor.ServiceContributions` listában deklarálja típusos
-szolgáltatásait. Az `AddModule` minden különböző konkrét típust scoped
-szolgáltatásként regisztrál, ha még nincs regisztrálva; függőségeit a hoszt adja.
-A fogyasztó a telepített katalógusból választja ki saját hozzájárulástípusait,
-és ellenőrzi az elérhetőséget és jogosultságokat.
+A webes és konzolos hoszt ugyanazt a Domain-motort használja, és a
+`Behind.Operator.Common` `IOperatorNodeExecutor` és
+`IOperatorExecutionAuthorization` felületének megvalósítását adja át.
+Az adapter feloldott típusos bemenetet és csomópont-összegzést kap
+HTTP-/Domain-függőség nélkül; a jogosultságellenőrzés a kapott kontextussal
+az aktuális jogokat és modul-elérhetőséget ellenőrzi.
+A tárolt gráfok olvasása és írása gráftérképet használ; a belső gráfcsomag
+JSON-sémája 1.0.0 továbbra is a feloldott tartományi gráfok és jelentések
+formátuma. A közös típusok használója a `Behind.Operator.Common` névteret
+importálja.
 
-A beállított szolgáltatásfiókkal futó háttérműveletek a `Behind.Common.WebApi`
-`IModuleServiceUserAuthorization` felületével ellenőrzik az aktív,
+A modul a `ModuleDescriptor.ServiceContributions` listában deklarálja az
+`OperatorExecutorContribution.For<T>()` hozzájárulást. Az `AddModule` a konkrét
+végrehajtót scoped szolgáltatásként regisztrálja, ha még nincs regisztrálva;
+függőségeit a hoszt adja. A webhoszt az engedélyezett telepített modulok
+hozzájárulásait hozzáadja a hoszt végrehajtóihoz felfedezéskor, gráfvalidáláskor,
+kézi, feltöltési és ütemezett futtatáskor. A képesség kulcsa a tulajdonos
+modul kulcsával kezdődjön; a webhoszt támogatását, a modul és szolgáltató
+aktuális elérhetőségét és a jogosultságokat továbbra is ellenőrizni kell.
+Ugyanazt a képességet nem szabad kétszer regisztrálni. A nem webes hoszt
+maga állítja össze a hozzájárulásokat.
+
+A szabványos `AddOperator()` regisztrálja a védett titoktárolót és a
+Snowflake-lekérdezést. A kapcsolatok és titkos értékek az Operator felületén
+kezelhetők; nincs szükség külső titokszolgáltatásra vagy lekérdezéskötésekre.
+
+A szokásos webhoszt Operator.Database-hivatkozást ad, egyesített kontextusán
+megvalósítja az `IOperatorContext` felületet, összeállítja az
+`OperatorDatabase.Module` adatbázis-metaadatait, és az `AddOperatorDatabase`
+regisztrációt a közös auditált munkamenettel használja. Gráf-/futáspillanatképet
+modulparanccsal, megfigyelt verzióval publikál; a nyers pillanatképtáblák
+csak olvashatók. A hoszthatáron ellenőrzi a gráfhozzáférést és élő képességeket.
+A szolgáltatói kontextus migrációhoz kell, nem külön futásidejű adatbázis.
+A kézi futtatási végpont végrehajtás előtt menti a kezdeti futást, majd a
+végállapot verzióját; maga a motor nem készít automatikus ellenőrzőpontokat.
+Lásd az [Operator gráf API-t](../specs/operator-api-1.0.0.md).
+Az `operator.graph` ütemezett művelet rögzített gráfverziót futtat a beállított
+szolgáltatásfiókkal. Az `IModuleServiceUserAuthorization` ellenőrzi az aktív,
 nem tiltott fiókot és aktuális tényleges engedélyeit anélkül, hogy Core
 identitástípusokat tenne elérhetővé a modulok számára.
 

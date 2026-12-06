@@ -1,5 +1,66 @@
 # Adatbázis-architektúra
 
+Az új Operator futási pillanatképeket az `IOperatorRunStorage` tanúsítvánnyal
+védett közös kulcstárral titkosítja. A korábbi pillanatképek nem támogatottak;
+telepítés előtt állítsa le a régi Operator hosztokat, és törölje az adataikat.
+Lásd a [futástárolást](../specs/operator-run-storage-1.0.0.md).
+Az adathalmazkulcsok és titkosított rekordverziók a közös adatbázisban vannak;
+lásd az [adathalmaz-tárolást](../specs/operator-data-storage-1.0.0.md).
+A jogosult felhasználók megtekinthetik a védett futási jelentéseket.
+
+## Az Operator adapterhatára
+
+Az Operator Common szerződéseinek nincs adatbázis-függősége. Az adatbázis-lekérdező
+és entitásműveleti adapter a `Behind.Operator.Common` `IOperatorNodeExecutor`
+felületét valósítja meg, a tulajdonos modul kontextusával/parancsaival és
+jogosultsági ellenőrzéseivel, nem Operator.Domain-belső típusokkal vagy
+tartományi szabályokat megkerülő nyers írásokkal.
+
+A `Behind.Operator.Database` `IOperatorContext` felületet ad az egyesített hoszt
+adatbázisához, az `AddOperatorDatabase` pedig parancsokat/auditcímkéket regisztrál.
+Az `OperatorDatabase.Module` csak adatbázis-leíró; a szokásos webhosztban az
+`OperatorModule.Descriptor` használja, a webes migrátor alkalmazza a migrációkat.
+A SQLite/PostgreSQL tervezési kontextus és kezdeti migráció
+`__operatorMigrationsHistory` táblát használ a Core és verziózási migrációk mellett,
+ugyanabban a telepítési adatbázisban, nem külön futásidejű adatbázisban.
+
+Az Operator táblái tárolják a kapcsolatokat és a titkosított titkos értékeket.
+A gráfok csak hivatkozásokat tartalmaznak; a végrehajtás az aktuális
+jogosultságokat ellenőrzi a védett titok használata előtt.
+
+A `Behind.Operator.Database.Migrator` opcionális önálló konzol: a meglévő
+`IModuleMigrator` felülettel kizárólag az Operator migrációit alkalmazza.
+A telepítés meglévő `database.json` fájlját a `--config <útvonal>` adja meg
+(alapértelmezés: az aktuális munkakönyvtár fájlja). A `Database:Provider`
+`Sqlite` vagy `Postgres`, a `Database:Key` nem üres kapcsolatot azonosít.
+A környezeti változó és parancssori beállítás felülírja a JSON-t.
+Nem szállít alapértelmezett kapcsolatot. A relatív SQLite-útvonal a
+munkakönyvtárhoz tartozik; a telepítés könyvtárából vagy abszolút adatútvonallal
+kell futtatni. Az ismételt futtatás biztonságos, hiányos konfigurációt kifejezetten
+elutasít, migrációs hibánál sikertelen kilépést ad. Nem alkalmaz Core/verziózási
+migrációt, nem hoz létre felhasználót, és nem regisztrálja az Operatort a webhosztba.
+
+Az `OperatorGraphs` összetett Key/Version azonosságot használ, és
+`OperatorGraphMapDocument` adatokat tárol a gráftérkép 1.0.0 formátumában.
+A gráftérképek újrafelhasználható entitásrekordokra hivatkoznak és rögzítik a
+gyermekgráf-verziókat. A gráf API kizárólag gráftérképeket olvas és tárol;
+az `OperatorGraphDocument` belső, feloldott tartományi csomag, nem tárolási
+formátum. A mentés megfigyelt verziót és a következő revíziót igényli;
+törölt gráfot csak kifejezett visszaállítás hozhat vissza.
+
+Az `OperatorRuns` típusos állapotpillanatképet és a pontos gráfverzióra mutató,
+kötelező, nem kaszkádoló idegen kulcsot tárol.
+Az `OperatorRunCommands.Save(state, expectedVersion)` megőrzi a kontextust,
+gráfot, korábbi eredményeket és előrehaladó szakaszokat; lezárt futás nem nyitható
+újra. A futás JSON-ja belső tárolási forma, nem nyilvános import/export-szerződés.
+A pillanatképet a hoszt kifejezetten menti; automatikus ellenőrzőpont még nincs.
+
+Mindkét rekord auditált puha/végleges törlést és visszaállítást, auditból vett
+időpontokat használ. Megőrzött futás vagy szülő gráftérkép hivatkozása, törölt rekordot
+is beleértve, megakadályozza a gráf végleges törlését. A nyers táblák csak
+olvashatók, JSON-oszlopaik érzékenyek; verzióellenőrzést megkerülő írás helyett
+modulparancsot kell használni. A gráfséma 1.0.0 és az alkalmazásverzió változatlan.
+
 ## Értesítések tárolása
 
 A `Notification`, `NotificationReceipt`, `WebPushSubscription`, `WebPushDelivery`
@@ -881,6 +942,14 @@ Az `DeleteScopedFile` ugyanezeket a szabályokat egy fájlkulcsra alkalmazza, é
 false értéket ad, ha a globálisan legújabb verzió típusa vagy szülője eltér.
 A tulajdonos törlésének és a fájl létrehozásának is szerializálható tranzakcióban kell ellenőriznie és módosítania
 a kapcsolódó adatokat, hogy párhuzamosan ne maradjon árva metaadat.
+
+Az Operator végrehajtási szakaszának fájlírói az aktuális gráfverzió vagy
+gyökérfutás ellenőrzése után szerializálható tranzakcióban használják az
+`IModuleFiles` felületet. `Operator.Read` és `Operator.Write` szükséges;
+felülírás helyett új fájlt hoznak létre, és nem próbálhatók biztonságosan újra.
+A futási jelentés megőrzi a csomópont bemeneteit. A gráf vagy futás végleges
+törlése ugyanabban a tranzakcióban törli a hatókör metaadatait; a nem hivatkozott
+tartalmat később az ütemezett VFS-egyeztetés távolítja el.
 
 Minden feltöltött elem egyetlen virtuális fájlrendszer (VFS) fájlja, a saját táblájának blob oszlopa helyett:
 

@@ -1,0 +1,122 @@
+<div data-bind="with: editor">
+    <div class="operator-definition-editor" data-bind="visible: opened">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <h3 class="h5 mb-0" data-bind="t: 'operator.entityManager.editor'">Entity editor</h3>
+            <button type="button" class="btn btn-primary btn-sm ms-auto" data-bind="visible: canWrite, enable: canEdit, click: save, t: 'common.save'">Save</button>
+        </div>
+        <div class="operator-version-controls gap-2 mb-3" data-bind="visible: versions().length">
+            <label><span data-bind="t: 'operator.entityManager.version'">Entity version</span>
+                <select class="form-select form-select-sm" data-bind="options: versions, optionsText: function (item) { return String(item.version) + ' - ' + item.name; }, optionsValue: function (item) { return String(item.version); }, value: selectedVersion, valueAllowUnset: true, enable: !busy()"></select>
+            </label>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: loadVersion, enable: !busy(), t: 'operator.version.load'">Load</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-bind="visible: canWrite, click: activateVersion, enable: !busy() && displayedVersion() !== null && String(selectedVersion()) === String(displayedVersion()) && String(activeVersion()) !== String(displayedVersion()), t: 'operator.version.activate'">Activate</button>
+            <span><span data-bind="t: 'operator.entityManager.latest'">Latest</span>: <span data-bind="text: latestVersion"></span></span>
+            <span><span data-bind="t: 'operator.version.active'">Active</span>: <span data-bind="text: activeVersion"></span></span>
+        </div>
+        <p class="form-text" data-bind="visible: displayedVersion() !== null && String(displayedVersion()) !== String(latestVersion()), t: 'operator.entityManager.historical'">Historical revisions are read-only. Load the latest revision to edit.</p>
+        <p class="form-text" data-bind="visible: !isDraft(), t: 'operator.entityManager.drafts'">Saving creates a revision.</p>
+        <p class="form-text" data-bind="visible: isDraft, t: 'operator.entityManager.graphDraft'">This entity is saved with the graph.</p>
+        <fieldset data-bind="disable: !canEdit()">
+            <legend class="visually-hidden" data-bind="t: 'operator.entityManager.editor'">Entity editor</legend>
+            <label class="form-label d-block"><span data-bind="t: 'operator.field.name'">Name</span>
+                <input class="form-control mb-3" data-bind="textInput: name"></label>
+            <label class="form-label d-block"><span data-bind="t: 'operator.entityManager.kind'">Definition kind</span>
+                <select class="form-select mb-3" data-bind="options: kinds, value: kind, optionsText: function (value) { return $component.editor.kindLabel(value); }"></select></label>
+            <div data-bind="visible: kind() === 'node'">
+                <label class="form-label d-block"><span data-bind="t: 'operator.entityManager.capabilityKey'">Capability key</span>
+                    <select class="form-select mb-3" data-bind="options: capabilityOptions, optionsText: 'label', optionsValue: 'value', optionsCaption: '—', value: selectedCapability, valueAllowUnset: true"></select></label>
+                <div data-bind="foreach: form.ports">
+                    <div class="border rounded p-2 mb-2">
+                        <div class="fw-semibold" data-bind="text: $component.editor.portLabel(port.name) + ' (' + $component.editor.optionLabel(port.type) + ')'"></div>
+                        <span class="form-text" data-bind="visible: port.required, t: 'operator.option.required'">Required</span>
+                        <!-- ko if: !present() -->
+                        <button type="button" class="btn btn-sm btn-outline-secondary d-block" data-bind="click: add, t: 'operator.node.addLiteral'">Set value</button>
+                        <!-- /ko -->
+                        <!-- ko if: present() && supported() -->
+                        <!-- ko if: port.type === 'text' && choices.length -->
+                        <select class="form-select" data-bind="options: choices, optionsText: $component.editor.choiceLabel, optionsCaption: '—', value: text, valueAllowUnset: true, attr: { 'aria-label': $component.editor.portLabel(port.name) }"></select>
+                        <!-- /ko -->
+                        <!-- ko if: port.type === 'text' && (!choices.length || (text() && !choices.includes(text()))) -->
+                        <textarea class="form-control" rows="3" data-bind="textInput: text, attr: { 'aria-label': $component.editor.portLabel(port.name) }"></textarea>
+                        <!-- /ko -->
+                        <!-- ko if: ['number', 'date', 'time', 'dateTime'].includes(port.type) -->
+                        <input class="form-control" type="text" data-bind="textInput: text, attr: { 'aria-label': $component.editor.portLabel(port.name), inputmode: port.type === 'number' ? 'decimal' : null, 'aria-invalid': numberInvalid() ? 'true' : null }">
+                        <!-- /ko -->
+                        <!-- ko if: port.type === 'boolean' -->
+                        <input class="form-check-input" type="checkbox" data-bind="checked: checked, attr: { 'aria-label': $component.editor.portLabel(port.name) }">
+                        <!-- /ko -->
+                        <!-- ko if: port.type === 'secret' -->
+                        <label class="form-label d-block"><span data-bind="text: $component.editor.fieldLabel('provider')"></span><input class="form-control" data-bind="textInput: provider"></label>
+                        <label class="form-label d-block"><span data-bind="text: $component.editor.fieldLabel('key')"></span><input class="form-control" data-bind="textInput: key"></label>
+                        <!-- /ko -->
+                        <!-- ko if: port.type === 'textList' -->
+                        <div data-bind="foreach: items">
+                            <textarea class="form-control mb-1" rows="2" data-bind="textInput: $data, attr: { 'aria-label': $component.editor.portLabel($parent.port.name) }"></textarea>
+                            <button type="button" class="btn btn-sm btn-outline-danger mb-2" data-bind="click: $parent.removeItem, t: 'operator.removeItem'">Remove</button>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: addItem, t: 'operator.addItem'">Add</button>
+                        <!-- /ko -->
+                        <!-- /ko -->
+                        <span class="form-text" data-bind="visible: present() && !supported(), t: 'operator.node.advanced'">Advanced</span>
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-bind="visible: present, click: remove, t: 'operator.removeField'">Remove field</button>
+                    </div>
+                </div>
+            </div>
+            <div data-bind="visible: kind() === 'port'">
+                <label class="form-label d-block"><span data-bind="t: 'operator.entityManager.dataType'">Data type</span>
+                    <select class="form-select mb-3" data-bind="options: dataTypes, value: dataType, optionsText: $component.editor.optionLabel"></select></label>
+                <label class="form-check mb-3"><input type="checkbox" class="form-check-input" data-bind="checked: required"><span data-bind="t: 'operator.option.required'">Required</span></label>
+            </div>
+            <div data-bind="visible: kind() === 'trigger'">
+                <label class="form-label d-block"><span data-bind="t: 'operator.entityManager.triggerKind'">Trigger kind</span>
+                    <select class="form-select mb-3" data-bind="options: triggerKinds, value: triggerKind, optionsText: $component.editor.optionLabel"></select></label>
+            </div>
+            <div data-bind="visible: kind() === 'dataModel'">
+                <p class="form-text" data-bind="t: 'operator.entityManager.dataModelHelp'">Define fields and select the composite identifier.</p>
+                <div data-bind="foreach: dataFields">
+                    <div class="border rounded p-2 mb-2">
+                        <label class="form-label d-block"><span data-bind="t: 'operator.field.name'">Name</span>
+                            <input class="form-control" data-bind="textInput: name"></label>
+                        <label class="form-label d-block"><span data-bind="t: 'operator.entityManager.dataType'">Data type</span>
+                            <select class="form-select" data-bind="options: $component.editor.dataTypes, value: type, optionsText: $component.editor.optionLabel"></select></label>
+                        <label class="form-check"><input class="form-check-input" type="checkbox" data-bind="checked: required, enable: !identifier()">
+                            <span data-bind="t: 'operator.option.required'">Required</span></label>
+                        <label class="form-check"><input class="form-check-input" type="checkbox" data-bind="checked: identifier">
+                            <span data-bind="t: 'operator.entityManager.identifier'">Identifier</span></label>
+                        <button type="button" class="btn btn-sm btn-outline-danger mt-2" data-bind="click: $component.editor.removeDataField, t: 'operator.removeField'">Remove field</button>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: addDataField, t: 'operator.addItem'">Add</button>
+            </div>
+            <div data-bind="visible: kind() === 'fixture'">
+                <label class="form-label d-block"><span data-bind="t: 'operator.fixture.mode'">Type</span>
+                    <select class="form-select mb-3" data-bind="value: form.fixtureMode">
+                        <option value="advanced" data-bind="visible: form.fixtureMode() === 'advanced', t: 'operator.node.advanced'">Advanced</option>
+                        <option value="text" data-bind="t: 'operator.fixture.text'">Text</option>
+                        <option value="list" data-bind="t: 'operator.fixture.list'">List of texts</option>
+                    </select></label>
+                <!-- ko if: form.fixtureMode() === 'text' -->
+                <label class="form-label d-block"><span data-bind="t: 'operator.fixture.value'">Text</span><textarea class="form-control" rows="3" data-bind="textInput: form.fixtureText"></textarea></label>
+                <!-- /ko -->
+                <!-- ko if: form.fixtureMode() === 'list' -->
+                <div data-bind="foreach: form.fixtureList.items">
+                    <label class="form-label d-block"><span data-bind="t: 'operator.fixture.value'">Text</span><textarea class="form-control" rows="3" data-bind="textInput: $data"></textarea></label>
+                    <button type="button" class="btn btn-sm btn-outline-danger mb-2" data-bind="click: $component.editor.form.fixtureList.remove, t: 'operator.removeItem'">Remove</button>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: form.fixtureList.add, t: 'operator.addItem'">Add</button>
+                <!-- /ko -->
+            </div>
+            <details data-bind="visible: kind() !== 'port' && kind() !== 'dataModel', attr: { open: kind() === 'trigger' || (kind() === 'fixture' && form.fixtureMode() === 'advanced') ? 'open' : null }">
+                <summary data-bind="t: 'operator.node.advanced'">Advanced</summary>
+                <label class="form-label d-block"><span data-bind="text: payloadLabel"></span>
+                    <textarea class="form-control font-monospace" rows="8" spellcheck="false" data-bind="textInput: payload"></textarea></label>
+                <p class="form-text" data-bind="t: 'operator.entityManager.jsonHelp'">Use typed Operator value JSON.</p>
+            </details>
+        </fieldset>
+    </div>
+    <!-- ko if: opened() && kind() === 'dataModel' && displayedVersion() !== null -->
+    <operator-data-records params="editor: $data"></operator-data-records>
+    <!-- /ko -->
+    <div class="alert alert-info" role="status" data-bind="visible: message, text: message"></div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="visible: previewFailed, enable: !busy(), click: retryActivePreview, t: 'operator.entityManager.retry'">Retry</button>
+</div>

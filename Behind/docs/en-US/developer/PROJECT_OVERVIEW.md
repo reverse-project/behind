@@ -1,11 +1,45 @@
 # Project Overview
 
-## Module configuration fields
+## Operator common library
+
+Operator encrypts new run snapshots using the host's certificate-protected Data
+Protection registration. Existing plaintext snapshots remain unchanged; report
+views are unavailable.
+
+`Behind.Operator.Common` is the host-neutral contract library for Operator
+capabilities, typed values, executor/authorization interfaces, and execution
+context. Other modules can implement adapters by referencing this Common project
+without Operator.Domain, Web API, or database dependencies. The execution engine,
+graph planning, run state, and internal graph-bundle conversion remain in
+Operator.Domain. Persisted graph revisions and graph reads use
+`OperatorGraphMapDocument`; reports may use the resolved domain graph.
+Hosts compose adapters through the engine's existing constructor. The web host
+also discovers module descriptor executor contributions. The internal graph JSON Schema 1.0.0
+remains unchanged. See [domain model](./DOMAIN_MODEL.md#operator-domain-foundation).
+
+The standard `AddOperator()` host registers the Snowflake query capability and
+protected secret store. Users configure reusable connections and enter queries
+in graphs. See [Snowflake integration](./operator-snowflake.md).
+
+`Behind.Operator.Database`, `.Database.Sqlite`, and `.Database.Postgres` add
+flattened-context contracts, immutable graph/run snapshots, revision commands,
+audit labels, and isolated provider migrations. Saved graph maps reference
+reusable entities and pinned child graph revisions. The standard web host
+installs the graph API and shared-database migrations. The manual execution
+endpoint persists initial and terminal snapshots; engine checkpoints remain
+separate work.
+See [database architecture](./DATABASE_ARCHITECTURE.md#operator-adapter-boundary)
+and [API](../specs/operator-api-1.0.0.md).
 
 Modules can declare non-sensitive `ModuleConfigurationField` entries in their
 descriptor for Settings. Each entry supplies its owning file, path, default and
 validator; nested sensitive fields are rejected, and descendants cannot bypass
-the validator.
+the validator. Operator uses this for upload limits and the site array.
+
+The standalone `Behind.Operator.Database.Migrator` console applies just Operator's
+SQLite/PostgreSQL migrations to the installation connection configured by
+`database.json` or `--config <path>` and then exits. It reuses the common migration
+contract without web-host installation or Core/versioning seed work.
 
 ## Shared notifications
 

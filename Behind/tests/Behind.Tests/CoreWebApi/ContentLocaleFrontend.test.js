@@ -149,7 +149,7 @@ async function main() {
     $.ajax = function (options) {
         rawRequests.push(options);
         return { then(resolve, reject) {
-            if (options.url === "/documents" && !attempted) {
+            if (options.url === "/operator/graphs" && !attempted) {
                 attempted = true;
                 reject({ status: 401, responseText: "{}" });
             } else {
@@ -159,11 +159,11 @@ async function main() {
         } };
     };
     const rawHttp = load("models/http.js", { jquery: $, "models/session": rawSession, "models/contentlocale": contentLocale });
-    assert.equal((await rawHttp.postJsonText("/documents", exactJson)).data, exactJson);
+    assert.equal((await rawHttp.postJsonText("/operator/graphs", exactJson)).data, exactJson);
     assert.equal(rawRequests[0].data, exactJson);
     assert.equal(rawRequests[2].data, exactJson);
     assert.equal(rawRequests[2].headers.Authorization, "Bearer new");
-    assert.equal((await rawHttp.getJsonText("/documents/one")).data, exactJson);
+    assert.equal((await rawHttp.getJsonText("/operator/graphs/one")).data, exactJson);
 
     const calls = [];
     let router;

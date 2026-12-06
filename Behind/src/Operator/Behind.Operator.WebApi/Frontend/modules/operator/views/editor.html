@@ -1,0 +1,582 @@
+<section id="operator-editor" class="behind-full">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h1 class="mb-0" data-bind="t: 'operator.title'">Operator</h1>
+        <a class="btn btn-outline-secondary ms-auto" href="#/administration" data-bind="click: leave, t: 'operator.back'">Back to administration</a>
+    </div>
+    <p data-bind="visible: !isSignedIn()"><span data-bind="t: 'common.notSignedIn'">You are not signed in.</span> <a href="#/sign-in" data-bind="t: 'app.signIn'">Sign in</a></p>
+    <div class="alert alert-warning" role="alert" data-bind="visible: isDenied, t: 'operator.denied'">You need Operator read access.</div>
+    <div class="alert alert-info" role="status" data-bind="visible: hasMessage, text: message"></div>
+    <ul class="alert alert-warning" data-bind="visible: errors().length, foreach: errors"><li data-bind="text: $data"></li></ul>
+    <div data-bind="visible: canRead">
+        <nav class="nav nav-tabs mb-3" aria-label="Operator">
+            <button type="button" class="nav-link" data-bind="click: function () { selectWorkspace('graphs'); }, css: { active: workspaceTab() === 'graphs' }, t: 'operator.tabs.graphs'">Graphs</button>
+            <button type="button" class="nav-link" data-bind="click: function () { selectWorkspace('entities'); }, css: { active: workspaceTab() === 'entities' }, t: 'operator.entityManager.title'">Reusable entities</button>
+            <button type="button" class="nav-link" data-bind="click: function () { selectWorkspace('reports'); }, css: { active: workspaceTab() === 'reports' }, t: 'operator.reports.title'">Job reports</button>
+            <button type="button" class="nav-link" data-bind="visible: canWrite, click: function () { selectWorkspace('connections'); }, css: { active: workspaceTab() === 'connections' }, t: 'operator.tabs.connections'">Connections</button>
+            <button type="button" class="nav-link" data-bind="visible: canWrite, click: function () { selectWorkspace('secrets'); }, css: { active: workspaceTab() === 'secrets' }, t: 'operator.tabs.secrets'">Secrets</button>
+        </nav>
+        <script type="text/html" id="operator-secret-management">
+        <section class="card card-body mb-3">
+            <h2 class="h5" data-bind="t: 'operator.tabs.secrets'">Secrets</h2>
+            <p class="form-text" data-bind="t: 'operator.secrets.accessHelp'">Secrets without owners are available to Operator writers. Restrict this permission to trusted users.</p>
+            <p class="form-text" data-bind="visible: !canRevealSecret(), t: 'operator.secrets.revealGrant'">Revealing a secret requires OperatorFixtureSecrets.Read.</p>
+            <label class="form-label"><span data-bind="t: 'operator.secrets.kind'">Kind</span>
+                <select class="form-select" data-bind="value: secretKind, enable: !editingSecret()"><option value="secret" data-bind="t: 'operator.secrets.kindSecret'">Secret</option><option value="rsa">RSA</option></select>
+            </label>
+            <label class="form-check mb-2" data-bind="visible: secretKind() === 'rsa'">
+                <input type="checkbox" class="form-check-input" data-bind="checked: secretGenerate">
+                <span data-bind="t: 'operator.secrets.generate'">Generate RSA-2048 key</span>
+            </label>
+            <div class="row g-2 align-items-end mb-3">
+                <label class="col-md-4"><span data-bind="t: 'operator.connections.secretName'">Secret name</span><input class="form-control" data-bind="textInput: secretName, enable: !editingSecret()"></label>
+                <label class="col-md-5" data-bind="visible: secretKind() !== 'rsa' || !secretGenerate()"><span data-bind="t: 'operator.connections.secretValue'">Secret value</span><input type="password" autocomplete="new-password" class="form-control" data-bind="textInput: secretValue"></label>
+                <div class="col-md-3">
+                    <button type="button" class="btn btn-outline-primary" data-bind="visible: !editingSecret(), click: createSecret, enable: !busy() && secretName().trim() && (secretKind() === 'rsa' && secretGenerate() || secretValue().trim()), t: 'operator.connections.addSecret'">Create secret fixture</button>
+                    <button type="button" class="btn btn-primary" data-bind="visible: editingSecret, click: updateSecret, enable: !busy(), t: 'common.save'">Save</button>
+                    <button type="button" class="btn btn-outline-secondary" data-bind="visible: editingSecret, click: cancelSecretEdit, enable: !busy(), t: 'common.cancel'">Cancel</button>
+                </div>
+            </div>
+            <p class="form-text" data-bind="visible: editingSecret, t: 'operator.secrets.keepValue'">Leave the value blank to keep the current credential.</p>
+            <label class="form-label" data-bind="visible: secretKind() !== 'rsa' || !secretGenerate()"><span data-bind="t: 'operator.connections.secretFile'">Or choose a secret file (for example a private key)</span><input type="file" class="form-control" data-bind="event: { change: readSecretFile }"></label>
+            <label class="form-label" data-bind="visible: secretKind() === 'rsa' && !secretGenerate()"><span data-bind="t: 'operator.secrets.importPassphrase'">Private key passphrase (optional)</span><input type="password" autocomplete="new-password" class="form-control" data-bind="textInput: secretPassphrase"></label>
+            <fieldset class="mb-3">
+                <legend class="h6" data-bind="t: 'operator.secrets.owners'">Owners</legend>
+                <p class="form-text" data-bind="t: 'operator.secrets.ownersHelp'">Only selected users and role members can use or change this secret. No owners means global access.</p>
+                <ul data-bind="foreach: secretOwners"><li><span data-bind="text: label"></span> <button type="button" class="btn btn-sm btn-link" data-bind="click: $root.removeSecretOwner, t: 'common.remove'">Remove</button></li></ul>
+                <div class="d-flex flex-wrap gap-2">
+                    <input type="search" class="form-control w-auto" data-bind="textInput: secretOwnerSearch, tAttr: { 'aria-label': 'operator.secrets.ownerSearch' }">
+                    <button type="button" class="btn btn-outline-secondary" data-bind="click: findSecretOwners, enable: !busy(), t: 'operator.secrets.findOwners'">Find owners</button>
+                    <select class="form-select w-auto" data-bind="options: secretOwnerChoices, optionsText: 'label', optionsCaption: '—', value: secretOwner"></select>
+                    <button type="button" class="btn btn-outline-secondary" data-bind="click: addSecretOwner, enable: secretOwner, t: 'operator.secrets.addOwner'">Add owner</button>
+                </div>
+            </fieldset>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <select class="form-select w-auto" data-bind="options: secrets, optionsText: 'name', optionsValue: 'id', optionsCaption: '—', value: secretToRead, valueAllowUnset: true"></select>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: editSecret, enable: !busy() && selectedSecret() && !editingSecret(), t: 'operator.secrets.edit'">Edit secret</button>
+                <button type="button" class="btn btn-outline-secondary" data-bind="visible: canRevealSecret, click: readSecret, enable: !busy() && secretToRead(), t: 'operator.connections.reveal'">Reveal secret</button>
+                <button type="button" class="btn btn-outline-secondary" data-bind="visible: revealedSecret() !== null, click: hideSecret, t: 'operator.connections.hide'">Hide</button>
+            </div>
+            <!-- ko if: selectedSecret() && selectedSecret().publicKey -->
+            <label class="form-label d-block mb-3"><span data-bind="t: 'operator.secrets.publicKey'">Public key</span><textarea class="form-control" readonly rows="4" data-bind="value: selectedSecret().publicKey"></textarea></label>
+            <!-- /ko -->
+            <label class="form-label d-block mb-3" data-bind="visible: revealedSecret() !== null"><span data-bind="t: 'operator.connections.sensitive'">Sensitive value (read-only)</span><textarea class="form-control" readonly rows="3" data-bind="value: revealedSecret"></textarea></label>
+        </section>
+        </script>
+        <script type="text/html" id="operator-connection-management">
+        <section class="card card-body mb-3">
+            <div data-bind="visible: !connectionEditing()">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                    <h2 class="h5 mb-0 me-auto" data-bind="t: 'operator.tabs.connections'">Connections</h2>
+                    <button type="button" class="btn btn-primary" data-bind="click: newConnection, enable: !busy(), t: 'operator.connections.new'">New connection</button>
+                </div>
+                <p class="text-body-secondary" data-bind="visible: !connections().length, t: 'operator.connections.empty'">No connections yet. Create one to use it in a graph.</p>
+                <ul class="list-group" data-bind="foreach: connections">
+                    <li class="list-group-item d-flex flex-wrap align-items-center gap-3">
+                        <div class="me-auto"><strong data-bind="text: name"></strong><div class="small text-body-secondary" data-bind="text: provider === 'snowflake' ? 'Snowflake' : provider"></div></div>
+                        <button type="button" class="btn btn-outline-primary" data-bind="click: $root.editConnection, enable: !$root.busy(), t: 'operator.connections.edit'">Edit</button>
+                    </li>
+                </ul>
+            </div>
+            <div data-bind="visible: connectionEditing">
+                <h2 class="h5 mb-3" data-bind="visible: !connectionId(), t: 'operator.connections.new'">New connection</h2>
+                <h2 class="h5 mb-3" data-bind="visible: connectionId, t: 'operator.connections.editTitle'">Edit connection</h2>
+                <label class="form-label mb-3"><span data-bind="t: 'operator.connections.type'">Connection type</span>
+                    <select class="form-select" data-bind="value: connectionType, enable: !connectionId()">
+                        <option value="" data-bind="t: 'operator.connections.chooseType'">Choose a connection type</option>
+                        <option value="snowflake">Snowflake</option>
+                    </select>
+                </label>
+                <div data-bind="visible: connectionType() === 'snowflake'">
+                    <h3 class="h6" data-bind="t: 'operator.connections.details'">Connection details</h3>
+                    <p class="form-text" data-bind="t: 'operator.connections.requiredHelp'">Name, account, user and role are required. Warehouse, database and schema are optional.</p>
+                    <div class="row g-3">
+                        <label class="col-md-6"><span data-bind="t: 'operator.field.name'">Name</span><input class="form-control" required data-bind="textInput: connectionName"></label>
+                        <label class="col-md-6"><span data-bind="t: 'operator.connections.account'">Account identifier</span><input class="form-control" required data-bind="textInput: connectionAccount"></label>
+                        <label class="col-md-6"><span data-bind="t: 'operator.connections.user'">User</span><input class="form-control" required data-bind="textInput: connectionUser"></label>
+                        <label class="col-md-6"><span data-bind="t: 'operator.connections.role'">Read-only role</span><input class="form-control" required data-bind="textInput: connectionRole"></label>
+                        <label class="col-md-4"><span data-bind="t: 'operator.connections.warehouse'">Warehouse</span><input class="form-control" data-bind="textInput: connectionWarehouse"></label>
+                        <label class="col-md-4"><span data-bind="t: 'operator.connections.database'">Database</span><input class="form-control" data-bind="textInput: connectionDatabase"></label>
+                        <label class="col-md-4"><span data-bind="t: 'operator.connections.schema'">Schema</span><input class="form-control" data-bind="textInput: connectionSchema"></label>
+                    </div>
+                    <h3 class="h6 mt-4" data-bind="t: 'operator.connections.credentials'">Authentication</h3>
+                    <div class="row g-3">
+                        <label class="col-md-6"><span data-bind="t: 'operator.connections.authentication'">Authentication</span><select class="form-select" data-bind="options: connectionAuthentications, value: connectionAuthentication"></select></label>
+                        <label class="col-md-6" data-bind="visible: connectionAuthentication() !== 'ExternalBrowser'"><span data-bind="t: 'operator.connections.secret'">Secret fixture</span><select class="form-select" data-bind="options: secrets, optionsText: 'name', optionsValue: 'id', optionsCaption: '—', value: connectionSecretId, valueAllowUnset: true"></select></label>
+                        <label class="col-md-6" data-bind="visible: connectionAuthentication() === 'KeyPair'"><span data-bind="t: 'operator.connections.passphrase'">Private key passphrase (optional)</span><select class="form-select" data-bind="options: secrets, optionsText: 'name', optionsValue: 'id', optionsCaption: '—', value: connectionPassphraseSecretId, valueAllowUnset: true"></select></label>
+                    </div>
+                    <p class="form-text mt-2" data-bind="visible: connectionAuthentication() !== 'ExternalBrowser'"><span data-bind="t: 'operator.connections.secretHelp'">Create or manage credentials on the Secrets tab.</span> <button type="button" class="btn btn-sm btn-link p-0" data-bind="click: openSecrets, t: 'operator.tabs.secrets'">Secrets</button></p>
+                    <p class="form-text mt-2" data-bind="visible: connectionAuthentication() === 'ExternalBrowser', t: 'operator.connections.externalBrowserHelp'">The Snowflake driver opens a browser on the Operator server for each run. A local interactive session is required; this does not open your browser remotely.</p>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mt-4">
+                    <button type="button" class="btn btn-primary" data-bind="visible: connectionType() === 'snowflake', click: saveConnection, enable: canSaveConnection, t: 'common.save'">Save</button>
+                    <button type="button" class="btn btn-outline-secondary" data-bind="click: cancelConnection, enable: !busy(), t: 'common.cancel'">Cancel</button>
+                    <button type="button" class="btn btn-outline-danger ms-auto" data-bind="visible: canDelete() && connectionId(), click: deleteConnection, enable: !busy(), t: 'common.delete'">Delete</button>
+                </div>
+            </div>
+        </section>
+        </script>
+        <!-- ko if: canWrite() && workspaceTab() === 'secrets' -->
+        <div data-bind="template: 'operator-secret-management'"></div>
+        <!-- /ko -->
+        <!-- ko if: canWrite() && workspaceTab() === 'connections' -->
+        <div data-bind="template: 'operator-connection-management'"></div>
+        <!-- /ko -->
+        <div data-bind="visible: workspaceTab() === 'entities'">
+            <!-- ko if: managedEntities -->
+            <operator-entities-tab params="model: managedEntities()"></operator-entities-tab>
+            <!-- /ko -->
+        </div>
+        <div data-bind="visible: workspaceTab() === 'reports'">
+            <!-- ko if: managedReports -->
+            <operator-reports-tab params="model: managedReports()"></operator-reports-tab>
+            <!-- /ko -->
+        </div>
+        <div data-bind="visible: workspaceTab() === 'graphs'">
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button type="button" class="btn btn-primary" data-bind="visible: canWrite, enable: !busy(), click: newGraph, t: 'operator.new'">New graph</button>
+            <label class="form-check form-switch" data-bind="visible: canManageDeleted">
+                <input class="form-check-input" type="checkbox" role="switch" data-bind="checked: showDeleted, enable: !busy()">
+                <span data-bind="t: 'operator.showDeleted'">Show deleted graphs</span>
+            </label>
+        </div>
+        <ul class="list-group mb-3" data-bind="foreach: items">
+            <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                <span class="me-auto"><strong data-bind="text: name"></strong> <span class="text-body-secondary" data-bind="text: id + ' / ' + version"></span></span>
+                <button type="button" class="btn btn-sm btn-outline-primary" data-bind="visible: !$root.showDeleted(), enable: !$root.busy(), click: $root.edit, t: 'operator.open'">Open</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="visible: !$root.showDeleted() && $root.hasForm() && $root.canWrite(), enable: $root.canEdit, click: $root.addChild, t: 'operator.addChild'">Add as subgraph</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" data-bind="visible: !$root.showDeleted() && $root.canDelete(), enable: !$root.busy(), click: $root.remove, t: 'common.delete'">Delete</button>
+                <button type="button" class="btn btn-sm btn-outline-success" data-bind="visible: $root.showDeleted() && $root.canManageDeleted(), enable: !$root.busy(), click: $root.restore, t: 'common.restore'">Restore</button>
+                <button type="button" class="btn btn-sm btn-danger" data-bind="visible: $root.showDeleted() && $root.canManageDeleted(), enable: !$root.busy(), click: $root.hardDelete, t: 'common.deletePermanently'">Delete permanently</button>
+            </li>
+        </ul>
+        <fieldset data-bind="disable: busy"><legend class="visually-hidden" data-bind="t: 'operator.pages'">Graph pages</legend><pager class="d-block mb-4" params="pager: pager"></pager></fieldset>
+        <!-- ko if: hasForm -->
+        <div class="operator-editor-shell card card-body mb-4">
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+                <h2 class="h4 mb-0" data-bind="t: 'operator.editor'">Graph editor</h2>
+                <span class="text-body-secondary" data-bind="text: $root.fieldLabel('version') + ': ' + (displayedVersion() || expectedVersion())"></span>
+                <button type="button" class="btn btn-outline-secondary ms-auto" data-bind="enable: !busy(), click: cancel, t: 'common.cancel'">Cancel</button>
+                <button type="button" class="btn btn-outline-primary" data-bind="visible: canWrite, enable: canEdit, click: validate, t: 'operator.validate'">Validate</button>
+                <button type="button" class="btn btn-outline-primary" data-bind="visible: canWrite, enable: canRun, click: prepareRun, t: 'operator.run.prepare'">Run</button>
+                <button type="button" class="btn btn-outline-danger" data-bind="visible: editorTab() === 'canvas' && selectedEntity() && selectedEntity().kind !== 'graph', enable: canEdit, click: removeEntity, t: 'operator.canvas.deleteSelected'">Delete selected</button>
+                <button type="button" class="btn btn-primary" data-bind="visible: canWrite, enable: canEdit, click: save, t: 'common.save'">Save</button>
+            </div>
+            <label class="form-label" for="operator-graph-name" data-bind="t: 'operator.field.name'">Name</label>
+            <div class="d-flex gap-2 mb-3">
+                <input id="operator-graph-name" class="form-control" data-bind="textInput: graphName, enable: canEdit">
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { selectEditorTab('canvas'); selectEntity('graph'); }, t: 'operator.canvas.graphSettings'">Graph settings</button>
+            </div>
+            <div class="operator-version-controls gap-2 mb-3" data-bind="visible: graphVersions().length">
+                <label for="operator-graph-version" data-bind="t: 'operator.version.label'">Graph version</label>
+                <select id="operator-graph-version" class="form-select w-auto" data-bind="options: graphVersions, optionsText: function (item) { return String(item.version) + ' - ' + item.name; }, optionsValue: 'version', value: selectedVersion, enable: !busy()"></select>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: loadGraphVersion, enable: !busy(), t: 'operator.version.load'">Load</button>
+                <button type="button" class="btn btn-outline-primary" data-bind="visible: canWrite, click: activateGraphVersion, enable: canActivateVersion, t: 'operator.version.activate'">Activate</button>
+                <span data-bind="text: $root.fieldLabel('version') + ': ' + activeVersion(), attr: { title: $root.fieldLabel('version') }"></span>
+                <span data-bind="t: 'operator.version.active'">active</span>
+            </div>
+            <p data-bind="t: 'operator.draftHelp'">Saving stores a draft; validate it before use.</p>
+            <!-- ko if: executionInputs -->
+            <section class="border rounded p-3 mb-3">
+                <h3 class="h5" data-bind="t: 'operator.run.title'">Run saved revision</h3>
+                <p data-bind="t: 'operator.run.warning'">Execution can perform external actions. Inputs are not saved in the graph.</p>
+                <fieldset data-bind="disable: !canRun()">
+                    <legend class="visually-hidden" data-bind="t: 'operator.inputs'">Inputs</legend>
+                    <div data-bind="template: { name: 'operator-node-ports', data: executionInputs().editor }"></div>
+                    <button type="button" class="btn btn-primary" data-bind="click: execute, t: 'operator.run.execute'">Execute</button>
+                    <button type="button" class="btn btn-outline-secondary" data-bind="click: closeRun, t: 'common.cancel'">Cancel</button>
+                </fieldset>
+                <p class="form-text" data-bind="visible: !canRun() && !busy(), t: 'operator.run.saveFirst'">Save graph changes before running.</p>
+            </section>
+            <!-- /ko -->
+            <!-- ko if: executionResult -->
+            <section class="border rounded p-3 mb-3" role="status">
+                <h3 class="h5" data-bind="t: 'operator.run.result'">Run result</h3>
+                <div><span data-bind="t: 'operator.run.id'">Run</span>: <span data-bind="text: executionResult().runId"></span></div>
+                <div><span data-bind="t: 'operator.run.status'">Status</span>: <span data-bind="text: executionResult().status"></span></div>
+                <div data-bind="visible: executionResult().diagnosticCode"><span data-bind="t: 'operator.run.diagnostic'">Diagnostic</span>: <span data-bind="text: executionResult().diagnosticCode"></span></div>
+                <ul data-bind="foreach: executionResult().outcomes">
+                    <li><span data-bind="text: nodeId"></span>: <span data-bind="text: status"></span> <span data-bind="text: diagnosticCode"></span></li>
+                </ul>
+            </section>
+            <!-- /ko -->
+            <div class="alert alert-warning" role="alert" data-bind="visible: missingEntities().length">
+                <span data-bind="t: 'operator.map.missing'">Some referenced entities are unavailable.</span>
+                <span data-bind="text: missingEntities().join(', ')"></span>
+            </div>
+            <div class="alert alert-warning" role="alert" data-bind="visible: unavailableChildren().length">
+                <span data-bind="t: 'operator.map.childUnavailable'">Some child revisions could not be displayed:</span>
+                <span data-bind="text: unavailableChildren().join(', ')"></span>
+            </div>
+            <nav class="operator-tabs nav nav-tabs mb-3">
+                <button type="button" class="nav-link" data-bind="css: { active: editorTab() === 'canvas' }, click: function () { selectEditorTab('canvas'); }, t: 'operator.canvas.tab'">Canvas</button>
+                <button type="button" class="nav-link" data-bind="css: { active: editorTab() === 'entities' }, click: function () { selectEditorTab('entities'); }, t: 'operator.entities'">Entities</button>
+                <button type="button" class="nav-link" data-bind="visible: canWrite, css: { active: editorTab() === 'connections' }, click: function () { selectEditorTab('connections'); }, t: 'operator.tabs.connections'">Connections</button>
+                <button type="button" class="nav-link" data-bind="visible: canWrite, css: { active: editorTab() === 'secrets' }, click: function () { selectEditorTab('secrets'); }, t: 'operator.tabs.secrets'">Secrets</button>
+            </nav>
+            <!-- ko if: canWrite() && workspaceTab() === 'graphs' && editorTab() === 'connections' -->
+            <div data-bind="template: 'operator-connection-management'"></div>
+            <!-- /ko -->
+            <!-- ko if: canWrite() && workspaceTab() === 'graphs' && editorTab() === 'secrets' -->
+            <div data-bind="template: 'operator-secret-management'"></div>
+            <!-- /ko -->
+            <!-- ko if: editorTab() === 'canvas' -->
+            <p class="operator-workspace-help form-text" data-bind="t: 'operator.canvas.help'">Drag nodes and connect compatible ports. Click an entity to edit it.</p>
+            <div class="operator-workspace" data-bind="css: { 'operator-readonly': !canWrite() }">
+                <aside class="operator-palette" data-bind="visible: canWrite">
+                    <div class="operator-palette-heading">
+                        <span class="operator-palette-mark" aria-hidden="true">✦</span>
+                        <div>
+                            <label class="fw-semibold" for="operator-palette-search" data-bind="t: 'operator.canvas.palette'">Palette</label>
+                            <div class="operator-palette-subtitle" data-bind="t: 'operator.palette.subtitle'">Click to add to your graph</div>
+                        </div>
+                    </div>
+                    <input id="operator-palette-search" type="search" class="form-control form-control-sm mt-2"
+                        data-bind="textInput: paletteSearch, tAttr: { placeholder: 'operator.palette.search' }">
+                    <h3 class="h6 mt-3" data-bind="t: 'operator.palette.createResource'">Create resource</h3>
+                    <div class="operator-resource-grid" data-bind="foreach: ['fixtures']">
+                        <button type="button" class="operator-palette-item btn btn-sm btn-outline-secondary w-100"
+                            data-bind="enable: $root.canEdit, click: $root.chooseNewEntity">
+                            <span class="operator-palette-icon" aria-hidden="true" data-bind="attr: { 'data-category': $root.category($data).name }"><i class="fa-solid" data-bind="css: $root.category($data).icon"></i></span>
+                            <span data-bind="text: $root.fieldLabel($data)"></span>
+                        </button>
+                    </div>
+                    <details class="mt-2">
+                        <summary data-bind="t: 'operator.palette.graphInterface'">Graph interface (optional)</summary>
+                        <p class="form-text" data-bind="t: 'operator.palette.graphInterfaceHelp'">Only needed to pass values into or out of the whole graph. Connect entities directly otherwise.</p>
+                        <div class="operator-resource-grid" data-bind="foreach: ['inputs', 'outputs']">
+                            <button type="button" class="operator-palette-item btn btn-sm btn-outline-secondary w-100"
+                                data-bind="enable: $root.canEdit, click: $root.chooseNewEntity">
+                                <span class="operator-palette-icon" aria-hidden="true" data-bind="attr: { 'data-category': $root.category($data).name }"><i class="fa-solid" data-bind="css: $root.category($data).icon"></i></span>
+                                <span data-bind="text: $root.fieldLabel($data)"></span>
+                            </button>
+                        </div>
+                        <div data-bind="foreach: paletteEntities().filter(function (group) { return group.kind === 'inputs' || group.kind === 'outputs'; })">
+                            <strong class="operator-palette-group" data-bind="text: $root.fieldLabel(kind)"></strong>
+                            <div data-bind="foreach: items">
+                                <button class="operator-palette-item btn btn-sm btn-outline-primary w-100" type="button"
+                                    data-bind="enable: $root.canEdit, attr: { draggable: true }, click: function () { $root.addCanvasItem($parent.kind, id.key); }, event: { dragstart: function (_, event) { return $root.dragPalette($parent.kind, id.key, event); } }">
+                                    <span class="operator-palette-icon" aria-hidden="true" data-bind="attr: { 'data-category': $root.category($parent.kind).name }"><i class="fa-solid" data-bind="css: $root.category($parent.kind).icon"></i></span>
+                                    <span data-bind="text: name"></span>
+                                </button>
+                            </div>
+                        </div>
+                    </details>
+                    <details class="mt-2">
+                        <summary data-bind="t: 'operator.trigger.metadata'">Trigger metadata</summary>
+                        <p class="form-text" data-bind="t: 'operator.trigger.metadataHelp'">Trigger definitions do not start graphs. Use Run or configure a schedule separately.</p>
+                        <button type="button" class="operator-palette-item btn btn-sm btn-outline-secondary w-100"
+                            data-bind="enable: canEdit, click: function () { chooseNewEntity('triggers'); }">
+                            <span class="operator-palette-icon" aria-hidden="true" data-bind="attr: { 'data-category': $root.category('triggers').name }"><i class="fa-solid" data-bind="css: $root.category('triggers').icon"></i></span>
+                            <span data-bind="text: fieldLabel('triggers')"></span>
+                        </button>
+                        <div data-bind="foreach: paletteEntities().filter(function (group) { return group.kind === 'triggers'; })">
+                            <div data-bind="foreach: items">
+                                <button class="operator-palette-item btn btn-sm btn-outline-primary w-100" type="button"
+                                    data-bind="enable: $root.canEdit, attr: { draggable: true }, click: function () { $root.addCanvasItem('triggers', id.key); }, event: { dragstart: function (_, event) { return $root.dragPalette('triggers', id.key, event); } }">
+                                    <span class="operator-palette-icon" aria-hidden="true" data-bind="attr: { 'data-category': $root.category('triggers').name }"><i class="fa-solid" data-bind="css: $root.category('triggers').icon"></i></span>
+                                    <span data-bind="text: name"></span>
+                                </button>
+                            </div>
+                        </div>
+                    </details>
+                    <h3 class="h6 mt-3" data-bind="t: 'operator.palette.capabilities'">Create from capability</h3>
+                    <p class="form-text" data-bind="visible: httpUnavailable, t: 'operator.palette.httpUnavailable'">HTTP request is unavailable. Check your access and HTTP settings.</p>
+                    <p class="form-text" data-bind="visible: !paletteCapabilities().length, t: 'operator.palette.noCapabilities'">No matching capabilities available.</p>
+                    <div data-bind="foreach: paletteCapabilities">
+                        <strong class="operator-palette-group" data-bind="attr: { 'data-category': category.name }">
+                            <span class="operator-category-icon" aria-hidden="true"><i class="fa-solid" data-bind="css: category.icon"></i></span>
+                            <span data-bind="text: category.label"></span>
+                        </strong>
+                        <div data-bind="foreach: items">
+                            <button class="operator-palette-item btn btn-sm btn-outline-secondary w-100" type="button"
+                                data-bind="enable: $root.canEdit, click: $root.chooseCapability">
+                                <span class="operator-palette-icon" aria-hidden="true" data-bind="attr: { 'data-category': $parent.category.name }"><i class="fa-solid" data-bind="css: $parent.category.icon"></i></span>
+                                <span class="operator-palette-item-text">
+                                    <span data-bind="text: $root.capabilityLabel($data)"></span>
+                                    <small class="d-block" data-bind="text: $root.stageLabel(stage)"></small>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                    <h3 class="h6 mt-3" data-bind="t: 'operator.palette.saved'">Reusable entities</h3>
+                    <p class="form-text" data-bind="visible: !paletteEntities().some(function (group) { return group.kind === 'nodes' || group.kind === 'fixtures'; }), t: 'operator.palette.noEntities'">No matching reusable entities.</p>
+                    <div data-bind="foreach: paletteEntities().filter(function (group) { return group.kind === 'nodes' || group.kind === 'fixtures'; })">
+                        <strong class="operator-palette-group" data-bind="text: $root.fieldLabel(kind)"></strong>
+                        <div data-bind="foreach: items">
+                            <button class="operator-palette-item btn btn-sm btn-outline-primary w-100" type="button"
+                                data-bind="enable: $root.canEdit, attr: { draggable: true }, click: function () { $root.addCanvasItem($parent.kind, id.key); }, event: { dragstart: function (_, event) { return $root.dragPalette($parent.kind, id.key, event); } }">
+                                <span class="operator-palette-icon" aria-hidden="true" data-bind="attr: { 'data-category': $root.entityCategory($parent.kind, $data).name }"><i class="fa-solid" data-bind="css: $root.entityCategory($parent.kind, $data).icon"></i></span>
+                                <span data-bind="text: name"></span>
+                            </button>
+                        </div>
+                    </div>
+                    <h3 class="h6 mt-3" data-bind="t: 'operator.palette.datasets'">Datasets</h3>
+                    <button type="button" class="operator-palette-item btn btn-sm btn-outline-secondary w-100"
+                        data-bind="enable: canEdit, click: function () { chooseNewEntity('datasets'); }">
+                        <span class="operator-palette-icon" aria-hidden="true" data-bind="attr: { 'data-category': $root.category('datasets').name }"><i class="fa-solid" data-bind="css: $root.category('datasets').icon"></i></span>
+                        <span data-bind="t: 'operator.dataset.new'">New data model</span>
+                    </button>
+                    <div data-bind="foreach: paletteDatasets">
+                        <div class="operator-palette-group operator-dataset-heading" data-category="dataModel">
+                            <span class="operator-category-icon" aria-hidden="true"><i class="fa-solid" data-bind="css: $root.category('datasets').icon"></i></span>
+                            <strong data-bind="text: name"></strong>
+                            <button type="button" class="btn btn-sm btn-link operator-dataset-delete"
+                                data-bind="visible: $root.canDeleteDataset($data), click: $root.deleteDataset, tAttr: { title: 'operator.dataset.delete', 'aria-label': 'operator.dataset.delete' }">
+                                <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <div class="operator-dataset-actions">
+                            <button class="operator-palette-item btn btn-sm btn-outline-primary" type="button"
+                                data-bind="enable: $root.canEdit, click: function () { $root.addDataset($data, 'read'); }">
+                                <span class="operator-category-icon" aria-hidden="true"><i class="fa-solid fa-file-arrow-down"></i></span>
+                                <span data-bind="t: 'operator.dataset.read'">Read</span>
+                            </button>
+                            <button class="operator-palette-item btn btn-sm btn-outline-primary" type="button"
+                                data-bind="enable: $root.canEdit, click: function () { $root.addDataset($data, 'write'); }">
+                                <span class="operator-category-icon" aria-hidden="true"><i class="fa-solid fa-file-arrow-up"></i></span>
+                                <span data-bind="t: 'operator.dataset.write'">Write</span>
+                            </button>
+                        </div>
+                    </div>
+                    <label class="form-check form-switch small mt-2" data-bind="visible: canManageDeleted">
+                        <input class="form-check-input" type="checkbox" role="switch" data-bind="checked: showDeletedDatasets, enable: !busy()">
+                        <span data-bind="t: 'operator.dataset.showDeleted'">Show deleted data models</span>
+                    </label>
+                    <div class="operator-deleted-datasets" data-bind="visible: showDeletedDatasets">
+                        <p class="form-text mb-1" data-bind="visible: !deletedDatasets().length, t: 'operator.dataset.noDeleted'">No deleted data models.</p>
+                        <div data-bind="foreach: deletedDatasets">
+                            <div class="operator-dataset-heading operator-dataset-deleted" data-category="dataModel">
+                                <span class="operator-category-icon" aria-hidden="true"><i class="fa-solid fa-table"></i></span>
+                                <span data-bind="text: name"></span>
+                                <button type="button" class="btn btn-sm btn-outline-success"
+                                    data-bind="enable: !$root.busy(), click: $root.restoreDataset, tAttr: { title: 'common.restore' }">
+                                    <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+                                    <span data-bind="t: 'common.restore'">Restore</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </aside>
+                <div class="operator-canvas" tabindex="0" role="application" data-bind="operatorCanvas: $root, tAttr: { 'aria-label': 'operator.canvas.tab' }"></div>
+                <aside class="operator-inspector" data-bind="if: selectedEntity, attr: { 'data-category': selectionHeader() && selectionHeader().category.name }">
+                    <header class="operator-inspector-header" data-bind="with: selectionHeader">
+                        <span class="operator-inspector-icon" aria-hidden="true"><i class="fa-solid" data-bind="css: category.icon"></i></span>
+                        <div class="operator-inspector-title">
+                            <strong data-bind="text: title"></strong>
+                            <small data-bind="text: subtitle"></small>
+                        </div>
+                        <button type="button" class="btn btn-sm operator-icon-button operator-icon-danger"
+                            data-bind="visible: $root.selectedEntity().kind !== 'graph' && $root.canEdit(), click: $root.removeEntity, tAttr: { title: 'operator.canvas.deleteSelected', 'aria-label': 'operator.canvas.deleteSelected' }">
+                            <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="btn btn-sm operator-icon-button"
+                            data-bind="click: $root.closeSelection, tAttr: { title: 'operator.canvas.close', 'aria-label': 'operator.canvas.close' }">
+                            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                        </button>
+                    </header>
+                    <div class="operator-inspector-body">
+                        <fieldset data-bind="disable: !canEdit()">
+                            <legend class="visually-hidden" data-bind="t: 'operator.entities'">Entities</legend>
+                            <h3 class="operator-inspector-section" data-bind="visible: selectedEntity().entity">
+                                <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+                                <span data-bind="text: selectedEntity().kind === 'nodes' ? $root.nodeValuesLabel() : $root.localSettingsLabel()"></span>
+                            </h3>
+                            <div data-bind="template: { name: 'operator-map-inspector', data: selectedEntity() }"></div>
+                        </fieldset>
+                        <!-- ko if: selectedEntity().entity -->
+                        <details class="operator-inspector-entity" open>
+                            <summary class="operator-inspector-section">
+                                <i class="fa-solid fa-cube" aria-hidden="true"></i>
+                                <span data-bind="t: 'operator.inspector.definition'">Definition and defaults</span>
+                            </summary>
+                            <p class="form-text" data-bind="visible: entityEditor.busy() && !entityEditor.opened(), t: 'operator.entityManager.loading'">Loading entity…</p>
+                            <operator-entity-editor params="editor: entityEditor"></operator-entity-editor>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="visible: !entityEditor.opened() && !entityEditor.busy(), click: retryEntity, t: 'operator.entityManager.retry'">Retry</button>
+                        </details>
+                        <!-- /ko -->
+                    </div>
+                </aside>
+            </div>
+            <!-- /ko -->
+            <!-- ko if: editorTab() === 'entities' -->
+            <div class="operator-entity-editor">
+                <aside>
+                    <button type="button" class="btn btn-outline-secondary w-100 mb-2" data-bind="click: function () { selectEntity('graph'); }, t: 'operator.canvas.graphSettings'">Graph settings</button>
+                    <div data-bind="foreach: entityGroups">
+                        <div class="d-flex justify-content-between align-items-center mt-2">
+                            <strong data-bind="text: $root.fieldLabel(kind)"></strong>
+                        </div>
+                        <div class="list-group" data-bind="foreach: items">
+                            <button type="button" class="list-group-item list-group-item-action" data-bind="text: name, click: function () { $root.selectEntity($parent.kind, id); }"></button>
+                        </div>
+                    </div>
+                </aside>
+                <section class="operator-entity-detail">
+                    <p data-bind="visible: !selectedEntity(), t: 'operator.canvas.select'">Select an entity to edit it.</p>
+                    <!-- ko if: selectedEntity -->
+                    <fieldset data-bind="disable: !canEdit()">
+                        <legend class="h5" data-bind="text: fieldLabel(selectedEntity().kind)"></legend>
+                        <h3 class="h6" data-bind="visible: selectedEntity().entity, text: selectedEntity().kind === 'nodes' ? $root.nodeValuesLabel() : $root.localSettingsLabel()"></h3>
+                        <div data-bind="template: { name: 'operator-map-inspector', data: selectedEntity() }"></div>
+                        <button type="button" class="btn btn-outline-danger" data-bind="visible: selectedEntity().kind !== 'graph', click: removeEntity, t: 'common.delete'">Delete</button>
+                    </fieldset>
+                    <!-- ko if: selectedEntity().entity -->
+                    <p class="form-text" data-bind="visible: entityEditor.busy() && !entityEditor.opened(), t: 'operator.entityManager.loading'">Loading entity…</p>
+                    <operator-entity-editor params="editor: entityEditor"></operator-entity-editor>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="visible: !entityEditor.opened() && !entityEditor.busy(), click: retryEntity, t: 'operator.entityManager.retry'">Retry</button>
+                    <!-- /ko -->
+                    <!-- /ko -->
+                </section>
+            </div>
+            <!-- /ko -->
+            </div>
+        <!-- /ko -->
+        </div>
+    </div>
+</section>
+
+<script type="text/html" id="operator-map-inspector">
+    <!-- ko if: kind === 'triggers' -->
+    <p class="operator-callout"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span data-bind="t: 'operator.trigger.metadataHelp'">Trigger definitions do not start graphs. Use Run or configure a schedule separately.</span></p>
+    <!-- /ko -->
+    <!-- ko if: kind === 'nodes' && node -->
+    <!-- ko if: entity && entity.definition.definitionType === 'dataModel' -->
+    <p class="operator-callout"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span data-bind="t: 'operator.dataset.editorHelp'">Edit the data model below. Save its changes to update the node's ports.</span></p>
+    <!-- /ko -->
+    <!-- ko if: entity && entity.definition.definitionType === 'node' && entity.definition.capability.key === 'operator.http.request' -->
+    <p class="operator-callout"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span data-bind="t: 'operator.http.help'">Set or connect a URL and method. The response provides status, headers and the body as text.</span></p>
+    <!-- /ko -->
+    <!-- ko if: entity && entity.definition.definitionType === 'node' && entity.definition.capability.key === 'operator.query.snowflake' -->
+    <p class="operator-callout"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span data-bind="t: 'operator.connections.queryHelp'">Select a connection and enter a read-only SQL query. Use {{name}} for parameters.</span></p>
+    <!-- /ko -->
+    <p class="operator-callout"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span data-bind="t: 'operator.map.overrides'">Input values here override the reusable entity's defaults.</span></p>
+    <div data-bind="template: { name: 'operator-node-ports', data: node }"></div>
+    <!-- /ko -->
+    <!-- ko if: kind === 'nodes' && entity && !node -->
+    <p class="text-warning" data-bind="t: 'operator.entityManager.capabilityUnavailable'">Unavailable or unauthorized</p>
+    <!-- /ko -->
+    <div data-bind="foreach: field.children().filter(function (item) {
+        return kind === 'graph' ? ['id', 'name', 'errorPolicy', 'classification', 'dependencies'].includes(item.name) :
+            kind === 'nodes' ? item.name === 'errorPolicy' :
+            kind === 'inputs' ? item.name === 'name' :
+            kind === 'outputs' ? ['name', 'value'].includes(item.name) :
+            kind === 'subgraphs' ? ['name', 'inputs', 'outputMappings', 'errorPolicy'].includes(item.name) : false;
+    })">
+        <div data-bind="template: { name: 'operator-field', data: $data }"></div>
+    </div>
+</script>
+
+<script type="text/html" id="operator-node-ports">
+    <div class="operator-ports" data-bind="foreach: ports">
+        <div class="operator-port" data-bind="css: { 'operator-port-linked': binding() && !literal(), 'operator-port-literal': literal(), 'operator-port-missing': port.required && !binding() }">
+            <div class="operator-port-head">
+                <span class="operator-port-dot" aria-hidden="true"></span>
+                <strong data-bind="text: $root.portLabel(port.name)"></strong>
+                <span class="badge operator-port-type" data-bind="text: $root.optionLabel(port.type)"></span>
+                <span class="badge operator-port-required" data-bind="visible: port.required, t: 'operator.option.required'">required</span>
+                <!-- ko if: binding -->
+                <button type="button" class="btn btn-sm operator-icon-button operator-icon-danger ms-auto"
+                    data-bind="click: remove, tAttr: { title: 'operator.removeField', 'aria-label': 'operator.removeField' }">
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+                <!-- /ko -->
+            </div>
+            <!-- ko if: binding() && !literal() -->
+            <div class="operator-port-link">
+                <i class="fa-solid fa-link" aria-hidden="true"></i>
+                <span data-bind="text: $data.bindingLabel ? bindingLabel() : $root.fieldLabel('value')"></span>
+            </div>
+            <!-- /ko -->
+            <!-- ko if: textValue() && choices.length -->
+            <select class="form-select form-select-sm" data-bind="options: choices, optionsText: $root.choiceLabel, optionsCaption: '—', value: textValue(), valueAllowUnset: true, tAttr: { 'aria-label': 'operator.field.value' }"></select>
+            <!-- /ko -->
+            <!-- ko if: textValue() && $data.connections -->
+            <div class="input-group input-group-sm">
+                <select class="form-select" data-bind="options: connections, optionsText: 'name', optionsValue: 'id', optionsCaption: '—', value: textValue(), valueAllowUnset: true, tAttr: { 'aria-label': 'operator.connections.title' }"></select>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: $root.openEditorConnections, tAttr: { title: 'operator.connections.manage', 'aria-label': 'operator.connections.manage' }">
+                    <i class="fa-solid fa-gear" aria-hidden="true"></i>
+                </button>
+            </div>
+            <!-- /ko -->
+            <!-- ko if: textValue() && !choices.length && !$data.connections -->
+            <textarea class="form-control form-control-sm" rows="2" data-bind="value: textValue(), valueUpdate: 'input', tAttr: { 'aria-label': 'operator.field.value', placeholder: 'operator.field.value' }"></textarea>
+            <!-- /ko -->
+            <!-- ko if: literal() && !textValue() -->
+            <div data-bind="foreach: literal().children().filter(function (field) { return field.name !== 'kind'; })">
+                <div data-bind="template: { name: 'operator-field', data: $data }"></div>
+            </div>
+            <!-- /ko -->
+            <div class="operator-port-actions">
+                <!-- ko if: !binding() -->
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: addLiteral">
+                    <i class="fa-solid fa-pen" aria-hidden="true"></i>
+                    <span data-bind="t: 'operator.node.addLiteral'">Set value</span>
+                </button>
+                <!-- /ko -->
+                <!-- ko if: $data.sources -->
+                <div class="input-group input-group-sm">
+                    <select class="form-select" data-bind="options: sources, optionsText: 'label', optionsValue: 'value', optionsCaption: $root.sourceCaption(), value: sourceChoice, valueAllowUnset: true, tAttr: { 'aria-label': 'operator.node.source' }"></select>
+                    <button type="button" class="btn btn-outline-primary" data-bind="enable: canConnect, click: connectSource, tAttr: { title: 'operator.node.connect', 'aria-label': 'operator.node.connect' }">
+                        <i class="fa-solid fa-link" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <!-- /ko -->
+            </div>
+        </div>
+    </div>
+</script>
+
+<script type="text/html" id="operator-field">
+    <div class="mb-2">
+        <!-- ko if: isMapEntry -->
+        <label class="form-label"><span data-bind="t: 'operator.mapKey'">Name</span>
+            <input class="form-control" type="text" data-bind="value: mapKey, valueUpdate: 'input'"></label>
+        <!-- /ko -->
+        <!-- ko if: !isMapEntry && name -->
+        <div class="fw-semibold" data-bind="text: $root.fieldLabel(name)"></div>
+        <!-- /ko -->
+        <!-- ko if: type === 'object' -->
+        <div class="border rounded p-2" data-bind="foreach: children">
+            <div class="mb-2">
+                <div data-bind="template: { name: 'operator-field', data: $data }"></div>
+                <!-- ko if: isMapEntry -->
+                <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.remove, t: 'operator.removeField'">Remove field</button>
+                <!-- /ko -->
+            </div>
+        </div>
+        <!-- ko if: canAdd -->
+        <button type="button" class="btn btn-sm btn-outline-secondary mt-2" data-bind="click: add, t: 'operator.addField'">Add field</button>
+        <!-- /ko -->
+        <!-- /ko -->
+        <!-- ko if: type === 'array' -->
+        <div data-bind="foreach: children">
+            <div class="card card-body mb-2">
+                <div data-bind="template: { name: 'operator-field', data: $data }"></div>
+                <button type="button" class="btn btn-sm btn-outline-danger align-self-start" data-bind="click: $parent.remove, t: 'operator.removeItem'">Remove</button>
+            </div>
+        </div>
+        <!-- ko if: canAdd -->
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: add, t: 'operator.addItem'">Add</button>
+        <!-- /ko -->
+        <!-- /ko -->
+        <!-- ko if: type === 'choice' -->
+        <select class="form-select mb-2" data-bind="options: variants, optionsText: function (item) { return $root.optionLabel(item.key); }, optionsValue: 'index', value: selected, attr: { 'aria-label': $root.fieldLabel(name) }"></select>
+        <div data-bind="template: { name: 'operator-field', data: content() }"></div>
+        <!-- /ko -->
+        <!-- ko if: type === 'enum' -->
+        <select class="form-select" data-bind="options: options, optionsText: $root.optionLabel, value: value, disable: readOnly, attr: { 'aria-label': $root.fieldLabel(name) }"></select>
+        <!-- /ko -->
+        <!-- ko if: type === 'constant' -->
+        <span class="form-control-plaintext" data-bind="text: $root.optionLabel(value())"></span>
+        <!-- /ko -->
+        <!-- ko if: type === 'boolean' -->
+        <input class="form-check-input" type="checkbox" data-bind="checked: value, disable: readOnly, attr: { 'aria-label': $root.fieldLabel(name) }">
+        <!-- /ko -->
+        <!-- ko if: type === 'string' -->
+        <input class="form-control" type="text" data-bind="value: value, valueUpdate: 'input', disable: readOnly, attr: { 'aria-label': $root.fieldLabel(name) }">
+        <!-- /ko -->
+        <!-- ko if: type === 'integer' || type === 'number' -->
+        <input class="form-control" type="text" inputmode="decimal" data-bind="value: value, valueUpdate: 'input', disable: readOnly, attr: { 'aria-label': $root.fieldLabel(name) }">
+        <!-- /ko -->
+    </div>
+</script>

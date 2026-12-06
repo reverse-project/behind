@@ -6,7 +6,10 @@ define(["models/http", "models/results", "models/paging"], function (http, resul
         "invalid-participants": "schedules.conflict.invalidParticipants",
         "version-conflict": "schedules.conflict.versionConflict",
         "already-running": "schedules.conflict.alreadyRunning",
-        "session-cleanup-invalid-age": "schedules.conflict.sessionCleanupInvalidAge"
+        "session-cleanup-invalid-age": "schedules.conflict.sessionCleanupInvalidAge",
+        "operator-schedule-forbidden": "operator.schedule.forbidden",
+        "operator-schedule-invalid": "operator.schedule.invalid",
+        "operator-schedule-unavailable": "operator.schedule.unavailable"
     });
     var loaded = outcome.loaded;
     var saved = function (response, message, failures) {

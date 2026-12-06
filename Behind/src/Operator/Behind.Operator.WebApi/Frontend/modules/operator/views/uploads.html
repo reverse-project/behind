@@ -1,0 +1,30 @@
+<section id="operator-uploads" class="behind-full">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h1 class="mb-0" data-bind="t: 'operator.uploads.title'">Upload files</h1>
+        <a class="btn btn-outline-secondary ms-auto" href="#/administration" data-bind="t: 'operator.back'">Back to administration</a>
+    </div>
+    <p data-bind="visible: !isSignedIn()"><span data-bind="t: 'common.notSignedIn'">You are not signed in.</span> <a href="#/sign-in" data-bind="t: 'app.signIn'">Sign in</a></p>
+    <div class="alert alert-warning" role="alert" data-bind="visible: isDenied, t: 'operator.uploads.denied'">You need upload read access.</div>
+    <div data-bind="visible: canRead">
+        <div class="alert alert-danger" role="alert" data-bind="visible: message, text: message"></div>
+        <p role="status" data-bind="visible: loading, t: 'operator.uploads.loading'">Loading upload sites…</p>
+        <p data-bind="visible: !loading() && !sites().length, t: 'operator.uploads.empty'">No upload sites are configured.</p>
+        <div class="card card-body" data-bind="visible: sites().length">
+            <p data-bind="t: 'operator.uploads.help'">Each batch starts one graph run; its file IDs are supplied as a list.</p>
+            <label class="form-label"><span data-bind="t: 'operator.uploads.site'">Upload site</span>
+                <select class="form-select" data-bind="options: sites, optionsText: 'name', value: site, disable: busy"></select>
+            </label>
+            <label class="form-label"><span data-bind="t: 'operator.uploads.files'">Files</span>
+                <input id="operator-upload-file" type="file" multiple class="form-control" data-bind="event: { change: chooseFiles }, disable: busy">
+            </label>
+            <label class="form-label"><span data-bind="t: 'operator.uploads.inputs'">Additional typed graph inputs (JSON)</span>
+                <textarea class="form-control" rows="4" data-bind="textInput: inputs, disable: busy"></textarea>
+            </label>
+            <p class="form-text" data-bind="visible: !canWrite(), t: 'operator.uploads.writeDenied'">Upload write access is required to submit.</p>
+            <button type="button" class="btn btn-primary align-self-start" data-bind="click: submit, enable: canWrite() && !busy() && files().length, t: 'operator.uploads.submit'">Upload batch</button>
+        </div>
+        <div class="alert alert-info mt-3" role="status" data-bind="with: result">
+            <span data-bind="t: 'operator.uploads.run'">Run</span>: <span data-bind="text: runId"></span> · <span data-bind="text: status"></span>
+        </div>
+    </div>
+</section>

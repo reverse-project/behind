@@ -6,6 +6,13 @@
 
 | Specifikáció | Verzió | Állapot |
 | --- | --- | --- |
+| [Operator gráf API](./operator-api-1.0.0.md) | 1.0.0 | Aktuális |
+| [Operator entitásdokumentumok](./operator-entity-1.0.0.md) | 1.0.0 | Aktuális |
+| [Operator gráftérképek](./operator-graph-map-1.0.0.md) | 1.0.0 | Aktuális |
+| [Operator gráfok és végrehajtás](./operator-graph-1.0.0.md) | 1.0.0 | Aktuális |
+| [Védett Operator futástárolás](./operator-run-storage-1.0.0.md) | 1.0.0 | Aktuális |
+| [Operator jelentésmegőrzés](./operator-report-retention-1.0.0.md) | 1.0.0 | Aktuális |
+| [Védett Operator adathalmaz-tárolás](./operator-data-storage-1.0.0.md) | 1.0.0 | Aktuális |
 | [Értesítések és Web Push](./notifications-1.0.0.md) | 1.0.0 | Aktuális |
 | [Konfigurációs JSON és beállítások](./configuration-json-1.2.0.md) | 1.2.0 | Aktuális |
 | [Markdown dokumentumlista-válasz](./markdown-documents-response-1.0.0.md) | 1.0.0 | Aktuális |

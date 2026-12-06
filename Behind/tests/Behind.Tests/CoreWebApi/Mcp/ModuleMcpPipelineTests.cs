@@ -12,14 +12,20 @@ using Behind.Core.Database.Commands;
 using Behind.Core.Domain;
 using Behind.Core.Tools;
 using Behind.Common;
+using Behind.Operator.Common;
+using Behind.Operator.Domain;
 using Behind.Web;
 using Behind.Web.Database.Sqlite;
+using Json.Schema;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.OpenApi;
 
 namespace Behind.Tests.CoreWebApi.Mcp;
 
@@ -112,8 +118,64 @@ public sealed class ModuleMcpPipelineTests : IAsyncLifetime
         var document = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         Assert.NotNull(document["paths"]!["/sign/up/confirm"]!["post"]!["requestBody"]);
         Assert.NotNull(document["paths"]!["/forum/posts"]!["post"]!["requestBody"]);
+        Assert.NotNull(document["paths"]!["/operator/graph-maps"]!["post"]!["requestBody"]);
+        Assert.Null(document["paths"]!["/operator/graphs"]!["post"]);
+        Assert.Null(document["paths"]!["/operator/validate"]);
+        var graphSchema = document["components"]!["schemas"]!["OperatorGraphMapDocument"]!;
+        Assert.Equal("object", graphSchema["type"]!.GetValue<string>());
+        Assert.Equal("#/components/schemas/OperatorGraphMapDocument/$defs/graph",
+            graphSchema["properties"]!["graph"]!["$ref"]!.GetValue<string>());
+        var standalone = graphSchema.ToJsonString().Replace("#/components/schemas/OperatorGraphMapDocument/", "#/");
+        var validator = JsonSchema.FromText(standalone);
+        var map = new OperatorGraphMapDocument(new OperatorGraphMap(new VersionedKey<Guid>(Guid.NewGuid(), 1),
+            "OpenAPI", [], [], [], [], [], [], [], OperatorErrorPolicy.Stop, FunctionalExtensions.None));
+        var valid = System.Text.Json.JsonSerializer.SerializeToNode(map);
+        Assert.True(validator.Evaluate(valid).IsValid);
+        var withLayout = JsonNode.Parse(valid!.ToJsonString())!;
+        withLayout["graph"]!["layout"] = new JsonObject { ["nodes:test"] = new JsonObject { ["x"] = 16, ["y"] = -16 } };
+        Assert.True(validator.Evaluate(withLayout).IsValid);
+        withLayout["schemaVersion"] = "1.1.0";
+        Assert.False(validator.Evaluate(withLayout).IsValid);
+        valid!["graph"]!["name"] = "";
+        Assert.False(validator.Evaluate(valid).IsValid);
+
         var schema = await Call("api_schema", new { });
         Assert.Equal(200, schema["status"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task OperatorGraphCanBeSavedAndValidatedThroughMcp()
+    {
+        await SetAccess(["Operator.Read", "Operator.Write"], []);
+        var map = new OperatorGraphMapDocument(new OperatorGraphMap(
+            new VersionedKey<Guid>(Guid.NewGuid(), 1), "MCP draft", [], [], [], [], [], [], [],
+            OperatorErrorPolicy.Stop, FunctionalExtensions.None));
+        var saved = await Call("operator_post_graph_maps", new { body = new { expectedVersion = 0, document = map } });
+        Assert.Equal(200, saved["status"]!.GetValue<int>());
+        var draftValidation = await Call("operator_post_graph_maps_validate", new { body = new { document = map } });
+        Assert.Equal(200, draftValidation["status"]!.GetValue<int>());
+        var read = await Call("operator_get_graphs_by_id", new { route = new { id = map.Graph.Id.Key } });
+        Assert.Equal(200, read["status"]!.GetValue<int>());
+        var readDocument = JsonNode.Parse(read["body"]!.GetValue<string>())!;
+        Assert.Equal("1.0.0", readDocument["schemaVersion"]!.GetValue<string>());
+        Assert.Null(readDocument["childGraphs"]);
+    }
+
+    [Fact]
+    public async Task OpenApiRejectsVersionsThatCannotDescribeGraphMaps()
+    {
+        var options = application.Services.GetRequiredService<IOptionsMonitor<OpenApiOptions>>().Get("v1");
+        var version = options.OpenApiVersion;
+        try
+        {
+            options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_0;
+            using var response = await client.GetAsync("/openapi/v1.json");
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        }
+        finally
+        {
+            options.OpenApiVersion = version;
+        }
     }
 
     [Fact]
@@ -132,11 +194,29 @@ public sealed class ModuleMcpPipelineTests : IAsyncLifetime
             Assert.Equal(200, (await Call(name, new { }))["status"]!.GetValue<int>());
         }
         Assert.Contains("forum_get_manage_users", names);
+        Assert.Contains("operator_get_graphs", names);
+        Assert.Equal(403, (await Call("operator_get_graphs", new { }))["status"]!.GetValue<int>());
+        Assert.DoesNotContain("operator_post_graphs", names);
+        Assert.DoesNotContain("operator_post_validate", names);
+        var operatorSave = Assert.Single(tools, tool => tool!["name"]!.GetValue<string>() == "operator_post_graph_maps")!;
+        var mapValidation = Assert.Single(tools, tool => tool!["name"]!.GetValue<string>() == "operator_post_graph_maps_validate")!;
+        var mapSchema = mapValidation["inputSchema"]!["properties"]!["body"]!["properties"]!["document"]!;
+        Assert.NotNull(mapSchema["properties"]!["graph"]);
+        Assert.NotNull(mapSchema["properties"]!["schemaVersion"]);
+        var operatorBody = operatorSave["inputSchema"]!["properties"]!["body"];
+        var operatorDocument = operatorBody!["properties"]!["document"];
+        Assert.NotNull(operatorDocument);
+        var documentSchema = Assert.IsType<JsonObject>(operatorDocument);
+        Assert.True(documentSchema["properties"] is JsonObject properties && properties["schemaVersion"] is not null,
+            documentSchema.ToJsonString());
+        Assert.Equal("#/properties/body/properties/document/$defs/graph",
+            documentSchema["properties"]!["graph"]!["$ref"]!.GetValue<string>());
         Assert.Contains("forum_post_manage_users", names);
         Assert.Contains("quotes_post_by_id_restore", names);
         Assert.Contains("sport_post_teams_by_id_hard_delete", names);
         Assert.DoesNotContain(names, name => name.Contains("_images", StringComparison.Ordinal));
         Assert.DoesNotContain("markdownviewer_get_files_by_path", names);
+        Assert.DoesNotContain("operator_post_upload_sites_by_id_runs", names);
 
         var create = Assert.Single(tools, tool => tool!["name"]!.GetValue<string>() == "forum_post_posts")!;
         Assert.Equal("string", create["inputSchema"]!["properties"]!["body"]!["properties"]!["body"]!["type"]!.GetValue<string>());
@@ -153,6 +233,7 @@ public sealed class ModuleMcpPipelineTests : IAsyncLifetime
         var expected = ((IEndpointRouteBuilder)application).DataSources.SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>().Where(endpoint => endpoint.Metadata.GetMetadata<ModuleEndpoint>() is not null
                 && !endpoint.RoutePattern.RawText!.Contains("/images", StringComparison.Ordinal)
+                && !endpoint.RoutePattern.RawText.StartsWith("/operator/upload-sites/{id:guid}/runs", StringComparison.Ordinal)
                 && !endpoint.RoutePattern.RawText.StartsWith("/markdownviewer/files", StringComparison.Ordinal))
             .SelectMany(endpoint => endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(method =>
                 method + " " + Regex.Replace(endpoint.RoutePattern.RawText!, @"\{(?:\*\*)?([^}:?]+)(?::[^}]+)?\}",

@@ -28,12 +28,12 @@ public sealed class ServiceUserEndpointsTests
         accounts.CurrentValue.Returns(new AccountsConfiguration { ServiceUser = true });
         users.Find(id, default).Returns(Some(new ServiceUserEntry(id, 1, new ServiceUser("agent", "", true))));
         bans.FindActiveBan(id, Arg.Any<DateTimeOffset>(), default).Returns(None);
-        access.GetUserAccess(id, default).Returns(new UserAccess([], [new Grant("Quotes.Write")], []));
+        access.GetUserAccess(id, default).Returns(new UserAccess([], [new Grant("Operator.Write")], []));
         var authorization = new ModuleServiceUserAuthorization(users, access, bans, accounts, TimeProvider.System);
 
-        Assert.True(await authorization.HoldsGrants(id, ["Quotes.Write"], default));
-        access.GetUserAccess(id, default).Returns(new UserAccess([], [new Grant("Quotes.Write")], [new Restriction("Quotes.Write")]));
-        Assert.False(await authorization.HoldsGrants(id, ["Quotes.Write"], default));
+        Assert.True(await authorization.HoldsGrants(id, ["Operator.Write"], default));
+        access.GetUserAccess(id, default).Returns(new UserAccess([], [new Grant("Operator.Write")], [new Restriction("Operator.Write")]));
+        Assert.False(await authorization.HoldsGrants(id, ["Operator.Write"], default));
         bans.FindActiveBan(id, Arg.Any<DateTimeOffset>(), default)
             .Returns(Some(new IWallOfShameQueries.ActiveBan("banned", None)));
         Assert.False(await authorization.HoldsGrants(id, [], default));

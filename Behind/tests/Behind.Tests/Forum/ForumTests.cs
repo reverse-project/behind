@@ -31,7 +31,7 @@ public sealed class ForumTests : IDisposable
     {
         await using var context = _bed.Write();
         return Assert.IsType<VersionedSaveResult.Saved>(
-            await new ForumPostCommands(context).Create(new ForumPost(board, topic, _author, "Topic", "Message", state))).Id.Key;
+            await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()).Create(new ForumPost(board, topic, _author, "Topic", "Message", state))).Id.Key;
     }
 
     private async Task<IReadOnlyList<Keyed<ForumPost>>> PublicPosts(Guid board, Guid? topic = null)
@@ -75,7 +75,7 @@ public sealed class ForumTests : IDisposable
         await using (var context = _bed.Write())
         {
             var old = (await new ForumQueries(context).Post(published, default))!;
-            var result = await new ForumPostCommands(context).Update(published, old.Entity with { State = PublicationState.Rejected });
+            var result = await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()).Update(published, old.Entity with { State = PublicationState.Rejected });
             Assert.Equal(2, Assert.IsType<VersionedSaveResult.Saved>(result).Id.Version);
         }
 
@@ -92,7 +92,7 @@ public sealed class ForumTests : IDisposable
         {
             var result = await ForumEndpoints.Review(post,
                 new ForumEndpoints.ReviewRequest(PublicationState.Published),
-                new DefaultHttpContext(), new ForumQueries(context), new ForumPostCommands(context));
+                new DefaultHttpContext(), new ForumQueries(context), new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()));
             Assert.IsType<JsonHttpResult<VersionedSavedResponse>>(result);
         }
 
@@ -109,7 +109,7 @@ public sealed class ForumTests : IDisposable
         await using (var context = _bed.Write())
         {
             var old = (await new ForumQueries(context).Post(topic, default))!;
-            await new ForumPostCommands(context).Update(topic, old.Entity with { State = PublicationState.Rejected });
+            await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()).Update(topic, old.Entity with { State = PublicationState.Rejected });
         }
 
         Assert.Empty(await PublicPosts(board, topic));
@@ -126,7 +126,7 @@ public sealed class ForumTests : IDisposable
         var pending = await Post(board, state: PublicationState.Pending);
         var otherTopic = await Post(otherBoard);
         await using var context = _bed.Write();
-        var commands = new ForumPostCommands(context);
+        var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
 
         foreach (var topic in new[] { pending, otherTopic, Guid.NewGuid() })
         {
@@ -218,14 +218,14 @@ public sealed class ForumTests : IDisposable
         var post = await Post(board);
         await using (var context = _bed.Write())
         {
-            var commands = new ForumPostCommands(context);
+            var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
             Assert.True(await commands.Delete(post));
         }
 
         Assert.Empty(await PublicPosts(board));
         await using (var context = _bed.Write())
         {
-            var commands = new ForumPostCommands(context);
+            var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
             Assert.True(await commands.Restore(post));
         }
 
@@ -236,7 +236,7 @@ public sealed class ForumTests : IDisposable
             var labels = await context.ResolveAuditLabelsAsync([board, post], [source]);
             Assert.Equal("General", labels.Label(board.ToString()));
             Assert.Equal("Topic", labels.Label(post.ToString()));
-            var commands = new ForumPostCommands(context);
+            var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
             await commands.Delete(post);
             Assert.Equal(HardDeleteResult.Deleted, await commands.HardDelete(post));
         }
@@ -256,7 +256,7 @@ public sealed class ForumTests : IDisposable
         var http = new DefaultHttpContext();
         var result = await ForumEndpoints.CreatePost(
             new ForumEndpoints.PostRequest(board, null, "Title", "Body"), http, identity,
-            new ForumQueries(context), new ForumPostCommands(context), settings);
+            new ForumQueries(context), new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()), settings);
 
         Assert.Equal(201, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         var created = Assert.Single(await context.ForumPosts.ToKeyedAsync());
@@ -274,7 +274,7 @@ public sealed class ForumTests : IDisposable
         Assert.IsType<UnauthorizedHttpResult>(await ForumEndpoints.CreatePost(
             new ForumEndpoints.PostRequest(Guid.NewGuid(), null, "Title", "Body"),
             new DefaultHttpContext(), identity, new ForumQueries(context),
-            new ForumPostCommands(context), Substitute.For<IOptionsMonitor<ForumSettings>>()));
+            new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()), Substitute.For<IOptionsMonitor<ForumSettings>>()));
     }
 
     [Fact]

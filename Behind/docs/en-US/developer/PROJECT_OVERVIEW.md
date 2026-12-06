@@ -1,5 +1,31 @@
 # Project Overview
 
+## Module configuration fields
+
+Modules can declare non-sensitive `ModuleConfigurationField` entries in their
+descriptor for Settings. Each entry supplies its owning file, path, default and
+validator; nested sensitive fields are rejected, and descendants cannot bypass
+the validator.
+
+## Shared notifications
+
+Core provides a menu bell, durable per-user read/archive receipts and optional
+encrypted Web Push. Modules publish through Common.Database.Modules
+`IModuleNotifications`, without Core dependencies, and register Common.WebApi
+`IModuleNotificationAccess` for source visibility. Private messages, reports,
+registration approval, forum moderation, contact requests and schedule runs are
+wired without changing existing email delivery. Desktop/Android browsers and
+installed iOS web apps can opt in. Push text is generic; live sessions, grants,
+module switches, age and locale still apply. See [contract](../specs/notifications-1.0.0.md)
+and [user guide](../user-manual/notifications.md).
+
+Core includes an opt-in stateless HTTP/JSON-RPC MCP endpoint for AI agents.
+Independent ServiceUser identities authenticate with revocable bearer keys and
+use their own existing authorization roles/grants. The backend Settings UI
+controls availability and identity management. MCP automatically discovers
+JSON operations from installed, enabled modules. See
+[MCP](../specs/mcp-service-users-1.0.0.md).
+
 ## Shared caching
 
 Core registers Common.WebApi HybridCache for every host, including sites.
@@ -41,7 +67,7 @@ Core hosts a scheduler (`ScheduleService`, a hosted service that ticks every `Ba
 
 Scheduled site notices are managed at `#/manage/messages` under the `Message` grant area. They are versioned database entities with levels and optional visibility dates; `core.message` widgets are placed manually in layouts and each selects a message. Several notices may be displayed simultaneously. Dismissal is browser-local and version-specific; the built-in footer remains unchanged.
 
-Core provides `#/manage/layouts` (Administration > Layouts), a grid editor with multiple layouts, section ordering, row/column spans, placement preview and exact/prefix route assignments. The engine renders complete public pages with optional `core.header` and `core.footer` widgets; no fixed public chrome surrounds the layout. New configurations include header, `core.content` and footer sections. The shell preserves existing page markup and bindings by moving the main container into the content slot. Account, administration and restricted-access pages use a fixed shell using the same chrome components, except that saving previews the selected layout around the editor until navigation. The shell wraps every section in a `.behind-layout-band`: site sections sit in a Bootstrap `.container` (`behind-layout-section-site`), full sections span the viewport (`behind-layout-section-full`). Section and widget `cssClass` values customize their rendered wrappers without affecting editor controls. Both installation skins inherit the shared responsive layout styles.
+Core provides `#/manage/layouts` (Administration > Layouts), a grid editor with multiple layouts, section ordering, row/column spans, placement preview and exact/prefix route assignments. The engine renders complete public pages with optional `core.header` and `core.footer` widgets; no fixed public chrome surrounds the layout. New configurations include header, `core.content` and footer sections. The shell preserves existing page markup and bindings by moving the main container into the content slot. Account, administration and restricted-access pages use a fixed shell using the same chrome components, except that saving previews the selected layout around the editor until navigation. The shell wraps every section in a `.behind-layout-band`: site sections sit in a Bootstrap `.container` (`behind-layout-section-site`), wide sections span the viewport with the shared `--behind-wide-gutter` margin (`behind-layout-band-wide`, `behind-layout-section-wide`), full sections span the viewport edge to edge (`behind-layout-section-full`). Management pages can opt into the same full-width gutter with a `behind-full` page wrapper. Section and widget `cssClass` values customize their rendered wrappers without affecting editor controls. Both installation skins inherit the shared responsive layout styles.
 
 Style header/footer widgets through `.behind-page-header` and `.behind-page-footer`, not only the fixed-shell `#header-container` and `#footer-container` ids. Repeated header widgets receive unique navigation-collapse ids.
 
@@ -52,6 +78,8 @@ Modules contribute widgets through `ModuleDescriptor.Widgets` (`ModuleWidget` in
 Module frontend models export `load(type, limit)` returning `{items?, stats?, content?, messages?}`. Descriptor fields are `key`, locale-key `name` and AMD `model`. Chronological module feeds inject `IModuleCreationOrder.NewestFirst` from Common.Database; Core implements it using audit creation times, so modules never sort UUIDs or depend on Core. `CreatedAtAsync` batch-reads first-version creation times, returning null when an audit entry is missing.
 
 Interactive module widgets may accept a third `widget` placement argument and return `{component: {name, params}}` after registering a module-owned Knockout component. The shell mounts through the component binding, preserving component disposal and clearing it on identity changes or loading errors. Existing list/statistics models remain compatible; no module-specific Core dependency is needed.
+
+Modules can list and open VFS files through `IModuleFiles` scoped to an exact type and parent; parent authorization remains the caller's responsibility. The bounded `OpenScoped` overload enforces a byte limit while reading.
 
 ## Forum and public profiles
 
@@ -247,6 +275,7 @@ A module describes everything the application needs to integrate it in one immut
 | Administration items | `AdministrationPages` (name key, icon, `#/` href, grant) | shown on the Administration page for the users who hold the grant |
 | Pages | `Routes` (`#/` path, controller, `Open`) | registered by the frontend router before the route alias fallback |
 | Frontend files and styles | `Frontend` | embedded `Frontend/` files merged into the Core static files, namespaced under `modules/<key>/` |
+| Settings | `ConfigurationFiles`, `ConfigurationFields` | existing module files get Settings tabs; descriptor fields supply defaults and validate updates even when the module is disabled |
 | Database | `Database` | entity configurations, soft delete and read-only raw tables of the flattened DbContext |
 
 `GET /modules` (open, like `/about`) publishes the routes, administration pages and styles to the frontend, and `ModuleCatalog.Create` validates the contributions at startup (key and area patterns, duplicate grant areas, routes and menu item ids, controllers and styles under `modules/<key>/`); `AccessCatalog.From` additionally rejects areas and menu item ids already used by Core and administration pages that need an unknown grant.
@@ -272,6 +301,8 @@ The project side lives in `src/Web`: `Behind.Web.Database.Sqlite`/`.Postgres` ho
 `src/Sport` is a module for sports (soccer first) with sports, positions, stat types, seasons, teams, players, season memberships and statistics. It follows the Quotes structure (`Behind.Sport.Domain`, `.Common`, `.Database`, `.Database.Sqlite`, `.Database.Postgres`, `.WebApi`) and shares its generic parts with every module through the Common projects: `VersionedCommands<TEntity, TDraft>`/`IVersionedCommands<TDraft>`/`VersionedSaveResult` (versioned create, update, soft delete, restore, hard delete, ensure), `Keyed<TEntity>`, `IModuleFiles` (VFS uploads for modules), `ImageUploadExtensions` (image upload and serving endpoints helpers) and `VersionedSaveResultExtensions`. The project contexts implement `ISportContext` and `Behind.Web.Database.Migrator` applies the Sport migrations after the Quotes ones. The frontend lives under `Frontend/modules/sport/` with the public pages (`#/sport`, teams, players, seasons, leaderboards, stats, every entity linked everywhere) and one generic management page (`#/manage/sport/<resource>`).
 
 The FSE site (`src/Sites/Behind.Sites.FSE`) loads the Sport module: `Behind.Sites.FSE.Database.Sqlite`/`.Postgres` hold its one DbContext per provider (`FseContextSqlite`, `FseContextPostgres`: `AbstractCoreContext` plus `ISportContext`), `Behind.Sites.FSE.Database.Migrator` is its migrator (Core migrations, then the Sport migrations, then the seeds) and `AddFse()`/`UseFse()` call `AddSport()`/`UseSport()` after `AddCore()`/`UseCore()`.
+
+The RP.hu site includes the Contact module. Before starting the site, run `Behind.Sites.RPDotHu.Database.Migrator` with the same `database.json` and `backend.json` as the site; it applies the Core and Contact migrations to the existing site database. Configure contact forms and their recipient addresses in Administration > Contact.
 
 ### Module without a database: Markdown Viewer
 
@@ -487,3 +518,19 @@ Domain objects use `record` types for:
 - Review [CODING_STANDARDS.md](./CODING_STANDARDS.md) for mandatory practices
 - Study [FUNCTIONAL_PROGRAMMING.md](./FUNCTIONAL_PROGRAMMING.md) for pattern understanding
 - Check [DESIGN_PATTERNS.md](./DESIGN_PATTERNS.md) for architectural decisions
+
+## Optional module availability
+
+`ModuleAvailability` reads reloadable `Backend:Modules:<key>` switches, defaulting
+to true; Core is always enabled. Installed descriptors remain in `ModuleCatalog`
+for configuration and database composition. Only active modules are exposed by
+`GET /modules`, public menus and layouts. Each module maps APIs with `ModuleEndpoint`
+group metadata; Common's middleware blocks disabled APIs and frontend assets.
+Settings includes unset configuration properties and installed module switches.
+MCP reads the active module catalog and API Explorer metadata on every
+`tools/list` request. JSON operations, including management and lifecycle
+operations, are exposed without grant-based filtering; calls still execute once
+through the ordinary middleware with the service user's live permissions.
+Module tools vanish when a module is disabled. Multipart uploads and binary
+downloads are excluded; endpoint response metadata must describe JSON DTOs
+with `.Produces<T>()` and distinguish non-JSON responses.

@@ -1,15 +1,39 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Common.Database.Modules;
+using Behind.Forum.Common;
 using Behind.Forum.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Forum.Database.Commands;
 
-public sealed class ForumPostCommands(IForumContext context) : VersionedCommands<ForumPost, ForumPost>(context)
+public sealed class ForumPostCommands(IForumContext context, IModuleNotifications notifications) : VersionedCommands<ForumPost, ForumPost>(context)
 {
     protected override ForumPost Build(ForumPost draft) =>
         draft with { Title = draft.Title.Trim(), Body = draft.Body.Trim() };
+
+    protected override async Task Saved(VersionedKey<Guid> id, ForumPost draft, CancellationToken cancellationToken)
+    {
+        if (draft.State == PublicationState.Pending)
+        {
+            await notifications.Raise(new ModuleNotification(
+                ForumNames.Key, $"forum-moderation:{id.Key}:{id.Version}", "notifications.forumModeration",
+                "#/manage/forum", None, Some(ForumNames.Moderate)), cancellationToken);
+        }
+        else if (id.Version > 1)
+        {
+            var previous = await context.ForumPosts.OfKey(id.Key)
+                .Where(post => EF.Property<long>(post, VersionedColumns.Version) == id.Version - 1)
+                .Select(post => post.State).SingleAsync(cancellationToken);
+            if (previous == PublicationState.Pending)
+            {
+                await notifications.Raise(new ModuleNotification(
+                    ForumNames.Key, $"forum-review:{id.Key}:{id.Version}", "notifications.forumReview",
+                    "#/forum", Some(draft.AuthorId), Some(ForumNames.Read)), cancellationToken);
+            }
+        }
+    }
 
     protected override async Task<Option<string>> Validate(Guid key, ForumPost draft, CancellationToken cancellationToken)
     {

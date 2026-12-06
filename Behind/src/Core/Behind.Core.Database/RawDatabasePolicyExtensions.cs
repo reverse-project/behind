@@ -9,6 +9,12 @@ public static class RawDatabasePolicyExtensions
     private static readonly IReadOnlySet<string> ReadOnlyEntities = new HashSet<string>
     {
         nameof(AuditLogEntry),
+        nameof(Subaccount),
+        nameof(UserSwitchPin),
+        nameof(Notification),
+        nameof(NotificationReceipt),
+        nameof(WebPushSubscription),
+        nameof(WebPushDelivery),
         "OidcAccountBindings",
         "OidcRoleOwnerships"
     };

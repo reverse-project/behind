@@ -1,6 +1,7 @@
 using Behind.Common.Configuration;
 using Behind.Common.Modules;
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.Middleware;
 using Behind.Forum.Common;
 using Behind.Forum.Database;
 using Behind.Forum.WebApi.Endpoints;
@@ -24,6 +25,7 @@ public static class ForumWebApiExtensions
             builder.Services.AddModule(ForumModule.Descriptor).AddForumDatabase();
             builder.Services.AddScoped<IContentLocalePermission, ForumPostLocalePermission>();
             builder.Services.AddScoped<IReportEvidenceSource, ForumReportEvidenceSource>();
+            builder.Services.AddScoped<IModuleNotificationAccess, ForumNotificationAccess>();
 
             return builder;
         }
@@ -33,7 +35,8 @@ public static class ForumWebApiExtensions
     {
         public WebApplication UseForum()
         {
-            application.MapForumEndpoints();
+            application.MapGroup("").WithMetadata(new ModuleEndpoint(ForumModule.Descriptor.Key))
+                .MapForumEndpoints();
 
             return application;
         }

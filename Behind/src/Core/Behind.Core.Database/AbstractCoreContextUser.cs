@@ -9,8 +9,8 @@ namespace Behind.Core.Database;
 public partial class AbstractCoreContext : IRepository<HumanUser, Guid>
 {
     public DbSet<HumanUser> Users => Set<HumanUser>();
-    
-    public Guid GetKey(HumanUser entity) => Entry(entity).Property<Guid>("Id").CurrentValue;
+
+    public Guid GetKey(HumanUser entity) => entity.PersistedId ?? Entry(entity).Property<Guid>("Id").CurrentValue;
 
     public async Task<Guid> GetUserKeyAsync(User user, CancellationToken cancellationToken = default)
     {
@@ -109,12 +109,12 @@ public partial class AbstractCoreContext : IRepository<HumanUser, Guid>
             roles = Some((IEnumerable<Role>)populatedRoles);
         }
 
-        return Some(new HumanUser(
-            userResult.DisplayName,
-            userResult.Emails.Select(e => new Email(e.Value, e.ConfirmedAt)),
-            roles
-        )
+        return Some(new HumanUser
         {
+            PersistedId = key,
+            DisplayName = userResult.DisplayName,
+            Emails = userResult.Emails.Select(e => new Email(e.Value, e.ConfirmedAt)).ToList(),
+            Roles = roles,
             ProfilePictureId = userResult.ProfilePictureId,
             Birthday = userResult.Birthday,
             HideEmail = userResult.HideEmail
@@ -125,10 +125,20 @@ public partial class AbstractCoreContext : IRepository<HumanUser, Guid>
         await Users.AddAsync(aggregate, cancellationToken);
 
     void IRepository<HumanUser, Guid>.Update(HumanUser aggregate) =>
-        this.UpdateValuesByKey([GetKey(aggregate)], aggregate);
-    
+        UpdateUser(GetKey(aggregate), aggregate);
+
     void IRepository<HumanUser, Guid>.Update(Guid key, HumanUser aggregate) =>
-        this.UpdateValuesByKey([key], aggregate);
+        UpdateUser(key, aggregate);
+
+    private void UpdateUser(Guid key, HumanUser aggregate)
+    {
+        var stored = Users.Find(key) ?? throw new InvalidOperationException("Original user must exist.");
+        Entry(stored).CurrentValues.SetValues(aggregate with
+        {
+            PendingParentId = stored.PendingParentId,
+            PendingLinkRequestId = stored.PendingLinkRequestId
+        });
+    }
 
     void IRepository<HumanUser, Guid>.Delete(HumanUser aggregate) =>
         Users.ToImmutableEntityRepository(this).RemoveImmutable(aggregate);

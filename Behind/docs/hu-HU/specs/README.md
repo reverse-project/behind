@@ -6,7 +6,14 @@
 
 | Specifikáció | Verzió | Állapot |
 | --- | --- | --- |
-| [Konfigurációs JSON ellenőrzése](./configuration-json-1.1.0.md) | 1.1.0 | Aktuális |
+| [Értesítések és Web Push](./notifications-1.0.0.md) | 1.0.0 | Aktuális |
+| [Konfigurációs JSON és beállítások](./configuration-json-1.2.0.md) | 1.2.0 | Aktuális |
+| [Markdown dokumentumlista-válasz](./markdown-documents-response-1.0.0.md) | 1.0.0 | Aktuális |
+| [MCP és szolgáltatásfelhasználók](./mcp-service-users-1.0.0.md) | 1.0.0 | Aktuális |
+| [Modulfelderítés](./module-discovery-1.0.0.md) | 1.0.0 | Aktuális |
+| [Alfiókok API](./subaccounts-1.0.0.md) | 1.0.0 | Aktuális |
+| [Beállítások felfedezése és módosítása](./settings-1.0.0.md) | 1.0.0 | Aktuális |
+| [Konfigurációs JSON ellenőrzése](./configuration-json-1.1.0.md) | 1.1.0 | Korábbi |
 | [Konfigurációs JSON ellenőrzése](./configuration-json-1.0.2.md) | 1.0.2 | Korábbi |
 | [Konfigurációs JSON ellenőrzése](./configuration-json-1.0.1.md) | 1.0.1 | Korábbi |
 | [Konfigurációs JSON ellenőrzése](./configuration-json-1.0.0.md) | 1.0.0 | Korábbi |

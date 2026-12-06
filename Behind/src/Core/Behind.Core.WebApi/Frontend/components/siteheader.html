@@ -8,6 +8,7 @@
             <menu-items params="items: links, variant: 'navbar'"></menu-items>
             <ul class="navbar-nav me-auto mb-2 mb-md-0">
                 <li class="nav-item" data-bind="visible: localeSwitch"><locale-switch params="view: localeSwitchView"></locale-switch></li>
+                <li class="nav-item" data-bind="if: isSignedIn"><notification-bell></notification-bell></li>
                 <li class="nav-item dropdown" data-bind="visible: isSignedIn">
                     <button type="button" class="nav-link dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" data-bind="text: label"></button>
                     <div class="dropdown-menu">
@@ -16,8 +17,8 @@
                         <button type="button" class="dropdown-item" data-bind="click: signOut, t: 'app.signOut'">Sign out</button>
                     </div>
                 </li>
-                <li class="nav-item" data-bind="visible: !isSignedIn() && canSignIn()"><a class="nav-link" href="#/sign-in" data-bind="t: 'app.signIn'">Sign in</a></li>
-                <li class="nav-item" data-bind="visible: !isSignedIn() && canSignUp()"><a class="nav-link" href="#/sign-up" data-bind="t: 'app.signUp'">Sign up</a></li>
+                <li class="nav-item" style="display: none" data-bind="visible: !isSignedIn() && canSignIn()"><a class="nav-link" href="#/sign-in" data-bind="t: 'app.signIn'">Sign in</a></li>
+                <li class="nav-item" style="display: none" data-bind="visible: !isSignedIn() && canSignUp()"><a class="nav-link" href="#/sign-up" data-bind="t: 'app.signUp'">Sign up</a></li>
             </ul>
         </div>
     </div>

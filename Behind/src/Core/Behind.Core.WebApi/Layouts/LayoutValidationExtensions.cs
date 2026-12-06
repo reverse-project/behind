@@ -87,7 +87,7 @@ public static partial class LayoutValidationExtensions
                 foreach (var section in layout.Sections)
                 {
                     if (section is null || section.Rows is < 1 or > 12 || section.Columns is < 1 or > 12
-                        || section.Width is not ("site" or "full")
+                        || section.Width is not ("site" or "wide" or "full")
                         || !section.CssClass.IsValidCssClass
                         || section.Overlap is < 0 or > 2000 || section.Layer is < -100 or > 100
                         || section.Widgets is null || section.Widgets.Count > 100)

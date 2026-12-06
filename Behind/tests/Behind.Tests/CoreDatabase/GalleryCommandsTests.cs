@@ -341,7 +341,7 @@ public sealed class GalleryCommandsTests : IDisposable
         foreach (var image in new[] { item.ImageId, item.ThumbnailId, cover })
         {
             Assert.NotEqual(None, await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Galleries, image, key)));
-            Assert.Equal(None, await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Galleries, image)));
+            Assert.NotEqual(None, await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Galleries, image)));
         }
     }
 
@@ -376,6 +376,8 @@ public sealed class GalleryCommandsTests : IDisposable
             new[] { shared.ImageId, shared.ThumbnailId, unrelated }.Order(),
             (await StoredImageKeysAsync()).Order());
         Assert.Single(await ItemsAsync(kept));
+        Assert.NotEqual(None, await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Galleries, own.ImageId, gone.Key)));
+        await _bed.ReconcileFilesAsync();
         Assert.Equal(None, await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Galleries, own.ImageId, gone.Key)));
         Assert.Equal(None, await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Galleries, cover, gone.Key)));
         Assert.NotEqual(None, await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Galleries, shared.ImageId, gone.Key)));

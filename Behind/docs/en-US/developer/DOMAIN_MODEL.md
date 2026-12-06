@@ -1,5 +1,23 @@
 # Domain Model Design
 
+## In-app notifications
+
+`ModuleNotification` describes an idempotent module event, localization title,
+safe link and optional recipient/grant audiences. `Notification` persists it;
+`NotificationReceipt` stores one user's observed-version read/archive state.
+Neither stores message bodies or its own creation/update times.
+`WebPushSubscription` binds an encrypted device endpoint to its human user
+and registering session; `WebPushDelivery` tracks bounded delivery attempts
+independently of inbox state. Visibility is live, not snapshotted authorization.
+See [notification contract](../specs/notifications-1.0.0.md).
+
+## Service users
+
+`ServiceUser` is a separate sealed `User` subtype, like `HumanUser`, with a Guid
+EF shadow key and no id property on the record. It has its own roles, grants and
+restrictions, not its creator's. Credential hashes are sensitive and never API
+fields. See [MCP/service-user contract](../specs/mcp-service-users-1.0.0.md).
+
 ## Private conversations and user reports
 
 Private content and mailbox/block state are separate immutable versioned records. Reading or deleting affects only the current user's mailbox. User and role recipients may be hidden; hidden identities and private replies must be excluded before projection, counting and paging. A system reply is private to its author, original sender and dedicated moderators. Group membership can change without rewriting history.
@@ -28,7 +46,7 @@ A content locale is optional visibility metadata. Content without a locale is sh
 
 ## Layout configuration model
 
-`LayoutConfiguration` contains a revision, default layout id, layouts and route assignments. `SiteLayout` contains named grid sections and a deletion flag; `LayoutSection` defines 1–12 rows and columns and a `Width` (`"site"`, the default, or `"full"`; stored layouts without it load as `"site"`, any other value is invalid). Its `Overlap` moves it upward by 0–2000 pixels relative to the preceding section, and `Layer` (-100–100) controls section stacking. Each `LayoutWidget` has a unique placement id, catalog type, title, 1-based position, row/column spans, its own `Layer` (-100–100) and type-specific settings (menu name, custom content/editor, item limit). Widgets must fit within the grid but may overlap; every layout must contain exactly one `core.content`. Missing overlap and layer fields default to zero. Exact routes beat equally specific prefix patterns; the longest matching route wins. Assignments may only reference active layouts. Custom HTML is sanitized on save and read.
+`LayoutConfiguration` contains a revision, default layout id, layouts and route assignments. `SiteLayout` contains named grid sections and a deletion flag; `LayoutSection` defines 1–12 rows and columns and a `Width` (`"site"`, the default, `"wide"` or `"full"`; stored layouts without it load as `"site"`, any other value is invalid). Its `Overlap` moves it upward by 0–2000 pixels relative to the preceding section, and `Layer` (-100–100) controls section stacking. Each `LayoutWidget` has a unique placement id, catalog type, title, 1-based position, row/column spans, its own `Layer` (-100–100) and type-specific settings (menu name, custom content/editor, item limit). Widgets must fit within the grid but may overlap; every layout must contain exactly one `core.content`. Missing overlap and layer fields default to zero. Exact routes beat equally specific prefix patterns; the longest matching route wins. Assignments may only reference active layouts. Custom HTML is sanitized on save and read.
 
 `ModuleWidget` descriptors are Common integration metadata, not domain entities. Only installed modules contribute widget choices; missing module widgets must not execute arbitrary frontend code. Layout configuration does not create versioned database entities.
 
@@ -52,6 +70,8 @@ A `Schedule` holds a name, a validated `CronExpression` (five UTC fields: minute
 
 `ChatMessage(VersionedKey<Guid> Id, AuthorId, Text, ReplyToId?)` stores plain text (1–1,000 characters) as immutable versions. Creation and last edit times come from the audit log; no timestamp columns are stored. Authors can add versions only before creation plus five minutes, regardless of earlier edits. The expected version prevents lost updates. Messages appear immediately. Guests can read; signed-in users require `Chat.Read` and additionally `Chat.Write` to post, reply or edit. `Chat.Delete` removes one's own messages; `Chat.Manage` moderates any message. Removal is audited and soft deletes every version. Replies reference the logical message key and show the latest visible parent, or an unavailable placeholder after removal. Profile labels and pictures reuse `IModuleUsers`.
 
+Scoped VFS metadata exposes the logical file id, latest version, filename, content type and length; its type and parent must match the requested scope.
+
 ## Forum domain
 
 - `ForumBoard(Name, Description, Moderation?)`: an optional moderation override for a board.
@@ -59,6 +79,7 @@ A `Schedule` holds a name, a validated `CronExpression` (five UTC fields: minute
 - `ForumUserModeration(UserId, Moderation)`: versioned user override, keyed by the user id to ensure one rule per user.
 - `PublicationState`: `Published`, `Pending`, `Rejected`. Public reads select the latest version before testing publication state and also require an active board and published parent topic.
 - `ForumSettings`: defaults to `Post`; optional enabled user override wins over optional enabled board override, then the global mode. Only new submissions are affected; existing pending messages still need review.
+- Each subaccount has its own user ID, roles, profile and birthday. The primary user owns a single level of linked accounts. A missing email address is valid for a linked user.
 - `HumanUser.ProfilePictureId`: optional Core VFS image reference; `IModuleUsers` shares public labels and picture ids. Labels use the trimmed display name plus a stable short UUID-derived tag, or `user#tag` when blank; email addresses are never label fallbacks.
 - `HumanUser.Birthday` is optional and private; missing birthdays deny access to age-restricted content when global enforcement is enabled (disabled by default). `HideEmail` defaults to true; only an explicit opt-in shares the primary email on the public profile.
 
@@ -127,7 +148,6 @@ Behind.Core.Domain/
 ```csharp
 public abstract record User(Option<IEnumerable<Role>> Roles)
 {
-    public Guid Id { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime UpdatedAt { get; init; }
     public string ConcurrencyToken { get; init; }
@@ -825,3 +845,11 @@ extension(Session)
 - Review DATABASE_ARCHITECTURE.md for persistence mapping
 - Check WEBAPI_CONVENTIONS.md for API representation
 - See FUNCTIONAL_PROGRAMMING.md for result handling
+
+## Module availability
+
+Installed module identity is distinct from runtime availability.
+`Backend:Modules:<key>` disables feature access without changing domain entities,
+versions, stored files or grants. Core remains required. Shared entrypoints use
+`ModuleAvailability` and configuration-assembly entity ownership to enforce this
+boundary, including content-locale and age editing.

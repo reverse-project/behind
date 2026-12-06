@@ -4,6 +4,8 @@ Ez a kézikönyv azt ismerteti, hogy a Behind webalkalmazásban jelenleg mit teh
 
 ## Mindenkinek
 
+- **[Értesítések](./notifications.md)** - menüharang, olvasás/archiválás és opcionális böngészős/mobil Web Push.
+
 - **[Privát üzenetek és jelentések](./private-messaging.md)** - privát beszélgetések, címzettek, csoportok, tiltólisták és szabálysértési jelentések.
 
 - **[Kapcsolat](./managing-contact.md)** - kapcsolatkérelmek beküldése és kapcsolatűrlap-widgetek használata.
@@ -14,6 +16,8 @@ Ez a kézikönyv azt ismerteti, hogy a Behind webalkalmazásban jelenleg mit teh
 - **[Szégyenfal](./wall-of-shame.md)** - a letiltott fiókok nyilvános listája.
 
 ## Adminisztrátoroknak és fejlesztőknek
+
+- **[Szolgáltatásfelhasználók és AI-ügynökök](./managing-service-users.md)** - önálló szolgáltatásidentitások, bearer kulcsok, MCP-beállítások és automatikus moduleszközök.
 
 - **[Kapcsolatűrlapok és beérkezett kérések](./managing-contact.md)** - űrlapok és címzettek beállítása, olvasottnak jelölés, e-mail-újrapróbálás és rekordok törlése.
 

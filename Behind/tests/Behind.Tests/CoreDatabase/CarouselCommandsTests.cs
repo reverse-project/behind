@@ -124,7 +124,7 @@ public sealed class CarouselCommandsTests : IDisposable
         await _bed.SaveCarouselAsync(siteId, draft);
 
         Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Carousels, image, siteId)));
-        Assert.False(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Carousels, image)));
+        Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Carousels, image)));
     }
 
     [Fact]
@@ -191,6 +191,8 @@ public sealed class CarouselCommandsTests : IDisposable
         Assert.Empty(await VersionsAsync(siteId));
         Assert.Empty(await SlidesAsync(siteId));
         Assert.Null(await ActiveVersionAsync(siteId));
+        Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Carousels, image, siteId)));
+        await _bed.ReconcileFilesAsync();
         Assert.False(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Carousels, image, siteId)));
     }
 

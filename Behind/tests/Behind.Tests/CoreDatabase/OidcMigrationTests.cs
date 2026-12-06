@@ -18,7 +18,9 @@ public sealed class OidcMigrationTests
         await using var context = new CoreContextSqlite(
             new DbContextOptionsBuilder<CoreContextSqlite>().UseSqlite(connection).Options);
         await context.GetService<IMigrator>().MigrateAsync("20261115232156_AddSchedules");
-        var userId = await DatabaseSeedHelper.SeedHumanUserAsync(context, "migration@test.com");
+        var userId = Guid.NewGuid();
+        await context.Database.ExecuteSqlAsync(
+            $"""INSERT INTO "Users" ("Id", "DisplayName") VALUES ({userId}, {"Migration user"})""");
         var roleId = Guid.NewGuid();
         await context.Database.ExecuteSqlAsync(
             $"INSERT INTO Roles (Id, Name, IsDeveloper) VALUES ({roleId}, {"Existing manual role"}, {false})");

@@ -20,8 +20,10 @@ public sealed class PrivateMessagingMigrationTests
         var options = new DbContextOptionsBuilder<CoreContextSqlite>().UseSqlite(connection).Options;
         await using var context = new CoreContextSqlite(options);
         await context.GetService<IMigrator>().MigrateAsync("20261112115426_AddMessages");
-        var sender = await DatabaseSeedHelper.SeedHumanUserAsync(context, "sender@example.test");
-        var recipient = await DatabaseSeedHelper.SeedHumanUserAsync(context, "recipient@example.test");
+        var sender = Guid.NewGuid();
+        var recipient = Guid.NewGuid();
+        await context.Database.ExecuteSqlAsync(
+            $"""INSERT INTO "Users" ("Id", "DisplayName") VALUES ({sender}, {"Sender"}), ({recipient}, {"Recipient"})""");
         var announcementId = Guid.NewGuid();
         context.Add(new Message("Notice", "Maintenance", "<p>Existing content</p>", MessageLevel.Info, null, null))
             .StampVersionedKey(announcementId, 1);

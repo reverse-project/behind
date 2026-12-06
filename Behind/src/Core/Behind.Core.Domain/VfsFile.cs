@@ -1,4 +1,5 @@
 using Behind.Common;
+using Behind.Common.Database.Modules;
 
 namespace Behind.Core.Domain;
 
@@ -13,7 +14,7 @@ public sealed record VfsFile(
     public const string EntityType = nameof(VfsFile);
     public const int MaxTypeLength = 100;
     public const int MaxFileNameLength = 200;
-    public const int MaxContentTypeLength = 100;
+    public const int MaxContentTypeLength = IModuleFiles.MaxContentTypeLength;
 
     public VfsFile(string type, string fileName, string contentType, long length, Guid? parentId = null)
         : this(new VersionedKey<Guid>(Guid.Empty), type, fileName, contentType, length, parentId)

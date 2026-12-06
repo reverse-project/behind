@@ -62,6 +62,18 @@ public class ModuleCatalogTests
         Assert.Contains(Problems(Module(), Module()), problem => problem.Contains("Module key 'blog'"));
     }
 
+    [Fact]
+    public void Create_RejectsInvalidAndDuplicateServiceContributions()
+    {
+        var first = Module("one") with { ServiceContributions = [new TestContribution(typeof(IDisposable))] };
+        var duplicate = Module("two") with { ServiceContributions = [new TestContribution(typeof(IDisposable))] };
+        var problems = Problems(first, duplicate);
+        Assert.Contains(problems, problem => problem.Contains("concrete closed class"));
+        Assert.Contains(problems, problem => problem.Contains("Service contribution"));
+    }
+
+    private sealed record TestContribution(Type ServiceType) : IModuleServiceContribution;
+
     [Theory]
     [InlineData("posts")]
     [InlineData("Po sts")]

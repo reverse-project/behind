@@ -1,0 +1,28 @@
+<div class="dropdown" data-bind="visible: isSignedIn">
+    <button type="button" class="nav-link dropdown-toggle behind-notification-bell" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" data-bind="attr: { id: previewId + '-toggle', 'aria-controls': previewId, 'aria-label': t('notifications.unreadCount', [unreadCount()]), title: t('notifications.title') }">
+        <i class="fa-solid fa-bell" aria-hidden="true"></i>
+        <span class="visually-hidden" data-bind="text: t('notifications.title')"></span>
+        <span class="badge rounded-pill text-bg-danger ms-1" aria-hidden="true" data-bind="visible: unreadCount() > 0, text: unreadCount"></span>
+    </button>
+    <div class="dropdown-menu dropdown-menu-end behind-notification-preview" data-bind="attr: { id: previewId, 'aria-labelledby': previewId + '-toggle', 'aria-busy': loading() || busy() ? 'true' : 'false' }">
+        <h2 class="h6 px-3 mb-1" data-bind="text: t('notifications.title')"></h2>
+        <p class="small px-3 mb-2" role="status" aria-live="polite" data-bind="text: t('notifications.unreadCount', [unreadCount()])"></p>
+        <div class="behind-notification-preview-scroll">
+            <p class="px-3" role="status" data-bind="visible: loading, text: t('common.loading')"></p>
+            <p class="px-3" role="alert" data-bind="visible: error, text: error"></p>
+            <p class="px-3" role="status" data-bind="visible: !loading() && !error() && !items().length, text: t('notifications.empty')"></p>
+            <ul class="list-unstyled mb-0" data-bind="foreach: items">
+                <li class="behind-notification-preview-item pb-2" data-bind="css: { 'behind-notification-unread': !isRead }">
+                    <button type="button" class="dropdown-item" data-bind="click: $parent.openPreview, enable: !$parent.busy(), text: $parent.t(titleKey)"></button>
+                    <time class="d-block small px-3 opacity-75" data-bind="text: $parent.dateTime(createdAt), attr: { datetime: createdAt }"></time>
+                    <div class="d-flex flex-wrap gap-2 px-3 pt-2">
+                        <button type="button" class="btn btn-sm behind-notification-action" data-bind="visible: !isRead, enable: !$parent.busy(), click: $parent.read, text: $parent.t('notifications.markRead')"></button>
+                        <button type="button" class="btn btn-sm behind-notification-action" data-bind="visible: !isArchived, enable: !$parent.busy(), click: $parent.archive, text: $parent.t('notifications.archive')"></button>
+                    </div>
+                </li>
+            </ul>
+        </div>
+        <hr class="dropdown-divider">
+        <a class="dropdown-item" href="#/notifications" data-bind="click: closePreview, text: t('notifications.openInbox')"></a>
+    </div>
+</div>

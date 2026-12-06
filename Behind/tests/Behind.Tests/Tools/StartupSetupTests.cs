@@ -219,12 +219,33 @@ public sealed class StartupSetupTests : IDisposable
     {
         Request().Run(new StringWriter());
 
+        var modules = Bind<BackendConfiguration>(BackendPath, BackendConfiguration.SectionName).Modules;
+        var optionalModules = new[]
+        {
+            Behind.Contact.WebApi.ContactModule.Descriptor,
+            Behind.Forum.WebApi.ForumModule.Descriptor,
+            Behind.MarkdownViewer.WebApi.MarkdownViewerModule.Descriptor,
+            Behind.Quotes.WebApi.QuotesModule.Descriptor,
+            Behind.Sport.WebApi.SportModule.Descriptor
+        };
+        Assert.Equal(optionalModules.Select(module => module.Key).Order(), modules.Keys.Order());
+        Assert.All(modules.Values, Assert.True);
         Assert.Equal(new ContentRestrictionsConfiguration(), Bind<ContentRestrictionsConfiguration>(BackendPath, ContentRestrictionsConfiguration.SectionName));
         Assert.Equal(new DownloadsConfiguration(), Bind<DownloadsConfiguration>(BackendPath, DownloadsConfiguration.SectionName));
         Assert.Equal(new CommentsConfiguration(), Bind<CommentsConfiguration>(BackendPath, CommentsConfiguration.SectionName));
         Assert.Equal(new AccountsConfiguration(), Bind<AccountsConfiguration>(BackendPath, AccountsConfiguration.SectionName));
+        var mcp = Bind<McpConfiguration>(BackendPath, McpConfiguration.SectionName);
+        Assert.False(mcp.Enabled);
+        Assert.Equal(new McpConfiguration().MaxRequestBytes, mcp.MaxRequestBytes);
+        Assert.Equal(new McpConfiguration().MaxResponseBytes, mcp.MaxResponseBytes);
+        Assert.Empty(mcp.AllowedOrigins);
         Assert.Equal(new SchedulerConfiguration(), Bind<SchedulerConfiguration>(BackendPath, SchedulerConfiguration.SectionName));
+        var forwarded = Bind<ForwardedHeadersConfiguration>(BackendPath, ForwardedHeadersConfiguration.SectionName);
+        Assert.False(forwarded.Enabled);
+        Assert.Empty(forwarded.KnownForwarders);
+        Assert.Equal(new ForwardedHeadersConfiguration().ForwardLimit, forwarded.ForwardLimit);
         var backend = Section(BackendPath, "Backend");
+        Assert.Empty(backend.GetProperty("ForwardedHeaders").GetProperty("KnownForwarders").EnumerateArray());
         foreach (var name in new[] { "ContentRestrictions", "Downloads", "Comments", "Accounts", "Scheduler" })
         {
             Assert.NotEmpty(backend.GetProperty(name).EnumerateObject());
@@ -239,9 +260,8 @@ public sealed class StartupSetupTests : IDisposable
         Assert.Equal(new SitesConfiguration { IndexSlug = string.Empty }, Bind<SitesConfiguration>(FrontendPath, SitesConfiguration.SectionName));
         Assert.Equal(new GalleriesConfiguration(), Bind<GalleriesConfiguration>(FrontendPath, GalleriesConfiguration.SectionName));
         Assert.Equal(new CarouselsConfiguration(), Bind<CarouselsConfiguration>(FrontendPath, CarouselsConfiguration.SectionName));
-        Assert.Equal(Json(FrontendOptions.Default), Json(Bind<FrontendOptions>(FrontendPath, FrontendOptions.SectionName)));
+        Assert.Equal(Json(FrontendOptions.Default), Json(FrontendOptions.Read(Load(FrontendPath))));
         var staticFiles = JsonNode.Parse(FrontendOptions.Default.ToConfigurationJson())!.AsObject();
-        staticFiles.Remove(nameof(FrontendOptions.CompressedMimeTypes));
         Assert.True(JsonNode.DeepEquals(staticFiles, JsonNode.Parse(File.ReadAllText(FrontendPath))!["Frontend"]!["StaticFiles"]));
         Assert.Equal(StartupSetupRequest.DefaultFrontendUrl, Load(FrontendPath)["Frontend:Url"]);
     }
@@ -263,6 +283,15 @@ public sealed class StartupSetupTests : IDisposable
 
         Assert.False(security.ReadOnlyConfiguration);
         Assert.False(security.TwoFactorRequired);
+        Assert.Equal(SecurityConfiguration.DefaultSignInNotificationTimeoutMilliseconds, security.SignInNotificationTimeoutMilliseconds);
+        Assert.Equal(SecurityConfiguration.DefaultSignInNotificationTimeoutMilliseconds,
+            Load(SecurityPath).GetValue<int>("Security:SignInNotificationTimeoutMilliseconds"));
+        Assert.True(security.Accounts.Subaccounts);
+        Assert.False(security.Accounts.LinkUnlink);
+        Assert.Equal(SecurityAccountSettings.DefaultSwitchPinMaxLength, security.Accounts.SwitchPinMaxLength);
+        Assert.Equal(SecurityAccountSettings.DefaultSwitchPinMaxLength, Load(SecurityPath).GetValue<int>("Security:Accounts:SwitchPinMaxLength"));
+        Assert.Equal("True", Load(SecurityPath)["Security:Accounts:Subaccounts"], ignoreCase: true);
+        Assert.Equal("False", Load(SecurityPath)["Security:Accounts:LinkUnlink"], ignoreCase: true);
         Assert.Equal(Some(MagicLinkSettings.DefaultRotationInterval), magicLink.RotationInterval);
         Assert.Equal(Some(MagicLinkSettings.DefaultRotationOverlap), magicLink.RotationOverlap);
         Assert.Equal(Some(MagicLinkSettings.DefaultLinkLifetime), magicLink.LinkLifetime);
@@ -390,6 +419,41 @@ public sealed class StartupSetupTests : IDisposable
         Request(force: true).Run(new StringWriter());
 
         Assert.NotEqual(first, File.ReadAllText(SecurityPath));
+    }
+
+    [Fact]
+    public void Run_ForceWritesExistingFilesInPlace()
+    {
+        Request().Run(new StringWriter());
+        using var security = new FileStream(SecurityPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var certificate = new FileStream(CertificatePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        string original = File.ReadAllText(SecurityPath);
+
+        Request(force: true).Run(new StringWriter());
+
+        using var reader = new StreamReader(security);
+        Assert.Equal(File.ReadAllText(SecurityPath), reader.ReadToEnd());
+        Assert.NotEqual(original, File.ReadAllText(SecurityPath));
+        using var copiedCertificate = new MemoryStream();
+        certificate.CopyTo(copiedCertificate);
+        Assert.Equal(File.ReadAllBytes(CertificatePath), copiedCertificate.ToArray());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Run_DirectoryAtFilePathFailsBeforeGeneratingAnything(bool force, bool skipExisting)
+    {
+        Directory.CreateDirectory(BackendPath);
+        File.WriteAllText(Path.Combine(BackendPath, "preserved"), "keep");
+
+        var exception = Assert.Throws<IOException>(() => Request(force, skipExisting).Run(new StringWriter()));
+
+        Assert.Contains(BackendPath, exception.Message);
+        Assert.False(File.Exists(SecurityPath));
+        Assert.False(File.Exists(CertificatePath));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(BackendPath, "preserved")));
     }
 
     [Fact]

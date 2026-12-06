@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Behind notification API 1.0.0",
+  "$defs": {
+    "Notification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "titleKey", "link", "createdAt", "isRead", "isArchived"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 0 },
+        "titleKey": { "type": "string" },
+        "link": { "type": "string", "pattern": "^#/" },
+        "createdAt": { "type": ["string", "null"], "format": "date-time" },
+        "isRead": { "type": "boolean" },
+        "isArchived": { "type": "boolean" }
+      }
+    },
+    "Page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "total", "page", "pageSize", "pageCount", "unreadCount"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/Notification" } },
+        "total": { "type": "integer", "minimum": 0 },
+        "page": { "type": "integer", "minimum": 1 },
+        "pageSize": { "type": "integer", "minimum": 1 },
+        "pageCount": { "type": "integer", "minimum": 0 },
+        "unreadCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": { "version": { "type": "integer", "minimum": 0 } }
+    },
+    "PushConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "publicKey", "pollIntervalSeconds"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "publicKey": { "type": "string" },
+        "pollIntervalSeconds": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "Subscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint", "keys"],
+      "properties": {
+        "endpoint": { "type": "string", "format": "uri", "pattern": "^https://" },
+        "keys": {
+          "type": "object",
+          "required": ["p256dh", "auth"],
+          "properties": {
+            "p256dh": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+            "auth": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" }
+          }
+        }
+      }
+    },
+    "Subscription": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "endpoint"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "endpoint": { "type": "string", "format": "uri" }
+      }
+    },
+    "SubscriptionList": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Subscription" }
+    },
+    "SubscriptionResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "PushPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "body", "link"],
+      "properties": {
+        "title": { "const": "Behind" },
+        "body": { "const": "You have a new notification" },
+        "link": { "const": "#/notifications" }
+      }
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/Page" },
+    { "$ref": "#/$defs/Action" },
+    { "$ref": "#/$defs/PushConfig" },
+    { "$ref": "#/$defs/Subscribe" },
+    { "$ref": "#/$defs/Subscription" },
+    { "$ref": "#/$defs/SubscriptionList" },
+    { "$ref": "#/$defs/SubscriptionResult" },
+    { "$ref": "#/$defs/PushPayload" }
+  ]
+}

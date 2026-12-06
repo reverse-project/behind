@@ -31,6 +31,8 @@ public class AccountsConfigurationTests
         Assert.True(configuration.TwoFactor);
         Assert.True(configuration.Passkey);
         Assert.True(configuration.EmailTwoFactor);
+        Assert.True(configuration.SubaccountSwitch);
+        Assert.False(configuration.ServiceUser);
     }
 
     [Fact]
@@ -41,6 +43,7 @@ public class AccountsConfigurationTests
         Assert.True(configuration.SignIn);
         Assert.False(configuration.SignUp);
         Assert.False(Bind(new() { ["Backend:Accounts:SignIn"] = "false" }).SignIn);
+        Assert.True(Bind(new() { ["Backend:Accounts:ServiceUser"] = "true" }).ServiceUser);
     }
 
     [Theory]
@@ -50,6 +53,7 @@ public class AccountsConfigurationTests
     [InlineData("TwoFactor")]
     [InlineData("Passkey")]
     [InlineData("EmailTwoFactor")]
+    [InlineData("SubaccountSwitch")]
     public void Binding_ReadsSignInModes(string mode)
     {
         var configuration = Bind(new() { [$"Backend:Accounts:{mode}"] = "false" });
@@ -60,6 +64,7 @@ public class AccountsConfigurationTests
         Assert.Equal(mode != "TwoFactor", configuration.TwoFactor);
         Assert.Equal(mode != "Passkey", configuration.Passkey);
         Assert.Equal(mode != "EmailTwoFactor", configuration.EmailTwoFactor);
+        Assert.Equal(mode != "SubaccountSwitch", configuration.SubaccountSwitch);
     }
 
     [Fact]

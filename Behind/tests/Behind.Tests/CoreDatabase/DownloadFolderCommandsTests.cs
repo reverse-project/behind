@@ -253,6 +253,8 @@ public sealed class DownloadFolderCommandsTests : IDisposable
         Assert.Equal(
             [kept],
             await after.Downloads.Select(download => EF.Property<Guid>(download, VersionedColumns.Key)).ToListAsync());
+        Assert.True(await _bed.StoredAsync(VfsTestPaths.Of(VfsTypes.Downloads, parentFile, inParent)));
+        await _bed.ReconcileFilesAsync();
         Assert.False(await _bed.StoredAsync(VfsTestPaths.Of(VfsTypes.Downloads, parentFile, inParent)));
         Assert.False(await _bed.StoredAsync(VfsTestPaths.Of(VfsTypes.Downloads, childFile, inChild)));
         Assert.True(await _bed.StoredAsync(VfsTestPaths.Of(VfsTypes.Downloads, keptFile, kept)));

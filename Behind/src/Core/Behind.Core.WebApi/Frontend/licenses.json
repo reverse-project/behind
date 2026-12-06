@@ -1,308 +1,5 @@
 [
   {
-    "name": "JsonSchema.Net",
-    "version": "7.4.0",
-    "license": "MIT",
-    "copyright": "Copyright (c) Greg Dennis",
-    "url": "https://github.com/json-everything/json-everything",
-    "scope": "server",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "JsonPointer.Net",
-    "version": "5.3.1",
-    "license": "MIT",
-    "copyright": "Copyright (c) Greg Dennis",
-    "url": "https://github.com/json-everything/json-everything",
-    "scope": "server",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Json.More.Net",
-    "version": "2.1.1",
-    "license": "MIT",
-    "copyright": "Copyright (c) Greg Dennis",
-    "url": "https://github.com/json-everything/json-everything",
-    "scope": "server",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Microsoft.Extensions.Caching.Hybrid",
-    "version": "11.0.0",
-    "license": "MIT",
-    "copyright": "Copyright (c) Microsoft Corporation. All rights reserved.",
-    "url": "https://dot.net/",
-    "scope": "server",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Microsoft.Extensions.Caching.StackExchangeRedis",
-    "version": "11.0.0",
-    "license": "MIT",
-    "copyright": "Copyright (c) Microsoft Corporation. All rights reserved.",
-    "url": "https://asp.net/",
-    "scope": "server",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "StackExchange.Redis",
-    "version": "2.7.27",
-    "license": "MIT",
-    "copyright": "2014 - 2024 Stack Exchange, Inc.",
-    "url": "https://stackexchange.github.io/StackExchange.Redis/",
-    "scope": "server",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Pipelines.Sockets.Unofficial",
-    "version": "2.2.8",
-    "license": "MIT",
-    "copyright": "Marc Gravell 2018",
-    "url": "https://github.com/mgravell/Pipelines.Sockets.Unofficial",
-    "scope": "server",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Testcontainers.PostgreSql",
-    "version": "4.17.0",
-    "license": "MIT",
-    "copyright": "Copyright (c) 2019 - 2026 Andre Hofmeister and other authors",
-    "url": "https://dotnet.testcontainers.org/",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Testcontainers",
-    "version": "4.17.0",
-    "license": "MIT",
-    "copyright": "Copyright (c) 2019 - 2026 Andre Hofmeister and other authors",
-    "url": "https://dotnet.testcontainers.org/",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Docker.DotNet.Enhanced",
-    "version": "4.3.3",
-    "license": "MIT",
-    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
-    "url": "https://github.com/testcontainers/Docker.DotNet/",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Docker.DotNet.Enhanced.Handler.Abstractions",
-    "version": "4.3.3",
-    "license": "MIT",
-    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
-    "url": "https://github.com/testcontainers/Docker.DotNet/",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Docker.DotNet.Enhanced.LegacyHttp",
-    "version": "4.3.3",
-    "license": "MIT",
-    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
-    "url": "https://github.com/testcontainers/Docker.DotNet/",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Docker.DotNet.Enhanced.NativeHttp",
-    "version": "4.3.3",
-    "license": "MIT",
-    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
-    "url": "https://github.com/testcontainers/Docker.DotNet/",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Docker.DotNet.Enhanced.NPipe",
-    "version": "4.3.3",
-    "license": "MIT",
-    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
-    "url": "https://github.com/testcontainers/Docker.DotNet/",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Docker.DotNet.Enhanced.Unix",
-    "version": "4.3.3",
-    "license": "MIT",
-    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
-    "url": "https://github.com/testcontainers/Docker.DotNet/",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Docker.DotNet.Enhanced.X509",
-    "version": "4.3.3",
-    "license": "MIT",
-    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
-    "url": "https://github.com/testcontainers/Docker.DotNet/",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "SSH.NET",
-    "version": "2026.0.0",
-    "license": "MIT",
-    "copyright": "Copyright (c) Renci 2010-2026",
-    "url": "https://github.com/sshnet/SSH.NET",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "SharpZipLib",
-    "version": "1.4.2",
-    "license": "MIT",
-    "copyright": "Copyright (c) 2000-2022 SharpZipLib Contributors",
-    "url": "https://github.com/icsharpcode/SharpZipLib",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "BouncyCastle.Cryptography",
-    "version": "2.7.0",
-    "license": "MIT",
-    "copyright": "Copyright (c) Legion of the Bouncy Castle Inc. 2000-2026",
-    "url": "https://www.bouncycastle.org/stable/nuget/csharp/website",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Bootstrap",
-    "version": "5.3.8",
-    "license": "MIT",
-    "copyright": "Copyright 2011-2025 The Bootstrap Authors",
-    "url": "https://getbootstrap.com/",
-    "scope": "frontend",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "jQuery",
-    "version": "4.0.0",
-    "license": "MIT",
-    "copyright": "Copyright OpenJS Foundation and other contributors",
-    "url": "https://jquery.com/",
-    "scope": "frontend",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "jQuery Migrate",
-    "version": "4.0.2",
-    "license": "MIT",
-    "copyright": "Copyright OpenJS Foundation and other contributors",
-    "url": "https://github.com/jquery/jquery-migrate",
-    "scope": "frontend",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Knockout",
-    "version": "3.5.3",
-    "license": "MIT",
-    "copyright": "Copyright The Knockout.js team",
-    "url": "https://knockoutjs.com/",
-    "scope": "frontend",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "RequireJS",
-    "version": "2.3.8",
-    "license": "MIT",
-    "copyright": "Copyright jQuery Foundation and other contributors",
-    "url": "https://requirejs.org/",
-    "scope": "frontend",
-    "text": "licenses/MIT.txt",
-    "note": "Dual-licensed under the new BSD or MIT license; used under MIT."
-  },
-  {
-    "name": "RequireJS text plugin",
-    "version": "2.0.16",
-    "license": "MIT",
-    "copyright": "Copyright jQuery Foundation and other contributors",
-    "url": "https://github.com/requirejs/text",
-    "scope": "frontend",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "RequireJS domReady plugin",
-    "version": "2.0.1",
-    "license": "MIT",
-    "copyright": "Copyright jQuery Foundation and other contributors",
-    "url": "https://github.com/requirejs/domReady",
-    "scope": "frontend",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Sammy.js",
-    "version": "0.7.6",
-    "license": "MIT",
-    "copyright": "Copyright Aaron Quint, Quirkey",
-    "url": "https://sammyjs.org/",
-    "scope": "frontend",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Quill",
-    "version": "2.0.3",
-    "license": "BSD-3-Clause",
-    "copyright": "Copyright (c) 2017-2024, Slab; Copyright (c) 2014, Jason Chen; Copyright (c) 2013, salesforce.com",
-    "url": "https://quilljs.com/",
-    "scope": "frontend",
-    "text": "libraries/quill-LICENSE.txt"
-  },
-  {
-    "name": "Parchment",
-    "version": "bundled in Quill",
-    "license": "BSD-3-Clause",
-    "copyright": "Copyright (c) 2015, Jason Chen",
-    "url": "https://github.com/slab/parchment",
-    "scope": "frontend",
-    "text": "licenses/BSD-3-Clause.txt",
-    "note": "Bundled inside quill.min.js."
-  },
-  {
-    "name": "quill-delta",
-    "version": "bundled in Quill",
-    "license": "MIT",
-    "copyright": "Copyright (c) 2014 Jason Chen",
-    "url": "https://github.com/slab/delta",
-    "scope": "frontend",
-    "text": "licenses/MIT.txt",
-    "note": "Bundled inside quill.min.js."
-  },
-  {
-    "name": "lodash-es",
-    "version": "bundled in Quill",
-    "license": "MIT",
-    "copyright": "Copyright OpenJS Foundation and other contributors",
-    "url": "https://lodash.com/",
-    "scope": "frontend",
-    "text": "licenses/MIT.txt",
-    "note": "Bundled inside quill.min.js."
-  },
-  {
-    "name": "EventEmitter3",
-    "version": "bundled in Quill",
-    "license": "MIT",
-    "copyright": "Copyright (c) 2014 Arnout Kazemier",
-    "url": "https://github.com/primus/eventemitter3",
-    "scope": "frontend",
-    "text": "licenses/MIT.txt",
-    "note": "Bundled inside quill.min.js."
-  },
-  {
-    "name": "Font Awesome Free",
-    "version": "6.7.2",
-    "license": "CC-BY-4.0 AND OFL-1.1 AND MIT",
-    "copyright": "Copyright 2024 Fonticons, Inc.",
-    "url": "https://fontawesome.com/license/free",
-    "scope": "frontend",
-    "text": "libraries/fontawesome-LICENSE.txt",
-    "note": "Icons: CC BY 4.0. Fonts: SIL OFL 1.1. Code: MIT."
-  },
-  {
     "name": "AngleSharp",
     "version": "1.7.2",
     "license": "MIT",
@@ -402,6 +99,24 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "Bootstrap",
+    "version": "5.3.8",
+    "license": "MIT",
+    "copyright": "Copyright 2011-2025 The Bootstrap Authors",
+    "url": "https://getbootstrap.com/",
+    "scope": "frontend",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "BouncyCastle.Cryptography",
+    "version": "2.7.0",
+    "license": "MIT",
+    "copyright": "Copyright (c) Legion of the Bouncy Castle Inc. 2000-2026",
+    "url": "https://www.bouncycastle.org/stable/nuget/csharp/website",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
+  },
+  {
     "name": "coverlet.collector",
     "version": "6.0.2",
     "license": "MIT",
@@ -418,6 +133,79 @@
     "url": "https://github.com/coverlet-coverage/coverlet",
     "scope": "development",
     "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Docker.DotNet.Enhanced",
+    "version": "4.3.3",
+    "license": "MIT",
+    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
+    "url": "https://github.com/testcontainers/Docker.DotNet/",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Docker.DotNet.Enhanced.Handler.Abstractions",
+    "version": "4.3.3",
+    "license": "MIT",
+    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
+    "url": "https://github.com/testcontainers/Docker.DotNet/",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Docker.DotNet.Enhanced.LegacyHttp",
+    "version": "4.3.3",
+    "license": "MIT",
+    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
+    "url": "https://github.com/testcontainers/Docker.DotNet/",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Docker.DotNet.Enhanced.NativeHttp",
+    "version": "4.3.3",
+    "license": "MIT",
+    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
+    "url": "https://github.com/testcontainers/Docker.DotNet/",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Docker.DotNet.Enhanced.NPipe",
+    "version": "4.3.3",
+    "license": "MIT",
+    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
+    "url": "https://github.com/testcontainers/Docker.DotNet/",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Docker.DotNet.Enhanced.Unix",
+    "version": "4.3.3",
+    "license": "MIT",
+    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
+    "url": "https://github.com/testcontainers/Docker.DotNet/",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Docker.DotNet.Enhanced.X509",
+    "version": "4.3.3",
+    "license": "MIT",
+    "copyright": "Copyright (c) .NET Foundation and Contributors; Andre Hofmeister",
+    "url": "https://github.com/testcontainers/Docker.DotNet/",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "EventEmitter3",
+    "version": "bundled in Quill",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2014 Arnout Kazemier",
+    "url": "https://github.com/primus/eventemitter3",
+    "scope": "frontend",
+    "text": "licenses/MIT.txt",
+    "note": "Bundled inside quill.min.js."
   },
   {
     "name": "Fido2",
@@ -438,6 +226,16 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "Font Awesome Free",
+    "version": "6.7.2",
+    "license": "CC-BY-4.0 AND OFL-1.1 AND MIT",
+    "copyright": "Copyright 2024 Fonticons, Inc.",
+    "url": "https://fontawesome.com/license/free",
+    "scope": "frontend",
+    "text": "libraries/fontawesome-LICENSE.txt",
+    "note": "Icons: CC BY 4.0. Fonts: SIL OFL 1.1. Code: MIT."
+  },
+  {
     "name": "HtmlSanitizer",
     "version": "9.2.1039",
     "license": "MIT",
@@ -456,6 +254,78 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "jQuery",
+    "version": "4.0.0",
+    "license": "MIT",
+    "copyright": "Copyright OpenJS Foundation and other contributors",
+    "url": "https://jquery.com/",
+    "scope": "frontend",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "jQuery Migrate",
+    "version": "4.0.2",
+    "license": "MIT",
+    "copyright": "Copyright OpenJS Foundation and other contributors",
+    "url": "https://github.com/jquery/jquery-migrate",
+    "scope": "frontend",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Json.More.Net",
+    "version": "2.1.1",
+    "license": "MIT",
+    "copyright": "Copyright (c) Greg Dennis",
+    "url": "https://github.com/json-everything/json-everything",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "JsonPointer.Net",
+    "version": "5.3.1",
+    "license": "MIT",
+    "copyright": "Copyright (c) Greg Dennis",
+    "url": "https://github.com/json-everything/json-everything",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "JsonSchema.Net",
+    "version": "7.4.0",
+    "license": "MIT",
+    "copyright": "Copyright (c) Greg Dennis",
+    "url": "https://github.com/json-everything/json-everything",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Knockout",
+    "version": "3.5.3",
+    "license": "MIT",
+    "copyright": "Copyright The Knockout.js team",
+    "url": "https://knockoutjs.com/",
+    "scope": "frontend",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Lib.Net.Http.EncryptedContentEncoding",
+    "version": "2.1.1",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2017 - 2025 Tomasz Pęczek",
+    "url": "https://github.com/tpeczek/Lib.Net.Http.EncryptedContentEncoding",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Lib.Net.Http.WebPush",
+    "version": "3.3.1",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2018 - 2026 Tomasz Pęczek",
+    "url": "https://github.com/tpeczek/Lib.Net.Http.WebPush",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
     "name": "libsodium",
     "version": "1.0.20.1",
     "license": "ISC",
@@ -463,6 +333,16 @@
     "url": "https://libsodium.org/",
     "scope": "server",
     "text": "licenses/ISC.txt"
+  },
+  {
+    "name": "lodash-es",
+    "version": "bundled in Quill",
+    "license": "MIT",
+    "copyright": "Copyright OpenJS Foundation and other contributors",
+    "url": "https://lodash.com/",
+    "scope": "frontend",
+    "text": "licenses/MIT.txt",
+    "note": "Bundled inside quill.min.js."
   },
   {
     "name": "Markdig",
@@ -487,6 +367,15 @@
     "version": "10.0.8",
     "license": "MIT",
     "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://asp.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.AspNetCore.Authentication.OpenIdConnect",
+    "version": "11.0.0",
+    "license": "MIT",
+    "copyright": "Copyright Microsoft Corporation. All rights reserved.",
     "url": "https://asp.net/",
     "scope": "server",
     "text": "licenses/MIT.txt"
@@ -654,6 +543,15 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "Microsoft.Extensions.Caching.Hybrid",
+    "version": "11.0.0",
+    "license": "MIT",
+    "copyright": "Copyright (c) Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
     "name": "Microsoft.Extensions.Caching.Memory",
     "version": "10.0.10",
     "license": "MIT",
@@ -663,8 +561,26 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "Microsoft.Extensions.Caching.StackExchangeRedis",
+    "version": "11.0.0",
+    "license": "MIT",
+    "copyright": "Copyright (c) Microsoft Corporation. All rights reserved.",
+    "url": "https://asp.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
     "name": "Microsoft.Extensions.Configuration",
     "version": "10.0.10",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.Extensions.Configuration",
+    "version": "11.0.0",
     "license": "MIT",
     "copyright": "© Microsoft Corporation. All rights reserved.",
     "url": "https://dot.net/",
@@ -700,6 +616,15 @@
   },
   {
     "name": "Microsoft.Extensions.Configuration.EnvironmentVariables",
+    "version": "10.0.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.Extensions.Configuration.EnvironmentVariables",
     "version": "10.0.10",
     "license": "MIT",
     "copyright": "© Microsoft Corporation. All rights reserved.",
@@ -717,8 +642,26 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "Microsoft.Extensions.Configuration.FileExtensions",
+    "version": "11.0.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
     "name": "Microsoft.Extensions.Configuration.Json",
     "version": "10.0.10",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.Extensions.Configuration.Json",
+    "version": "11.0.0",
     "license": "MIT",
     "copyright": "© Microsoft Corporation. All rights reserved.",
     "url": "https://dot.net/",
@@ -745,6 +688,15 @@
   },
   {
     "name": "Microsoft.Extensions.DependencyInjection.Abstractions",
+    "version": "10.0.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.Extensions.DependencyModel",
     "version": "10.0.0",
     "license": "MIT",
     "copyright": "© Microsoft Corporation. All rights reserved.",
@@ -807,8 +759,26 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "Microsoft.Extensions.FileProviders.Physical",
+    "version": "11.0.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
     "name": "Microsoft.Extensions.FileSystemGlobbing",
     "version": "10.0.10",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.Extensions.FileSystemGlobbing",
+    "version": "11.0.0",
     "license": "MIT",
     "copyright": "© Microsoft Corporation. All rights reserved.",
     "url": "https://dot.net/",
@@ -996,20 +966,20 @@
     "text": "licenses/MIT.txt"
   },
   {
-    "name": "Microsoft.Win32.SystemEvents",
-    "version": "6.0.0",
-    "license": "MIT",
-    "copyright": "© Microsoft Corporation. All rights reserved.",
-    "url": "https://dot.net/",
-    "scope": "server",
-    "text": "licenses/MIT.txt"
-  },
-  {
     "name": "Microsoft.VisualStudio.SolutionPersistence",
     "version": "1.0.52",
     "license": "MIT",
     "copyright": "© Microsoft Corporation. All rights reserved.",
     "url": "https://github.com/microsoft/vs-solutionpersistence",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.Win32.SystemEvents",
+    "version": "6.0.0",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
     "scope": "server",
     "text": "licenses/MIT.txt"
   },
@@ -1030,6 +1000,24 @@
     "url": "https://www.newtonsoft.com/json",
     "scope": "server",
     "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Npgsql",
+    "version": "10.0.3",
+    "license": "PostgreSQL",
+    "copyright": "Copyright 2025 © The Npgsql Development Team",
+    "url": "https://github.com/npgsql/npgsql",
+    "scope": "server",
+    "text": "licenses/PostgreSQL.txt"
+  },
+  {
+    "name": "Npgsql.EntityFrameworkCore.PostgreSQL",
+    "version": "10.0.3",
+    "license": "PostgreSQL",
+    "copyright": "Copyright 2025 © The Npgsql Development Team",
+    "url": "https://github.com/npgsql/efcore.pg",
+    "scope": "server",
+    "text": "licenses/PostgreSQL.txt"
   },
   {
     "name": "NSec.Cryptography",
@@ -1059,24 +1047,6 @@
     "text": "licenses/MIT.txt"
   },
   {
-    "name": "Npgsql",
-    "version": "10.0.3",
-    "license": "PostgreSQL",
-    "copyright": "Copyright 2025 © The Npgsql Development Team",
-    "url": "https://github.com/npgsql/npgsql",
-    "scope": "server",
-    "text": "licenses/PostgreSQL.txt"
-  },
-  {
-    "name": "Npgsql.EntityFrameworkCore.PostgreSQL",
-    "version": "10.0.3",
-    "license": "PostgreSQL",
-    "copyright": "Copyright 2025 © The Npgsql Development Team",
-    "url": "https://github.com/npgsql/efcore.pg",
-    "scope": "server",
-    "text": "licenses/PostgreSQL.txt"
-  },
-  {
     "name": "NUglify",
     "version": "1.23.6",
     "license": "BSD-2-Clause",
@@ -1104,8 +1074,26 @@
     "text": "licenses/Apache-2.0.txt"
   },
   {
+    "name": "OpenTelemetry.Api",
+    "version": "1.17.0",
+    "license": "Apache-2.0",
+    "copyright": "Copyright The OpenTelemetry Authors",
+    "url": "https://opentelemetry.io/",
+    "scope": "server",
+    "text": "licenses/Apache-2.0.txt"
+  },
+  {
     "name": "OpenTelemetry.Api.ProviderBuilderExtensions",
     "version": "1.16.0",
+    "license": "Apache-2.0",
+    "copyright": "Copyright The OpenTelemetry Authors",
+    "url": "https://opentelemetry.io/",
+    "scope": "server",
+    "text": "licenses/Apache-2.0.txt"
+  },
+  {
+    "name": "OpenTelemetry.Api.ProviderBuilderExtensions",
+    "version": "1.17.0",
     "license": "Apache-2.0",
     "copyright": "Copyright The OpenTelemetry Authors",
     "url": "https://opentelemetry.io/",
@@ -1167,12 +1155,87 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "Parchment",
+    "version": "bundled in Quill",
+    "license": "BSD-3-Clause",
+    "copyright": "Copyright (c) 2015, Jason Chen",
+    "url": "https://github.com/slab/parchment",
+    "scope": "frontend",
+    "text": "licenses/BSD-3-Clause.txt",
+    "note": "Bundled inside quill.min.js."
+  },
+  {
+    "name": "Pipelines.Sockets.Unofficial",
+    "version": "2.2.8",
+    "license": "MIT",
+    "copyright": "Marc Gravell 2018",
+    "url": "https://github.com/mgravell/Pipelines.Sockets.Unofficial",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
     "name": "QRCoder",
     "version": "1.8.1",
     "license": "MIT",
     "copyright": "Raffael Herrmann, Shane Krueger",
     "url": "https://github.com/codebude/QRCoder",
     "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Quill",
+    "version": "2.0.3",
+    "license": "BSD-3-Clause",
+    "copyright": "Copyright (c) 2017-2024, Slab; Copyright (c) 2014, Jason Chen; Copyright (c) 2013, salesforce.com",
+    "url": "https://quilljs.com/",
+    "scope": "frontend",
+    "text": "libraries/quill-LICENSE.txt"
+  },
+  {
+    "name": "quill-delta",
+    "version": "bundled in Quill",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2014 Jason Chen",
+    "url": "https://github.com/slab/delta",
+    "scope": "frontend",
+    "text": "licenses/MIT.txt",
+    "note": "Bundled inside quill.min.js."
+  },
+  {
+    "name": "RequireJS",
+    "version": "2.3.8",
+    "license": "MIT",
+    "copyright": "Copyright jQuery Foundation and other contributors",
+    "url": "https://requirejs.org/",
+    "scope": "frontend",
+    "text": "licenses/MIT.txt",
+    "note": "Dual-licensed under the new BSD or MIT license; used under MIT."
+  },
+  {
+    "name": "RequireJS domReady plugin",
+    "version": "2.0.1",
+    "license": "MIT",
+    "copyright": "Copyright jQuery Foundation and other contributors",
+    "url": "https://github.com/requirejs/domReady",
+    "scope": "frontend",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "RequireJS text plugin",
+    "version": "2.0.16",
+    "license": "MIT",
+    "copyright": "Copyright jQuery Foundation and other contributors",
+    "url": "https://github.com/requirejs/text",
+    "scope": "frontend",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Sammy.js",
+    "version": "0.7.6",
+    "license": "MIT",
+    "copyright": "Copyright Aaron Quint, Quirkey",
+    "url": "https://sammyjs.org/",
+    "scope": "frontend",
     "text": "licenses/MIT.txt"
   },
   {
@@ -1228,6 +1291,15 @@
     "url": "https://github.com/serilog/serilog-sinks-console",
     "scope": "server",
     "text": "licenses/Apache-2.0.txt"
+  },
+  {
+    "name": "SharpZipLib",
+    "version": "1.4.2",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2000-2022 SharpZipLib Contributors",
+    "url": "https://github.com/icsharpcode/SharpZipLib",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
   },
   {
     "name": "SkiaSharp",
@@ -1303,6 +1375,24 @@
     "url": "https://www.nuget.org/packages/SQLitePCLRaw.provider.e_sqlite3",
     "scope": "server",
     "text": "licenses/Apache-2.0.txt"
+  },
+  {
+    "name": "SSH.NET",
+    "version": "2026.0.0",
+    "license": "MIT",
+    "copyright": "Copyright (c) Renci 2010-2026",
+    "url": "https://github.com/sshnet/SSH.NET",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "StackExchange.Redis",
+    "version": "2.7.27",
+    "license": "MIT",
+    "copyright": "2014 - 2024 Stack Exchange, Inc.",
+    "url": "https://stackexchange.github.io/StackExchange.Redis/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
   },
   {
     "name": "System.CodeDom",
@@ -1422,6 +1512,24 @@
     "text": "licenses/Apache-2.0.txt"
   },
   {
+    "name": "Testcontainers",
+    "version": "4.17.0",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2019 - 2026 Andre Hofmeister and other authors",
+    "url": "https://dotnet.testcontainers.org/",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Testcontainers.PostgreSql",
+    "version": "4.17.0",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2019 - 2026 Andre Hofmeister and other authors",
+    "url": "https://dotnet.testcontainers.org/",
+    "scope": "development",
+    "text": "licenses/MIT.txt"
+  },
+  {
     "name": "xunit",
     "version": "2.9.2",
     "license": "Apache-2.0",
@@ -1438,14 +1546,5 @@
     "url": "https://www.nuget.org/packages/xunit.runner.visualstudio",
     "scope": "development",
     "text": "licenses/Apache-2.0.txt"
-  },
-  {
-    "name": "Microsoft.AspNetCore.Authentication.OpenIdConnect",
-    "version": "11.0.0",
-    "license": "MIT",
-    "copyright": "Copyright Microsoft Corporation. All rights reserved.",
-    "url": "https://asp.net/",
-    "scope": "server",
-    "text": "licenses/MIT.txt"
   }
 ]

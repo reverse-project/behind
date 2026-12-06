@@ -35,22 +35,75 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
         await using var context = new CoreContextPostgres(new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString())
             .AddInterceptors(Auditing()).Options);
+        await using var versioning = new VersioningContextPostgres(new DbContextOptionsBuilder<VersioningContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString(), options =>
+                options.MigrationsHistoryTable(VersioningContextPostgres.MigrationsHistoryTable)).Options);
+        await versioning.Database.MigrateAsync();
+        Guid issuer;
         if (upgrade)
         {
             await context.GetService<IMigrator>().MigrateAsync("20261117120000_RoleNameUniqueness");
+            issuer = Guid.NewGuid();
+            var target = Guid.NewGuid();
+            await context.Database.ExecuteSqlAsync($"""
+                INSERT INTO "Users" ("Id", "DisplayName") VALUES ({issuer}, {"Issuer"}), ({target}, {"Target"});
+                INSERT INTO "WallOfShameEntries" ("Id", "UserId", "GivenById", "Reason")
+                    VALUES ({Guid.NewGuid()}, {target}, {issuer}, {"Misconduct"});
+                """);
         }
         else
         {
             await context.Database.MigrateAsync();
+            issuer = await PostgresSecuritySeed.User(context, "issuer@test.com");
+            var target = await PostgresSecuritySeed.User(context, "banned@test.com");
+            await new WallOfShameCommands(context).Ban(target, issuer, new Reason("Misconduct"));
         }
-        var issuer = await PostgresSecuritySeed.User(context, "issuer@test.com");
-        var target = await PostgresSecuritySeed.User(context, "banned@test.com");
-        await new WallOfShameCommands(context).Ban(target, issuer, new Reason("Misconduct"));
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
         await new UserCommands(context).Delete(issuer);
         Assert.Single(await context.WallOfShameEntries.ToListAsync());
-        Assert.False(await new UserCommands(context).HardDelete(issuer));
+        Assert.Equal(IUserCommands.HardDeleteOutcome.Rejected, await new UserCommands(context).HardDelete(issuer));
+    }
+
+    [Fact]
+    public async Task HardDeletePrimaryRequiresUnlinkedSubaccounts()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
+        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await postgres.StartAsync();
+        await using var context = new CoreContextPostgres(new DbContextOptionsBuilder<CoreContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString())
+            .AddInterceptors(Auditing()).Options);
+        await context.Database.MigrateAsync();
+        await using var versioning = new VersioningContextPostgres(new DbContextOptionsBuilder<VersioningContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString(), options =>
+                options.MigrationsHistoryTable(VersioningContextPostgres.MigrationsHistoryTable)).Options);
+        await versioning.Database.MigrateAsync();
+
+        var primaryId = await PostgresSecuritySeed.User(context, "primary@test.com");
+        var childId = await PostgresSecuritySeed.User(context, "child@test.com");
+        var primary = (await context.Users.FindAsync(primaryId))!;
+        var child = (await context.Users.FindAsync(childId))!;
+        context.Subaccounts.Add(new Subaccount(primary, child, true));
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var commands = new UserCommands(context);
+        await commands.Delete(primaryId);
+        context.ChangeTracker.Clear();
+
+        Assert.Equal(IUserCommands.HardDeleteOutcome.LinkedSubaccounts, await commands.HardDelete(primaryId));
+        Assert.True(await context.Users.IgnoreQueryFilters().AnyAsync(user => EF.Property<Guid>(user, "Id") == primaryId));
+        Assert.True(await context.Users.AnyAsync(user => EF.Property<Guid>(user, "Id") == childId));
+
+        context.AppendSubaccountVersion(await context.ActiveSubaccounts().SingleAsync(), isActive: false);
+        await context.SaveChangesAsync();
+
+        Assert.Equal(IUserCommands.HardDeleteOutcome.Deleted, await commands.HardDelete(primaryId));
+        Assert.False(await context.Users.IgnoreQueryFilters().AnyAsync(user => EF.Property<Guid>(user, "Id") == primaryId));
+        Assert.True(await context.Users.AnyAsync(user => EF.Property<Guid>(user, "Id") == childId));
     }
 
     [Fact]

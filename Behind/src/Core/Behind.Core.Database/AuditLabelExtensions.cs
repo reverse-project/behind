@@ -25,6 +25,8 @@ public static class AuditLabelExtensions
 
     private sealed record Named(Guid Id, string Label);
 
+    private sealed record SubaccountNamed(Guid Id, Guid PrimaryUserId, string PrimaryName, Guid UserId, string UserName);
+
     private sealed record Owned(Guid Id, string Kind, Guid UserId);
 
     private static IEnumerable<Named> BuiltInUsers =>
@@ -96,7 +98,13 @@ public static class AuditLabelExtensions
                 .AsNoTracking()
                 .ToListAsync(cancellationToken);
 
-            return users.Select(user => user with { Label = user.Id.ToUserLabel(user.Label) }).ToList();
+            var services = await context.ServiceUsers
+                .Where(user => ids.Contains(EF.Property<Guid>(user, "Id")))
+                .Select(user => new Named(EF.Property<Guid>(user, "Id"), user.Name))
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+
+            return users.Concat(services).Select(user => user with { Label = user.Id.ToUserLabel(user.Label) }).ToList();
         }
 
         private async Task<IReadOnlyList<Named>> NamedAsync(List<Guid> ids, CancellationToken cancellationToken) =>
@@ -122,6 +130,19 @@ public static class AuditLabelExtensions
                     item.EntityType + " minimum age " + item.MinimumAge))
                 .AsNoTracking()
                 .ToListAsync(cancellationToken),
+            .. (await context.LatestSubaccounts()
+                    .Where(link => ids.Contains(EF.Property<Guid>(link, VersionedColumns.Key)))
+                    .Select(link => new SubaccountNamed(
+                        EF.Property<Guid>(link, VersionedColumns.Key),
+                        EF.Property<Guid>(link.PrimaryUser, "Id"),
+                        link.PrimaryUser.DisplayName,
+                        EF.Property<Guid>(link.User, "Id"),
+                        link.User.DisplayName))
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken))
+                .Select(link => new Named(
+                    link.Id,
+                    $"Family link from {link.PrimaryUserId.ToUserLabel(link.PrimaryName)} to {link.UserId.ToUserLabel(link.UserName)}")),
             .. await context.Roles
                 .Where(role => ids.Contains(EF.Property<Guid>(role, "Id")))
                 .Select(role => new Named(EF.Property<Guid>(role, "Id"), role.Name))
@@ -290,6 +311,22 @@ public static class AuditLabelExtensions
             .. await context.PrivateUserBlocks
                 .Where(item => ids.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
                 .Select(item => new Named(EF.Property<Guid>(item, VersionedColumns.Key), "Private user block"))
+                .Distinct().AsNoTracking().ToListAsync(cancellationToken),
+            .. await context.Notifications
+                .Where(item => ids.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
+                .Select(item => new Named(EF.Property<Guid>(item, VersionedColumns.Key), "Notification"))
+                .Distinct().AsNoTracking().ToListAsync(cancellationToken),
+            .. await context.NotificationReceipts
+                .Where(item => ids.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
+                .Select(item => new Named(EF.Property<Guid>(item, VersionedColumns.Key), "Notification receipt"))
+                .Distinct().AsNoTracking().ToListAsync(cancellationToken),
+            .. await context.WebPushSubscriptions
+                .Where(item => ids.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
+                .Select(item => new Named(EF.Property<Guid>(item, VersionedColumns.Key), "Push subscription"))
+                .Distinct().AsNoTracking().ToListAsync(cancellationToken),
+            .. await context.WebPushDeliveries
+                .Where(item => ids.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
+                .Select(item => new Named(EF.Property<Guid>(item, VersionedColumns.Key), "Push delivery"))
                 .Distinct().AsNoTracking().ToListAsync(cancellationToken),
             .. await context.ReportEmailDeliveries
                 .Where(delivery => ids.Contains(EF.Property<Guid>(delivery, VersionedColumns.Key)))

@@ -64,6 +64,7 @@ public sealed class RawDatabaseCommands(
         IReadOnlyList<RawValue> values,
         CancellationToken cancellationToken)
     {
+        await LockFile(table, values, cancellationToken);
         await context.InsertRawRowAsync(table, values, cancellationToken);
 
         var key = table.KeyColumns
@@ -81,7 +82,9 @@ public sealed class RawDatabaseCommands(
         IReadOnlyList<RawValue> changes,
         CancellationToken cancellationToken)
     {
-        if (table.Name == "Sessions" && changes.Any(change => change.Column.Name is "UserId" or "ImpersonatorId"))
+        await LockFile(table, key, cancellationToken);
+        if (table.Name == "Sessions" && changes.Any(change =>
+                change.Column.Name is "UserId" or "ImpersonatorId" or "FamilyPrimaryUserId" or "FamilyManagerUserId"))
         {
             return new RawWriteResult.Invalid(["Session identity cannot be changed."]);
         }
@@ -117,6 +120,7 @@ public sealed class RawDatabaseCommands(
         IReadOnlyList<RawValue> key,
         CancellationToken cancellationToken)
     {
+        await LockFile(table, key, cancellationToken);
         if (!await context.DeleteRawRowAsync(table, key, cancellationToken))
         {
             return new RawWriteResult.NotFound();
@@ -125,6 +129,18 @@ public sealed class RawDatabaseCommands(
         await Record(table, key.AuditKey, new AuditLogEntry.HardDeleted(), cancellationToken);
 
         return new RawWriteResult.Deleted();
+    }
+
+    private Task LockFile(RawTable table, IReadOnlyList<RawValue> values, CancellationToken cancellationToken)
+    {
+        if (table.EntityName != nameof(VfsFile))
+        {
+            return Task.CompletedTask;
+        }
+        var key = values.Single(value => value.Column.Name == "Key").Value;
+        return key is Guid id
+            ? VfsFileLock.Acquire(context, id, cancellationToken)
+            : throw new InvalidOperationException("The VFS file key is invalid.");
     }
 
     private async Task<RawWriteResult> Saved(

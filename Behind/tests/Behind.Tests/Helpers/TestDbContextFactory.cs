@@ -3,6 +3,7 @@ using Behind.Core.Database.Auditing;
 using Behind.Core.Database.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -21,11 +22,26 @@ public sealed class TestDbContextFactory : IDisposable
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();
 
-        // Create the schema once on the shared connection
         using var ctx = CreateContext();
-        ctx.Database.EnsureCreated();
+        InitializeSchema(ctx);
+    }
 
-        using var versioning = CreateVersioningContext();
+    public static void InitializeSchema(DbContext context)
+    {
+        context.Database.EnsureCreated();
+        context.Database.ExecuteSqlRaw("""
+            CREATE VIEW "ServiceUsers" AS
+            SELECT versioned."Key" AS "Id", versioned."Name", versioned."ApiKeyHash", versioned."Enabled", versioned."Version"
+            FROM "ServiceUserVersions" AS versioned
+            INNER JOIN (
+                SELECT "Key", MAX("Version") AS "Version"
+                FROM "ServiceUserVersions"
+                GROUP BY "Key"
+            ) AS latest ON latest."Key" = versioned."Key" AND latest."Version" = versioned."Version";
+            """);
+
+        using var versioning = new VersioningContextSqlite(new DbContextOptionsBuilder<VersioningContextSqlite>()
+            .UseSqlite(context.Database.GetDbConnection()).Options);
         versioning.GetService<IRelationalDatabaseCreator>().CreateTables();
     }
 
@@ -33,6 +49,16 @@ public sealed class TestDbContextFactory : IDisposable
     {
         var options = new DbContextOptionsBuilder<CoreContextSqlite>()
             .UseSqlite(_connection)
+            .Options;
+
+        return new CoreContextSqlite(options);
+    }
+
+    public CoreContextSqlite CreateContext(IInterceptor interceptor)
+    {
+        var options = new DbContextOptionsBuilder<CoreContextSqlite>()
+            .UseSqlite(_connection)
+            .AddInterceptors(interceptor)
             .Options;
 
         return new CoreContextSqlite(options);

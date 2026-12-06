@@ -28,6 +28,52 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         public static Result Success(Guid? id = null) => new(true, id);
     }
 
+    public async Task<bool> CanReadNotification(
+        Guid viewer, Guid messageId, bool systemModerator, bool reportModerator,
+        CancellationToken cancellationToken = default) =>
+        (await CanReadNotifications(viewer, [messageId], systemModerator, reportModerator, cancellationToken))
+        .Contains(messageId);
+
+    public async Task<IReadOnlySet<Guid>> CanReadNotifications(
+        Guid viewer,
+        IEnumerable<Guid> messageIds,
+        bool systemModerator,
+        bool reportModerator,
+        CancellationToken cancellationToken = default)
+    {
+        var requested = messageIds.Distinct().ToArray();
+        if (requested.Length == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var messages = await context.PrivateMessages.LatestOf(context.PrivateMessages).AsNoTracking()
+            .Where(message => requested.Contains(EF.Property<Guid>(message, VersionedColumns.Key)))
+            .Select(message => new
+            {
+                Id = EF.Property<Guid>(message, VersionedColumns.Key),
+                message.ConversationId
+            })
+            .ToArrayAsync(cancellationToken);
+        var visible = new HashSet<Guid>();
+        foreach (var group in messages.GroupBy(message => message.ConversationId))
+        {
+            var snapshot = (await Load(viewer, systemModerator, reportModerator, group.Key,
+                cancellationToken, includeContent: false)).SingleOrDefault();
+            if (snapshot is null || snapshot.Mailbox?.Deleted == true)
+            {
+                continue;
+            }
+
+            var conversationMessages = group.Select(message => message.Id).ToHashSet();
+            visible.UnionWith(VisibleMessages(snapshot)
+                .Where(message => conversationMessages.Contains(message.Id))
+                .Select(message => message.Id));
+        }
+
+        return visible;
+    }
+
     private sealed record ConversationRow(Guid Id, long Version, Guid SenderId, string Subject, bool IsGroup, bool IsSystem, bool IsReport);
     private sealed record RecipientRow(Guid ConversationId, Guid RecipientId, bool IsRole, bool IsHidden);
     private sealed record MessageRow(Guid Id, long Version, Guid ConversationId, Guid AuthorId, string Content, Guid? ReplyToId, Guid? PrivateRecipientId, bool IsInitial);

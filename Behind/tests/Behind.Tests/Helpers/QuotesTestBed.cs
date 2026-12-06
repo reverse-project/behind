@@ -25,7 +25,7 @@ public sealed class QuotesTestBed : IDisposable
     {
         _connection.Open();
         using var context = Read();
-        context.Database.EnsureCreated();
+        TestDbContextFactory.InitializeSchema(context);
         context.EnsureBuiltInUsersAsync().GetAwaiter().GetResult();
     }
 

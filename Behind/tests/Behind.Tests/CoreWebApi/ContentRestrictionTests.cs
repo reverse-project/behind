@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Claims;
 
 namespace Behind.Tests.CoreWebApi;
@@ -19,6 +20,8 @@ namespace Behind.Tests.CoreWebApi;
 public sealed class ContentRestrictionTests : IDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 12, 12, 0, 0, TimeSpan.Zero);
+    private static readonly ServiceProvider Services = new ServiceCollection().BuildServiceProvider();
+    private static DefaultHttpContext EndpointContext() => new() { RequestServices = Services };
     private readonly TestDbContextFactory _factory = new();
     private readonly IOptionsMonitor<ContentRestrictionsConfiguration> _configuration =
         Substitute.For<IOptionsMonitor<ContentRestrictionsConfiguration>>();
@@ -230,7 +233,7 @@ public sealed class ContentRestrictionTests : IDisposable
     {
         var ids = await Seed();
         await using var context = _factory.CreateContext();
-        var http = new DefaultHttpContext();
+        var http = EndpointContext();
         Assert.IsType<Created<ContentAgeOptionEndpoints.AgeOptionResponse>>(
             await ContentAgeOptionEndpoints.Create(new(21, "21"), http, context));
         Assert.IsType<NoContent>(await ContentRestrictionEndpoints.Save(
@@ -275,7 +278,7 @@ public sealed class ContentRestrictionTests : IDisposable
             grants.Add("News.Write");
         }
         var result = await ContentRestrictionEndpoints.Save(
-            new(nameof(NewsCategory), ids.Category, 0), new DefaultHttpContext(), context, Authorization([..grants]), []);
+            new(nameof(NewsCategory), ids.Category, 0), EndpointContext(), context, Authorization([..grants]), []);
         Assert.Equal(403, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         Assert.Single(await context.ContentRestrictions.ToListAsync());
     }
@@ -285,7 +288,7 @@ public sealed class ContentRestrictionTests : IDisposable
     {
         await using var context = _factory.CreateContext();
         var result = await ContentRestrictionEndpoints.Save(
-            new(nameof(NewsCategory), Guid.NewGuid(), 0), new DefaultHttpContext(), context,
+            new(nameof(NewsCategory), Guid.NewGuid(), 0), EndpointContext(), context,
             Authorization("ContentRestriction.Write", "News.Write"), []);
         Assert.IsType<NotFound>(result);
     }
@@ -296,7 +299,7 @@ public sealed class ContentRestrictionTests : IDisposable
         var ids = await Seed();
         await using var context = _factory.CreateContext();
         var result = await ContentRestrictionEndpoints.Save(
-            new(nameof(NewsCategory), ids.Category, 21), new DefaultHttpContext(), context,
+            new(nameof(NewsCategory), ids.Category, 21), EndpointContext(), context,
             Authorization("ContentRestriction.Write", "News.Write"), []);
         Assert.IsType<BadRequest>(result);
         Assert.Single(await context.ContentRestrictions.ToListAsync());
@@ -306,7 +309,7 @@ public sealed class ContentRestrictionTests : IDisposable
     public async Task RemovedAgeRemainsEnforcedAndCanOnlyBeRetainedByItsExistingEntity()
     {
         var ids = await Seed();
-        var http = new DefaultHttpContext();
+        var http = EndpointContext();
         var authorization = Authorization("ContentRestriction.Write", "News.Write");
         Guid optionId;
         await using (var context = _factory.CreateAuditedContext(AuditActor.Anonymous))
@@ -351,7 +354,7 @@ public sealed class ContentRestrictionTests : IDisposable
         var ids = await Seed();
         await using (var context = _factory.CreateAuditedContext(AuditActor.Anonymous))
         {
-            var http = new DefaultHttpContext();
+            var http = EndpointContext();
             var id = Assert.IsType<Created<ContentAgeOptionEndpoints.AgeOptionResponse>>(
                 await ContentAgeOptionEndpoints.Create(new(18, "Adult"), http, context)).Value!.Id;
             Assert.IsType<NoContent>(await ContentAgeOptionEndpoints.Delete(id, http, context));
@@ -377,7 +380,7 @@ public sealed class ContentRestrictionTests : IDisposable
         permission.EntityType.Returns(nameof(NewsCategory));
         permission.CanEdit(Arg.Any<HttpContext>(), ids.Category).Returns(ownerAllowed);
         var result = await ContentRestrictionEndpoints.Save(
-            new(nameof(NewsCategory), ids.Category, 0), new DefaultHttpContext(), context,
+            new(nameof(NewsCategory), ids.Category, 0), EndpointContext(), context,
             Authorization("ContentRestriction.Write", "News.Write"), [permission]);
         Assert.Equal(status, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
     }

@@ -13,6 +13,10 @@ public sealed record ValidSession(
     UserAgent UserAgent
 ) : Session
 {
+    public Option<Guid> FamilyPrimaryUserId { get; init; } = None;
+
+    public Option<Guid> FamilyManagerUserId { get; init; } = None;
+
     public Option<User> Impersonator { get; init; } = None;
 
     private ValidSession() : this(new GuestUser(None), default!, default!, default!, default!)

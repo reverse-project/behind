@@ -54,11 +54,9 @@ public sealed class RoleNameConflictMigrationTests
                 VALUES ({item}, {1L}, {menu}, {0}, {"Test"}, {"link"}, {"self"}, {"#/test"});
             INSERT INTO "MenuItemRoles" ("MenuItemKey", "MenuItemVersion", "RoleId") VALUES ({item}, {1L}, {second});
             """);
-        var user = new Behind.Core.Domain.HumanUser("Conflict test", [new Behind.Core.Domain.Email("conflict@example.test")], None);
-        context.Users.Add(user);
-        await context.SaveChangesAsync();
-        var userId = context.Entry(user).Property<Guid>("Id").CurrentValue;
+        var userId = Guid.NewGuid();
         await context.Database.ExecuteSqlAsync($"""
+            INSERT INTO "Users" ("Id", "DisplayName") VALUES ({userId}, {"Conflict test"});
             INSERT INTO "UserRoles" ("UserId", "RoleId", "IsManuallyAssigned") VALUES ({userId}, {first}, {true});
             """);
 

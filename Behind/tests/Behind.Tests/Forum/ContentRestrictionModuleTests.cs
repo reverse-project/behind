@@ -23,7 +23,7 @@ public sealed class ContentRestrictionModuleTests : IDisposable
         await using var context = _bed.Write();
         var board = Assert.IsType<VersionedSaveResult.Saved>(await new ForumBoardCommands(context)
             .Create(new ForumBoard("Browsable board", "", null))).Id.Key;
-        var commands = new ForumPostCommands(context);
+        var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         var topic = Assert.IsType<VersionedSaveResult.Saved>(await commands
             .Create(new ForumPost(board, null, Guid.NewGuid(), "Topic", "Body", PublicationState.Published))).Id.Key;
         var post = Assert.IsType<VersionedSaveResult.Saved>(await commands
@@ -50,7 +50,7 @@ public sealed class ContentRestrictionModuleTests : IDisposable
             .Create(new ForumBoardCategory("Adults"))).Id.Key;
         var board = Assert.IsType<VersionedSaveResult.Saved>(await new ForumBoardCommands(context)
             .Create(new ForumBoard("Board", "Description", null, category))).Id.Key;
-        var commands = new ForumPostCommands(context);
+        var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         var topic = Assert.IsType<VersionedSaveResult.Saved>(await commands
             .Create(new ForumPost(board, null, Guid.NewGuid(), "Restricted", "Body", PublicationState.Published))).Id.Key;
         var reply = Assert.IsType<VersionedSaveResult.Saved>(await commands

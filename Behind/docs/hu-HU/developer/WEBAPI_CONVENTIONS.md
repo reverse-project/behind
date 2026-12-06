@@ -1,5 +1,79 @@
 # WebApi konvenciók
 
+Az `AddCertificateProtectedDataProtection` jelölőt regisztrál a konfigurált,
+tanúsítvánnyal védett kulcstárat igénylő megbízható moduloknak. Az alapértelmezett
+Data Protection önmagában nem ad jelölőt. A tanúsítványt és
+a megosztott kulcstárat együtt kell menteni; elvesztésük esetén a titkosított
+adat nem állítható helyre.
+
+## Modulszolgáltatások és háttérműveletek jogosultságai
+
+A modul a `ModuleDescriptor.ServiceContributions` listában deklarálja típusos
+szolgáltatásait. Az `AddModule` minden különböző konkrét típust scoped
+szolgáltatásként regisztrál, ha még nincs regisztrálva; függőségeit a hoszt adja.
+A fogyasztó a telepített katalógusból választja ki saját hozzájárulástípusait,
+és ellenőrzi az elérhetőséget és jogosultságokat.
+
+A beállított szolgáltatásfiókkal futó háttérműveletek a `Behind.Common.WebApi`
+`IModuleServiceUserAuthorization` felületével ellenőrzik az aktív,
+nem tiltott fiókot és aktuális tényleges engedélyeit anélkül, hogy Core
+identitástípusokat tenne elérhetővé a modulok számára.
+
+## Értesítések és böngészős/mobil feliratkozások
+
+A `/notifications` hitelesített, no-store listát és megfigyelt verziós
+olvasás/archiválás/visszaállítás műveleteket biztosít. A `/notifications/push`
+emberi tulajdonú eszközöket kezel, csak a VAPID nyilvános kulcsát adja vissza.
+Az `IModuleNotificationAccess` forrásellenőrzése, az aktuális jogok és
+modulkapcsolók megelőzik a számolást és módosítást. A `CanReadForUser` külön,
+alapból tiltó háttérellenőrzés; a küldő nem hoz létre hamis hitelesített HTTP-kérést.
+A Core érvényes frissítési munkamenetenként kor-/nyelvszűrést alkalmaz.
+A push általános titkosított szöveg, engedélyezett nyilvános HTTPS szolgáltató,
+korlátozott újrapróbálás és független kézbesítési állapot.
+A worker nem gyorsítótáraz privát API-t, csak azonos eredetű hash útvonalat nyit.
+Lásd az [API 1.0.0](../specs/notifications-1.0.0.md) és
+[konfiguráció 1.2.0](../specs/configuration-json-1.2.0.md) dokumentumot.
+
+## MCP
+
+A `/mcp` hitelesített, állapotmentes Streamable HTTP-t használ JSON-RPC 2.0-val
+és Origin ellenőrzéssel. JSON-kérései külön DI-hatókörben a teljes alkalmazási
+láncon haladnak át, megőrizve a modul-, engedély-, nyelvi és életkori szűrőket,
+valamint a szolgáltatás saját auditazonosítóját. Az API-kulcs nem böngészős JWT.
+Lásd a [verziózott szerződést](../specs/mcp-service-users-1.0.0.md) és
+[`Mcp.http`](../../../Mcp.http).
+
+Az MCP minden `tools/list` kéréskor az aktuálisan engedélyezett modulok
+`ModuleEndpoint` metaadataiból és az API Explorerből deríti fel az eszközöket.
+A művelet neve a modul kulcsából, a HTTP-metódusból és az útvonalból áll;
+az útvonalparaméterek `by_<név>` alakban jelennek meg. Az objektum-bemeneti séma
+útvonalparamétereket, típusos lekérdezési paramétereket és JSON-kéréstörzset ír
+le; a kötelező mezők az API paraméterkötését követik. A felderítés nem szűr a
+hívó engedélyei szerint. A hívások egyszer a szokásos végponton és middleware-en
+haladnak át, ahol a rendszer az aktuális engedélyeket ellenőrzi. A modul
+elérhetőségének módosítása dinamikusan eltávolítja vagy megjeleníti az eszközöket.
+
+Saját konverteres típusnál a beágyazott `JsonSchemas` erőforrásra mutató
+`JsonSchemaResource` attribútum jeleníti meg a tényleges sémát az MCP
+bemenetében. A helyi hivatkozások az eszköz bemenetéhez igazodnak. Az
+attribútum nem módosítja az OpenAPI generálását.
+
+A JavaScript `Number` típusával nem biztonságosan ábrázolható számokat tartalmazó
+szerződésekhez a `models/http` `getJsonText` és `postJsonText` műveletet ad.
+Siker esetén a válasz szöveg, hiba esetén a szokásos feldolgozott válasz érkezik.
+Ugyanazt a hitelesítést, újrapróbálást, nyelvet és gyorsítótárazást használják.
+A hívónak érvényes JSON-szöveget kell adnia és pontosan feldolgoznia.
+
+Az API Explorer válaszmetaadatai alapján azonosíthatók a JSON-válaszú műveletek.
+A tényleges válasz DTO-t `.Produces<Dto>()` deklarációval kell megadni; a bináris
+vagy más nem JSON válaszokat nem JSON metaadattal kell jelölni, hogy kimaradjanak
+az MCP-felderítésből. A multipart feltöltés és a bináris letöltés nem MCP-eszköz.
+A törzs nélküli sikeres műveletek is felderíthetők sikeres státusz-metaadat
+alapján, például `.Produces(204)`-gyel, és a szokásos `{status,body}` szöveges
+eredményt adják, üres `body` karakterlánccal.
+Az `api_schema` és az `api_request` változatlanul elérhető. Lásd az
+[MCP és szolgáltatásfelhasználók 1.0.0](../specs/mcp-service-users-1.0.0.md) specifikációt.
+
 ## Kéréskultúra és naplókontextus
 
 A kérés formázási és felületi kultúrája először a kiválasztott érvényes tartalmi nyelv, majd az ellenőrzött munkamenet felhasználójának mentett nyelve, végül a `Frontend:Site:DefaultLocale` (ennek hiányában `en-US`). Mindkét kultúra csak a kérés idejére érvényes, utána visszaáll. Az ezen belül keletkező OpenTelemetry napló tartalmazza a `session.locale` mezőt, ellenőrzött munkamenetnél pedig a `session.id`, `user.id`, `session.impersonated` és adott esetben `session.impersonator.id` mezőt. Ezek nem függenek az OpenTelemetry `IncludeScopes` beállításától; hitelesítési adat, IP-cím és böngészőazonosító nem kerül hozzájuk.
@@ -177,6 +251,8 @@ A generált abszolút frontendhivatkozásokhoz és a hozzáférési kulcsok ered
 
 Csak az adatvédelmi tanúsítvány és kulcsok, az OpenTelemetry beállításai és az adatbázis-szolgáltató olvasódnak be egyszer, induláskor.
 
+Az `IModuleFiles.ListScoped`, `GetScoped` vagy `OpenScoped` műveletet használó modulvégpontoknak külön ellenőrizniük kell a szülő elérésének jogosultságát; a szűkített VFS-műveletek nem jogosultságellenőrzések, és önmagukban nem hoznak létre végpontokat. A `GetScoped` a metaadatot ellenőrzi, nem a tartalom elérhetőségét.
+
 ### Statikus frontend
 
 A `UseCore()` a `Behind.Core.WebApi/Frontend` könyvtárból beágyazott JavaScript frontendet szolgálja ki (RequireJS, jQuery, Knockout, Sammy; controllers/models/viewmodels/views elrendezés). Az `index.html` az alapértelmezett fájl. A JS, CSS és HTML fájlokat a memóriában minifikálja (fájlverziónként egyszer), a válaszokat pedig alapértelmezés szerint Brotli/Gzip tömörítéssel, ETag-újraellenőrzéssel adja vissza.
@@ -217,6 +293,7 @@ A Beállítások oldal (`#/settings`, `SettingsEndpoints`) a tartalomgyökérben
 - A `GET /settings` (`Configuration.Read`) a `{ readOnly, files: [{ name, fields: [{ path, type, value, sensitive, editable, action }] }] }` struktúrát adja vissza. Egy fájl minden levele egy mező, amelynek `path` értéke a kettősponttal elválasztott konfigurációs útvonal (a tömbelemek index szerint). Egy érzékeny mező `value` értéke a valós érték `MaskSensitiveValue()` eredménye; egy útvonal érzékeny, ha a `ConnectionStrings` alatt van, vagy az utolsó szegmense tartalmazza a `password`, `secret`, `signingkey`, `apikey`, `token` vagy `credential` szöveget (`SensitiveConfigurationPathExtensions.IsSensitiveConfigurationPath`).
 - A `PUT /settings/{file}` (`Configuration.Manage`) `{ values: { path: value } }` törzset fogad. Csak a meglévő, azonos JSON-típusú levelek módosíthatók (`SettingsChangeExtensions.PlanChanges`); egy érzékeny mező üres értéke, valamint a Generate vagy Rotate művelettel rendelkező mező elutasításra kerül, és egyetlen érvénytelen módosítás az egész kérést elutasítja (`400`). Az értékek írása a `JsonConfigurationFileExtensions.SetJsonNodesAsync` segítségével történik (atomi csere, a típusok megmaradnak).
 - A `POST /settings/{file}/generate` és a `POST /settings/{file}/rotate` (`Configuration.Manage`) `{ path }` törzset fogad. A műveleteket a `SettingsAction.All` sorolja fel: Generate a `Security:SecretKey` és a `Security:Elevation:DeveloperSecretKey` esetén (új `Totp`, a válasz egyszer tartalmazza az `otpUri` értéket, és a kulcs létrejön, ha hiányzik), Generate a `Security:Jwt:SigningKey` esetén (`JwtSettings.GenerateSigningKey`, soha nem kerül visszaadásra), Rotate a `Security:MagicLink:ActualSecret` esetén (`MagicLinkSecretRotator.RotateNowAsync`, élőben alkalmazva és mentve). Egy új művelet a lista egy bejegyzése. A jogosultságemelési kulcsok és a JWT-kulcs élőben olvasódnak, ezért azonnal érvénybe lépnek.
+- A `backend.json` `Backend:Notifications:WebPush:PrivateKey` generálása egymáshoz tartozó VAPID nyilvános és privát kulcsot ment együtt, egyik kulcsot sem adja vissza. A mező kézzel is szerkeszthető. Kulcscsere után az értesítéseket minden eszközön ki és újra be kell kapcsolni. Lásd a [beállítások 1.0.0](../specs/settings-1.0.0.md) leírását.
 - Az `email.json` típusos fájl: a `ConfigurationFileCatalog` az `email` szerkesztővel jelöli meg, ezért a `GET /settings` `editor: "email"` értékkel és mezők nélkül sorolja fel, az általános `PUT /settings/{file}` pedig `404` választ ad rá. A `GET /settings/email` (`Configuration.Read`) az opcióérzékeny kötővel beolvassa a fájlt az `EmailConfiguration` rekordba, és `EmailSettingsResponse` választ ad (szolgáltató, a szolgáltatók, a hitelesítési típusok, a beépített sablonok és az SMTP-értékek maszkolt jelszóval). A `PUT /settings/email` (`Configuration.Manage`) `EmailSettingsRequest` törzset fogad; az `EmailSettingsExtensions.Apply` érvényesíti, és létrehozza a `LoggerEmailConfiguration` vagy `SmtpEmailConfiguration` rekordot (az üres jelszó megtartja a tárolt jelszót; az érvénytelen kérés `400`), amelyet a rekordok JSON-konvertereivel (`EmailConfigurationJsonConverter`, `EmailAuthenticationJsonConverter`, `TemplatesJsonConverter`, az `Option<T>` null értékeit a `JsonNodeExtensions.WithoutNulls` távolítja el) szerializál a fájl `Email` szakaszába; a fájl többi szakasza megmarad. Egy új e-mail szolgáltató egy új `EmailConfiguration` rekord, egy `case` a konverterekben és az `EmailSettingsExtensions` osztályban.
 - Az `appsettings.json` a `logging` szerkesztővel típusos: a `GET /settings/{file}/logging` (`Configuration.Read`) beolvassa a `Serilog:MinimumLevel` értéket a `MinimumLevelConfiguration` rekordba (`Option<LogEventLevel>` alapértelmezés és az `Override` szótár, a `MinimumLevelJsonConverter` konvertálja), és `LoggingSettingsResponse` választ ad (alapértelmezés, a szintnevek, a felülírások forrás szerint rendezve). A `PUT /settings/{file}/logging` (`Configuration.Manage`) `LoggingSettingsRequest` törzset fogad; a `LoggingSettingsExtensions.ToConfiguration` érvényesíti (ismert szintnevek, nem üres és egyedi források, egyébként `400`), és csak a `Serilog:MinimumLevel` csomópont cserélődik (üres esetén eltávolításra kerül), a fájl többi része megmarad. A Serilog követi a konfigurációváltozásokat, így a módosítás azonnal érvénybe lép. Más fájlok `404` választ adnak.
 - Az `OptionConfigurationBinder` az absztrakt típust a megkülönböztetője alapján köti: a védett konstruktorának egyetlen karakterlánc-paraméterét (az `EmailConfiguration` `Provider`, az `Authentication` `Type` értéke) a típus `TypeConverter` osztálya konvertálja a konkrét típussá, amely ezután normál módon kötődik. Az a típus, amelynek `TypeConverter` osztálya az `IReadOnlyDictionary<string, string?>` típusból konvertál (`Templates`), a szakaszának gyermekértékeiből kötődik.
@@ -528,7 +605,7 @@ A `Behind.MarkdownViewer.WebApi` az `UseMarkdownViewer()` hívással térképezi
 
 | Végpont | Hozzáférés |
 |---|---|
-| `GET /markdownviewer/documents?locale=` | nyilvános; `{ configured, title, defaultDocument, locales, locale, home, entries: [{ path, title }], sections: [{ title, path, entries }] }` (a `sections` a bejegyzéseket a legfelső szintű mappák szerint csoportosítja, a kezdődokumentum nélkül); a `locale` a kiválasztott nyelvi mappa: a kért, különben az alapértelmezett (`Frontend:Site:DefaultLocale`), különben az első; a `locales` nyelvi mappák nélkül üres |
+| `GET /markdownviewer/documents?locale=` | nyilvános; `{ configured, title, defaultDocument, locales, locale, home, entries: [{ path, title }], sections: [{ title, path, entries }], errors }` (a `sections` a bejegyzéseket a legfelső szintű mappák szerint csoportosítja, a kezdődokumentum nélkül); az `errors` megkülönbözteti a `source-not-configured` és `source-missing` hibákat; a `locale` a kiválasztott nyelvi mappa: a kért, különben az alapértelmezett (`Frontend:Site:DefaultLocale`), különben az első; a `locales` nyelvi mappák nélkül üres. Lásd a [válasz specifikációját](../specs/markdown-documents-response-1.0.0.md). |
 | `GET /markdownviewer/documents/{**path}?locale=` | nyilvános; egy dokumentum megtisztított HTML-je `{ path, title, html, locale }` (ha a kért nyelven hiányzik, az alapértelmezett, majd az első nyelvre vált), `404` mindenre, ami nem felsorolt Markdown fájl |
 | `GET /markdownviewer/files/{**path}?locale=` | nyilvános; a forráskönyvtár egy képe (`nosniff`, `no-cache`, a vektoros képek elszigetelő `Content-Security-Policy`-val), `404` minden másra |
 | `POST /markdownviewer/generate` | `MarkdownViewer.Write`; `{ outputDirectory, pages, assets, removed }`, `400` `{ errors: [kód] }` (`source-not-configured`, `source-missing`, `output-not-configured`, `output-overlaps-source`), `500` `{ errors: ["generation-failed"] }` |
@@ -1029,6 +1106,12 @@ private Exceptional<ExecutedCommand> ExecuteCommand(ValidatedCommand cmd)
 
 ## OpenAPI dokumentáció
 
+Az e-mail megerősítési kérés a `Guid.Empty` alapértéket megőrző,
+kétparaméteres delegáló `[JsonConstructor]` konstruktort választja.
+Ez elkerüli, hogy a sémaexportáló a reflektált `Guid EmailId = default` értéket
+nullként kezelje. A JSON-mező továbbra is opcionális. A regressziós tesztek a
+teljes `/openapi/v1.json` dokumentumot és az MCP `api_schema` felderítését is ellenőrzik.
+
 ### Végpontok dokumentálása
 
 ```csharp
@@ -1271,3 +1354,19 @@ public async Task<IActionResult> CreateAsync(CreateDto dto)
 - A hibakezelési mintákhoz nézze meg a FUNCTIONAL_PROGRAMMING.md fájlt
 - Az adatelérésről lásd a DATABASE_ARCHITECTURE.md fájlt
 - Az e-mail szolgáltatásokat a felhasználói értesítésekhez és fiókkezeléshez az [EMAIL_SENDER_IMPLEMENTATION.md](./EMAIL_SENDER_IMPLEMENTATION.md) segítségével konfigurálja
+
+## Modulok vészkapcsolóinak érvényesítése
+
+A modulvégpontok Common.WebApi.Middleware `ModuleEndpoint(<leíró kulcsa>)`
+metaadatú csoporton keresztül legyenek leképezve. A `ModuleAvailabilityMiddleware`
+az útvonalválasztás után, a statikus frontend és a kezelők előtt fut; a tiltott
+API-kra és fájlokra 404 és no-store választ ad, az aktív kérések megszakítását
+pedig a konfiguráció újratöltéséhez kapcsolja. A közös adapterek a modulcsoporton
+kívül is ellenőrizzék az elérhetőséget. A `GET /modules` csak aktív leírókat ad;
+a telepített konfigurációs fülek Configuration.Read/Manage és a meglévő csak
+olvasható védelem mellett továbbra is elérhetők.
+Az `availableGrants` a Core és az aktív modulok jogosultságait sorolja fel a
+felületi szűréshez; nem módosítja a jogosultságellenőrzést vagy a telepített
+hozzáférési katalógust. A szerepkör- és felhasználószerkesztőknek mentéskor
+meg kell őrizniük a rejtett választásokat. Lásd a
+[modulfelderítés 1.0.0](../specs/module-discovery-1.0.0.md) leírását.

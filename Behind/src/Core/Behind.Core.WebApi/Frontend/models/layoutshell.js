@@ -102,7 +102,7 @@ define(["ko", "models/layouts", "models/invalidation", "models/restriction", "mo
                 mountHeader(header, configuredHeader());
             }
             if (footer) {
-                siteFooter.mount(footer, { template: footerTemplate });
+                mountFooter(footer);
             }
             fixedBindings = true;
         }
@@ -120,6 +120,7 @@ define(["ko", "models/layouts", "models/invalidation", "models/restriction", "mo
 
     var mountHeader = function (element, widget) {
         widget = widget || {};
+        element.innerHTML = headerTemplate;
         siteHeader.mount(element, {
             context: context,
             template: headerTemplate,
@@ -127,6 +128,11 @@ define(["ko", "models/layouts", "models/invalidation", "models/restriction", "mo
             showLocaleSwitch: widget.showLocaleSwitch,
             localeSwitchView: widget.localeSwitchView
         });
+    };
+
+    var mountFooter = function (element) {
+        element.innerHTML = footerTemplate;
+        siteFooter.mount(element, { template: footerTemplate });
     };
 
     var preparePublicShell = function () {
@@ -164,7 +170,7 @@ define(["ko", "models/layouts", "models/invalidation", "models/restriction", "mo
         if (isHeader) {
             mountHeader(element, widget);
         } else {
-            siteFooter.mount(element, { template: footerTemplate });
+            mountFooter(element);
         }
     };
 
@@ -242,8 +248,9 @@ define(["ko", "models/layouts", "models/invalidation", "models/restriction", "mo
         var hasContent = false;
         layout.sections.forEach(function (section, index) {
             var full = section.width === "full";
+            var wide = section.width === "wide";
             var band = document.createElement("div");
-            band.className = full ? "behind-layout-band" : "container behind-layout-band";
+            band.className = full ? "behind-layout-band" : wide ? "behind-layout-band behind-layout-band-wide" : "container behind-layout-band";
             band.style.marginTop = hasWidget(section, "core.footer")
                 ? "auto"
                 : index ? -(section.overlap || 0) + "px" : "0px";
@@ -251,7 +258,7 @@ define(["ko", "models/layouts", "models/invalidation", "models/restriction", "mo
             host.appendChild(band);
 
             var grid = document.createElement("section");
-            grid.className = "behind-layout-section " + (full ? "behind-layout-section-full" : "behind-layout-section-site");
+            grid.className = "behind-layout-section " + (full ? "behind-layout-section-full" : wide ? "behind-layout-section-wide" : "behind-layout-section-site");
             addTokens(grid, section.cssClass);
             var overlaps = section.widgets.some(function (widget, widgetIndex) {
                 return section.widgets.slice(widgetIndex + 1).some(function (other) {
@@ -376,6 +383,14 @@ define(["ko", "models/layouts", "models/invalidation", "models/restriction", "mo
             if (!restriction.restricted() && !layouts.current()) {
                 return refresh();
             }
+        },
+        resetAccount: function () {
+            activeRefresh = 0;
+            preview = null;
+            layouts.clear();
+            clearError();
+            clear();
+            mountFixedShell();
         },
         refresh: refresh
     };

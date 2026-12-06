@@ -28,4 +28,27 @@ public static class JsonSchemas
             throw new JsonException($"JSON does not match schema '{name}'.");
         }
     }
+
+    public static void RebaseReferences(JsonNode schema, string prefix)
+    {
+        if (schema is JsonObject properties)
+        {
+            if (properties["$ref"] is JsonValue reference && reference.TryGetValue<string>(out var target)
+                && target.StartsWith('#'))
+            {
+                properties["$ref"] = "#" + prefix + target[1..];
+            }
+            foreach (var child in properties.Select(property => property.Value).OfType<JsonNode>().ToArray())
+            {
+                RebaseReferences(child, prefix);
+            }
+        }
+        else if (schema is JsonArray items)
+        {
+            foreach (var child in items.OfType<JsonNode>())
+            {
+                RebaseReferences(child, prefix);
+            }
+        }
+    }
 }

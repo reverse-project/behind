@@ -16,6 +16,10 @@ public static class ModuleServiceCollectionExtensions
             }
 
             services.AddSingleton(module);
+            foreach (var contribution in module.ServiceContributions)
+            {
+                services.TryAddScoped(contribution.ServiceType);
+            }
 
             return services.AddModuleCatalog();
         }
@@ -23,6 +27,7 @@ public static class ModuleServiceCollectionExtensions
         public IServiceCollection AddModuleCatalog()
         {
             services.TryAddSingleton(ResolveCatalog);
+            services.TryAddSingleton<ModuleAvailability>();
 
             return services;
         }

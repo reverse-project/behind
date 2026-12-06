@@ -1,6 +1,24 @@
 define(["models/http", "models/session", "models/user", "models/i18n", "models/webauthn"], function (http, session, user, i18n, webauthn) {
     var genericFailure = "common.error.generic";
     var sessionExpired = "common.error.sessionExpired";
+    var prepareIdentityChange = function () {
+        return session.prepareIdentityChange ? session.prepareIdentityChange() : Promise.resolve();
+    };
+    var identityGeneration = function () {
+        return session.generation ? session.generation() : null;
+    };
+    var identityRequest = function (request) {
+        var owner = identityGeneration();
+        return prepareIdentityChange().then(function () {
+            if (owner !== identityGeneration()) {
+                return { ok: false, stale: true };
+            }
+
+            return request().then(function (response) {
+                return owner === identityGeneration() ? response : { ok: false, stale: true };
+            });
+        });
+    };
 
     var success = function (message) {
         return { ok: true, message: i18n.t(message) };
@@ -61,7 +79,11 @@ define(["models/http", "models/session", "models/user", "models/i18n", "models/w
         401: sessionExpired,
         403: "auth.userAction.forbidden",
         404: "auth.user.notFound",
-        409: "auth.userAction.referenced"
+        409: function (response) {
+            return i18n.t(response.data && response.data.reason === "linkedSubaccounts"
+                ? "auth.userAction.linkedSubaccounts"
+                : "auth.userAction.referenced");
+        }
     };
 
     var userAction = function (path, body, done) {
@@ -120,11 +142,17 @@ define(["models/http", "models/session", "models/user", "models/i18n", "models/w
 
         var result = success("auth.signIn.done");
 
-        session.start(data);
         result.lostPassword = data.function === "LostPassword";
         result.recoveryCodes = data.recoveryCodes || [];
 
-        return result;
+        var owner = identityGeneration();
+        return prepareIdentityChange().then(function () {
+            if (owner !== identityGeneration()) {
+                return { ok: false, message: "" };
+            }
+            session.start(data);
+            return result;
+        });
     };
 
     var isChallenge = function (data) {
@@ -559,15 +587,18 @@ define(["models/http", "models/session", "models/user", "models/i18n", "models/w
         },
 
         loadSession: function () {
+            var owner = session.generation();
             return http.loadSession().then(function (response) {
-                if (response.ok) {
+                if (response.ok && owner === session.generation()) {
                     session.identify(user.label(response.data.user), user.grants(response.data.user));
                     session.confirmImpersonation(!!response.data.impersonator);
 
                     return { ok: true, message: "", data: response.data };
                 }
 
-                session.confirmImpersonation();
+                if (owner === session.generation()) {
+                    session.confirmImpersonation();
+                }
 
                 return failure(response, {
                     401: sessionExpired,
@@ -718,7 +749,13 @@ define(["models/http", "models/session", "models/user", "models/i18n", "models/w
         },
 
         impersonateUser: function (userId) {
-            return http.post("/users/" + userId + "/impersonate").then(function (response) {
+            return identityRequest(function () {
+                return http.post("/users/" + userId + "/impersonate");
+            }).then(function (response) {
+                if (response.stale) {
+                    return { ok: false, message: "" };
+                }
+
                 if (response.ok) {
                     session.impersonate(response.data);
                     return success("auth.impersonate.done");
@@ -733,10 +770,20 @@ define(["models/http", "models/session", "models/user", "models/i18n", "models/w
         },
 
         stopImpersonating: function () {
-            return http.post("/impersonation/stop").then(function () {
+            return identityRequest(function () {
+                return http.post("/impersonation/stop");
+            }).then(function (response) {
+                if (response.stale) {
+                    return { ok: false, message: "" };
+                }
+
                 session.stopImpersonating();
                 return success("auth.impersonate.stopped");
             });
+        },
+
+        unsetUserPin: function (userId) {
+            return userAction(userId + "/pin/unset", undefined, "users.pinUnset");
         },
 
         signOutUser: function (userId) {
@@ -803,7 +850,13 @@ define(["models/http", "models/session", "models/user", "models/i18n", "models/w
         },
 
         signOutAll: function () {
-            return http.post("/sign/out/all").then(function (response) {
+            return identityRequest(function () {
+                return http.post("/sign/out/all");
+            }).then(function (response) {
+                if (response.stale) {
+                    return { ok: false, message: "" };
+                }
+
                 if (response.ok || response.status === 401) {
                     session.end();
                     return success("auth.signOutAll.done");
@@ -814,7 +867,13 @@ define(["models/http", "models/session", "models/user", "models/i18n", "models/w
         },
 
         signOut: function () {
-            return http.post("/sign/out").then(function () {
+            return identityRequest(function () {
+                return http.post("/sign/out");
+            }).then(function (response) {
+                if (response.stale) {
+                    return { ok: false, message: "" };
+                }
+
                 session.end();
                 return success("auth.signOut.done");
             });

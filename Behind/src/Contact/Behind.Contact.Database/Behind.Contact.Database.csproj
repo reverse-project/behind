@@ -9,6 +9,7 @@
     <ItemGroup>
       <ProjectReference Include="..\..\Common\Behind.Common.Database\Behind.Common.Database.csproj" />
       <ProjectReference Include="..\Behind.Contact.Domain\Behind.Contact.Domain.csproj" />
+      <ProjectReference Include="..\Behind.Contact.Common\Behind.Contact.Common.csproj" />
     </ItemGroup>
 
     <ItemGroup>

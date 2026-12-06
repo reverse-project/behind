@@ -16,7 +16,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261118160000_PreserveIssuedBans";
+    public override string LastMigrationId => "20261205054550_AddNotificationsAndPush";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -859,6 +859,82 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                     .HasAnnotation("Behind:SoftDeletable", true);
             });
 
+        modelBuilder.Entity("Behind.Core.Domain.Notification", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("EventKey")
+                    .IsRequired()
+                    .HasMaxLength(2048)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Link")
+                    .IsRequired()
+                    .HasMaxLength(2048)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ModuleKey")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("RecipientId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RequiredGrant")
+                    .HasMaxLength(256)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TitleKey")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("RecipientId");
+
+                b.ToTable("Notifications");
+
+                b.HasAnnotation("Behind:SoftDeletable", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.NotificationReceipt", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsArchived")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsRead")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("NotificationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("UserId");
+
+                b.HasIndex("NotificationId", "UserId", "Version")
+                    .IsUnique();
+
+                b.ToTable("NotificationReceipts");
+
+                b.HasAnnotation("Behind:SoftDeletable", true);
+            });
+
         modelBuilder.Entity("Behind.Core.Domain.Password", b =>
             {
                 b.Property<Guid>("Id")
@@ -1333,6 +1409,34 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                 b.HasAnnotation("Behind:SoftDeletable", true);
             });
 
+        modelBuilder.Entity("Behind.Core.Domain.ServiceUserVersion", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ApiKeyHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("Name");
+
+                b.ToTable("ServiceUserVersions");
+            });
+
         modelBuilder.Entity("Behind.Core.Domain.Site", b =>
             {
                 b.Property<Guid>("SiteId")
@@ -1429,6 +1533,39 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                 b
                     .HasAnnotation("Behind:AgeRestricted", true)
                     .HasAnnotation("Behind:ContentLocale", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.Subaccount", b =>
+            {
+                b.Property<Guid>("Key")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsChild")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("PrimaryUserId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("PrimaryUserId");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("Subaccounts", t =>
+                    {
+                        t.HasCheckConstraint("CK_Subaccounts_DifferentUsers", "\"PrimaryUserId\" <> \"UserId\"");
+                    });
             });
 
         modelBuilder.Entity("Behind.Core.Domain.User", b =>
@@ -1599,6 +1736,22 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                 b.HasAnnotation("Behind:SoftDeletable", true);
             });
 
+        modelBuilder.Entity("Behind.Core.Domain.UserSwitchPin", b =>
+            {
+                b.Property<Guid>("UserId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PinHash")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("UserId");
+
+                b.ToTable("UserSwitchPins");
+
+                b.HasAnnotation("Behind:SoftDeletable", true);
+            });
+
         modelBuilder.Entity("Behind.Core.Domain.UserTotp", b =>
             {
                 b.Property<Guid>("Id")
@@ -1632,6 +1785,14 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("TEXT");
+
+                b.Property<Guid?>("FamilyManagerId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("FamilyManagerUserId");
+
+                b.Property<Guid?>("FamilyPrimaryId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("FamilyPrimaryUserId");
 
                 b.Property<Guid?>("ImpersonatorId")
                     .HasColumnType("TEXT");
@@ -1768,6 +1929,78 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                 b.ToTable("WallOfShameEntries");
 
                 b.HasAnnotation("Behind:SoftDeletable", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.WebPushDelivery", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("NotificationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("SubscriptionId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("NotificationId");
+
+                b.HasIndex("SubscriptionId");
+
+                b.ToTable("WebPushDeliveries");
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.WebPushSubscription", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Auth")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Endpoint")
+                    .IsRequired()
+                    .HasMaxLength(4096)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("P256dh")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("SessionId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("SessionId");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("WebPushSubscriptions");
             });
 
         modelBuilder.Entity("MenuItemRoles", b =>
@@ -1972,6 +2205,12 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER")
                     .HasDefaultValue(true);
 
+                b.Property<Guid?>("PendingLinkRequestId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("PendingParentId")
+                    .HasColumnType("TEXT");
+
                 b.Property<Guid?>("ProfilePictureId")
                     .HasColumnType("TEXT");
 
@@ -1980,9 +2219,32 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                 b.ToTable("Users");
             });
 
+        modelBuilder.Entity("Behind.Core.Domain.ServiceUser", b =>
+            {
+                b.HasBaseType("Behind.Core.Domain.User");
+
+                b.Property<string>("ApiKeyHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.ToView("ServiceUsers", (string)null);
+            });
+
         modelBuilder.Entity("Behind.Core.Domain.Article", b =>
             {
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("AuthorId")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -1991,12 +2253,12 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Behind.Core.Domain.AuditLogEntry", b =>
             {
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("BehalfOfId")
                     .OnDelete(DeleteBehavior.NoAction);
 
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.NoAction);
@@ -2004,7 +2266,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Behind.Core.Domain.Download", b =>
             {
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("UploadedById")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -2022,7 +2284,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Behind.Core.Domain.Gallery", b =>
             {
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("AuthorId")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -2040,7 +2302,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Behind.Core.Domain.News", b =>
             {
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("AuthorId")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -2049,7 +2311,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Behind.Core.Domain.NewsComment", b =>
             {
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("AuthorId")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -2063,6 +2325,25 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.Subaccount", b =>
+            {
+                b.HasOne("Behind.Core.Domain.HumanUser", "PrimaryUser")
+                    .WithMany()
+                    .HasForeignKey("PrimaryUserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Behind.Core.Domain.HumanUser", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("PrimaryUser");
+
+                b.Navigation("User");
             });
 
         modelBuilder.Entity("Behind.Core.Domain.UserPasskey", b =>
@@ -2081,6 +2362,17 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.UserSwitchPin", b =>
+            {
+                b.HasOne("Behind.Core.Domain.HumanUser", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
             });
 
         modelBuilder.Entity("Behind.Core.Domain.UserTotp", b =>
@@ -2119,13 +2411,13 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Behind.Core.Domain.WallOfShameEntry", b =>
             {
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("GivenById")
                     .OnDelete(DeleteBehavior.ClientNoAction)
                     .IsRequired();
 
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -2218,7 +2510,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -2233,7 +2525,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -2248,7 +2540,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
-                b.HasOne("Behind.Core.Domain.HumanUser", null)
+                b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)

@@ -1,5 +1,28 @@
 # Adatbázis-architektúra
 
+## Értesítések tárolása
+
+A `Notification`, `NotificationReceipt`, `WebPushSubscription`, `WebPushDelivery`
+csak bővülő Key/Version kulcsot és auditból vett időpontot használ.
+A determinisztikus modul/esemény/címzett kulcs kiszűri az ismételt publikálást;
+az olvasási kulcs felhasználónként választja szét az olvasást és archiválást.
+A megfigyelt verzió megakadályozza az elvesző módosítást. A Core migráció
+minden egyesített gazdában hozzáadja a táblákat, a tartalom és e-mail-sor
+átírása nélkül. A modulparancs `Saved` hookja a tartalom tranzakciójában publikál.
+Az eszközvégpontok és titkosítási kulcsok érzékenyek a nyers szerkesztőben
+és auditcímkékben; az értesítések nem gyorsítótárazhatók.
+A háttérküldés felhasználónként alkalmazza és visszaállítja a kor-/nyelvszűrőket.
+Lásd az [értesítési szerződést](../specs/notifications-1.0.0.md).
+
+## Szolgáltatásidentitások
+
+A szolgáltatásfelhasználók a User TPC hierarchiát és Guid árnyékkulcsot használják.
+Saját hozzáférésük a közös szerepkör-, engedély- és korlátozásleképezésekben tárolódik.
+A közös szerző- és audithivatkozások Userre mutatnak, nem csak HumanUserre;
+a polimorf TPC hivatkozásnak nincs konkrét táblára mutató idegenkulcsa.
+Az emberi hitelesítőadatok kapcsolatai megmaradnak. SQLite és PostgreSQL migrációs
+és audittesztek fedik le a változást. Lásd [MCP](../specs/mcp-service-users-1.0.0.md).
+
 ## Szerepkörnevek egyedisége
 
 A szerepkörnevek pontos, kis- és nagybetűérzékeny összehasonlítással egyediek:
@@ -273,36 +296,21 @@ builder.OwnsOne(u => u.Email, navigationBuilder =>
 
 ### Öröklési stratégiák
 
-A Behind a User aggregátumhoz **Table-Per-Hierarchy (TPH)** stratégiát használ:
+A Behind a User aggregátumhoz **Table-Per-Concrete-Type (TPC)** stratégiát használ:
 
 ```csharp
-// A User aggregátumban
-public abstract record User(Option<IEnumerable<Role>> Roles)
-{
-    public Guid Id { get; init; }
-    public DateTime CreatedAt { get; init; }
-}
+public abstract record User(Option<IEnumerable<Role>> Roles);
+public sealed record HumanUser : User;
+public sealed record ServiceUser : User;
 
-public sealed record HumanUser : User { }
-public sealed record SystemUser : User { }
-public sealed record GuestUser : User { }
-public sealed record BannedUser : User { }
-
-// Egyetlen Users tábla UserType diszkriminátor oszloppal
-// Előnyök:
-// - Egyszerű lekérdezések
-// - Könnyű szűrés
-// - Ismert, korlátozott hierarchiához megfelelő
-//
-// Hátrányok:
-// - Null értékű oszlopok az egyes típusokhoz
-// - Az egyetlen tábla nagyra nőhet
+// A HumanUser a Users, a ServiceUser pedig a ServiceUsers táblába kerül.
+modelBuilder.Entity<User>().UseTpcMappingStrategy();
 ```
 
 **Mikor melyiket használja: TPH, TPT vagy TPC**:
-- **TPH** - Kevés típus, hasonló lekérdezések ✓ A Behindban ezt használjuk
+- **TPH** - Kevés típus, hasonló lekérdezések
 - **TPT** - Sok speciális típus, specifikus lekérdezések
-- **TPC** - Nagyon eltérő típusok, ritkán együtt lekérdezve
+- **TPC** - Külön táblák az egyes konkrét típusokhoz ✓ A Behindban ezt használjuk
 
 ## Repository megvalósítása
 
@@ -733,6 +741,12 @@ Minden kezelőoldal (felhasználók, szerepkörök, oldalak) ugyanazt a felépí
 - A hard delete parancsok `HardDeleteResult` választ adnak (`NotFound`, ha a rekord nem soft delete-tel törölt, `Rejected`, ha az adatbázis elutasítja; `404` / `409` kódra leképezve).
 - Egy oldal törlése csak a `Sites` sorait törli soft delete-tel. Az `ActiveVersions` sor megmarad, így a visszaállítás visszahozza az élő verziót, a hard delete pedig azt is eltávolítja.
 
+### Alfiókok
+
+A `Subaccounts` tábla minden sora két meglévő felhasználót kapcsol össze. A `(PrimaryUserId, UserId)` összetett elsődleges kulcs lehetővé teszi, hogy több felnőtt kapcsolódjon ugyanahhoz a profilhoz, mindegyik saját kapcsolattal. Mindkét adatbázis kizárja az ismétlődő párokat, az önhivatkozást és a többszintű fiókhierarchiát. Az alfiók végleges törlésével az összes kapcsolata is törlődik. Kapcsolt alfiókok mellett az elsődleges fiók végleges törlése tiltott. A többes kapcsolatokat bevezető migráció megőrzi a meglévő kapcsolatokat és PIN-kódokat. Az egyetlen tulajdonost kezelő sémára visszaállítás előtt rendezni kell a több kapcsolattal rendelkező profilokat.
+
+A kapcsolat tárolja a gyermekfiók-jelzőt. A `UserSwitchPins` tábla a felhasználó azonosítójához rendeli az opcionális PIN-kivonatot, elsődleges fiók és alfiók esetén is. A migráció változtatás nélkül másolja át a kivonatokat. Visszaállításkor az alfiókok kivonatai visszakerülnek a kapcsolatra, az elsődleges fiókok PIN-kódjai törlődnek. A születési dátum a felhasználó profiljához tartozik. A nullázható `Sessions.FamilyPrimaryUserId` a váltott munkamenet alapjául szolgáló profilt azonosítja. A meglévő váltott munkamenetek alapja továbbra is az elsődleges profil. A meglévő fiókokhoz és munkamenetekhez nincs szükség adatpótlásra.
+
 ### Felhasználókezelés
 
 - A `POST /users/{id}/delete` soft delete-tel töröl egy felhasználót (`User.Delete` jogosultság, ugyanazok a moderációs szabályok, mint a tiltásnál: nem törölheti önmagát, fejlesztőt csak fejlesztő törölhet). A felhasználó munkamenetei vele együtt törlődnek.
@@ -808,7 +822,7 @@ A `Gallery` és a `GalleryItem` az `Article`-höz hasonlóan verziózott entitá
 - `GalleryItem`: `Description`, plusz a shadow `GalleryId` (a galéria kulcsa, nincs idegen kulcs, mert a kulcsok összetettek), `ImageId` és `ThumbnailId` (mindkettő a `Galleries` típusú `VfsFile` kulcsa) és `Position`. Ezen kulcsok egyikéhez sincs adatbázis-idegenkulcs, mert a `VfsFile` kulcsa összetett; a `GalleryCommands` ellenőrzi, hogy minden hivatkozott kép létezik a `Galleries` típussal. Egy elem verziója annak a galériának a verziója, amelyhez tartozik: a galéria minden mentése beszúrja az új galériasort és elemenként egy friss sort, így egy verzió önmagában teljes, egy régebbi verzió aktiválása pedig pontosan annak a képeit mutatja. Az elemek önmagukban nem törölhetők soft delete-tel; a `Gallery` soft delete-re van regisztrálva, a galéria hard delete-je pedig az összes elemét eltávolítja.
 - Az elemleírások opcionálisak: üresek lehetnek a piszkozatokban és a közzétett verziókban is.
 - Miniatűrök: a `Behind.Common` (`ImageThumbnailExtensions`, SkiaSharp) dekódolja a képet, alkalmazza az EXIF tájolást, lekicsinyíti, és WebP formátumba kódolja; az eredeti kép és a miniatűrje `GalleryImage` sorokként tárolódik.
-- A galériaképek a `Galleries` VFS típus fájljai (saját feltöltési végpontok és saját méretkorlát, de a közös `VfsFile` tároló). Nem törölhetők soft delete-tel; egy galéria hard delete-je törli azokat a fájlokat, amelyeket csak ez a galéria használt (az elemképeit, elemminiatűrjeit és a galériaminiatűröket az `IVfsCommands.Delete` segítségével, amely a tartalmat is eltávolítja), és megtartja azokat, amelyekre egy másik galéria még hivatkozik. Egy galéria mentése csatolja hozzá a képeit (`IVfsCommands.Attach`, lásd alább). Azok a feltöltések, amelyeket sosem mentettek galériába, a VFS-ben maradnak.
+- A galériaképek a `Galleries` VFS típus fájljai (saját feltöltési végpontok és méretkorlát, közös `VfsFile` tároló). Nem törölhetők soft delete-tel; egy galéria hard delete-je az `IVfsCommands.Delete` segítségével törli a csak általa használt fájlok metaadatait, a fizikai törlés az egyeztetésre marad, a más galéria által is használt fájlok pedig megmaradnak. Mentéskor a képek csatolódnak (`IVfsCommands.Attach`, lásd alább). A sosem galériába mentett feltöltések a VFS-ben maradnak.
 - Audit címkék: az `AuditLabelExtensions` egy galériát a legújabb verziójának címével, egy elemet a leírásával (80 karakterre rövidítve, `Image`, ha nincs neki) és egy VFS-fájlt (oldal- vagy galériakép) a fájlnevével nevez meg.
 - Migrációk: az `AddGalleries` létrehozza a `Galleries` és a `GalleryItems` táblát, a `GalleriesOwnImages` létrehozza a `GalleryImages` táblát, és eldobja a `SiteImages`-re mutató idegen kulcsokat; mindkét képtáblát a VFS váltja fel, lásd alább.
 
@@ -848,8 +862,8 @@ A `DownloadFolder` és a `Download` a `Menu`-höz hasonlóan verziózott entitá
 
 - `DownloadFolder` (`DownloadFolders`): `Slug` (egy slug, az aktív testvérek között kis- és nagybetűk figyelmen kívül hagyásával egyedi, a `#/downloads/<slug>/<slug>` útvonalban használatos) és `DisplayName`, plusz a `ParentId` shadow oszlop (a szülőmappa kulcsa, legfelül `null`, nincs idegen kulcs, mert a kulcsok összetettek). Egy mappa szülője nem változik.
 - `Download` (`Downloads`): `DisplayName` (alapértelmezetten a fájlnév), plusz a `FolderId`, `FileId` (a `VfsFile` kulcsa, nincs idegen kulcs) és `UploadedById` (idegen kulcs az emberi felhasználóra) shadow oszlopok. A méret, a fájlnév és a tartalomtípus a `VfsFile`-ból származik, a feltöltés ideje az auditnapló létrehozási bejegyzése (`AuditTimesAsync<Download>`), sosem oszlop.
-- A fájl a `Downloads` VFS típus fájlja. A `DownloadCommands.Add` eltárolja a fájlt (`IVfsCommands.Add`), beszúrja a letöltést, majd csatolja hozzá a fájlt (`IVfsCommands.Attach`, a tartalom a `vfs/Downloads/<download uuid>/<file uuid>` alá kerül); egy sikertelen mentés újra eltávolítja a fájlt.
-- Törlés: a törlés soft delete. Egy törölt mappa elrejt mindent, ami alatta van, mert a mappafa a felülről elérhető aktív mappákból épül fel (`DownloadQueryExtensions.Reachable`), így az almappák és a fájlok érintetlenek maradnak, és a mappával együtt jönnek vissza. Egy mappa visszaállításához aktív szülő és szabad slug kell, egy letöltés visszaállításához aktív mappa. Egy törölt mappa hard delete-je eltávolítja az almappáit és azok összes letöltését, és törli a VFS-fájlokat (az `IVfsCommands.Delete` a tartalmat is eltávolítja); egy letöltés hard delete-je törli a fájlját.
+- A fájl a `Downloads` VFS típus fájlja. A `DownloadCommands.Add` eltárolja a fájlt (`IVfsCommands.Add`), beszúrja a letöltést, majd csatolja hozzá a fájlt (`IVfsCommands.Attach`, a tartalmat a `vfs/Downloads/<download uuid>/<file uuid>` alá másolja); elutasított mentéskor a metaadat törlődik, az egyeztetés pedig eltávolítja a nem hivatkozott tartalmat.
+- Törlés: a törlés soft delete. Egy törölt mappa elrejt mindent, ami alatta van, mert a mappafa a felülről elérhető aktív mappákból épül fel (`DownloadQueryExtensions.Reachable`), így az almappák és a fájlok érintetlenek maradnak, és a mappával együtt jönnek vissza. Egy mappa visszaállításához aktív szülő és szabad slug kell, egy letöltés visszaállításához aktív mappa. Egy törölt mappa hard delete-je eltávolítja az almappáit, letöltéseit és a VFS-metaadatokat; egy letöltés hard delete-je törli fájlja metaadatait. A nem hivatkozott fizikai tartalmat az egyeztetés távolítja el.
 - Audit címkék: az `AuditLabelExtensions` egy mappát és egy letöltést a legújabb verzió megjelenített nevével nevez meg.
 - Migráció: az `AddDownloads` létrehozza a `DownloadFolders` és a `Downloads` táblát.
 
@@ -857,12 +871,25 @@ A `Download` jogosultsági terület (`Download.Read`, `Write`, `Delete`, `Manage
 
 ## Virtuális fájlrendszer
 
+Az `IModuleFiles.ListScoped` a metaadatokat fájlnév és kulcs szerint lapozza a `Flipper` segítségével; a `GetScoped` egy fájl metaadatait adja vissza, az `OpenScoped` pedig csak akkor olvas bájtokat, ha a globálisan legújabb verzió típusa és szülője pontosan egyezik a kéréssel. Hiányzó metaadat vagy tartalom esetén `None` az eredmény; a `GetScoped` nem ellenőrzi a tartalom elérhetőségét. Ezek a primitívek nem ellenőrzik a szülőhöz való hozzáférés jogosultságát.
+Az `OpenScoped` bájtkorlátos változata olvasás közben a tényleges tárolt tartalmat korlátozza, túllépés esetén `ContentSizeLimitExceededException` kivételt jelez.
+Az `DeleteScoped` minden metaadatverziót töröl azoknál a fájloknál, amelyek
+globálisan legújabb verziója a megadott típushoz és szülőhöz tartozik.
+Szerializálható tranzakciót használ, nem ellenőrzi a szülő jogosultságát, a
+fizikai törlést az egyeztetésre halasztja.
+Az `DeleteScopedFile` ugyanezeket a szabályokat egy fájlkulcsra alkalmazza, és
+false értéket ad, ha a globálisan legújabb verzió típusa vagy szülője eltér.
+A tulajdonos törlésének és a fájl létrehozásának is szerializálható tranzakcióban kell ellenőriznie és módosítania
+a kapcsolódó adatokat, hogy párhuzamosan ne maradjon árva metaadat.
+
 Minden feltöltött elem egyetlen virtuális fájlrendszer (VFS) fájlja, a saját táblájának blob oszlopa helyett:
 
 - A `VfsFile` (`VfsFiles` tábla) tárolja a metaadatokat: egy `VersionedKey<Guid>` azonosító (a sorok sosem módosulnak, egy változás a következő verziót szúrja be), a `Type` (annak az elemnek a fajtája, amelyhez a fájl tartozik: `Sites`, `News`, `Articles`, `NewsCategories`, `ArticleCategories`, `Galleries` vagy `Downloads`, lásd `VfsTypes`), a `FileName`, a felismert `ContentType`, a `Length` és az opcionális `ParentId`, annak az elemnek a kulcsa, amelyhez a fájl tartozik (nincs idegen kulcs). Nincsenek időoszlopai: a létrehozás ideje az audit bejegyzés, a fájl audit címkéje pedig a fájlneve.
 - A tartalom nincs az adatbázisban. Az `IContentStore` (`Behind.Common.Storage`, megvalósítása a `DirectoryContentStore`) atomikusan írja a `<DataDirectory>/vfs` alá, és minden kulcsról ellenőrzi, hogy a gyökéren belül marad. Az elrendezés `vfs/<Type>/<parent uuid>/<file uuid>` a szülővel rendelkező fájlnál és `vfs/<Type>/<file uuid>` a szülő nélküli fájlnál (`VfsFile.StorageKey`, például `vfs/Articles/<article uuid>/<file uuid>` vagy `vfs/Sites/<file uuid>`). Az útvonal nem tartalmazza a verziót.
+- Az `IContentStore.Copy` ideiglenes célfájlba másol, majd atomikusan lecseréli a célt a forrás eltávolítása nélkül. A `VfsFileLock.Acquire` tranzakcióhoz kötött zárral védi a VFS-parancsokat, tartalomolvasást, nyers VFS-szerkesztést és egyeztetést SQLite és PostgreSQL alatt; PostgreSQL esetén a meglévő metaadatot az értékek módosítása nélkül frissíti, elutasítva az elavult szerializálható pillanatképeket. Az ütemezhető `core.vfs-cleanup` művelet eltávolítja az ismert útvonalakat és ideiglenes fájlokat, amelyekre egyetlen véglegesített metaadatverzió sem hivatkozik. A hivatkozott régi útvonalak megmaradnak akkor is, ha nem a legújabb verzióhoz tartoznak. Az ismeretlen útvonalak és szimbolikus hivatkozások megmaradnak. Hiba után a takarítás újrafuttatható, és alapértelmezés szerint nincs bekapcsolva.
+- A közös adatbázist és VFS-könyvtárat használó minden hosztnak ezt a megvalósítást kell használnia; a takarítás bekapcsolása előtt állítsa le a régebbi hosztokat. A régi migrációkat leállított hosztokkal és takarítással futtassa; a közvetlen SQL és külső fájlrendszer-módosítás külön koordinációt igényel, mert megkerüli a zárat. Az adatbázist és VFS-könyvtárat konzisztens közös mentésből kell visszaállítani. Linuxon az írás és másolás a fájlokat és a könyvtárakat is szinkronizálja, könyvtár létrehozása után az összes őskönyvtárral együtt; az áthelyezés és törlés az érintett könyvtárakat szinkronizálja. A folyamatnak jogosultság kell e könyvtárak megnyitásához, a szinkronizálási hiba pedig megjelenik. Az áramszünet utáni tartósságot nem ellenőriztük, az a fájlrendszertől és a tárolótól függ, más platformokon pedig nincs könyvtárszinkronizálás.
 - A `DataDirectory` a `backend.json` fájlból olvasódik (`BackendConfiguration`, `Backend` szakasz, például `{ "Backend": { "DataDirectory": "/app/data" } }`). A fájl kötelező, és az alkalmazás indításkor hibával leáll, ha a `Backend:DataDirectory` hiányzik (`AddVfsContentStore`). A webalkalmazásnak és a migrátornak ugyanarra a könyvtárra kell mutatnia, a könyvtárról pedig az adatbázissal együtt kell biztonsági mentést készíteni.
-- Az `IVfsCommands.Add` először a tartalmat, majd a sort írja (egy sikertelen mentés újra eltávolítja a tartalmat), és a fájlnak még nincs szülője. Az `IVfsCommands.Attach(type, parentId, keys)` akkor hívódik, amikor a szülő ismertté válik: átmozgatja a tartalmat a `<type>/<parent uuid>` mappába, és beszúrja a fájl következő verzióját a tulajdonos `Type` és a `ParentId` értékével (a már szülővel rendelkező fájlokat békén hagyja, így az első szülő nyer; egy sikertelen mentés visszamozgatja a tartalmat). A `GalleryCommands` minden mentés után a galéria kulcsához csatolja az elemképeket, az elemminiatűröket és a galéria miniatűrjét, az oldalképeket használók pedig szintén minden mentés után csatolják a sajátjukat (az `IVfsCommands.AttachSiteImagesOf` a `ReferencedKeys` segítségével találja meg a `/sites/images/<id>` URL-eket): a `SiteCommands` (tartalom), a `NewsCommands` és az `ArticleCommands` (összefoglaló és tartalom) az oldal, hír vagy cikk kulcsához csatol, a hír- és cikkkategória-parancsok pedig a fejlécképüket a kategória kulcsához csatolják. Egy oldalkép így a `vfs/<Sites|News|Articles|NewsCategories|ArticleCategories>/<parent uuid>/<file uuid>` helyen köt ki; egy még nem használt feltöltés annak a végpontnak a mappájában marad, amelyre feltöltötték (`/sites/images`: `Sites`, `/news/images`: `News`, `/articles/images`: `Articles`). Csak azonos fajtájú fájlok csatolódnak: az oldalkép-típusok (`VfsTypes.SameKindAs`) sosem keverednek a galériaképekkel. Az `IVfsCommands.Delete` az összes verziót és a tartalmat eltávolítja. Az `IVfsQueries.Open(types, key)` a legújabb verziót adja vissza a bájtokkal együtt, és csak a megadott típusú fájlokat találja meg. Minden tartalomfajta a képeit a saját URL-je alatt szolgálja ki: `GET /sites/images/{id}` (`Sites`), `GET /news/images/{id}` (`News`, `NewsCategories`), `GET /articles/images/{id}` (`Articles`, `ArticleCategories`) és `GET /galleries/images/{id}` (`Galleries`), a feltöltési végpontok pedig a saját tartalmuk URL-jével válaszolnak (`VfsTypes.ImageUrlOf`). A hír- és cikktartalom a képeire a saját URL-jével hivatkozik, a `ReferencedImageUrlsOf` a régebbi tartalmakban tárolt régi `/sites/images/<id>` URL-eket is elfogadja, a `GET /sites/images/{id}` pedig továbbra is kiszolgálja az összes oldalkép-típust, így a régi URL-ek tovább működnek, egy galériakép viszont sosem szolgálódik ki oldalképként. A tartalom nélküli sorra a válasz: nem található.
+- Az `IVfsCommands.Add` fájlzárral védett adatbázis-tranzakcióban írja a tartalmat és metaadatot. Az `IVfsCommands.Attach(type, parentId, keys)` a tartalmat a szülő útvonalára másolja, és beszúrja a következő metaadatverziót; az eredeti a visszagörgetéshez megmarad, és az első szülő nyer. Az `IVfsCommands.Delete` a metaadatverziókat törli; a fizikai törlés az egyeztetésig halasztódik. Visszagörgetés után hivatkozás nélküli útvonal maradhat a következő takarításig. A `GalleryCommands` és az oldalképek felhasználói mentés után csatolják a képeket. Csak azonos fajtájú fájlok csatolódnak: az oldalképek sosem keverednek a galériaképekkel. Az `IVfsQueries.Open(types, key)` a legújabb megfelelő verziót és bájtjait adja vissza; hiányzó tartalom esetén nem található az eredmény. Minden fajta saját kép-URL-t kap; a régi `/sites/images/<id>` hivatkozások az oldalképeknél továbbra is működnek.
 - A kapcsolódó táblák egyszerű `Guid` hivatkozásokat tartanak idegen kulcsok nélkül (`NewsCategories.HeaderImageId`, `ArticleCategories.HeaderImageId`, `GalleryItems.ImageId`, `GalleryItems.ThumbnailId`, `Galleries.ThumbnailImageId`), mert a kulcs összetett; a parancsok ellenőrzik, hogy a fájl létezik a megfelelő könyvtárban.
 - Migrációk: az `AddVfsFiles` létrehozza a `VfsFiles` táblát, átmásolja a `SiteImages` metaadatait (a típus és a szülő az a oldal, hír, cikk vagy kategória, amely a képet használja, különben `Sites` szülő nélkül) és a `GalleryImages` metaadatait (`Galleries` típus, a szülő az a galéria, amelynek elemei vagy miniatűrje a képet használja, ha van ilyen; ugyanazok a kulcsok, 1. verzió), és eldobja a kategóriatáblák idegen kulcsait; a `DropLegacyImages` eldobja a két régi táblát. A blobokat nem lehet SQL-lel átmozgatni, ezért a migrátor a `MigrateWithVfsAsync`-et futtatja: ha a `DropLegacyImages` függőben van, az `AddVfsFiles`-ig migrál, a régi blobokat a `StorageKey` helyükön a tartalomtárba írja, majd alkalmazza a hátralévő migrációkat. Az idegen kulcsokat nem szabad ugyanabban a migrációban eldobni, amelyben a régi táblát, mert az SQLite a tábla eldobásakor nullázná a fejléckepeket.
 
@@ -1248,3 +1275,11 @@ extension(IServiceCollection)
 - Konfigurálja az entitásokat a Fluent API-val
 - Kezelje gondosan a migrációkat
 - Optimalizálja a lekérdezéseket az N+1 problémák elkerülése érdekében
+
+## Modulkapcsolók és adatmegőrzés
+
+A futásidejű modulkapcsoló nem módosítja a telepített katalógust vagy az EF
+modellgyorsítótár kulcsát. A táblák, migrációk, auditnapló és jogosultságok
+megmaradnak. A `ModuleRawDatabaseFilter` a konfigurációs assembly alapján elrejti
+és tiltja a kikapcsolt modul tábláit, adatot nem töröl. Visszakapcsolva ismét
+elérhetők.

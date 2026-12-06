@@ -1,11 +1,14 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using Behind.Common;
 using Behind.Common.Logging;
 using Behind.Common.Database;
 using Behind.Common.WebApi;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
+using Behind.Core.Database.Commands;
 using Behind.Core.Domain;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -303,19 +306,34 @@ public sealed class ScheduleRunner(
 
         await started.Match(
             () => Task.CompletedTask,
-            async run => await services.GetRequiredService<IScheduleRunCommands>().Update(
-                runId,
-                run.ToDraft() with
+            async run =>
+            {
+                var saved = await services.GetRequiredService<IScheduleRunCommands>().Update(
+                    runId,
+                    run.ToDraft() with
+                    {
+                        FinishedAt = clock.GetUtcNow(),
+                        Status = outcome.Succeeded ? ScheduleRunStatus.Succeeded : ScheduleRunStatus.Failed,
+                        Summary = outcome.Summary,
+                        Link = link.Where(value => value.Length <= ScheduleRun.MaxLinkLength)
+                            .Match(() => (string?)null, value => value),
+                        Email = email.Status,
+                        Recipients = email.Recipients
+                    },
+                    CancellationToken.None);
+                if (saved is not VersionedSaveResult.Saved)
                 {
-                    FinishedAt = clock.GetUtcNow(),
-                    Status = outcome.Succeeded ? ScheduleRunStatus.Succeeded : ScheduleRunStatus.Failed,
-                    Summary = outcome.Summary,
-                    Link = link.Where(value => value.Length <= ScheduleRun.MaxLinkLength)
-                        .Match(() => (string?)null, value => value),
-                    Email = email.Status,
-                    Recipients = email.Recipients
-                },
-                CancellationToken.None));
+                    return;
+                }
+                try
+                {
+                    await new ScheduleRunCommands(services.GetRequiredService<AbstractCoreContext>()).Notify(runId);
+                }
+                catch (Exception exception) when (exception is DbException or DbUpdateException or ArgumentException or InvalidOperationException)
+                {
+                    logger.LogError(exception, "Scheduled run {RunId} inbox notification could not be published", () => [runId]);
+                }
+            });
     }
 
     private async Task TryFinishFailed(Guid runId, string summary)

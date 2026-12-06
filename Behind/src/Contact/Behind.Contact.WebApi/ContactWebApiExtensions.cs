@@ -1,5 +1,6 @@
 using Behind.Common.Modules;
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.Middleware;
 using Behind.Contact.Database;
 using Behind.Contact.WebApi.Endpoints;
 using Microsoft.AspNetCore.Builder;
@@ -17,6 +18,7 @@ public static class ContactWebApiExtensions
         public WebApplicationBuilder AddContact()
         {
             builder.Services.AddModule(ContactModule.Descriptor).AddContactDatabase();
+            builder.Services.AddScoped<IModuleNotificationAccess, ContactNotificationAccess>();
             builder.Services.AddRateLimiter(options => options.AddClientPolicy(SubmissionPolicy, 5, TimeSpan.FromMinutes(10)));
             return builder;
         }
@@ -26,7 +28,8 @@ public static class ContactWebApiExtensions
     {
         public WebApplication UseContact()
         {
-            application.MapContactEndpoints();
+            application.MapGroup("").WithMetadata(new ModuleEndpoint(ContactModule.Descriptor.Key))
+                .MapContactEndpoints();
             return application;
         }
     }

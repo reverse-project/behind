@@ -119,6 +119,7 @@ async function main() {
     };
     const session = {
         accessToken: () => "",
+        generation: observable(0),
         isSignedIn: observable(false),
         isImpersonating: observable(false),
         refreshHeaders: () => ({})
@@ -137,6 +138,32 @@ async function main() {
     contentLocale.current("hu-HU");
     await http.get("/news", { "X-Content-Locale": null });
     assert.equal(requests[4].headers["X-Content-Locale"], undefined);
+    const exactJson = '{"value":79228162514264337593543950335}';
+    const rawRequests = [];
+    let token = "old";
+    let attempted = false;
+    const rawSession = {
+        accessToken: () => token, generation: observable(0), isSignedIn: observable(true),
+        refreshHeaders: () => ({}), renew: () => { token = "new"; }, end: () => {}
+    };
+    $.ajax = function (options) {
+        rawRequests.push(options);
+        return { then(resolve, reject) {
+            if (options.url === "/documents" && !attempted) {
+                attempted = true;
+                reject({ status: 401, responseText: "{}" });
+            } else {
+                const text = options.url === "/session" ? '{"refreshed":{"accessToken":"new"}}' : exactJson;
+                resolve(text, "success", { status: 200, getResponseHeader: () => null });
+            }
+        } };
+    };
+    const rawHttp = load("models/http.js", { jquery: $, "models/session": rawSession, "models/contentlocale": contentLocale });
+    assert.equal((await rawHttp.postJsonText("/documents", exactJson)).data, exactJson);
+    assert.equal(rawRequests[0].data, exactJson);
+    assert.equal(rawRequests[2].data, exactJson);
+    assert.equal(rawRequests[2].headers.Authorization, "Bearer new");
+    assert.equal((await rawHttp.getJsonText("/documents/one")).data, exactJson);
 
     const calls = [];
     let router;

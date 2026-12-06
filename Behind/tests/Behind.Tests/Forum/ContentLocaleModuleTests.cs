@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Behind.Tests.Forum;
 
@@ -37,7 +38,7 @@ public sealed class ContentLocaleModuleTests : IDisposable
             await new ForumBoardCategoryCommands(context).Create(new ForumBoardCategory("Localized category"))).Id.Key;
         var board = Assert.IsType<VersionedSaveResult.Saved>(
             await new ForumBoardCommands(context).Create(new ForumBoard("Board", "", null, category))).Id.Key;
-        var posts = new ForumPostCommands(context);
+        var posts = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         var topic = Assert.IsType<VersionedSaveResult.Saved>(
             await posts.Create(new ForumPost(board, null, Guid.NewGuid(), "Topic", "Body", PublicationState.Published))).Id.Key;
         await posts.Create(new ForumPost(board, topic, Guid.NewGuid(), "", "Reply", PublicationState.Published));
@@ -73,9 +74,10 @@ public sealed class ContentLocaleModuleTests : IDisposable
         var authorization = Substitute.For<IAuthorizationService>();
         authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), "Sport.Write")
             .Returns(AuthorizationResult.Success());
+        using var services = new ServiceCollection().BuildServiceProvider();
         var result = await ContentLocaleEndpoints.Save(
             new(nameof(Behind.Sport.Domain.Discipline), discipline, "hu-HU"),
-            new DefaultHttpContext(), context, Locales(), authorization, []);
+            new DefaultHttpContext { RequestServices = services }, context, Locales(), authorization, []);
         Assert.Equal(204, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         Assert.Equal("hu-HU", await context.FindContentLocale(nameof(Behind.Sport.Domain.Discipline), discipline));
         Assert.Contains(context.Modules.Databases.SelectMany(database => database.ContentLocaleEditPolicies),

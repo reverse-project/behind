@@ -67,7 +67,8 @@ public sealed class VfsStoreTests : IDisposable
         await Assert.ThrowsAsync<ObjectDisposedException>(() => new VfsCommands(write, _bed.ContentStore)
             .Add(new IVfsCommands.Upload(VfsTypes.Sites, "a.png", "image/png", [1])));
 
-        Assert.Empty(Directory.EnumerateFiles(_bed.ContentRoot, "*", SearchOption.AllDirectories));
+        Assert.False(Directory.Exists(_bed.ContentRoot)
+            && Directory.EnumerateFiles(_bed.ContentRoot, "*", SearchOption.AllDirectories).Any());
     }
 
     [Fact]
@@ -151,6 +152,8 @@ public sealed class VfsStoreTests : IDisposable
         await using (var write = _bed.Write())
         {
             await new VfsCommands(write, _bed.ContentStore).Delete([removed, Guid.NewGuid()]);
+            Assert.NotEqual(None, await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Sites, removed)));
+            await new VfsReconciler(write, _bed.ContentStore).Run();
         }
 
         await using var read = _bed.Read();
@@ -162,7 +165,7 @@ public sealed class VfsStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Attach_MovesTheContentUnderTheParentAndInsertsTheNextVersion()
+    public async Task Attach_CopiesTheContentUnderTheParentAndInsertsTheNextVersion()
     {
         var parent = Guid.NewGuid();
         var id = await _bed.AddVfsFileAsync(VfsTypes.Sites, "logo.png", content: [4, 5, 6]);
@@ -173,7 +176,7 @@ public sealed class VfsStoreTests : IDisposable
         var found = Found(await new VfsQueries(read, _bed.ContentStore).Open(VfsTypes.AllSiteImages, id));
         Assert.Equal((new VersionedKey<Guid>(id, 2), (Guid?)parent), (found.File.Id, found.File.ParentId));
         Assert.Equal(new byte[] { 4, 5, 6 }, found.Bytes);
-        Assert.Equal(None, await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Sites, id)));
+        Assert.Equal(new byte[] { 4, 5, 6 }, Bytes(await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Sites, id))));
         Assert.Equal(new byte[] { 4, 5, 6 }, Bytes(await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Sites, id, parent))));
         Assert.Equal(["Created"], await _bed.ActionsAsync(VfsFile.EntityType, id, 2));
     }
@@ -237,6 +240,7 @@ public sealed class VfsStoreTests : IDisposable
         await using (var write = _bed.Write())
         {
             await new VfsCommands(write, _bed.ContentStore).Delete([id]);
+            await new VfsReconciler(write, _bed.ContentStore).Run();
         }
 
         await using var read = _bed.Read();

@@ -16,6 +16,23 @@
             <input type="text" class="form-control font-monospace mb-2" readonly aria-label="Authenticator URI" data-bind="value: uri, tAttr: { 'aria-label': 'settings.authenticatorUri' }">
             <div class="settings-qrcode" data-bind="html: qrCode"></div>
         </div>
+        <form class="mb-4" data-bind="visible: isBackendSelected, submit: saveForwardedHeaders">
+            <fieldset data-bind="with: forwarded, enable: forwarded.canEdit">
+                <legend class="h6" data-bind="t: 'settings.forwarded.title'"></legend>
+                <div class="form-check form-switch mb-2">
+                    <input id="forwarded-enabled" type="checkbox" role="switch" class="form-check-input" data-bind="checked: enabled">
+                    <label for="forwarded-enabled" class="form-check-label" data-bind="t: 'settings.forwarded.enabled'"></label>
+                </div>
+                <label for="known-forwarders" class="form-label" data-bind="t: 'settings.forwarded.addresses'"></label>
+                <textarea id="known-forwarders" rows="3" class="form-control font-monospace" aria-describedby="forwarders-help" data-bind="textInput: addresses"></textarea>
+                <p id="forwarders-help" class="form-text" data-bind="t: 'settings.forwarded.help'"></p>
+                <label for="forward-limit" class="form-label" data-bind="t: 'settings.forwarded.limit'"></label>
+                <input id="forward-limit" type="number" min="1" step="1" class="form-control" aria-describedby="forward-limit-help" data-bind="textInput: limit">
+                <p id="forward-limit-help" class="form-text" data-bind="t: 'settings.forwarded.hops'"></p>
+                <p class="text-danger" role="alert" data-bind="visible: !valid(), t: 'settings.forwarded.invalid'"></p>
+                <button type="submit" class="btn btn-primary" data-bind="enable: canSave, t: 'settings.forwarded.save'"></button>
+            </fieldset>
+        </form>
         <form data-bind="with: email, submit: saveEmail, visible: isEmailSelected">
             <fieldset class="mb-4">
                 <legend class="h6 text-body-secondary" data-bind="t: 'settings.email.provider'">Provider</legend>
@@ -84,11 +101,39 @@
                 </fieldset>
                 <fieldset class="mb-4">
                     <legend class="h6 text-body-secondary" data-bind="t: 'settings.email.templates'">Email templates</legend>
-                    <p class="text-body-secondary small" data-bind="t: 'settings.email.templatesHelp'">Leave a template empty to use the built-in one.</p>
+                    <p id="email-templates-help" class="text-body-secondary small" data-bind="t: 'settings.email.templatesHelp'">Leave a template empty to use the built-in one.</p>
+                    <p id="email-templates-wysiwyg-help" class="text-body-secondary small" data-bind="t: 'settings.email.wysiwygHelp'"></p>
                     <div data-bind="foreach: templates">
                         <div class="mb-3">
-                            <label class="form-label" data-bind="text: name, attr: { for: 'email-template-' + name }"></label>
-                            <textarea rows="3" class="form-control font-monospace" data-bind="value: value, attr: { id: 'email-template-' + name, placeholder: placeholder }, enable: $root.canEdit"></textarea>
+                            <span class="form-label d-block" data-bind="text: name, attr: { id: id + '-label' }"></span>
+                            <p class="form-text" data-bind="visible: parameters.length, attr: { id: id + '-parameters' }">
+                                <span data-bind="t: 'settings.email.parameters'">Available parameters:</span>
+                                <code data-bind="text: parameters.join(', ')"></code>
+                            </p>
+                            <fieldset class="mb-2" data-bind="attr: { 'aria-labelledby': id + '-label ' + id + '-mode-label' }">
+                                <legend class="visually-hidden" data-bind="t: 'settings.email.editorMode', attr: { id: id + '-mode-label' }"></legend>
+                                <div class="form-check form-check-inline">
+                                    <input type="radio" class="form-check-input" value="html" data-bind="checked: mode, enable: $root.canEdit, attr: { id: id + '-html', name: id + '-mode' }">
+                                    <label class="form-check-label" data-bind="t: 'settings.email.htmlMode', attr: { for: id + '-html' }"></label>
+                                </div>
+                                <div class="form-check form-check-inline">
+                                    <input type="radio" class="form-check-input" value="visual" data-bind="checked: mode, enable: $root.canEdit, attr: { id: id + '-visual', name: id + '-mode' }">
+                                    <label class="form-check-label" data-bind="t: 'settings.email.visualMode', attr: { for: id + '-visual' }"></label>
+                                </div>
+                            </fieldset>
+                            <div data-bind="if: mode() === 'html' || !$root.canEdit()">
+                                <textarea rows="5" class="form-control font-monospace" data-bind="textInput: value, attr: { id: id, placeholder: placeholder, 'aria-labelledby': id + '-label', 'aria-describedby': 'email-templates-help ' + id + '-parameters', readonly: !$root.canEdit() }"></textarea>
+                            </div>
+                            <div data-bind="if: mode() === 'visual' && $root.canEdit()">
+                                <div data-bind="template: { afterRender: editorMounted }">
+                                    <div data-bind="richEditor: { value: richValue, enabled: $root.canEdit, linkTargets: false }"></div>
+                                </div>
+                            </div>
+                            <details class="mt-2">
+                                <summary data-bind="t: 'settings.email.showDefault'"></summary>
+                                <pre class="font-monospace text-wrap" data-bind="text: placeholder"></pre>
+                                <button type="button" class="btn btn-outline-secondary" data-bind="click: useDefault, enable: $root.canEdit, t: 'settings.email.useDefault'"></button>
+                            </details>
                         </div>
                     </div>
                 </fieldset>
@@ -98,6 +143,29 @@
             </div>
         </form>
         <form data-bind="submit: saveAppSettings, visible: isLoggingSelected">
+            <p class="form-text" data-bind="t: 'settings.serilog.restart'">Restart the application after changing Serilog assemblies, sinks, enrichers, filters or destructuring.</p>
+            <div data-bind="if: isLoggingSelected">
+                <div data-bind="with: selected">
+                    <div data-bind="foreach: fields">
+                        <div class="row mb-3 align-items-center">
+                            <label class="col-md-4 col-form-label" data-bind="text: label, attr: { for: 'setting-' + path }"></label>
+                            <div class="col-md-8">
+                                <div data-bind="if: isBoolean">
+                                    <input type="checkbox" role="switch" class="form-check-input" data-bind="checked: value, enable: $root.canEdit() && editable, attr: { id: 'setting-' + path }">
+                                </div>
+                                <div data-bind="if: isStructured">
+                                    <fieldset data-bind="enable: editable && $root.canEdit()">
+                                        <div data-bind="template: { name: 'settings-structured-editor', data: $data }"></div>
+                                    </fieldset>
+                                </div>
+                                <div data-bind="if: !isBoolean && !isStructured">
+                                    <input class="form-control" data-bind="value: value, enable: $root.canEdit() && editable, attr: { type: sensitive ? 'password' : isNumber ? 'number' : 'text', placeholder: placeholder, id: 'setting-' + path }">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
             <div data-bind="with: logging">
             <fieldset class="mb-4">
                 <legend class="h6 text-body-secondary" data-bind="t: 'settings.logging.minimum'">Minimum log level</legend>
@@ -274,6 +342,8 @@
             </div>
             <div class="d-flex gap-2 mb-4" data-bind="visible: $root.canManage">
                 <button type="submit" class="btn btn-primary" data-bind="enable: $root.canSaveAppSettings, t: 'common.save'">Save</button>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: $root.discardAppSettings, enable: $root.canEdit, t: 'common.discard'">Discard</button>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: $root.discard, enable: selected() && selected().isChanged() && $root.canEdit(), t: 'common.discard'">Discard</button>
             </div>
         </form>
         <form class="mb-4" data-bind="with: oidc, submit: $root.saveOidc, visible: $root.isOidcSelected">
@@ -372,6 +442,8 @@
         </form>
         <form data-bind="with: selected, submit: save, visible: isFieldTabSelected">
             <p class="alert alert-info" data-bind="visible: name === 'caching.json', t: 'settings.caching.help'">Caching changes require a restart. Choose Memory or RedisCompatible. Key selects a masked value in ConnectionStrings; missing connections use memory only.</p>
+            <p class="alert alert-info" data-bind="visible: name === 'backend.json', t: 'settings.modules.notice'"></p>
+            <p class="alert alert-info" data-bind="visible: name === 'backend.json', t: 'settings.serviceUsers.originHelp'"></p>
             <div data-bind="foreach: sections">
                 <fieldset class="mb-4">
                     <legend class="h6 text-body-secondary" data-bind="text: title"></legend>
@@ -379,7 +451,7 @@
                         <div class="row mb-2 align-items-center">
                             <label class="col-md-4 col-form-label text-break" data-bind="text: label, attr: { for: 'setting-' + path }"></label>
                             <div class="col-md-8">
-                                <div class="input-group" data-bind="if: hasAction">
+                                <div class="input-group" data-bind="if: hasAction && !editable">
                                     <input type="text" class="form-control font-monospace" readonly data-bind="value: shown, attr: { id: 'setting-' + path }">
                                     <button type="button" class="btn btn-outline-danger" data-bind="text: actionLabel, click: perform, enable: $root.canEdit"></button>
                                 </div>
@@ -388,6 +460,9 @@
                                 </div>
                                 <div data-bind="if: editable && isNumber">
                                     <input type="number" class="form-control" data-bind="value: value, enable: $root.canEdit, attr: { id: 'setting-' + path }">
+                                </div>
+                                <div data-bind="if: editable && isStructured">
+                                    <div data-bind="template: { name: 'settings-structured-editor', data: $data }"></div>
                                 </div>
                                 <div data-bind="if: editable && hasOptions">
                                     <select class="form-select" data-bind="options: options, optionsValue: 'value', optionsText: 'label', value: value, enable: $root.canEdit, attr: { id: 'setting-' + path }"></select>
@@ -398,6 +473,8 @@
                                 <div data-bind="if: editable && isText && sensitive">
                                     <input type="password" class="form-control" autocomplete="new-password" data-bind="value: value, enable: $root.canEdit, attr: { id: 'setting-' + path, placeholder: placeholder }">
                                     <div class="form-text"><span data-bind="t: 'settings.current'">Current:</span> <span class="font-monospace" data-bind="text: shown"></span></div>
+                                    <button type="button" class="btn btn-outline-danger mt-2" data-bind="visible: hasAction, text: actionLabel, click: perform, enable: $root.canEdit() && !$root.selected().isChanged()"></button>
+                                    <p class="form-text" data-bind="visible: hasAction, t: 'settings.vapidGenerateHelp'"></p>
                                 </div>
                             </div>
                         </div>
@@ -405,9 +482,61 @@
                 </fieldset>
             </div>
             <div class="d-flex gap-2" data-bind="visible: $root.canManage">
-                <button type="submit" class="btn btn-primary" data-bind="enable: isChanged() && $root.canEdit(), t: 'common.save'">Save</button>
+                <button type="submit" class="btn btn-primary" data-bind="enable: isChanged() && isValid() && $root.canEdit(), t: 'common.save'">Save</button>
                 <button type="button" class="btn btn-outline-secondary" data-bind="click: $root.discard, enable: isChanged() && $root.canEdit(), t: 'common.discard'">Discard</button>
             </div>
         </form>
     </div>
+<script type="text/html" id="settings-structured-editor">
+    <div data-bind="with: structured">
+        <div data-bind="if: visual">
+            <div data-bind="foreach: items">
+                <div class="border rounded p-2 mb-2">
+                    <div data-bind="if: $parent.connections">
+                        <div class="d-flex flex-wrap gap-2">
+                            <input class="form-control" data-bind="textInput: name, enable: $root.canEdit, attr: { 'aria-label': $root.text('settings.structured.name'), placeholder: $root.text('settings.structured.name') }">
+                            <input type="password" autocomplete="new-password" class="form-control" data-bind="textInput: value, enable: $root.canEdit, attr: { 'aria-label': $root.text('settings.structured.connection'), placeholder: isNew ? $root.text('settings.structured.connection') : $root.text('settings.keepCurrent') }">
+                            <button type="button" class="btn btn-outline-danger" data-bind="click: $parent.remove, enable: $root.canEdit, t: 'common.remove'"></button>
+                        </div>
+                    </div>
+                    <div data-bind="if: !$parent.connections && !isNamed">
+                        <div class="d-flex flex-wrap gap-2">
+                            <input class="form-control" data-bind="textInput: value, enable: $root.canEdit, attr: { 'aria-label': $root.text('settings.structured.value') }">
+                            <button type="button" class="btn btn-outline-danger" data-bind="click: $parent.remove, enable: $root.canEdit, t: 'common.remove'"></button>
+                        </div>
+                    </div>
+                    <div data-bind="if: !$parent.connections && isNamed">
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                            <input class="form-control" data-bind="textInput: name, enable: $root.canEdit, attr: { 'aria-label': $root.text('settings.structured.name'), placeholder: $root.text('settings.structured.name') }">
+                            <button type="button" class="btn btn-outline-danger" data-bind="click: $parent.remove, enable: $root.canEdit, t: 'common.remove'"></button>
+                        </div>
+                        <div data-bind="foreach: args">
+                            <div class="d-flex flex-wrap gap-2 mb-2">
+                                <input class="form-control" data-bind="textInput: name, enable: $root.canEdit, attr: { 'aria-label': $root.text('settings.structured.argument'), placeholder: $root.text('settings.structured.argument') }">
+                                <input class="form-control" autocomplete="new-password" data-bind="textInput: value, enable: $root.canEdit, attr: { type: sensitive() || jsonSensitive() ? 'password' : 'text', 'aria-label': $root.text('settings.structured.value'), placeholder: sensitive() && !isNew ? $root.text('settings.keepCurrent') : $root.text('settings.structured.value') }">
+                                <label><input type="checkbox" data-bind="checked: json, enable: $root.canEdit"> <span data-bind="t: 'settings.structured.jsonValue'"></span></label>
+                                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parents[1].removeArgument($parent, $data); }, enable: $root.canEdit, t: 'common.remove'"></button>
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { $parent.addArgument($data); }, enable: $root.canEdit, t: 'settings.structured.addArgument'"></button>
+                    </div>
+                </div>
+            </div>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: add, enable: $root.canEdit, t: 'settings.structured.add'"></button>
+            <button type="button" class="btn btn-outline-secondary" data-bind="visible: serilog, click: addNamed, enable: $root.canEdit, t: 'settings.structured.addNamed'"></button>
+        </div>
+        <div data-bind="ifnot: visual">
+            <div data-bind="if: connections || serilog || !supported() || $parent.sensitive">
+                <div class="form-text" data-bind="t: 'settings.structured.preview'"></div>
+                <pre class="small text-break" data-bind="text: preview"></pre>
+                <input type="password" autocomplete="new-password" class="form-control font-monospace" data-bind="textInput: $parent.value, enable: $root.canEdit, attr: { 'aria-label': $root.text('settings.structured.json') }">
+            </div>
+            <div data-bind="if: !connections && !serilog && supported() && !$parent.sensitive">
+                <textarea rows="4" class="form-control font-monospace" data-bind="textInput: $parent.value, enable: $root.canEdit, attr: { 'aria-label': $root.text('settings.structured.json') }"></textarea>
+            </div>
+        </div>
+        <button type="button" class="btn btn-link px-0" data-bind="click: toggle, enable: $root.canEdit() && (visual() ? valid() : supported()), text: $root.text(visual() ? 'settings.structured.editJson' : 'settings.structured.editList')"></button>
+        <p class="text-danger" role="alert" data-bind="visible: !$parent.valid(), t: 'settings.structured.invalid'"></p>
+    </div>
+</script>
 </section>

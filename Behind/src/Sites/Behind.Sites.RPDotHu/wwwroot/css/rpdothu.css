@@ -245,6 +245,18 @@ h4, .h4, h5, .h5, h6, .h6 {
     box-shadow: 0 0.15rem 0.5rem var(--rp-shadow);
 }
 
+.behind-notifications .behind-notification-unread {
+    border-inline-start-color: var(--rp-blue);
+}
+
+.behind-notification-preview .behind-notification-unread {
+    border-inline-start-color: var(--rp-blue);
+}
+
+:is(#header-container, .behind-page-header) .rp-menu notification-bell {
+    display: block;
+}
+
 .behind-layout .behind-widget > .card-header {
     color: var(--rp-blue);
     background-color: var(--bs-primary-bg-subtle);

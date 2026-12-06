@@ -1,6 +1,9 @@
 {
   "name": "Reverse Project",
   "short_name": "RP",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
   "icons": [
     {
       "src": "/web-app-manifest-192x192.png",

@@ -13,6 +13,7 @@ define(["jquery", "models/session", "models/contentlocale"], function ($, sessio
 
     var sessionUrl = "/session";
     var pendingSession = null;
+    var stale = { ok: false, status: 0, data: null, stale: true };
     var maxCachedResponses = 100;
     var responseCache = { owner: null, entries: new Map() };
 
@@ -42,7 +43,8 @@ define(["jquery", "models/session", "models/contentlocale"], function ($, sessio
         }
     };
 
-    var send = function (method, url, body, extraHeaders, requestLocale, withCredentials) {
+    var send = function (method, url, body, extraHeaders, requestLocale, withCredentials, jsonText, textResponse) {
+        var owner = session.generation();
         var token = session.accessToken();
         var hasBody = body !== undefined;
         var isForm = hasBody && body instanceof FormData;
@@ -70,12 +72,17 @@ define(["jquery", "models/session", "models/contentlocale"], function ($, sessio
                 headers: headers,
                 contentType: hasBody && !isForm ? "application/json" : false,
                 processData: !isForm,
-                data: hasBody && !isForm ? JSON.stringify(body) : body,
+                data: hasBody && !isForm && !jsonText ? JSON.stringify(body) : body,
                 xhrFields: withCredentials ? { withCredentials: true } : undefined
             }).then(
                 function (data, status, xhr) {
+                    if (owner !== session.generation()) {
+                        resolve(stale);
+                        return;
+                    }
+
                     if (cached && xhr.status === 304) {
-                        resolve({ ok: true, status: 200, data: parse(cached.text) });
+                        resolve({ ok: true, status: 200, data: textResponse ? cached.text : parse(cached.text) });
                         return;
                     }
 
@@ -87,9 +94,14 @@ define(["jquery", "models/session", "models/contentlocale"], function ($, sessio
                     if (isForm) {
                         contentLocale.trackMedia(parsed);
                     }
-                    resolve({ ok: true, status: xhr.status, data: parsed });
+                    resolve({ ok: true, status: xhr.status, data: textResponse ? data : parsed });
                 },
                 function (xhr) {
+                    if (owner !== session.generation()) {
+                        resolve(stale);
+                        return;
+                    }
+
                     if (entries) {
                         entries.delete(cacheKey);
                     }
@@ -101,9 +113,14 @@ define(["jquery", "models/session", "models/contentlocale"], function ($, sessio
     };
 
     var loadSession = function () {
-        if (!pendingSession) {
-            pendingSession = send("GET", sessionUrl, undefined, session.refreshHeaders())
+        var owner = session.generation();
+        if (!pendingSession || pendingSession.owner !== owner) {
+            var request = send("GET", sessionUrl, undefined, session.refreshHeaders())
                 .then(function (response) {
+                    if (owner !== session.generation()) {
+                        return stale;
+                    }
+
                     if (response.status === 401) {
                         session.end();
                     }
@@ -115,11 +132,14 @@ define(["jquery", "models/session", "models/contentlocale"], function ($, sessio
                     return response;
                 })
                 .finally(function () {
-                    pendingSession = null;
+                    if (pendingSession && pendingSession.request === request) {
+                        pendingSession = null;
+                    }
                 });
+            pendingSession = { owner: owner, request: request };
         }
 
-        return pendingSession;
+        return pendingSession.request;
     };
 
     var renew = function () {
@@ -128,17 +148,26 @@ define(["jquery", "models/session", "models/contentlocale"], function ($, sessio
         });
     };
 
-    var request = function (method, url, body, extraHeaders, withCredentials) {
+    var request = function (method, url, body, extraHeaders, withCredentials, jsonText, textResponse) {
+        var owner = session.generation();
         var wasSignedIn = session.isSignedIn();
         var locale = contentLocale.current();
 
-        return send(method, url, body, extraHeaders, locale, withCredentials).then(function (response) {
+        return send(method, url, body, extraHeaders, locale, withCredentials, jsonText, textResponse).then(function (response) {
+            if (owner !== session.generation()) {
+                return stale;
+            }
+
             if (response.status !== 401 || !wasSignedIn || url === sessionUrl) {
                 return response;
             }
 
             return renew().then(function (renewed) {
-                return renewed ? send(method, url, body, extraHeaders, locale, withCredentials) : response;
+                if (renewed && owner === session.generation()) {
+                    return send(method, url, body, extraHeaders, locale, withCredentials, jsonText, textResponse);
+                }
+
+                return owner === session.generation() ? response : stale;
             });
         });
     };
@@ -153,14 +182,23 @@ define(["jquery", "models/session", "models/contentlocale"], function ($, sessio
         get: function (url, headers) {
             return request("GET", url, undefined, headers);
         },
+        getJsonText: function (url) {
+            return request("GET", url, undefined, undefined, false, false, true);
+        },
         post: function (url, body) {
             return request("POST", url, body);
+        },
+        postJsonText: function (url, body) {
+            return request("POST", url, body, undefined, false, true, true);
         },
         postWithCredentials: function (url, body) {
             return request("POST", url, body, undefined, true);
         },
         put: function (url, body) {
             return request("PUT", url, body);
+        },
+        putJsonText: function (url, body) {
+            return request("PUT", url, body, undefined, false, true, true);
         },
         delete: function (url) {
             return request("DELETE", url);

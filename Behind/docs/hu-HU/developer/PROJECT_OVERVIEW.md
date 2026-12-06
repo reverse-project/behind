@@ -1,5 +1,32 @@
 # Projekt áttekintés
 
+## Modulkonfigurációs mezők
+
+A modul a leírójában nem érzékeny `ModuleConfigurationField` mezőket
+deklarálhat a Beállításokhoz. Minden mező megadja a saját fájlt, útvonalat,
+alapértéket és ellenőrzőt; beágyazott érzékeny mező nem fogadható el, a
+leszármazott útvonalak nem kerülhetik meg az ellenőrzést.
+
+## Közös értesítések
+
+A Core menüharangot, felhasználónkénti tartós olvasási/archiválási állapotot
+és opcionális titkosított Web Push-t biztosít. A modulok a Common.Database.Modules
+`IModuleNotifications` felületével publikálnak Core-függőség nélkül; a
+Common.WebApi `IModuleNotificationAccess` ellenőrzi a forrás láthatóságát.
+A privát üzenetek, jelentések, regisztráció, fórummoderáció, kapcsolatkérelmek
+és ütemezett futások bekötöttek; a meglévő e-mail-kézbesítés változatlan.
+Asztali/Android-böngésző és telepített iOS webalkalmazás feliratkozhat.
+A push szövege általános; munkamenet, jogok, modulkapcsolók, korhatár és nyelv
+továbbra is érvényes. Lásd a [szerződést](../specs/notifications-1.0.0.md)
+és [kézikönyvet](../user-manual/notifications.md).
+
+A Core választható, állapotmentes HTTP/JSON-RPC MCP végpontot biztosít AI-ügynököknek.
+Az önálló ServiceUser identitások visszavonható bearer kulccsal hitelesítenek,
+saját szerepköreikkel és engedélyeikkel. A backend Beállítások felülete vezérli
+az elérhetőséget és a kezelést. Az MCP automatikusan felderíti a telepített,
+engedélyezett modulok JSON-műveleteit. Lásd
+[MCP](../specs/mcp-service-users-1.0.0.md).
+
 ## Közös gyorsítótár
 
 A Core minden gazdánál, a webhelyeknél is regisztrálja a Common.WebApi HybridCache
@@ -44,7 +71,7 @@ A Core egy ütemezőt futtat (`ScheduleService`, háttérszolgáltatás, amely `
 
 Az ütemezett webhelyértesítések a `#/manage/messages` oldalon, a `Message` engedélyterülettel kezelhetők. Verziózott adatbázis-entitások szintekkel és opcionális megjelenési időszakkal; a `core.message` widgeteket kézzel kell az elrendezésbe helyezni, mindegyik egy üzenetet választ. Egyszerre több értesítés is megjelenhet. Az elrejtés böngészőhöz és verzióhoz kötött; a beépített lábléc változatlan marad.
 
-A Core `#/manage/layouts` oldala (Adminisztráció > Elrendezések) több elrendezést, szakaszsorrendet, sor- és oszlopátfogást, elhelyezési előnézetet és pontos/előtagos útvonal-hozzárendelést kezel. A motor teljes nyilvános oldalakat renderel opcionális `core.header` és `core.footer` widgetekkel; az elrendezést nem veszi körül rögzített nyilvános keret. Az új konfiguráció fejléc-, `core.content` és láblécszakaszt tartalmaz. A keret a fő tartalomtárolót mozgatja a helyére, megőrizve a jelölést és kötéseket. A fiók-, adminisztrációs és korlátozott hozzáférésű oldalak rögzített keretet használnak ugyanazokkal a keretkomponensekkel, kivéve a szerkesztő körül mentés után megjelenő előnézetet az oldal elhagyásáig. A keret minden szakaszt `.behind-layout-band` elembe csomagol: az oldalszélességű szakaszok Bootstrap `.container` elemben vannak (`behind-layout-section-site`), a teljes szélességűek a nézetablak teljes szélességét kitöltik (`behind-layout-section-full`). A szakasz és widget `cssClass` értéke a renderelt burkolóelemet formázza, a szerkesztő vezérlőit nem érinti. Mindkét telepítés témája örökli a közös reszponzív stílusokat.
+A Core `#/manage/layouts` oldala (Adminisztráció > Elrendezések) több elrendezést, szakaszsorrendet, sor- és oszlopátfogást, elhelyezési előnézetet és pontos/előtagos útvonal-hozzárendelést kezel. A motor teljes nyilvános oldalakat renderel opcionális `core.header` és `core.footer` widgetekkel; az elrendezést nem veszi körül rögzített nyilvános keret. Az új konfiguráció fejléc-, `core.content` és láblécszakaszt tartalmaz. A keret a fő tartalomtárolót mozgatja a helyére, megőrizve a jelölést és kötéseket. A fiók-, adminisztrációs és korlátozott hozzáférésű oldalak rögzített keretet használnak ugyanazokkal a keretkomponensekkel, kivéve a szerkesztő körül mentés után megjelenő előnézetet az oldal elhagyásáig. A keret minden szakaszt `.behind-layout-band` elembe csomagol: az oldalszélességű szakaszok Bootstrap `.container` elemben vannak (`behind-layout-section-site`), a szélesek a nézetablak szélességében, a közös `--behind-wide-gutter` margóval jelennek meg (`behind-layout-band-wide`, `behind-layout-section-wide`), a teljes szélességűek szélétől szélig kitöltik a nézetablakot (`behind-layout-section-full`). Az adminisztrációs oldalak `behind-full` oldalburkolóval ugyanezt a teljes szélességű margót használhatják. A szakasz és widget `cssClass` értéke a renderelt burkolóelemet formázza, a szerkesztő vezérlőit nem érinti. Mindkét telepítés témája örökli a közös reszponzív stílusokat.
 
 A fejléc-/láblécwidgeteket a `.behind-page-header` és `.behind-page-footer` osztályokkal formázza, ne csak a rögzített keret `#header-container` és `#footer-container` azonosítóival. Az ismételt fejlécwidgetek egyedi navigáció-összecsukási azonosítókat kapnak.
 
@@ -53,6 +80,8 @@ Az elrendezések a rácson kívül opcionális szöveges vagy hivatkozással ell
 A modulok a `ModuleDescriptor.Widgets` mezőben adnak widgeteket (Common: `ModuleWidget`), amelyeket a `GET /modules` közzétesz. A kulcs modul-előtagos, a felületi betöltő a modulhoz tartozik. A Core friss tartalmakat, menüket, egyéni formázott szöveget/HTML-t és csevegést biztosít; a Fórum csak telepített állapotban ad üzenet- és statisztikawidgeteket. A végpontok megtartják a szokásos jogosultsági szabályokat. A `models/invalidation` böngésző-újratöltés nélkül frissíti a feliratkozott régiókat: a menümódosítások a menüket, az elrendezésmentés a keretet, a tartalom lecserélése nélkül.
 
 A modul felületi modellje `load(type, limit)` függvényt ad, `{items?, stats?, content?, messages?}` eredménnyel. A leíró mezői: `key`, fordításkulcsot tartalmazó `name` és AMD `model`. Az időrendi modul-adatfolyamok a Common.Database `IModuleCreationOrder.NewestFirst` felületét kérik; ezt a Core audit-létrehozási időpontokkal valósítja meg, így a modul nem UUID-t rendez és nem függ a Core-tól. A `CreatedAtAsync` kötegelve olvassa az első verzió létrehozási idejét, hiányzó auditbejegyzésnél null értéket ad.
+
+A modulok az `IModuleFiles` segítségével pontos típusra és szülőre szűkítve listázhatnak és nyithatnak meg VFS-fájlokat; a szülő jogosultságának ellenőrzése a hívó feladata. Az `OpenScoped` korlátos változata olvasás közben érvényesíti a bájtkorlátot.
 
 ## Fórum és nyilvános profilok
 
@@ -248,6 +277,7 @@ A modul egyetlen megváltoztathatatlan `ModuleDescriptor` objektumban (`Behind.C
 | Adminisztrációs elemek | `AdministrationPages` (névkulcs, ikon, `#/` href, hozzáférés) | megjelennek az Adminisztráció oldalon azoknak a felhasználóknak, akik rendelkeznek a hozzáféréssel |
 | Oldalak | `Routes` (`#/` útvonal, vezérlő, `Open`) | a frontend útválasztó regisztrálja őket az útvonal-alias tartalék előtt |
 | Frontend-fájlok és stílusok | `Frontend` | beágyazott `Frontend/` fájlok, amelyek összeolvadnak a Core statikus fájljaival, a `modules/<key>/` alatti névtérben |
+| Beállítások | `ConfigurationFiles`, `ConfigurationFields` | a meglévő modulfájlok fület kapnak a Beállítások oldalon; a leíró mezői adják az alapértékeket és ellenőrzik a módosításokat akkor is, ha a modul le van tiltva |
 | Adatbázis | `Database` | az egybeolvasztott DbContext entitáskonfigurációi, soft delete-je és csak olvasható nyers táblái |
 
 A `GET /modules` (nyílt, akárcsak az `/about`) közzéteszi az útvonalakat, az adminisztrációs oldalakat és a stílusokat a frontend számára, a `ModuleCatalog.Create` pedig indításkor ellenőrzi a hozzájárulásokat (kulcs- és területminták, ismétlődő hozzáférési területek, útvonalak és menüelem-azonosítók, a `modules/<key>/` alatti vezérlők és stílusok); az `AccessCatalog.From` emellett elutasítja a Core által már használt területeket és menüelem-azonosítókat, valamint az ismeretlen hozzáférést igénylő adminisztrációs oldalakat.
@@ -273,6 +303,8 @@ A projektoldal a `src/Web` alatt található: a `Behind.Web.Database.Sqlite`/`.P
 A `src/Sport` a sportok (elsőként a foci) modulja sportágakkal, pozíciókkal, statisztikatípusokkal, szezonokkal, csapatokkal, játékosokkal, szezontagságokkal és statisztikákkal. A Quotes szerkezetét követi (`Behind.Sport.Domain`, `.Common`, `.Database`, `.Database.Sqlite`, `.Database.Postgres`, `.WebApi`), általános részeit pedig a Common projektek adják minden modulnak: `VersionedCommands<TEntity, TDraft>`/`IVersionedCommands<TDraft>`/`VersionedSaveResult` (verziózott létrehozás, módosítás, logikai törlés, visszaállítás, végleges törlés, ensure), `Keyed<TEntity>`, `IModuleFiles` (VFS-feltöltések modulok számára), `ImageUploadExtensions` (képfeltöltő és -kiszolgáló végpontsegédek) és `VersionedSaveResultExtensions`. A projektkontextusok az `ISportContext`-et is megvalósítják, a `Behind.Web.Database.Migrator` pedig a Quotes után alkalmazza a Sport migrációit. A frontend a `Frontend/modules/sport/` alatt található a nyilvános oldalakkal (`#/sport`, csapatok, játékosok, szezonok, ranglisták, statisztikák, minden entitás mindenhol hivatkozva) és egy általános kezelőoldallal (`#/manage/sport/<erőforrás>`).
 
 Az FSE oldal (`src/Sites/Behind.Sites.FSE`) betölti a Sport modult: a `Behind.Sites.FSE.Database.Sqlite`/`.Postgres` tartalmazza szolgáltatónként az egyetlen DbContextet (`FseContextSqlite`, `FseContextPostgres`: `AbstractCoreContext` plusz `ISportContext`), a `Behind.Sites.FSE.Database.Migrator` a migrátora (a Core migrációk, majd a Sport migrációk, végül a seedek), az `AddFse()`/`UseFse()` pedig az `AddCore()`/`UseCore()` után hívja az `AddSport()`/`UseSport()` metódust.
+
+Az RP.hu webhely tartalmazza a Contact modult. Az oldal indítása előtt futtassa a `Behind.Sites.RPDotHu.Database.Migrator` programot a webhellyel azonos `database.json` és `backend.json` fájlokkal; ez a Core és a Contact migrációkat a meglévő adatbázison alkalmazza. A kapcsolatfelvételi űrlapokat és címzettjeiket az Adminisztráció > Kapcsolat oldalon állíthatja be.
 
 ### Adatbázis nélküli modul: Markdown Viewer
 
@@ -487,3 +519,21 @@ A domain objektumok `record` típusokat használnak a következőkért:
 - Tekintse át a [CODING_STANDARDS.md](./CODING_STANDARDS.md) fájlt a kötelező gyakorlatokért
 - Tanulmányozza a [FUNCTIONAL_PROGRAMMING.md](./FUNCTIONAL_PROGRAMMING.md) fájlt a minták megértéséhez
 - Nézze meg a [DESIGN_PATTERNS.md](./DESIGN_PATTERNS.md) fájlt az architekturális döntésekért
+
+## Opcionális modulok elérhetősége
+
+A `ModuleAvailability` az újratölthető `Backend:Modules:<key>` kapcsolókat olvassa,
+alapértékük true; a Core mindig engedélyezett. A telepített leírók megmaradnak a
+`ModuleCatalog`-ban a konfiguráció és az adatbázis összeállításához. A `GET /modules`,
+nyilvános menük és elrendezések csak aktív modulokat mutatnak. Minden modul
+`ModuleEndpoint` csoportmetaadattal képezi le API-jait; a közös middleware tiltja
+a kikapcsolt API-kat és frontend-fájlokat. A Beállítások a hiányzó konfigurációs
+tulajdonságokat és a telepített modulok kapcsolóit is mutatja.
+Az MCP minden `tools/list` kéréskor az aktív modul-katalógusból és az API Explorer
+metaadataiból olvassa be a JSON-műveleteket. A JSON-műveletek, köztük a kezelési
+és életciklus-műveletek, engedélyszűrés nélkül jelennek meg; a hívásokat a
+szokásos middleware egyszer hajtja végre, a szolgáltatásfelhasználó aktuális
+jogosultságaival. A modul letiltásakor az eszközei eltűnnek. A multipart
+feltöltés és a bináris letöltés kimarad; a végpontválasz-metaadatoknak a JSON DTO-t
+`.Produces<T>()` formában kell megadniuk, a nem JSON-válaszokat pedig el kell
+határolniuk.

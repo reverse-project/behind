@@ -1,6 +1,8 @@
 using System.Data;
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Common.Database.Modules;
+using Behind.Contact.Common;
 using Microsoft.EntityFrameworkCore;
 using Behind.Contact.Domain;
 
@@ -36,9 +38,20 @@ public sealed class ContactFormCommands(IContactContext context) : VersionedComm
     }
 }
 
-public sealed class ContactRequestCommands(IContactContext context) : VersionedCommands<ContactRequest, ContactRequest>(context)
+public sealed class ContactRequestCommands(IContactContext context, IModuleNotifications notifications) : VersionedCommands<ContactRequest, ContactRequest>(context)
 {
     protected override ContactRequest Build(ContactRequest draft) => draft;
+
+    protected override async Task Saved(VersionedKey<Guid> id, ContactRequest draft, CancellationToken cancellationToken)
+    {
+        if (id.Version == 1)
+        {
+            await notifications.Raise(new ModuleNotification(
+                ContactModuleNames.Key, $"contact-request:{id.Key}", "notifications.contactRequest",
+                "#/administration/contact", Behind.Common.FunctionalExtensions.None,
+                Behind.Common.FunctionalExtensions.Some(ContactModuleNames.ReadGrant)), cancellationToken);
+        }
+    }
 
     public async Task SaveExpected(Guid key, long version, ContactRequest draft, CancellationToken cancellationToken)
     {

@@ -45,7 +45,7 @@ public sealed class DownloadCommandsTests : IDisposable
         var file = await FileOfAsync(key);
         Assert.Equal([(1L, "User guide")], await VersionsAsync(key));
         Assert.Equal([9, 8, 7], (await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Downloads, file, key))).Match(() => [], bytes => bytes));
-        Assert.False(await _bed.StoredAsync(VfsTestPaths.Of(VfsTypes.Downloads, file)));
+        Assert.True(await _bed.StoredAsync(VfsTestPaths.Of(VfsTypes.Downloads, file)));
         Assert.Equal(["Created"], await _bed.ActionsAsync("Download", key));
         await using var ctx = _bed.Read();
         var stored = await ctx.VfsFiles.OfKey(file).ToFilesAsync();
@@ -200,6 +200,8 @@ public sealed class DownloadCommandsTests : IDisposable
         var result = await _bed.WithDownloadCommandsAsync(commands => commands.HardDelete(key));
 
         Assert.Equal(HardDeleteResult.Deleted, result);
+        Assert.True(await _bed.StoredAsync(VfsTestPaths.Of(VfsTypes.Downloads, file, key)));
+        await _bed.ReconcileFilesAsync();
         Assert.False(await _bed.StoredAsync(VfsTestPaths.Of(VfsTypes.Downloads, file, key)));
         await using var ctx = _bed.Read();
         using var scope = ctx.SoftDelete.IncludeDeleted();

@@ -1,5 +1,23 @@
 # Tartományi modell tervezése
 
+## Alkalmazáson belüli értesítések
+
+A `ModuleNotification` idempotens moduleseményt, fordítási címet, biztonságos
+hivatkozást és opcionális címzett-/jogcsoportot ír le. A `Notification` tárolja;
+a `NotificationReceipt` felhasználónkénti, megfigyelt verziós olvasási és
+archiválási állapot. Egyik sem tárol üzenettörzset vagy saját módosítási időt.
+A `WebPushSubscription` a titkosított eszközvégpontot emberi felhasználóhoz és
+regisztráló munkamenethez köti; a `WebPushDelivery` a listától független,
+korlátozott küldési próbálkozásokat követi. A láthatóság aktuális, nem mentett
+jogosultság. Lásd az [értesítési szerződést](../specs/notifications-1.0.0.md).
+
+## Szolgáltatásfelhasználók
+
+A `ServiceUser` önálló lezárt `User` altípus, a `HumanUser` mintájára, Guid EF
+árnyékkulccsal, id tulajdonság nélkül. Saját szerepkörei, engedélyei és
+korlátozásai vannak, nem a létrehozóé. A kulcslenyomat érzékeny és nem API-mező.
+Lásd az [MCP-szerződést](../specs/mcp-service-users-1.0.0.md).
+
 ## Privát beszélgetések és felhasználói jelentések
 
 A privát tartalom, a postaláda állapota és a tiltólista külön változtathatatlan, verziózott rekordok. Az olvasás és törlés csak az aktuális felhasználó postaládáját érinti. A felhasználók és szerepkörök titkos címzettek is lehetnek; a titkos személyazonosságot és privát válaszokat vetítés, számolás és lapozás előtt kell kiszűrni. A rendszerválaszt csak a szerző, az eredeti feladó és az erre jogosult moderátor látja. A csoporttagság az előzmények átírása nélkül változhat.
@@ -28,7 +46,7 @@ A `ContentRestriction` egy tartalmi entitáshoz számként tárolt korhatárt re
 
 ## Elrendezéskonfiguráció modellje
 
-A `LayoutConfiguration` revíziót, alapelrendezés-azonosítót, elrendezéseket és útvonal-hozzárendeléseket tartalmaz. A `SiteLayout` elnevezett rácsos szakaszokat és törlésjelzőt ad; a `LayoutSection` 1–12 sort és oszlopot, valamint `Width` értéket (`"site"`, alapértelmezett, vagy `"full"`; a nélküle tárolt elrendezések `"site"` értékkel töltődnek be, minden más érték érvénytelen) határoz meg. Az `Overlap` az előző szakaszhoz képest 0–2000 képponttal feljebb mozgatja, a `Layer` (-100–100) a szakaszok rétegsorrendjét adja meg. Minden `LayoutWidget` egyedi elhelyezésazonosítót, katalógustípust, címet, 1-től számozott pozíciót, sor-/oszlopátfogást, saját `Layer` értéket (-100–100) és típusfüggő beállításokat (menünév, egyéni tartalom/szerkesztő, elemszám) tartalmaz. A widgetek átfedhetik egymást, de a rácson belül kell maradniuk; minden elrendezésben pontosan egy `core.content` lehet. A hiányzó átfedési és rétegmezők alapértéke nulla. Az azonos pontosságú előtagmintával szemben a pontos útvonal nyer; a leghosszabb illeszkedő útvonal érvényesül. Csak aktív elrendezés rendelhető hozzá. Az egyéni HTML mentéskor és olvasáskor tisztításon esik át.
+A `LayoutConfiguration` revíziót, alapelrendezés-azonosítót, elrendezéseket és útvonal-hozzárendeléseket tartalmaz. A `SiteLayout` elnevezett rácsos szakaszokat és törlésjelzőt ad; a `LayoutSection` 1–12 sort és oszlopot, valamint `Width` értéket (`"site"`, alapértelmezett, `"wide"` vagy `"full"`; a nélküle tárolt elrendezések `"site"` értékkel töltődnek be, minden más érték érvénytelen) határoz meg. Az `Overlap` az előző szakaszhoz képest 0–2000 képponttal feljebb mozgatja, a `Layer` (-100–100) a szakaszok rétegsorrendjét adja meg. Minden `LayoutWidget` egyedi elhelyezésazonosítót, katalógustípust, címet, 1-től számozott pozíciót, sor-/oszlopátfogást, saját `Layer` értéket (-100–100) és típusfüggő beállításokat (menünév, egyéni tartalom/szerkesztő, elemszám) tartalmaz. A widgetek átfedhetik egymást, de a rácson belül kell maradniuk; minden elrendezésben pontosan egy `core.content` lehet. A hiányzó átfedési és rétegmezők alapértéke nulla. Az azonos pontosságú előtagmintával szemben a pontos útvonal nyer; a leghosszabb illeszkedő útvonal érvényesül. Csak aktív elrendezés rendelhető hozzá. Az egyéni HTML mentéskor és olvasáskor tisztításon esik át.
 
 A `ModuleWidget` leíró Common-integrációs metaadat, nem tartományi entitás. Csak a telepített modulok kínálnak választható widgeteket; hiányzó modul widgetje nem hajthat végre tetszőleges felületi kódot. Az elrendezéskonfiguráció nem hoz létre verziózott adatbázis-entitásokat.
 
@@ -52,6 +70,8 @@ A `Schedule` nevet, ellenőrzött `CronExpression` értéket (öt UTC mező: per
 
 A `ChatMessage(VersionedKey<Guid> Id, AuthorId, Text, ReplyToId?)` egyszerű szöveget (1–1 000 karaktert) tárol változtathatatlan verziókban. A létrehozási és utolsó szerkesztési idő az auditnaplóból származik; nincs időbélyegoszlop. A szerző csak a létrehozást követő öt perc lejárta előtt hozhat létre új verziót, a korábbi szerkesztésektől függetlenül. Az elvárt verzió megakadályozza a módosítások elvesztését. Az üzenetek azonnal megjelennek. Vendégek olvashatnak; bejelentkezve `Chat.Read`, küldéshez, válaszhoz és szerkesztéshez ezen felül `Chat.Write` kell. A `Chat.Delete` saját üzenet eltávolítására, a `Chat.Manage` bármely üzenet moderálására jogosít. Az eltávolítás minden verzió auditált átmeneti törlése. A válasz a logikai üzenetkulcsra hivatkozik, és a legújabb látható szülőt vagy eltávolítás után helyettesítő szöveget mutat. A nyilvános nevekhez és képekhez az `IModuleUsers` használatos.
 
+A szűkített VFS-metaadat a logikai fájlazonosítót, a legújabb verziót, a fájlnevet, a tartalomtípust és a méretet tartalmazza; a típusnak és szülőnek egyeznie kell a kért hatókörrel.
+
 ## A Fórum tartománya
 
 - `ForumBoard(Name, Description, Moderation?)`: a fórumtábla opcionális moderálási felülbírálása.
@@ -59,6 +79,7 @@ A `ChatMessage(VersionedKey<Guid> Id, AuthorId, Text, ReplyToId?)` egyszerű sz�
 - `ForumUserModeration(UserId, Moderation)`: verziózott felhasználói szabály; kulcsa a felhasználó azonosítója, így személyenként egy szabály lehet.
 - `PublicationState`: `Published`, `Pending`, `Rejected`. A nyilvános lekérdezések a közzététel ellenőrzése előtt a legfrissebb verziót választják ki, és aktív táblát, valamint közzétett szülőtémát követelnek.
 - `ForumSettings`: alapértéke `Post`; az engedélyezett felhasználói felülbírálás elsőbbséget élvez az engedélyezett táblaszabállyal, majd a globális móddal szemben. Csak az új üzeneteket érinti; a meglévő függő üzenetekhez továbbra is jóváhagyás kell.
+- Minden alfiók saját felhasználói azonosítóval, szerepkörökkel, profillal és születési dátummal rendelkezik. Az elsődleges fiók egy szinten kezelhet alfiókokat. A kapcsolt felhasználó e-mail-cím nélkül is létezhet.
 - `HumanUser.ProfilePictureId`: opcionális Core VFS-képhivatkozás; az `IModuleUsers` a nyilvános feliratokat és képazonosítókat adja át. A felirat a környező szóközök nélküli név és egy állandó, UUID-alapú rövid azonosító, üres névnél `user#azonosító`; e-mail-cím sohasem helyettesíti a nevet.
 - A `HumanUser.Birthday` nem kötelező és nem nyilvános; hiányában a korhatáros tartalom nem érhető el, ha a globális szűrés engedélyezett (alapértelmezés szerint kikapcsolt). A `HideEmail` alapértéke true; az elsődleges e-mail csak kifejezett engedéllyel jelenik meg a nyilvános profilon.
 
@@ -127,7 +148,6 @@ Behind.Core.Domain/
 ```csharp
 public abstract record User(Option<IEnumerable<Role>> Roles)
 {
-    public Guid Id { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime UpdatedAt { get; init; }
     public string ConcurrencyToken { get; init; }
@@ -827,3 +847,11 @@ extension(Session)
 - A perzisztencia-leképezésről lásd a DATABASE_ARCHITECTURE.md fájlt
 - Az API-reprezentációról lásd a WEBAPI_CONVENTIONS.md fájlt
 - Az eredménykezelésről lásd a FUNCTIONAL_PROGRAMMING.md fájlt
+
+## Modulok elérhetősége
+
+A telepített modul azonossága és futásidejű elérhetősége külön fogalom.
+A `Backend:Modules:<key>` az entitások, verziók, fájlok és jogosultságok módosítása
+nélkül tiltja a funkciót. A Core kötelező. A közös belépési pontok a
+`ModuleAvailability` és a konfigurációs assembly entitástulajdonlása alapján
+érvényesítik ezt a határt, a tartalomnyelv és korhatár szerkesztésénél is.

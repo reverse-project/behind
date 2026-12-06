@@ -10,6 +10,7 @@ using Behind.Common.WebApi.Handlers;
 using Behind.Common.WebApi.Infrastructure.Localization;
 using Behind.Common.WebApi.Infrastructure.StaticFiles;
 using Behind.Common.WebApi.Middleware;
+using Behind.Common.WebApi.Mcp;
 using Behind.Common.WebApi.Security;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
@@ -33,9 +34,13 @@ using Behind.Core.WebApi.Oidc;
 using Behind.Core.WebApi.Scheduling;
 using Behind.Core.WebApi.Settings;
 using Behind.Core.WebApi.Layouts;
+using Behind.Core.WebApi.Mcp;
+using Behind.Core.WebApi.WebPush;
+using Behind.Common.Database.Modules;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.Configuration;
@@ -85,9 +90,14 @@ public static class WebApiExtensions
             builder.AddReloadableJsonFile("caching.json", true);
             builder.AddCaching();
             builder.Services.AddVfsContentStore(builder.Configuration);
+            builder.Services.AddReloadableOptions(ForwardedHeadersPolicy.Read);
+            builder.Services.PostConfigure<ForwardedHeadersOptions>(options =>
+                options.ForwardedHeaders &= ~ForwardedHeaders.XForwardedFor);
             builder.Services.Configure<AccountsConfiguration>(
                 builder.Configuration.GetSection(AccountsConfiguration.SectionName)
             );
+            builder.Services.Configure<McpConfiguration>(
+                builder.Configuration.GetSection(McpConfiguration.SectionName));
             builder.Services.Configure<CommentsConfiguration>(
                 builder.Configuration.GetSection(CommentsConfiguration.SectionName)
             );
@@ -96,6 +106,11 @@ public static class WebApiExtensions
             );
             builder.Services.Configure<SchedulerConfiguration>(
                 builder.Configuration.GetSection(SchedulerConfiguration.SectionName));
+            builder.Services.AddOptions<NotificationsConfiguration>()
+                .Bind(builder.Configuration.GetSection(NotificationsConfiguration.SectionName))
+                .Validate(settings => settings.IsValid,
+                    "Notification limits must be positive and PageSize must not exceed MaxPageSize.")
+                .ValidateOnStart();
             builder.Services.Configure<DownloadsConfiguration>(
                 builder.Configuration.GetSection(DownloadsConfiguration.SectionName)
             );
@@ -135,7 +150,12 @@ public static class WebApiExtensions
 
             builder.Services.AddSingleton(services => ConfigurationFileCatalog.For(
                 builder.Environment.ContentRootPath,
-                services.GetRequiredService<ModuleCatalog>().ConfigurationFiles));
+                services.GetRequiredService<ModuleCatalog>().ConfigurationFiles,
+                services.GetRequiredService<ModuleCatalog>().Modules.Select(module => module.Key)) with
+                {
+                    ModuleConfigurationFields = [..services.GetRequiredService<ModuleCatalog>().Modules
+                        .SelectMany(module => module.ConfigurationFields)]
+                });
             builder.Services.AddMagicLink(
                 new FileInfo(Path.Combine(builder.Environment.ContentRootPath, "security.json"))
             );
@@ -223,7 +243,9 @@ public static class WebApiExtensions
             builder.Services.AddScoped<UserProfiles>();
             builder.Services.AddScoped<Behind.Common.Database.Modules.IModuleUsers>(
                 provider => provider.GetRequiredService<UserProfiles>());
+            builder.Services.AddScoped<Behind.Common.Database.Modules.IModulePrincipals, ModulePrincipals>();
             builder.Services.AddScoped<IModuleIdentity, ModuleIdentity>();
+            builder.Services.AddScoped<IModuleSiteVersions, ModuleSiteVersions>();
             builder.Services.AddScoped<IContentLocalePermission, NewsCommentLocalePermission>();
             builder.Services.AddScoped<IContentLocalePermission, ChatMessageLocalePermission>();
             builder.Services.AddScoped<IContentLocalePermission, VfsFileLocalePermission>();
@@ -232,7 +254,12 @@ public static class WebApiExtensions
             builder.Services.AddScoped<IRoleCommands, RoleCommands>();
             builder.Services.AddScoped<IAccessQueries, AccessQueries>();
             builder.Services.AddScoped<IAccessCommands, AccessCommands>();
-            builder.Services.AddScoped<ISessionQueries, SessionQueries>();
+            builder.Services.AddScoped<SessionQueries>();
+            builder.Services.AddScoped<ISessionQueries, McpSessionQueries>();
+            builder.Services.AddScoped<IServiceUserStore, ServiceUserStore>();
+            builder.Services.AddScoped<IMcpServer, McpServer>();
+            builder.Services.AddScoped<IModuleMcpToolCatalog, ModuleMcpToolCatalog>();
+            builder.Services.AddScoped<IMcpRequestDispatcher, McpRequestDispatcher>();
             builder.Services.AddScoped<ISessionCommands, SessionCommands>();
             builder.Services.AddScoped<IUserManagementQueries, UserManagementQueries>();
             builder.Services.AddScoped<IWallOfShameQueries, WallOfShameQueries>();
@@ -252,6 +279,11 @@ public static class WebApiExtensions
             builder.Services.AddHostedService<PrivateMessageEmailService>();
             builder.Services.AddScoped<IReportEvidenceSource, PrivateMessageReportEvidenceSource>();
             builder.Services.AddScoped<ReportStore>();
+            builder.Services.AddScoped<NotificationStore>();
+            builder.Services.AddScoped<IModuleNotifications>(services => services.GetRequiredService<NotificationStore>());
+            builder.Services.AddScoped<NotificationInbox>();
+            builder.Services.AddScoped<IModuleNotificationAccess, CoreNotificationAccess>();
+            builder.Services.AddNotificationPush();
             builder.Services.AddScoped<CoreReportEvidenceQueries>();
             builder.Services.AddScoped<ReportEmailDispatcher>();
             builder.Services.AddScoped<IArticleQueries, ArticleQueries>();
@@ -280,6 +312,7 @@ public static class WebApiExtensions
             builder.Services.AddScoped<IScheduleRunCommands, ScheduleRunCommands>();
             builder.Services.AddScoped<IScheduleParticipantQueries, ScheduleParticipantQueries>();
             builder.Services.AddScoped<IScheduledAction, SessionCleanupScheduledAction>();
+            builder.Services.AddScoped<IScheduledAction, VfsCleanupScheduledAction>();
             builder.Services.AddSingleton<IScheduleRunner, ScheduleRunner>();
             builder.Services.AddHostedService<ScheduleService>();
             builder.Services.AddScoped<IAccessSettingsQueries, AccessSettingsQueries>();
@@ -306,8 +339,7 @@ public static class WebApiExtensions
         {
             builder.Services.AddStaticFrontend();
             builder.Services.AddReloadableOptions(
-                configuration => configuration.GetSection(FrontendOptions.SectionName).Get<FrontendOptions>()
-                                 ?? FrontendOptions.Default);
+                FrontendOptions.Read);
             builder.Services.AddSingleton(
                 new LocaleCatalog(EmbeddedFrontend.CreateFileProvider(builder.Environment.WebRootPath)));
 
@@ -337,14 +369,19 @@ public static class WebApiExtensions
     {
         public WebApplication UseCore()
         {
+            application.UseMiddleware<DynamicForwardedHeadersMiddleware>();
             application.UseCorrelationId();
             application.UseRequestLogging();
             application.UseExceptionHandler(_ => { });
+            application.UseMiddleware<McpMiddleware>();
+            application.UseRouting();
+            application.UseMiddleware<ModuleAvailabilityMiddleware>();
             application.UseStaticFrontend(EmbeddedFrontend.CreateFileProvider(
                 application.Environment.WebRootPath,
                 application.Services.GetRequiredService<ModuleCatalog>()));
             application.UseETag();
             application.MapOpenApi();
+            application.MapMcp();
 
             application.MapGet("/config", ConfigEndpoint.ExecuteGet)
                 .RequireAuthorization(GrantName.Of(GrantArea.Configuration, GrantAction.Read));
@@ -357,6 +394,14 @@ public static class WebApiExtensions
                 .Produces(401)
                 .Produces(403)
                 .Produces(500);
+
+            application.MapGet("/settings/forwarded-headers", SettingsEndpoints.GetForwardedHeaders)
+                .RequireAuthorization(GrantName.Of(GrantArea.Configuration, GrantAction.Read))
+                .Produces<ForwardedHeadersConfiguration>().Produces(401).Produces(403).Produces(404);
+
+            application.MapPut("/settings/forwarded-headers", SettingsEndpoints.UpdateForwardedHeaders)
+                .RequireAuthorization(configurationManage)
+                .Produces(204).Produces(400).Produces(401).Produces<ConfigurationForbiddenResponse>(403).Produces(404);
 
             application.MapGet("/settings/email", SettingsEndpoints.GetEmail)
                 .RequireAuthorization(GrantName.Of(GrantArea.Configuration, GrantAction.Read))
@@ -515,6 +560,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/users/{id:guid}/elevate/{role}", UserManagementEndpoints.Elevate)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(userManagement)
                 .Produces(204)
                 .Produces(401)
@@ -523,6 +569,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/users/{id:guid}/deelevate/{role}", UserManagementEndpoints.Deelevate)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(userManagement)
                 .Produces(204)
                 .Produces(401)
@@ -530,7 +577,16 @@ public static class WebApiExtensions
                 .Produces(404)
                 .Produces(500);
 
+            application.MapPost("/users/{id:guid}/pin/unset", UserManagementEndpoints.UnsetPin)
+                .WithMetadata(new AccountManagementMetadata())
+                .RequireAuthorization(userManagement)
+                .Produces(204)
+                .Produces(401)
+                .Produces(403)
+                .Produces(404);
+
             application.MapPost("/users/{id:guid}/sign/out", UserManagementEndpoints.SignOut)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(userManagement)
                 .Produces(204)
                 .Produces(401)
@@ -539,6 +595,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/users/{id:guid}/ban", UserManagementEndpoints.Ban)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(userManagement)
                 .AddEndpointFilter<DataAnnotationValidationFilter<UserManagementEndpoints.BanRequest>>()
                 .Produces(204)
@@ -549,6 +606,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/users/{id:guid}/unban", UserManagementEndpoints.Unban)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(userManagement)
                 .Produces(204)
                 .Produces(401)
@@ -557,6 +615,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/users/{id:guid}/confirm/email", UserManagementEndpoints.ConfirmEmail)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(userManagement)
                 .Produces(204)
                 .Produces(401)
@@ -565,6 +624,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/users/{id:guid}/delete", UserManagementEndpoints.Delete)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(GrantName.Of(GrantArea.User, GrantAction.Delete))
                 .Produces(204)
                 .Produces(401)
@@ -573,6 +633,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/users/{id:guid}/restore", UserManagementEndpoints.Restore)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(userManagement)
                 .Produces(204)
                 .Produces(401)
@@ -581,6 +642,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/users/{id:guid}/hard/delete", UserManagementEndpoints.HardDelete)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(userManagement)
                 .Produces(204)
                 .Produces(401)
@@ -590,6 +652,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/users/{id:guid}/impersonate", ImpersonationEndpoints.Start)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(GrantName.Of(GrantArea.Impersonation, GrantAction.Manage))
                 .Produces<SignInEndpoints.SignInResponse>()
                 .Produces(401)
@@ -612,6 +675,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPut("/users/{id:guid}/access", UserAccessEndpoints.Set)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(userManagement)
                 .AddEndpointFilter<DataAnnotationValidationFilter<UserAccessEndpoints.UserAccessRequest>>()
                 .Produces(204)
@@ -632,6 +696,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/roles", RoleManagementEndpoints.Create)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(roleManagement)
                 .AddEndpointFilter<DataAnnotationValidationFilter<RoleManagementEndpoints.CreateRoleRequest>>()
                 .Produces(204)
@@ -642,6 +707,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPut("/roles/{id:guid}/access", RoleManagementEndpoints.SetAccess)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(roleManagement)
                 .AddEndpointFilter<DataAnnotationValidationFilter<RoleManagementEndpoints.AccessRequest>>()
                 .Produces(204)
@@ -652,6 +718,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/roles/{id:guid}/reset-grants", RoleManagementEndpoints.ResetGrants)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(roleManagement)
                 .Produces(204)
                 .Produces(400)
@@ -661,6 +728,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPut("/roles/{id:guid}/developer", RoleManagementEndpoints.SetDeveloper)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(roleManagement)
                 .Produces(204)
                 .Produces(401)
@@ -670,6 +738,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/roles/{id:guid}/restore", RoleManagementEndpoints.Restore)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(RoleManagementEndpoints.DeletedRecordsGrant)
                 .Produces(204)
                 .Produces(401)
@@ -678,6 +747,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/roles/{id:guid}/hard/delete", RoleManagementEndpoints.HardDelete)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(RoleManagementEndpoints.DeletedRecordsGrant)
                 .Produces(204)
                 .Produces(401)
@@ -686,6 +756,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/roles/{id:guid}/delete", RoleManagementEndpoints.Delete)
+                .WithMetadata(new AccountManagementMetadata())
                 .RequireAuthorization(GrantName.Of(GrantArea.Role, GrantAction.Delete))
                 .Produces(204)
                 .Produces(401)
@@ -1028,6 +1099,8 @@ public static class WebApiExtensions
             application.MapMessageEndpoints();
             application.MapScheduleEndpoints();
             application.MapPrivateMessageEndpoints();
+            application.MapNotificationEndpoints();
+            application.MapNotificationPushEndpoints();
             application.MapReportEndpoints();
             application.MapAccessEndpoints();
             application.MapRawDatabaseEndpoints();
@@ -1045,16 +1118,19 @@ public static class WebApiExtensions
                 .WithSummary("List your email addresses and their confirmation status.")
                 .Produces<ProfileEmailEndpoints.AddressesResponse>().Produces(401).Produces(403);
             application.MapPost("/profile/emails", ProfileEmailEndpoints.Save)
+                .WithMetadata(new AccountManagementMetadata())
                 .AddEndpointFilter<DataAnnotationValidationFilter<ProfileEmailEndpoints.AddressRequest>>()
                 .RequireRateLimiting(ConfirmationEmailExtensions.ResendRateLimitPolicy)
                 .WithSummary("Add an email address and request confirmation when required.")
                 .Produces<ProfileEmailEndpoints.SavedAddress>(201).Produces(400).Produces(401).Produces(403).Produces(409).Produces(429);
             application.MapPut("/profile/emails/{id:guid}", ProfileEmailEndpoints.Save)
+                .WithMetadata(new AccountManagementMetadata())
                 .AddEndpointFilter<DataAnnotationValidationFilter<ProfileEmailEndpoints.AddressRequest>>()
                 .RequireRateLimiting(ConfirmationEmailExtensions.ResendRateLimitPolicy)
                 .WithSummary("Change an email address, resetting its confirmation when required.")
                 .Produces<ProfileEmailEndpoints.SavedAddress>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(429);
             application.MapDelete("/profile/emails/{id:guid}", ProfileEmailEndpoints.Remove)
+                .WithMetadata(new AccountManagementMetadata())
                 .WithSummary("Remove an email address, retaining at least one address.")
                 .Produces(204).Produces(401).Produces(403).Produces(404).Produces(409);
             application.MapPost("/profile/emails/{id:guid}/confirmation", ProfileEmailEndpoints.Resend)
@@ -1062,6 +1138,7 @@ public static class WebApiExtensions
                 .WithSummary("Resend confirmation for one of your unconfirmed email addresses.")
                 .Produces(204).Produces(401).Produces(403).Produces(404).Produces(429).Produces(503);
             application.MapPut("/profile/details", PublicProfileEndpoints.SetDetails)
+                .RequireAuthenticationTransaction()
                 .WithSummary("Replace your optional private birthday and public email visibility preference.")
                 .Produces(204).Produces(400).Produces(401);
 
@@ -1076,6 +1153,45 @@ public static class WebApiExtensions
             application.MapGet("/profile/images/{id:guid}", ProfilePictureEndpoints.Image)
                 .WithSummary("Serve a currently referenced profile image.").Produces(200).Produces(404);
 
+            var subaccounts = application.MapGroup("/profile/subaccounts")
+                .WithMetadata(new SubaccountTransactionMetadata())
+                .RequireAuthorization()
+                .AddEndpointFilter(new SubaccountFeatureFilter(false));
+            var links = subaccounts.MapGroup("")
+                .AddEndpointFilter(new SubaccountFeatureFilter(true));
+            links.MapGet("/candidates", SubaccountLinkEndpoints.Candidates);
+            links.MapGet("/requests", SubaccountLinkEndpoints.Requests);
+            links.MapPost("/{userId:guid}/request", SubaccountLinkEndpoints.RequestLink)
+                .RequireAuthenticationTransaction();
+            links.MapPost("/requests/{requestId:guid}/confirm", SubaccountLinkEndpoints.Confirm)
+                .RequireAuthenticationTransaction();
+            links.MapPost("/requests/{requestId:guid}/decline", SubaccountLinkEndpoints.Decline)
+                .RequireAuthenticationTransaction();
+            links.MapDelete("/{userId:guid}", SubaccountLinkEndpoints.Release)
+                .RequireAuthenticationTransaction();
+
+            subaccounts.MapPost("/{userId:guid}/pin-proof", PinMagicProof.Request)
+                .RequireAccountMode(AccountMode.MagicLink)
+                .RequireRateLimiting(MagicLinkExtensions.RequestRateLimitPolicy);
+            subaccounts.MapGet("", SubaccountEndpoints.List);
+            subaccounts.MapPost("", SubaccountEndpoints.Create)
+                .AddEndpointFilter<DataAnnotationValidationFilter<SubaccountEndpoints.CreateRequest>>()
+                .RequireAuthenticationTransaction()
+                .RequireRateLimiting(TwoFactorExtensions.RateLimitPolicy);
+            subaccounts.MapPut("/{userId:guid}", SubaccountEndpoints.Update)
+                .AddEndpointFilter<DataAnnotationValidationFilter<SubaccountEndpoints.UpdateRequest>>()
+                .RequireAuthenticationTransaction()
+                .RequireRateLimiting(TwoFactorExtensions.RateLimitPolicy);
+            subaccounts.MapPut("/{userId:guid}/pin", SubaccountEndpoints.ChangePin)
+                .AddEndpointFilter<DataAnnotationValidationFilter<SubaccountEndpoints.PinRequest>>()
+                .RequireAuthenticationTransaction()
+                .RequireRateLimiting(TwoFactorExtensions.RateLimitPolicy);
+            subaccounts.MapPost("/{userId:guid}/switch", SubaccountEndpoints.Switch)
+                .RequireAccountMode(AccountMode.SubaccountSwitch)
+                .AddEndpointFilter<DataAnnotationValidationFilter<SubaccountEndpoints.SwitchRequest>>()
+                .RequireAuthenticationTransaction()
+                .RequireRateLimiting(TwoFactorExtensions.RateLimitPolicy);
+
             application.MapPut("/profile/displayName", ProfileEndpoints.ChangeDisplayName)
                 .AddEndpointFilter<DataAnnotationValidationFilter<ProfileEndpoints.DisplayNameRequest>>()
                 .Produces(204)
@@ -1084,6 +1200,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPut("/profile/password", ProfileEndpoints.ChangePassword)
+                .WithMetadata(new AccountManagementMetadata())
                 .AddEndpointFilter<DataAnnotationValidationFilter<ProfileEndpoints.NewPasswordRequest>>()
                 .RequireAuthenticationTransaction()
                 .Produces(204)
@@ -1255,6 +1372,7 @@ public static class WebApiExtensions
                 .Produces(500);
 
             application.MapPost("/sign/out/all", SignOutEndpoints.SignOutAll)
+                .WithMetadata(new AccountManagementMetadata())
                 .Produces(204)
                 .Produces(401)
                 .Produces(500);

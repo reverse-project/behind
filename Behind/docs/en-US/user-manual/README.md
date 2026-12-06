@@ -4,6 +4,8 @@ This manual describes what you can do in the Behind web application today.
 
 ## For everyone
 
+- **[Notifications](./notifications.md)** - menu bell, read/archive inbox and optional browser/mobile Web Push.
+
 - **[Private messaging and reports](./private-messaging.md)** - private conversations, recipients, groups, blocks and misconduct reports.
 
 - **[Contact](./managing-contact.md)** - submitting contact requests and using contact form widgets.
@@ -14,6 +16,8 @@ This manual describes what you can do in the Behind web application today.
 - **[Wall of shame](./wall-of-shame.md)** - the public list of banned accounts.
 
 ## For administrators and developers
+
+- **[Service users and AI agents](./managing-service-users.md)** - independent service identities, bearer keys, MCP settings and automatic module tools.
 
 - **[Contact forms and inbox](./managing-contact.md)** - configuring forms and recipients, marking requests read, retrying email delivery and deleting records.
 

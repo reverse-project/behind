@@ -147,6 +147,7 @@ function setup(data, options = {}) {
     const component = name => ({
         mount: (element, params) => bindings.push({
             element,
+            markup: element.innerHTML,
             binding: { component: { name, params } }
         })
     });
@@ -187,7 +188,7 @@ function widget(type, id) {
 test("public chrome and route content are rendered only by the layout engine and restored for fixed routes", async () => {
     const data = configuration([
         { rows: 1, columns: 1, width: "full", widgets: [{ ...widget("core.header", "header"), hamburgerPosition: "left" }] },
-        { rows: 1, columns: 1, width: "site", cssClass: "content-band compact", widgets: [
+        { rows: 1, columns: 1, width: "wide", cssClass: "content-band compact", widgets: [
             { ...widget("core.content", "content"), cssClass: "content-area featured" }
         ] },
         { rows: 1, columns: 1, width: "full", widgets: [widget("core.footer", "footer")] }
@@ -216,6 +217,8 @@ test("public chrome and route content are rendered only by the layout engine and
     assert.equal(host.children[0].style.zIndex, undefined);
     assert.equal(host.children[1].style.zIndex, undefined);
     assert.equal(fixture.header.parentNode.style.zIndex, undefined);
+    assert.equal(host.children[1].className, "behind-layout-band behind-layout-band-wide");
+    assert.ok(sections[1].classList.contains("behind-layout-section-wide"));
     assert.ok(sections[1].classList.contains("content-band"));
     assert.ok(sections[1].classList.contains("compact"));
     assert.ok(fixture.main.parentNode.classList.contains("featured"));
@@ -230,6 +233,32 @@ test("public chrome and route content are rendered only by the layout engine and
     assert.ok(fixture.cleaned.includes(fixture.footer));
     assert.ok(!fixture.cleaned.includes(fixture.main));
     assert.ok(!fixture.application.children.some(element => element.classList.contains("behind-layout")));
+});
+
+test("remounted chrome restores pristine markup instead of rebinding conditional content removed while signed out", async () => {
+    const data = configuration([
+        { rows: 1, columns: 1, width: "full", widgets: [widget("core.header", "header")] },
+        { rows: 1, columns: 1, width: "site", widgets: [widget("core.content", "content")] },
+        { rows: 1, columns: 1, width: "full", widgets: [widget("core.footer", "footer")] }
+    ]);
+    const fixture = setup(data);
+    const headerMarkup = "<li data-bind=\"if: isSignedIn\"><notification-bell></notification-bell></li>";
+    const footerMarkup = "<div data-bind=\"if: isSignedIn\">Account</div>";
+    fixture.header.innerHTML = headerMarkup;
+    fixture.footer.innerHTML = footerMarkup;
+    fixture.shell.route("#/sign-in");
+    await fixture.shell.start(fixture.context);
+    assert.equal(fixture.bindings.length, 2);
+    fixture.header.innerHTML = "<li data-bind=\"if: isSignedIn\"></li>";
+    fixture.footer.innerHTML = "<div data-bind=\"if: isSignedIn\"></div>";
+
+    fixture.shell.route("#/");
+
+    assert.equal(fixture.bindings.length, 4);
+    assert.equal(fixture.bindings[2].element, fixture.header);
+    assert.equal(fixture.bindings[2].markup, headerMarkup);
+    assert.equal(fixture.bindings[3].element, fixture.footer);
+    assert.equal(fixture.bindings[3].markup, footerMarkup);
 });
 
 test("public layouts may omit either chrome widget without leaving fixed or hidden active bindings", async () => {
@@ -434,6 +463,71 @@ test("header component instances get independent collapse targets and footer tem
     assert.match(footerTemplate, /menu-nav params="name: 'footer'"/);
     assert.match(fs.readFileSync(path.join(root, "index.html"), "utf8"), /<header id="header-container" class="behind-page-header"><\/header>/);
     assert.match(fs.readFileSync(path.join(root, "index.html"), "utf8"), /<footer id="footer-container" class="behind-page-footer border-top py-3"><\/footer>/);
+});
+
+test("sign-in and sign-up navigation stays hidden until enabled account settings are available", async () => {
+    const ko = require(path.join(root, "libraries/knockout.min.js"));
+    let resolveSettings;
+    const accounts = load("models/accounts.js", {
+        ko,
+        "models/http": { get: () => new Promise(resolve => { resolveSettings = resolve; }) }
+    });
+    const pending = accounts.load();
+    assert.equal(accounts.signIn(), false);
+    assert.equal(accounts.signUp(), false);
+
+    const templates = [
+        path.join(root, "components/siteheader.html"),
+        path.resolve(root, "../../../Sites/Behind.Sites.FSE/wwwroot/index.html"),
+        path.resolve(root, "../../../Sites/Behind.Sites.RPDotHu/wwwroot/index.html")
+    ];
+    for (const template of templates) {
+        const html = fs.readFileSync(template, "utf8");
+        for (const [route, flag] of [["sign-in", "canSignIn"], ["sign-up", "canSignUp"]]) {
+            assert.match(html, new RegExp(`<li class="nav-item" style="display: none" data-bind="visible: !isSignedIn\\(\\) && ${flag}\\(\\)"><a class="nav-link" href="#/${route}"`));
+        }
+    }
+
+    resolveSettings({ ok: true, data: { signIn: true, signUp: false } });
+    await pending;
+    const signedIn = ko.observable(false);
+    const signInItem = { style: { display: "none" } };
+    const signUpItem = { style: { display: "none" } };
+    const update = () => {
+        ko.bindingHandlers.visible.update(signInItem, () => !signedIn() && accounts.signIn());
+        ko.bindingHandlers.visible.update(signUpItem, () => !signedIn() && accounts.signUp());
+    };
+    update();
+    assert.equal(signInItem.style.display, "");
+    assert.equal(signUpItem.style.display, "none");
+    accounts.signUp(true);
+    update();
+    assert.equal(signUpItem.style.display, "");
+    signedIn(true);
+    update();
+    assert.equal(signInItem.style.display, "none");
+    assert.equal(signUpItem.style.display, "none");
+});
+
+test("failed account settings requests do not enable authentication menu items", async () => {
+    const ko = require(path.join(root, "libraries/knockout.min.js"));
+    const accounts = load("models/accounts.js", {
+        ko,
+        "models/http": { get: () => Promise.resolve({ ok: false }) }
+    });
+    await accounts.load();
+    assert.equal(accounts.signIn(), false);
+    assert.equal(accounts.signUp(), false);
+});
+
+test("account settings report the independent switching toggle", async () => {
+    const ko = require(path.join(root, "libraries/knockout.min.js"));
+    const accounts = load("models/accounts.js", {
+        ko,
+        "models/http": { get: () => Promise.resolve({ ok: true, data: { subaccountSwitch: false } }) }
+    });
+    await accounts.load();
+    assert.equal(accounts.subaccountSwitch(), false);
 });
 
 test("chrome mounts preserve site-provided markup and dispose the bound view models", () => {

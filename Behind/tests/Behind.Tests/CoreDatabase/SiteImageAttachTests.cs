@@ -32,7 +32,7 @@ public sealed class SiteImageAttachTests : IDisposable
     private async Task<bool> ExistsAsync(string path) => (await _bed.ContentStore.Read(path)).Match(() => false, _ => true);
 
     [Fact]
-    public async Task LayoutImages_MoveUnderTheConfigurationAndRemainReadable()
+    public async Task LayoutImages_CopyUnderTheConfigurationAndRemainReadable()
     {
         await using var context = _bed.Write();
         var files = new VfsCommands(context, _bed.ContentStore);
@@ -42,14 +42,14 @@ public sealed class SiteImageAttachTests : IDisposable
             [Image(image, VfsTypes.LayoutImageUrl)]);
 
         Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Layouts, image, LayoutConfiguration.ImagesKey)));
-        Assert.False(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Layouts, image)));
+        Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Layouts, image)));
         var stored = await new Behind.Core.Database.Queries.VfsQueries(context, _bed.ContentStore)
             .Open(VfsTypes.LayoutImages, image);
         Assert.True(stored.Match(() => false, content => content.Bytes.SequenceEqual(bytes)));
     }
 
     [Fact]
-    public async Task Create_MovesTheImagesOfTheContentUnderTheSite()
+    public async Task Create_CopiesTheImagesOfTheContentUnderTheSite()
     {
         var used = await _bed.AddImageAsync();
         var unused = await _bed.AddImageAsync();
@@ -57,7 +57,7 @@ public sealed class SiteImageAttachTests : IDisposable
         var site = Assert.IsType<SiteSaveResult.Saved>(await SaveAsync(null, Image(used) + Image(used))).Id;
 
         Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Sites, used, site.Key)));
-        Assert.False(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Sites, used)));
+        Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Sites, used)));
         Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.Sites, unused)));
     }
 

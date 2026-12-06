@@ -1,10 +1,16 @@
 using Behind.Common;
+using Behind.Common.Modules;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Settings;
 
 public sealed record ConfigurationFileCatalog(DirectoryInfo Root, IReadOnlyList<string> Names)
 {
+    public IReadOnlyList<string> ModuleKeys { get; init; } = [];
+
+    public IReadOnlyList<ModuleConfigurationField> ModuleConfigurationFields { get; init; } = [];
+
+    public const string BackendFile = "backend.json";
     public const string EmailEditor = "email";
     public const string EmailFile = "email.json";
     public const string LoggingEditor = "logging";
@@ -15,7 +21,7 @@ public sealed record ConfigurationFileCatalog(DirectoryInfo Root, IReadOnlyList<
     public static readonly IReadOnlyList<string> DefaultNames =
     [
         AppSettingsFile,
-        "backend.json",
+        BackendFile,
         CachingFile,
         "database.json",
         EmailFile,
@@ -33,7 +39,14 @@ public sealed record ConfigurationFileCatalog(DirectoryInfo Root, IReadOnlyList<
     public static ConfigurationFileCatalog For(string root) => For(root, []);
 
     public static ConfigurationFileCatalog For(string root, IEnumerable<string> moduleNames) =>
-        new(new DirectoryInfo(root), [..DefaultNames.Concat(moduleNames).Distinct(StringComparer.OrdinalIgnoreCase)]);
+        new(new DirectoryInfo(root), [.. DefaultNames.Concat(moduleNames).Distinct(StringComparer.OrdinalIgnoreCase)]);
+
+    public static ConfigurationFileCatalog For(
+        string root, IEnumerable<string> moduleNames, IEnumerable<string> moduleKeys) =>
+        For(root, moduleNames) with
+        {
+            ModuleKeys = [..moduleKeys.Where(key => key != "core").Distinct(StringComparer.Ordinal)]
+        };
 
     public IReadOnlyList<FileInfo> Files =>
     [

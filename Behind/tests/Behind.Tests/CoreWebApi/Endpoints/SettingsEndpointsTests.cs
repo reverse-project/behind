@@ -1,12 +1,20 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Behind.Common.Configuration;
+using Behind.Common.Logging;
+using Behind.Common.Modules;
 using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi.MagicLinks;
 using Behind.Core.WebApi.Settings;
+using Behind.Core.WebApi.WebPush;
+using Behind.Forum.WebApi;
+using Behind.MarkdownViewer.WebApi;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 
 namespace Behind.Tests.CoreWebApi.Endpoints;
 
@@ -70,6 +78,14 @@ public sealed class SettingsEndpointsTests : IDisposable
             await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(readOnly), CancellationToken.None)).Value!;
 
     [Fact]
+    public async Task DiscoveryMatchesItsPublishedResponseSchema()
+    {
+        var response = await Listed();
+        Assert.True(JsonSchemas.IsValid("settings-response-1.0.0",
+            JsonSerializer.SerializeToNode(response, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+    }
+
+    [Fact]
     public async Task Get_ListsEveryExistingFileAsATab()
     {
         var response = await Listed();
@@ -79,9 +95,113 @@ public sealed class SettingsEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task InstalledModuleFieldsRemainEditableWhenModuleIsDisabled()
+    {
+        File.WriteAllText(PathOf("backend.json"), """{"Backend":{"Modules":{"forum":false}}}""");
+        File.WriteAllText(PathOf("forum.json"), "{}");
+        File.WriteAllText(PathOf("markdownviewer.json"), "{}");
+        var modules = ModuleCatalog.Create([ForumModule.Descriptor]).GetOrElse(ModuleCatalog.Empty);
+        var catalog = ConfigurationFileCatalog.For(_directory, modules.ConfigurationFiles,
+            modules.Modules.Select(module => module.Key)) with
+        {
+            ModuleConfigurationFields = [..modules.Modules.SelectMany(module => module.ConfigurationFields)]
+        };
+        var response = Assert.IsType<JsonHttpResult<SettingsResponse>>(
+            await SettingsEndpoints.Get(catalog, TestLocales.Embedded, Security(), CancellationToken.None)).Value!;
+        Assert.Equal("Post", Field(response, "forum.json", "Forum:Moderation").Value);
+        Assert.DoesNotContain(response.Files, file => file.Name == MarkdownViewerModule.Descriptor.ConfigurationFiles[0]);
+        var result = await SettingsEndpoints.Update("forum.json", Update(("Forum:Moderation", "\"Pre\"")),
+            catalog, TestLocales.Embedded, Security(), _logger, CancellationToken.None);
+        Assert.IsType<NoContent>(result);
+        Assert.Equal("Pre", (string?)Read("forum.json")["Forum"]!["Moderation"]);
+    }
+
+    [Fact]
     public async Task Get_ReportsAReadOnlyConfiguration()
     {
         Assert.True((await Listed(readOnly: true)).ReadOnly);
+    }
+
+    [Fact]
+    public async Task NotificationSettingsAreDiscoverableAndPrivateKeysAreMasked()
+    {
+        File.WriteAllText(PathOf("backend.json"),
+            """{"Backend":{"Notifications":{"WebPush":{"PrivateKey":"private-vapid-key"}}}}""");
+        var response = await Listed();
+        Assert.Equal("20", Field(response, "backend.json", "Backend:Notifications:PageSize").Value);
+        Assert.Equal("false", Field(response, "backend.json", "Backend:Notifications:WebPush:Enabled").Value);
+        var secret = Field(response, "backend.json", "Backend:Notifications:WebPush:PrivateKey");
+        Assert.True(secret.Sensitive);
+        Assert.True(secret.Editable);
+        Assert.Equal("generate", secret.Action);
+        Assert.DoesNotContain("private-vapid-key", JsonSerializer.Serialize(response));
+    }
+
+    [Fact]
+    public async Task Update_RejectsNotificationPageSizeAboveItsMaximumWithoutWriting()
+    {
+        var before = File.ReadAllText(PathOf("backend.json"));
+
+        var invalid = await SettingsEndpoints.Update("backend.json",
+            Update(("Backend:Notifications:PageSize", "101")),
+            Catalog, TestLocales.Embedded, Security(), _logger, CancellationToken.None);
+
+        Assert.IsType<BadRequest>(invalid);
+        Assert.Equal(before, File.ReadAllText(PathOf("backend.json")));
+        var valid = await SettingsEndpoints.Update("backend.json",
+            Update(("Backend:Notifications:PageSize", "101"), ("Backend:Notifications:MaxPageSize", "101")),
+            Catalog, TestLocales.Embedded, Security(), _logger, CancellationToken.None);
+
+        Assert.IsType<NoContent>(valid);
+    }
+
+    [Fact]
+    public async Task GenerateVapidPairCreatesAndReplacesMatchingKeysWithoutDisclosingPrivateKey()
+    {
+        File.WriteAllText(PathOf("backend.json"),
+            """{"backend":{"notifications":{"webpush":{"Subject":"mailto:admin@example.test","Custom":"keep"}}},"extra":1}""");
+        string? previous = null;
+        for (var index = 0; index < 2; index++)
+        {
+            var result = await SettingsEndpoints.Generate("backend.json",
+                new SettingsActionRequest("backend:notifications:webpush:privatekey"),
+                Catalog, Security(), _logger, CancellationToken.None);
+            var response = Assert.IsType<JsonHttpResult<SettingsActionResponse>>(result).Value!;
+            var root = Read("backend.json");
+            var push = root["backend"]!["notifications"]!["webpush"]!;
+            var publicKey = (string)push["PublicKey"]!;
+            var privateKey = (string)push["PrivateKey"]!;
+            Assert.True(WebPushValidation.VapidKeys(publicKey, privateKey));
+            Assert.NotEqual(previous, publicKey);
+            Assert.Equal("keep", (string)push["Custom"]!);
+            Assert.Equal(1, (int)root["extra"]!);
+            Assert.Null(response.OtpUri);
+            Assert.DoesNotContain(privateKey, JsonSerializer.Serialize(response));
+            var listed = await Listed();
+            Assert.DoesNotContain(privateKey, JsonSerializer.Serialize(listed));
+            previous = publicKey;
+        }
+        var before = File.ReadAllText(PathOf("backend.json"));
+        var blocked = await SettingsEndpoints.Generate("backend.json",
+            new SettingsActionRequest(SettingsAction.VapidKeys.Path), Catalog, Security(true), _logger, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<JsonHttpResult<ConfigurationForbiddenResponse>>(blocked).StatusCode);
+        Assert.Equal(before, File.ReadAllText(PathOf("backend.json")));
+        var update = await SettingsEndpoints.Update("backend.json",
+            Update((SettingsAction.VapidKeys.Path, "\"manual-private-value\"")),
+            Catalog, TestLocales.Embedded, Security(), _logger, CancellationToken.None);
+        Assert.IsType<NoContent>(update);
+        Assert.Equal("manual-private-value", (string?)Read("backend.json")["backend"]!["notifications"]!["webpush"]!["PrivateKey"]);
+    }
+
+    [Fact]
+    public async Task GenerateVapidPairDoesNotPartiallyWriteInvalidConfiguration()
+    {
+        const string invalid = """{"Backend":{"Notifications":{"PollIntervalSeconds":0}}}""";
+        File.WriteAllText(PathOf("backend.json"), invalid);
+        var result = await SettingsEndpoints.Generate("backend.json",
+            new SettingsActionRequest(SettingsAction.VapidKeys.Path), Catalog, Security(), _logger, CancellationToken.None);
+        Assert.IsType<BadRequest>(result);
+        Assert.Equal(invalid, File.ReadAllText(PathOf("backend.json")));
     }
 
     [Fact]
@@ -115,6 +235,83 @@ public sealed class SettingsEndpointsTests : IDisposable
         Assert.Equal(("100", "number", false), (size.Value, size.Type, size.Sensitive));
         Assert.All([issuer, enabled, size], field => Assert.True(field.Editable));
         Assert.All([issuer, enabled, size], field => Assert.Null(field.Action));
+    }
+
+    [Fact]
+    public async Task Get_ShowsMissingDefaultsArraysAndMaskedConnectionMaps()
+    {
+        File.WriteAllText(PathOf("frontend.json"), """{"Frontend":{}}""");
+        File.WriteAllText(PathOf("database.json"), """{"ConnectionStrings":{"Default":"a-secret-value"}}""");
+        var response = await Listed();
+        Assert.Equal(SchedulerConfiguration.DefaultTickSeconds.ToString(),
+            Field(response, "backend.json", "Backend:Scheduler:TickSeconds").Value);
+        Assert.Equal("array", Field(response, "frontend.json", "Frontend:StaticFiles:CompressedMimeTypes").Type);
+        var map = Field(response, "database.json", "ConnectionStrings");
+        Assert.Equal("object", map.Type);
+        Assert.True(map.Sensitive);
+        Assert.DoesNotContain("a-secret-value", map.Value);
+    }
+
+    [Fact]
+    public async Task Update_ModuleSwitchReloadsConfigurationAndPreservesUnknownKeys()
+    {
+        File.WriteAllText(PathOf("backend.json"), """{"Backend":{"Modules":{"other":true}}}""");
+        var catalog = ConfigurationFileCatalog.For(_directory, [], ["forum"]);
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = _directory });
+        builder.AddSerilog();
+        builder.AddReloadableJsonFile("backend.json", false);
+        var configuration = builder.Configuration;
+        var availability = new ModuleAvailability(configuration);
+
+        foreach (var enabled in new[] { false, true })
+        {
+            var reload = ((IConfiguration)configuration).GetReloadToken();
+            var result = await SettingsEndpoints.Update(
+                "backend.json", Update(("Backend:Modules:forum", enabled ? "true" : "false")), catalog,
+                TestLocales.Embedded, Security(), _logger, CancellationToken.None, configuration);
+
+            Assert.IsType<NoContent>(result);
+            Assert.Equal(enabled, (bool?)Read("backend.json")["Backend"]!["Modules"]!["forum"]);
+            Assert.Equal(enabled, availability.IsEnabled("forum"));
+            Assert.True(reload.HasChanged);
+            Assert.True((bool?)Read("backend.json")["Backend"]!["Modules"]!["other"]);
+            Assert.Equal("Information", configuration["Serilog:MinimumLevel:Default"]);
+        }
+    }
+
+    [Fact]
+    public async Task Update_ModuleSwitchPreservesHigherPriorityConfiguration()
+    {
+        var catalog = ConfigurationFileCatalog.For(_directory, [], ["forum"]);
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = _directory });
+        builder.AddSerilog();
+        builder.AddReloadableJsonFile("backend.json", false);
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Backend:Modules:forum"] = "true"
+        });
+
+        var result = await SettingsEndpoints.Update(
+            "backend.json", Update(("Backend:Modules:forum", "false")), catalog,
+            TestLocales.Embedded, Security(), _logger, CancellationToken.None, builder.Configuration);
+
+        Assert.IsType<NoContent>(result);
+        Assert.False((bool?)Read("backend.json")["Backend"]!["Modules"]!["forum"]);
+        Assert.True(new ModuleAvailability(builder.Configuration).IsEnabled("forum"));
+    }
+
+    [Fact]
+    public async Task Update_ModuleSwitchWithoutFileProviderFailsBeforeWriting()
+    {
+        var catalog = ConfigurationFileCatalog.For(_directory, [], ["forum"]);
+        using var configuration = new ConfigurationManager();
+        var original = File.ReadAllText(PathOf("backend.json"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SettingsEndpoints.Update(
+            "backend.json", Update(("Backend:Modules:forum", "false")), catalog,
+            TestLocales.Embedded, Security(), _logger, CancellationToken.None, configuration));
+
+        Assert.Equal(original, File.ReadAllText(PathOf("backend.json")));
     }
 
     [Fact]
@@ -349,7 +546,7 @@ public sealed class SettingsEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task Generate_MissingValueWithoutCreation_IsNotFound()
+    public async Task Generate_MissingSigningKeyCreatesItWithoutReplacingOtherSettings()
     {
         File.WriteAllText(PathOf("security.json"), """{ "Security": { "Jwt": { "Issuer": "x" } } }""");
 
@@ -361,7 +558,9 @@ public sealed class SettingsEndpointsTests : IDisposable
             _logger,
             CancellationToken.None);
 
-        Assert.IsType<NotFound>(result);
+        Assert.IsType<JsonHttpResult<SettingsActionResponse>>(result);
+        Assert.False(string.IsNullOrWhiteSpace((string?)Read("security.json")["Security"]!["Jwt"]!["SigningKey"]));
+        Assert.Equal("x", (string?)Read("security.json")["Security"]!["Jwt"]!["Issuer"]);
     }
 
     [Theory]
@@ -438,6 +637,23 @@ public sealed class SettingsEndpointsTests : IDisposable
         Assert.Equal(
             Some(Now),
             store.Current.Bind(settings => settings.ActualSecret.CreatedAt));
+    }
+
+    [Fact]
+    public async Task Rotate_InitializesMissingMagicLinksAndPreservesConfiguredLimits()
+    {
+        File.WriteAllText(PathOf("security.json"), """{"Security":{"MagicLink":{"RequestLimit":19}}}""");
+        var rotator = Rotator(out var store);
+        var result = await SettingsEndpoints.Rotate("security.json",
+            new SettingsActionRequest("Security:MagicLink:ActualSecret"), Catalog, Security(), rotator,
+            _logger, CancellationToken.None);
+        Assert.IsType<JsonHttpResult<SettingsActionResponse>>(result);
+        var initialized = Assert.Single(store.Current.AsEnumerable());
+        Assert.Equal(Some(Now), initialized.ActualSecret.CreatedAt);
+        Assert.Equal(Some(19), initialized.RequestLimit);
+        Assert.Equal(initialized.ActualSecret.ToConfigurationValue(),
+            (string?)Read("security.json")["Security"]!["MagicLink"]!["ActualSecret"]);
+        Assert.Equal(19, (int?)Read("security.json")["Security"]!["MagicLink"]!["RequestLimit"]);
     }
 
     [Fact]

@@ -161,6 +161,9 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
         TDraft draft,
         CancellationToken cancellationToken)
     {
+        await using var transaction = Database.Database.CurrentTransaction is null
+            ? await Database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken)
+            : null;
         var id = new VersionedKey<Guid>(key, previousVersion + 1);
         var entity = Build(draft);
 
@@ -183,6 +186,10 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
         }
 
         await Saved(id, draft, cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         return new VersionedSaveResult.Saved(id);
     }

@@ -1,6 +1,7 @@
 <Project>
     <PropertyGroup>
         <Version>1.0.4</Version>
+        <RuntimeFrameworkVersion>11.0.1</RuntimeFrameworkVersion>
         <Copyright>Copyright (c) 2026 Behind contributors</Copyright>
         <PackageLicenseExpression>GPL-2.0-or-later</PackageLicenseExpression>
     </PropertyGroup>

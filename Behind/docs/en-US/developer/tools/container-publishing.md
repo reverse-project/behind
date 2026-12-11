@@ -8,6 +8,12 @@ The scripts in the repository's [`tools`](../../../../tools) directory build and
 - Podman
 - Access to and authentication with the destination container registry
 
+The applications are published self-contained and require .NET runtime 11.0.1
+or later. Rebuild and redeploy existing images after the security update for
+[CVE-2026-128145](https://github.com/advisories/GHSA-jhxf-6qff-p2jg);
+updating the host runtime or base image alone does not replace the runtime
+embedded in an already published application.
+
 ## Running the scripts
 
 Run an individual script from the repository's `tools` directory:

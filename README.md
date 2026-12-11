@@ -20,7 +20,7 @@ Behind is a modular, self-hosted web application built with ASP.NET Core and .NE
 
 ## Build and test
 
-Requires the .NET 11 SDK. From the repository root:
+Requires the .NET 11 SDK and .NET 11 runtime version 11.0.1 or later. Rebuild and redeploy self-contained applications and container images after updating the runtime; updating the host runtime does not patch existing self-contained deployments. From the repository root:
 
 ```sh
 cd Behind

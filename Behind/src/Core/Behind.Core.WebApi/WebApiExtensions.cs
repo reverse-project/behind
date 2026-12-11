@@ -232,6 +232,7 @@ public static class WebApiExtensions
         {
             builder.Services.AddSingleton<ILayoutService, LayoutService>();
             builder.Services.AddScoped<Behind.Common.Database.Modules.IModuleCreationOrder, ModuleCreationOrder>();
+            builder.Services.AddScoped<Behind.Common.Database.Modules.IModuleFamilyRelationships, ModuleFamilyRelationships>();
             builder.Services.AddScoped<IAuditLogEntryQueries, AuditLogEntryQueries>();
             builder.Services.AddScoped<IUserQueries, UserQueries>();
             builder.Services.AddScoped<IEmailQueries, EmailQueries>();

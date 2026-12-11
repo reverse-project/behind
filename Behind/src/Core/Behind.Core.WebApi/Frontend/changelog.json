@@ -3,6 +3,7 @@
     "version": "1.0.4",
     "date": "2026-12-06",
     "changes": [
+      { "type": "added", "text": "Started the Accounting module with personal and subaccount-based family access, per-family permissions, categories, expenses, and system grants; expense persistence and user interfaces are not yet available." },
       { "type": "fixed", "text": "Require a patched .NET runtime and update the cryptography dependency to address CVE-2026-128145." }
     ]
   },

@@ -89,6 +89,8 @@ The main `Behind.Web` installation loads `Behind.Forum.*` beside Core, Quotes an
 
 Core exposes session identity through `IModuleIdentity` and public display labels/picture ids through `IModuleUsers`; labels use a trimmed name plus a stable UUID-derived tag, or `user#tag` when blank, never an email address. Modules never reference Core. Core's Profile page uploads/removes pictures using the existing VFS and Bootstrap styling, shared by every installation. Public author links target `#/user/<id>`, with permission-checked administrator moderation and impersonation. Birthday is optional/private and email sharing is opt-in.
 
+`IModuleFamilyRelationships` lets modules check the current primary account and direct active subaccount links without a Core dependency. It does not replace system grants or module-specific permissions.
+
 Run feature tests with `dotnet test tests/Behind.Tests/Behind.Tests.csproj --filter "FullyQualifiedName~Forum|FullyQualifiedName~ProfilePicture"` and the frontend runtime tests with `node --test tests/frontend-runtime-tests/*.test.cjs` from `Behind/`. The Node tests use the bundled Knockout and production pager, without additional packages.
 
 Behind is a modern .NET 11 application built with clean architecture principles, functional programming paradigms, and emphasis on code quality and maintainability.

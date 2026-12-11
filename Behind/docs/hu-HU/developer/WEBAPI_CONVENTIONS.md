@@ -178,6 +178,8 @@ A `/forum/boards` és `/forum/posts?boardId=<id>&topicId=<id>` lapozott nyilván
 
 A Core hitelesített `GET/POST/DELETE /profile/picture` végpontokat biztosít; a POST multipart `file` mezőt fogad, ellenőrzi a felismert kép-MIME-t és a 2 MiB mérethatárt, és a munkamenet felhasználójához kapcsolja a feltöltést. A `GET /profile/images/{id}` csak aktuális profilképet szolgál ki változatlan tartalomhoz való gyorsítótárazással és `nosniff` fejléccel. Az `IModuleIdentity` és az `IModuleUsers` a közös integrációs pontok; a modulok szerzőadatokért sem függhetnek a Core-tól.
 
+A családi kapcsolattól függő modulműveletek minden kérésnél ellenőrzik az `IModuleFamilyRelationships` felületet, valamint a rendszer- és erőforrás-jogosultságokat. A kapcsolt profilból vagy kliens által megadott tagságból nem szabad családi kapcsolatot feltételezni.
+
 Ez a dokumentum a Behind projektben a REST API-k építésének konvencióit, mintáit és legjobb gyakorlatait ismerteti.
 
 ## Áttekintés

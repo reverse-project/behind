@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
+using Behind.Accounting.WebApi;
 using Behind.Common.Configuration;
 using Behind.Common.Logging;
+using Behind.Common.Modules;
 using Behind.Common.WebApi;
 using Behind.Contact.WebApi;
 using Behind.Core.Common.Configuration;
@@ -27,11 +29,18 @@ public static class WebApiExtensions
             .AddOpenTelemetry()
             .AddCore()
             .AddWebDatabase()
+            .AddAccounting()
             .AddContact()
             .AddQuotes()
             .AddSport()
             .AddForum()
             .AddMarkdownViewer();
+
+        WebApplicationBuilder AddAccounting()
+        {
+            builder.Services.AddModule(AccountingWebModule.Descriptor);
+            return builder;
+        }
 
         WebApplicationBuilder AddWebDatabase()
         {

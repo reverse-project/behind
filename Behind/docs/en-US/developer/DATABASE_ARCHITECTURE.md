@@ -108,6 +108,8 @@ Chat history is stored in the shared database's `ChatMessages` table with a comp
 
 Module feeds reuse audit-derived creation ordering through Common.Database's `IModuleCreationOrder`, implemented by Core's `ModuleCreationOrder`; they do not introduce timestamp columns. Its `CreatedAtAsync` batch-reads first-version audit creation times and returns null for missing entries.
 
+Core implements `IModuleFamilyRelationships` using the latest active subaccount versions and active users. A self-check requires only an active user; for another user it requires an unlinked active primary and a direct active link. Each call queries the current relationship.
+
 ## Forum persistence and profile pictures
 
 The versioned `ContentRestrictions` table stores numeric per-entity minimum ages, while `ContentAgeOptions` stores the selectable positive ages and their display names. Renaming inserts a new option version without changing assignments; migration assigns the numeric age as the initial name of existing rows. Removing an option leaves existing numeric restrictions unchanged. `ContentAge` and `HiddenContentIds` apply shared query filtering and transitive parent references. Modules declare filterable types and parent property names through `ModuleDatabase.ContentRestrictedEntities` and `ContentRestrictionParentProperties`, and their locale edit policies and ownership checks also authorize age edits. Global `Backend.ContentRestrictions.Enabled` defaults to false and bypasses age filtering without discarding rules.

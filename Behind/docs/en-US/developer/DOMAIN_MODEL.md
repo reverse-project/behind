@@ -80,6 +80,7 @@ Scoped VFS metadata exposes the logical file id, latest version, filename, conte
 - `PublicationState`: `Published`, `Pending`, `Rejected`. Public reads select the latest version before testing publication state and also require an active board and published parent topic.
 - `ForumSettings`: defaults to `Post`; optional enabled user override wins over optional enabled board override, then the global mode. Only new submissions are affected; existing pending messages still need review.
 - Each subaccount has its own user ID, roles, profile and birthday. The primary user owns a single level of linked accounts. A missing email address is valid for a linked user.
+- `IModuleFamilyRelationships` exposes active primary-to-subaccount relationships to modules; module permissions remain separate from the relationship.
 - `HumanUser.ProfilePictureId`: optional Core VFS image reference; `IModuleUsers` shares public labels and picture ids. Labels use the trimmed display name plus a stable short UUID-derived tag, or `user#tag` when blank; email addresses are never label fallbacks.
 - `HumanUser.Birthday` is optional and private; missing birthdays deny access to age-restricted content when global enforcement is enabled (disabled by default). `HideEmail` defaults to true; only an explicit opt-in shares the primary email on the public profile.
 

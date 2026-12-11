@@ -200,6 +200,7 @@ public sealed class StartupSetupTests : IDisposable
                 .Concat(new[]
                     {
                         CoreModule.Descriptor,
+                        Behind.Accounting.WebApi.AccountingWebModule.Descriptor,
                         Behind.Contact.WebApi.ContactModule.Descriptor,
                         Behind.Forum.WebApi.ForumModule.Descriptor,
                         Behind.MarkdownViewer.WebApi.MarkdownViewerModule.Descriptor,
@@ -222,6 +223,7 @@ public sealed class StartupSetupTests : IDisposable
         var modules = Bind<BackendConfiguration>(BackendPath, BackendConfiguration.SectionName).Modules;
         var optionalModules = new[]
         {
+            Behind.Accounting.WebApi.AccountingWebModule.Descriptor,
             Behind.Contact.WebApi.ContactModule.Descriptor,
             Behind.Forum.WebApi.ForumModule.Descriptor,
             Behind.MarkdownViewer.WebApi.MarkdownViewerModule.Descriptor,

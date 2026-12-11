@@ -175,6 +175,8 @@ Creates default to non-anonymous. On edits, omitting `isAnonymous` preserves the
 
 Core provides authenticated `GET/POST/DELETE /profile/picture`; POST accepts multipart `file`, checks detected image MIME and a 2 MiB size limit, and attaches the upload to the session user. `GET /profile/images/{id}` serves only a current picture with immutable caching and `nosniff`. `IModuleIdentity` and `IModuleUsers` are the shared identity/profile integration points; no module may depend on Core to obtain authors.
 
+Family-dependent module operations check `IModuleFamilyRelationships` on each request as well as their system grants and resource permissions. Do not infer a family relationship from a switched profile or a client-supplied membership.
+
 This document outlines the conventions, patterns, and best practices for building REST APIs in the Behind project.
 
 ## Overview

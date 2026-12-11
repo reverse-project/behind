@@ -1,3 +1,4 @@
+using Behind.Accounting.WebApi;
 using Behind.Common.Modules;
 using Behind.Contact.Database;
 using Behind.Contact.Database.Sqlite;
@@ -36,6 +37,7 @@ public static class HostApplicationBuilderExtensions
         {
             builder.Services
                 .AddScoped<IModuleUsers, UserProfiles>()
+                .AddModule(AccountingWebModule.Descriptor)
                 .AddModule(ContactModule.Descriptor)
                 .AddContactDatabase()
                 .AddModule(ForumModule.Descriptor)

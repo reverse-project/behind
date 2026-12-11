@@ -91,6 +91,8 @@ A fő `Behind.Web` telepítés a Core, Quotes és Sport mellett betölti a `Behi
 
 A Core az `IModuleIdentity` felületen adja át a munkamenet felhasználóját, az `IModuleUsers` felületen pedig a nyilvános feliratot és profilkép-azonosítót; a felirat a szóközök nélküli név és állandó UUID-alapú rövid azonosító, üres névnél `user#azonosító`, sohasem e-mail-cím. A modulok nem hivatkoznak a Core-ra. A Core Profil oldalán a meglévő VFS és Bootstrap stílus segítségével lehet képet feltölteni és eltávolítani, minden telepítésben. A szerzőhivatkozások a `#/user/<id>` profilra mutatnak, jogosultságellenőrzött adminisztrátori moderálással és megszemélyesítéssel. A születési dátum opcionális és nem nyilvános, az e-mail megosztásához külön engedély kell.
 
+Az `IModuleFamilyRelationships` segítségével a modulok Core-függőség nélkül ellenőrizhetik az aktuális elsődleges fiókot és a közvetlen aktív alfiókkapcsolatokat. Ez nem helyettesíti a rendszer- vagy modulspecifikus jogosultságokat.
+
 A funkció tesztjei a `Behind/` könyvtárból a `dotnet test tests/Behind.Tests/Behind.Tests.csproj --filter "FullyQualifiedName~Forum|FullyQualifiedName~ProfilePicture"` paranccsal futnak; a felület futásidejű tesztjeihez a `node --test tests/frontend-runtime-tests/*.test.cjs` használható. A Node-tesztek a mellékelt Knockoutot és az alkalmazás lapozóját használják, további csomagok nélkül.
 
 A Behind egy modern .NET 11 alkalmazás, amely a tiszta architektúra elveire, a funkcionális programozási paradigmákra, valamint a kódminőség és a karbantarthatóság hangsúlyozására épül.

@@ -1,4 +1,12 @@
 <Solution>
+  <Folder Name="/src/Accounting/">
+    <Project Path="src/Accounting/Behind.Accounting.Common/Behind.Accounting.Common.csproj" />
+    <Project Path="src/Accounting/Behind.Accounting.Domain/Behind.Accounting.Domain.csproj" />
+    <Project Path="src/Accounting/Behind.Accounting.Database/Behind.Accounting.Database.csproj" />
+    <Project Path="src/Accounting/Behind.Accounting.Database.Sqlite/Behind.Accounting.Database.Sqlite.csproj" />
+    <Project Path="src/Accounting/Behind.Accounting.Database.Postgres/Behind.Accounting.Database.Postgres.csproj" />
+    <Project Path="src/Accounting/Behind.Accounting.WebApi/Behind.Accounting.WebApi.csproj" />
+  </Folder>
   <Folder Name="/src/Aspire/">
     <Project Path="src/Aspire/Behind.AppHost/Behind.AppHost.csproj" />
   </Folder>

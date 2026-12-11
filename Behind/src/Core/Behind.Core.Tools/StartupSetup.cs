@@ -112,6 +112,7 @@ public sealed record StartupBackendSection(
 {
     public IReadOnlyDictionary<string, bool> Modules { get; init; } = new Dictionary<string, bool>
     {
+        ["accounting"] = true,
         ["contact"] = true,
         ["quotes"] = true,
         ["sport"] = true,

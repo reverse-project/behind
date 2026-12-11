@@ -113,6 +113,8 @@ A csevegés a közös adatbázis `ChatMessages` táblájában tárolódik, össz
 
 A modul-adatfolyamok a Common.Database `IModuleCreationOrder` felületén használják az auditból származó létrehozási sorrendet, amelyet a Core `ModuleCreationOrder` típusa valósít meg; nem vezetnek be időbélyegoszlopokat. A `CreatedAtAsync` kötegelve olvassa az első verzió auditált létrehozási idejét, hiányzó bejegyzésnél null értéket ad.
 
+A Core az `IModuleFamilyRelationships` felületet az alfiókkapcsolatok legfrissebb aktív verzióival és az aktív felhasználókkal valósítja meg. Saját ellenőrzéshez csak aktív felhasználó kell; más felhasználónál aktív, nem kapcsolt elsődleges fiókot és közvetlen aktív kapcsolatot követel. Minden hívás az aktuális kapcsolatot kérdezi le.
+
 ## Fórumadatok és profilképek
 
 A verziózott `ContentRestrictions` tábla tárolja az entitásonkénti számszerű korhatárokat, a `ContentAgeOptions` pedig a választható pozitív korhatárokat és megjelenített nevüket. Az átnevezés új verziót hoz létre a hozzárendelések módosítása nélkül; a migráció a meglévő sorok kezdő nevének a számértéket állítja be. Egy érték eltávolítása változatlanul hagyja a meglévő számszerű korlátozásokat. A `ContentAge` és `HiddenContentIds` közös lekérdezésszűrést és tranzitív szülőhivatkozásokat kezel. A modulok a szűrhető típusokat és szülőtulajdonságokat a `ModuleDatabase.ContentRestrictedEntities` és `ContentRestrictionParentProperties` mezőkben adják meg, a korhatár szerkesztését pedig a nyelvi szerkesztési és tulajdonosi jogosultságok is ellenőrzik. A globális `Backend.ContentRestrictions.Enabled` alapértéke false: a szabályokat megőrzi, de a korhatárszűrést megkerüli.

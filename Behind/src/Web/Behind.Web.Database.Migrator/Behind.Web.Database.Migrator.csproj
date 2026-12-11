@@ -15,6 +15,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+      <ProjectReference Include="../../Accounting/Behind.Accounting.WebApi/Behind.Accounting.WebApi.csproj" />
       <ProjectReference Include="../../Contact/Behind.Contact.WebApi/Behind.Contact.WebApi.csproj" />
       <ProjectReference Include="../../Contact/Behind.Contact.Database.Sqlite/Behind.Contact.Database.Sqlite.csproj" />
       <ProjectReference Include="../../Contact/Behind.Contact.Database.Postgres/Behind.Contact.Database.Postgres.csproj" />

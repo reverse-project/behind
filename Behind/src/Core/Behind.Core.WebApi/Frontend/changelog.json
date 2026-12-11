@@ -2,7 +2,9 @@
   {
     "version": "1.0.4",
     "date": "2026-12-06",
-    "changes": []
+    "changes": [
+      { "type": "fixed", "text": "Require a patched .NET runtime and update the cryptography dependency to address CVE-2026-128145." }
+    ]
   },
   {
     "version": "1.0.3",

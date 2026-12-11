@@ -8,6 +8,13 @@ A repository [`tools`](../../../../tools) mappájában található szkriptek elk
 - Podman
 - Hozzáférés és hitelesítés a célként használt konténerregisztrihez
 
+Az alkalmazások önálló futtatókörnyezettel kerülnek közzétételre, és legalább a
+.NET 11.0.1 futtatókörnyezetet igénylik. A
+[CVE-2026-128145](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)
+biztonsági frissítés után a meglévő képeket újra kell építeni és telepíteni;
+a gazdagép futtatókörnyezetének vagy az alapképnek a frissítése önmagában nem
+cseréli le a már közzétett alkalmazásba beágyazott futtatókörnyezetet.
+
 ## A szkriptek futtatása
 
 Az egyes szkripteket a repository `tools` mappájából kell futtatni:

@@ -390,6 +390,15 @@
     "text": "licenses/MIT.txt"
   },
   {
+    "name": "Microsoft.Bcl.Cryptography",
+    "version": "10.0.16",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
     "name": "Microsoft.Bcl.Memory",
     "version": "9.0.14",
     "license": "MIT",

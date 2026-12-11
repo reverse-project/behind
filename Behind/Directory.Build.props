@@ -4,4 +4,12 @@
         <Copyright>Copyright (c) 2026 Behind contributors</Copyright>
         <PackageLicenseExpression>GPL-2.0-or-later</PackageLicenseExpression>
     </PropertyGroup>
+    <Target Name="SetMinimumRuntimeFrameworkVersion" BeforeTargets="ProcessFrameworkReferences">
+        <Error Condition="$([MSBuild]::VersionLessThan($([System.Text.RegularExpressions.Regex]::Match('$(NETCoreSdkVersion)', '^[0-9]+\.[0-9]+\.[0-9]+').Value), '11.0.101')) Or ('$(NETCoreSdkVersion)' != '11.0.101' And '$(NETCoreSdkVersion.StartsWith(`11.0.101-`))' == 'true')" Text="The .NET SDK version 11.0.101 or later is required." />
+        <ItemGroup>
+            <KnownFrameworkReference Update="@(KnownFrameworkReference)" Condition="'%(KnownFrameworkReference.TargetFramework)' == 'net11.0'">
+                <DefaultRuntimeFrameworkVersion>11.0.1</DefaultRuntimeFrameworkVersion>
+            </KnownFrameworkReference>
+        </ItemGroup>
+    </Target>
 </Project>

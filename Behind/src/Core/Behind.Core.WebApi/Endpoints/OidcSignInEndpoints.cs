@@ -93,7 +93,7 @@ public sealed class OidcSignInEndpoints
 
         try
         {
-            var user = await signIn.Resolve(ticket.Identity, context.RequestAborted);
+            var user = await signIn.Resolve(ticket.Identity, ticket.Provider, context.RequestAborted);
             if (user is null)
             {
                 return Results.Unauthorized();

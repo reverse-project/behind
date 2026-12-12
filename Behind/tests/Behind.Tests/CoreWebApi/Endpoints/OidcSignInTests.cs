@@ -45,9 +45,9 @@ public sealed class OidcSignInTests
     }
 
     private static OidcSignInService Service(IOidcAccountStore store, UserManager<ApplicationUser> users,
-        OidcProviderConfiguration? provider = null, AccountsConfiguration? accounts = null,
+        AccountsConfiguration? accounts = null,
         IAccessSettingsQueries? access = null) =>
-        new(new(new() { Providers = [provider ?? Provider] }), store, users,
+        new(store, users,
             Options.Create(accounts ?? new()), access ?? Substitute.For<IAccessSettingsQueries>(),
             new FixedTimeProvider(Now), NullLogger<OidcSignInService>.Instance);
 
@@ -58,7 +58,7 @@ public sealed class OidcSignInTests
         var users = Users();
         var user = User;
         users.FindByEmailAsync("user@example.test").Returns(user);
-        Assert.Same(user, await Service(store, users).Resolve(Identity, default));
+        Assert.Same(user, await Service(store, users).Resolve(Identity, Provider, default));
         await store.Received().Link(user.Id, Identity.ProviderId, Identity.Issuer, Identity.Subject, default);
         await store.Received().SynchronizeRoles(user.Id, "company",
             Arg.Is<IReadOnlyList<string>>(roles => roles.SequenceEqual(new[] { "Editor" })),
@@ -77,8 +77,8 @@ public sealed class OidcSignInTests
             RoleMappings = new(StringComparer.OrdinalIgnoreCase) { ["writers"] = ["Editor"] }
         };
 
-        Assert.Same(user, await Service(store, users, provider)
-            .Resolve(Identity with { Roles = ["Writers"] }, default));
+        Assert.Same(user, await Service(store, users)
+            .Resolve(Identity with { Roles = ["Writers"] }, provider, default));
 
         await store.Received().SynchronizeRoles(user.Id, "company",
             Arg.Is<IReadOnlyList<string>>(roles => roles.Count == 0),
@@ -94,8 +94,8 @@ public sealed class OidcSignInTests
         users.FindByEmailAsync("user@example.test").Returns(user);
         var provider = Provider with { RoleMappings = new() { ["writers"] = ["Editor", "editor"] } };
 
-        Assert.Same(user, await Service(store, users, provider)
-            .Resolve(Identity with { Roles = ["writers", "reader", "Reader"] }, default));
+        Assert.Same(user, await Service(store, users)
+            .Resolve(Identity with { Roles = ["writers", "reader", "Reader"] }, provider, default));
         await store.Received().SynchronizeRoles(user.Id, "company",
             Arg.Is<IReadOnlyList<string>>(roles => roles.Contains("Editor") && roles.Contains("editor") && roles.Count == 2),
             Arg.Is<IReadOnlyList<string>>(roles => roles.Contains("oidc:company:reader")
@@ -114,8 +114,8 @@ public sealed class OidcSignInTests
         var user = User;
         user.Emails = [new Email("user@example.test", localConfirmed ? Now : null)];
         users.FindByEmailAsync("user@example.test").Returns(user);
-        Assert.Null(await Service(store, users, Provider with { LinkByVerifiedEmail = optIn })
-            .Resolve(Identity with { EmailVerified = externalVerified }, default));
+        Assert.Null(await Service(store, users)
+            .Resolve(Identity with { EmailVerified = externalVerified }, Provider with { LinkByVerifiedEmail = optIn }, default));
         await store.DidNotReceiveWithAnyArgs().Link(default, default!, default!, default!, default);
     }
 
@@ -127,10 +127,10 @@ public sealed class OidcSignInTests
         var user = User;
         store.FindUser("company", Identity.Issuer, Identity.Subject, default).Returns(user.Id);
         users.FindByIdAsync(user.Id.ToString()).Returns(user);
-        Assert.Same(user, await Service(store, users).Resolve(Identity with { Email = "changed@example.test" }, default));
+        Assert.Same(user, await Service(store, users).Resolve(Identity with { Email = "changed@example.test" }, Provider, default));
         await users.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
         users.FindByIdAsync(user.Id.ToString()).Returns((ApplicationUser?)null);
-        Assert.Null(await Service(store, users).Resolve(Identity, default));
+        Assert.Null(await Service(store, users).Resolve(Identity, Provider, default));
         await users.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
     }
 
@@ -141,8 +141,8 @@ public sealed class OidcSignInTests
     {
         var store = Store();
         var users = Users();
-        Assert.Null(await Service(store, users, Provider with { AutoCreateUsers = autoCreate },
-            new() { SignUp = signUp }).Resolve(Identity, default));
+        Assert.Null(await Service(store, users,
+            new() { SignUp = signUp }).Resolve(Identity, Provider with { AutoCreateUsers = autoCreate }, default));
         await users.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>());
     }
 
@@ -154,7 +154,7 @@ public sealed class OidcSignInTests
         var access = Substitute.For<IAccessSettingsQueries>();
         access.Current(default).Returns(AccessSettings.Open with { ModeratedSignUp = true });
         users.CreateAsync(Arg.Any<ApplicationUser>()).Returns(IdentityResult.Success);
-        var created = await Service(store, users, access: access).Resolve(Identity, default);
+        var created = await Service(store, users, access: access).Resolve(Identity, Provider, default);
         Assert.NotNull(created);
         Assert.True(created.PendingApproval);
         Assert.Equal(Now, Assert.Single(created.Emails).ConfirmedAt);
@@ -171,7 +171,7 @@ public sealed class OidcSignInTests
         var access = Substitute.For<IAccessSettingsQueries>();
         access.Current(default).Returns(AccessSettings.Open);
         users.CreateAsync(Arg.Any<ApplicationUser>()).Returns(IdentityResult.Failed(new IdentityError { Code = "EmailAlreadyExists" }));
-        Assert.Null(await Service(store, users, access: access).Resolve(Identity, default));
+        Assert.Null(await Service(store, users, access: access).Resolve(Identity, Provider, default));
         await store.DidNotReceiveWithAnyArgs().Link(default, default!, default!, default!, default);
         await store.DidNotReceiveWithAnyArgs().SynchronizeRoles(default, default!, default!, default!, default);
     }
@@ -188,7 +188,7 @@ public sealed class OidcSignInTests
             .ReturnsForAnyArgs(Task.FromException<bool>(new InvalidOperationException("link failed")));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Service(store, users, access: access).Resolve(Identity, default));
+            Service(store, users, access: access).Resolve(Identity, Provider, default));
         await users.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>());
         await store.DidNotReceiveWithAnyArgs().SynchronizeRoles(default, default!, default!, default!, default);
     }
@@ -205,7 +205,7 @@ public sealed class OidcSignInTests
         var signIn = Substitute.For<IOidcSignInService>();
         var user = User;
         signIn.Resolve(Arg.Is<OidcIdentity>(identity => identity.ProviderId == "company"
-            && identity.Subject == "subject"), default).Returns(user);
+            && identity.Subject == "subject"), Arg.Any<OidcProviderConfiguration>(), default).Returns(user);
         var sessions = Substitute.For<ISessionCommands>();
         var bans = Substitute.For<IWallOfShameQueries>();
         var secondFactor = Substitute.For<ITwoFactorGate>();
@@ -238,7 +238,7 @@ public sealed class OidcSignInTests
         var code = store.Issue(Identity, "flow", "proof");
         var signIn = Substitute.For<IOidcSignInService>();
         var user = User;
-        signIn.Resolve(Arg.Any<OidcIdentity>(), default).Returns(user);
+        signIn.Resolve(Arg.Any<OidcIdentity>(), Arg.Any<OidcProviderConfiguration>(), default).Returns(user);
         var secondFactor = Substitute.For<ITwoFactorGate>();
         secondFactor.ChallengeOidc(user.Id, "company", default).Returns(Some(
             new TwoFactorChallengeResponse("challenge", [TwoFactorMethod.Totp], false)));

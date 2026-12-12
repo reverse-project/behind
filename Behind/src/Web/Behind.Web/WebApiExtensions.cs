@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Behind.Accounting.Database;
 using Behind.Accounting.WebApi;
 using Behind.Common.Configuration;
 using Behind.Common.Logging;
@@ -38,7 +39,7 @@ public static class WebApiExtensions
 
         WebApplicationBuilder AddAccounting()
         {
-            builder.Services.AddModule(AccountingWebModule.Descriptor);
+            builder.Services.AddModule(AccountingWebModule.Descriptor).AddAccountingDatabase();
             return builder;
         }
 

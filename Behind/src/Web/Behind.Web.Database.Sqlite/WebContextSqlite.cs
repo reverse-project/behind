@@ -1,4 +1,5 @@
 using Behind.Core.Database.Sqlite;
+using Behind.Accounting.Database;
 using Behind.Common.Modules;
 using Behind.Contact.Database;
 using Behind.Contact.Domain;
@@ -14,8 +15,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Behind.Web.Database.Sqlite;
 
 public sealed class WebContextSqlite(DbContextOptions<WebContextSqlite> options, ModuleCatalog modules)
-    : AbstractCoreContext(options, modules), IQuotesContext, ISportContext, IForumContext, IContactContext
+    : AbstractCoreContext(options, modules), IQuotesContext, ISportContext, IForumContext, IContactContext, IAccountingContext
 {
+    public DbSet<FamilySpaceRow> FamilySpaces => Set<FamilySpaceRow>();
+
+    public DbSet<FamilyPermissionRow> FamilyPermissions => Set<FamilyPermissionRow>();
+
     public DbSet<ForumBoardCategory> ForumBoardCategories => Set<ForumBoardCategory>();
 
     public DbSet<ForumBoard> ForumBoards => Set<ForumBoard>();
@@ -48,6 +53,11 @@ public sealed class WebContextSqlite(DbContextOptions<WebContextSqlite> options,
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        if (!Modules.Modules.Any(module => module.Key == "accounting"))
+        {
+            modelBuilder.Ignore<FamilySpaceRow>();
+            modelBuilder.Ignore<FamilyPermissionRow>();
+        }
         if (!Modules.Modules.Any(module => module.Key == "contact"))
         {
             modelBuilder.Ignore<ContactForm>();

@@ -40,4 +40,16 @@ public sealed record FamilyMembership
 
     internal FamilyMembership WithPermissions(FamilyPermissions permissions) =>
         new(Id, FamilySpaceId, UserId, permissions);
+
+    public static FamilyMembership FromPersistence(
+        VersionedKey<Guid> id, Guid familySpaceId, Guid userId, FamilyPermissions permissions)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (id.Key == Guid.Empty || id.Version <= 0)
+        {
+            throw new ArgumentException("A persisted assignment requires a key and version.", nameof(id));
+        }
+
+        return new FamilyMembership(id, familySpaceId, userId, permissions);
+    }
 }

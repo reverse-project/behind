@@ -1,4 +1,7 @@
 using Behind.Accounting.WebApi;
+using Behind.Accounting.Database;
+using Behind.Accounting.Database.Sqlite;
+using Behind.Accounting.Database.Postgres;
 using Behind.Common.Modules;
 using Behind.Contact.Database;
 using Behind.Contact.Database.Sqlite;
@@ -38,6 +41,7 @@ public static class HostApplicationBuilderExtensions
             builder.Services
                 .AddScoped<IModuleUsers, UserProfiles>()
                 .AddModule(AccountingWebModule.Descriptor)
+                .AddAccountingDatabase()
                 .AddModule(ContactModule.Descriptor)
                 .AddContactDatabase()
                 .AddModule(ForumModule.Descriptor)
@@ -51,6 +55,8 @@ public static class HostApplicationBuilderExtensions
             return builder.AddMigrator((database, host) =>
             {
                 database.Register<WebContextSqlite, WebContextPostgres>(host);
+                database.RegisterSqliteModule<AccountingContextSqlite>(host, AccountingWebModule.Descriptor);
+                database.RegisterPostgresModule<AccountingContextPostgres>(host, AccountingWebModule.Descriptor);
                 database.RegisterSqliteModule<ContactContextSqlite>(host, ContactModule.Descriptor);
                 database.RegisterPostgresModule<ContactContextPostgres>(host, ContactModule.Descriptor);
                 database.RegisterSqliteModule<ForumContextSqlite>(host, ForumModule.Descriptor);

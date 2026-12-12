@@ -1,7 +1,8 @@
 # Family expense tracking architecture
 
 **Status:** Discussion draft; the family-space, membership, category and
-expense domain model is implemented. Persistence, APIs and user interfaces are
+expense domain model is implemented. Spaces and permission assignments have
+storage and migrations; APIs, expense persistence and user interfaces are
 not yet available. This document proposes behavior and boundaries; it does not
 define a released API or storage format.
 
@@ -82,13 +83,22 @@ The Accounting grant area is registered with the Web host and its migrator;
 normal users are not granted access by default. `AccountingAuthorization`
 checks the current identity, system grant, family permission and live
 relationship. It is a foundation for future endpoints, not an API: no
-accounting endpoint or permission-assignment persistence exists yet. Future
+accounting endpoint exists yet. Future
 operations must call it on every request and supply the current assignment
 loaded server-side, never one supplied by the caller. Permission grants to a
 member must check the member's active link. Lists, counts, categories and
 summaries must enforce the same checks; permission changes must be audited.
 Domain methods enforce family permissions and space boundaries but do not
 evaluate system grants or query Core relationships themselves.
+
+`FamilySpaceStore` is an internal persistence building block, not an
+authorization boundary. Its callers must check module availability, identity,
+system grants and current family links before using or returning its data.
+Permission changes must check the owner's and target's current relationship
+inside the same serializable transaction as the write, so concurrent unlinking
+cannot silently authorize a stale change. When an outer transaction is used,
+its caller owns rollback and must handle database serialization or uniqueness
+errors as conflicts. No public operations currently expose this store.
 
 Individual-expense visibility and child transition and consent policies are
 not implemented and must be decided before release. Do not cache expense data
@@ -102,6 +112,16 @@ or authorization decisions in shared caches.
 - Restrict raw database administration and mark sensitive fields appropriately.
   Do not put expense descriptions or other private details in logs or
   notifications.
+- Spaces and assignments are versioned, audited and read-only in the raw
+  editor; sensitive columns are masked. Audit labels are generic rather than
+  revealing space names or members. Assignment creation is unique per
+  space/user, and updates require the observed version. The store uses a
+  specialized write path rather than the generic versioned command because it
+  must atomically check the space/user pair and preserve old assignments.
+  When it owns the transaction, pending changes must be saved before calling
+  `SaveMembership`; callers must reload after a successful update or conflict.
+- Space and assignment deletion, restoration and retention are not exposed
+  yet. Existing assignments are retained across unlinking and relinking.
 - Define retention, backup, restore and permanent deletion policies before
   release, including how deleted expenses and audit history are handled.
 - Externally documented APIs and data formats require separately versioned
@@ -110,8 +130,8 @@ or authorization decisions in shared caches.
 
 ## 6. Delivery and verification
 
-1. Implement family permission-assignment persistence and enforce system grants,
-   family permissions and, for shared access, live subaccount links on every operation.
+1. Expose space and permission operations with system grants, family
+   permissions and, for shared access, live subaccount links on every request.
 2. Implement manual expense and category management, including version
    conflicts, deletion and restoration.
 3. Add expense lists and summaries by date, category and currency, computed

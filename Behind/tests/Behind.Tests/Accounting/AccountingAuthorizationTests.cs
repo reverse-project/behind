@@ -1,4 +1,5 @@
 using Behind.Accounting.Common;
+using Behind.Accounting.Database;
 using Behind.Accounting.Domain;
 using Behind.Accounting.WebApi;
 using Behind.Common.Database.Modules;
@@ -77,6 +78,7 @@ public class AccountingAuthorizationTests
         Assert.True(application.Services.GetRequiredService<AccessCatalog>().IsKnownGrant(AccountingModule.Read));
         using var scope = application.Services.CreateScope();
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<AccountingAuthorization>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<FamilySpaceStore>());
     }
 
     [Fact]

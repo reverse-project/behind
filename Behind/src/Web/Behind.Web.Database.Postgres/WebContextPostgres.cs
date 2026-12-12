@@ -1,4 +1,5 @@
 using Behind.Common.Modules;
+using Behind.Accounting.Database;
 using Behind.Contact.Database;
 using Behind.Contact.Domain;
 using Behind.Core.Database;
@@ -13,8 +14,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Behind.Web.Database.Postgres;
 
 public sealed class WebContextPostgres(DbContextOptions<WebContextPostgres> options, ModuleCatalog modules)
-    : AbstractCoreContext(options, modules), IQuotesContext, ISportContext, IForumContext, IContactContext
+    : AbstractCoreContext(options, modules), IQuotesContext, ISportContext, IForumContext, IContactContext, IAccountingContext
 {
+    public DbSet<FamilySpaceRow> FamilySpaces => Set<FamilySpaceRow>();
+
+    public DbSet<FamilyPermissionRow> FamilyPermissions => Set<FamilyPermissionRow>();
+
     public DbSet<ForumBoardCategory> ForumBoardCategories => Set<ForumBoardCategory>();
 
     public DbSet<ForumBoard> ForumBoards => Set<ForumBoard>();
@@ -47,6 +52,11 @@ public sealed class WebContextPostgres(DbContextOptions<WebContextPostgres> opti
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        if (!Modules.Modules.Any(module => module.Key == "accounting"))
+        {
+            modelBuilder.Ignore<FamilySpaceRow>();
+            modelBuilder.Ignore<FamilyPermissionRow>();
+        }
         if (!Modules.Modules.Any(module => module.Key == "contact"))
         {
             modelBuilder.Ignore<ContactForm>();

@@ -37,6 +37,17 @@ public sealed record FamilySpace
         Name = name.Trim();
     }
 
+    public static FamilySpace FromPersistence(VersionedKey<Guid> id, Guid ownerId, string name)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (id.Key == Guid.Empty || id.Version <= 0)
+        {
+            throw new ArgumentException("A persisted space requires a key and version.", nameof(id));
+        }
+
+        return new FamilySpace(id, ownerId, name);
+    }
+
     public bool IsOwner(Guid userId) => userId != Guid.Empty && userId == OwnerId;
 
     public FamilyMembership AddMember(Guid actorId, Guid userId, FamilyPermissions permissions = FamilyPermissions.None)

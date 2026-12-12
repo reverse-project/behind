@@ -6,5 +6,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Behind.Accounting.Database/Behind.Accounting.Database.csproj" />
+    <ProjectReference Include="../Behind.Accounting.Common/Behind.Accounting.Common.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
   </ItemGroup>
 </Project>

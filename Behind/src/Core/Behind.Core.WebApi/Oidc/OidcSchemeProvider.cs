@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Core.Common.Configuration;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -11,51 +12,60 @@ public sealed class OidcSchemeProvider(
     IOptionsMonitorCache<OpenIdConnectOptions> cache) : AuthenticationSchemeProvider(options)
 {
     private readonly object gate = new();
-    private OidcConfiguration? current;
+    private Option<OidcConfiguration> current;
     private string[] registered = [];
 
     private void Synchronize()
     {
-        lock (gate)
+        var configuration = catalog.Configuration;
+        var unchanged = current.Match(
+            () => false,
+            accepted => ReferenceEquals(accepted, configuration));
+        if (unchanged)
         {
-            var configuration = catalog.Configuration;
-            if (ReferenceEquals(current, configuration))
-            {
-                return;
-            }
-
-            RemoveScheme(OidcExtensions.TemplateScheme);
-            foreach (var name in registered)
-            {
-                RemoveScheme(name);
-                cache.TryRemove(name);
-            }
-            registered = configuration.Providers.Where(provider => provider.Enabled)
-                .Select(provider => OidcProviderCatalog.Scheme(provider.Id)).ToArray();
-            foreach (var name in registered)
-            {
-                cache.TryRemove(name);
-                AddScheme(new AuthenticationScheme(name, null, typeof(OpenIdConnectHandler)));
-            }
-            current = configuration;
+            return;
         }
+
+        RemoveScheme(OidcExtensions.TemplateScheme);
+        foreach (var name in registered)
+        {
+            RemoveScheme(name);
+            cache.TryRemove(name);
+        }
+        registered = configuration.Providers.Where(provider => provider.Enabled)
+            .Select(provider => OidcProviderCatalog.Scheme(provider.Id)).ToArray();
+        foreach (var name in registered)
+        {
+            cache.TryRemove(name);
+            AddScheme(new AuthenticationScheme(name, null, typeof(OpenIdConnectHandler)));
+        }
+        current = configuration;
     }
 
     public override Task<IEnumerable<AuthenticationScheme>> GetAllSchemesAsync()
     {
-        Synchronize();
-        return base.GetAllSchemesAsync();
+        lock (gate)
+        {
+            Synchronize();
+            return base.GetAllSchemesAsync();
+        }
     }
 
     public override Task<IEnumerable<AuthenticationScheme>> GetRequestHandlerSchemesAsync()
     {
-        Synchronize();
-        return base.GetRequestHandlerSchemesAsync();
+        lock (gate)
+        {
+            Synchronize();
+            return base.GetRequestHandlerSchemesAsync();
+        }
     }
 
     public override Task<AuthenticationScheme?> GetSchemeAsync(string name)
     {
-        Synchronize();
-        return base.GetSchemeAsync(name);
+        lock (gate)
+        {
+            Synchronize();
+            return base.GetSchemeAsync(name);
+        }
     }
 }

@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Behind.Common;
 using Behind.Common.Configuration;
+using static Behind.Common.FunctionalExtensions;
 using Behind.Core.Common.Configuration;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -44,7 +46,8 @@ public static class OidcExtensions
             {
                 var configuration = services.GetRequiredService<IOptionsMonitor<OidcConfiguration>>();
                 return new OidcProviderCatalog(configuration.CurrentValue,
-                    services.GetRequiredService<IOptionsMonitor<AccountsConfiguration>>(), configuration);
+                    Some(services.GetRequiredService<IOptionsMonitor<AccountsConfiguration>>()),
+                    Some(configuration));
             });
             builder.Services.AddSingleton<OidcTicketStore>();
             builder.Services.AddScoped<IOidcSignInService, OidcSignInService>();

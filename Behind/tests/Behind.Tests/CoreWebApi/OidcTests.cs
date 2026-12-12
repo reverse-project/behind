@@ -52,6 +52,10 @@ public sealed class OidcTests
         {
             Providers = [Provider, Provider with { Id = "COMPANY" }]
         }));
+        Assert.Throws<OptionsValidationException>(() => new OidcProviderCatalog(new()
+        {
+            Providers = [Provider with { Id = "Unused" }]
+        }));
     }
 
     [Theory]
@@ -139,6 +143,12 @@ public sealed class OidcTests
         Assert.Equal("https://id.example.test", catalog.Find("company")!.Authority);
         Assert.Equal("second", options.Get(OidcProviderCatalog.Scheme("company")).ClientId);
 
+        builder.Configuration["Frontend:Url"] = "http://behind.example.test/";
+        ((IConfigurationRoot)builder.Configuration).Reload();
+        Assert.Equal("https://id.example.test", catalog.Find("company")!.Authority);
+        Assert.Equal("second", options.Get(OidcProviderCatalog.Scheme("company")).ClientId);
+
+        builder.Configuration["Frontend:Url"] = "https://behind.example.test/";
         builder.Configuration["Security:Oidc:Providers:0:Authority"] = "https://id.example.test";
         builder.Configuration["Security:Oidc:Providers:0:Id"] = "replacement";
         ((IConfigurationRoot)builder.Configuration).Reload();

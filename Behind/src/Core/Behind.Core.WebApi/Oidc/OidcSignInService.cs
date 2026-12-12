@@ -11,11 +11,11 @@ namespace Behind.Core.WebApi.Oidc;
 
 public interface IOidcSignInService
 {
-    Task<ApplicationUser?> Resolve(OidcIdentity identity, CancellationToken cancellationToken);
+    Task<ApplicationUser?> Resolve(OidcIdentity identity, OidcProviderConfiguration provider,
+        CancellationToken cancellationToken);
 }
 
 public sealed class OidcSignInService(
-    OidcProviderCatalog catalog,
     IOidcAccountStore accounts,
     UserManager<ApplicationUser> users,
     IOptions<AccountsConfiguration> accountConfiguration,
@@ -23,10 +23,10 @@ public sealed class OidcSignInService(
     TimeProvider timeProvider,
     ILogger<OidcSignInService> logger) : IOidcSignInService
 {
-    public async Task<ApplicationUser?> Resolve(OidcIdentity identity, CancellationToken cancellationToken)
+    public async Task<ApplicationUser?> Resolve(OidcIdentity identity, OidcProviderConfiguration provider,
+        CancellationToken cancellationToken)
     {
-        var provider = catalog.Find(identity.ProviderId);
-        if (provider is null || !accountConfiguration.Value.SignIn)
+        if (!accountConfiguration.Value.SignIn)
         {
             logger.LogWarning("OIDC account resolution rejected: provider or sign-in is disabled");
             return null;

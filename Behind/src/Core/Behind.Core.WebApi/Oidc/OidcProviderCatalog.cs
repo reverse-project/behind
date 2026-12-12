@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Core.Common.Configuration;
 using Microsoft.Extensions.Options;
 
@@ -5,17 +6,22 @@ namespace Behind.Core.WebApi.Oidc;
 
 public sealed class OidcProviderCatalog
 {
-    private readonly IOptionsMonitor<AccountsConfiguration>? accounts;
+    private readonly Option<IOptionsMonitor<AccountsConfiguration>> accounts;
     private readonly OidcConfiguration configuration;
-    private readonly IOptionsMonitor<OidcConfiguration>? configurationMonitor;
+    private readonly Option<IOptionsMonitor<OidcConfiguration>> configurationMonitor;
 
-    public OidcConfiguration Configuration => configurationMonitor?.CurrentValue ?? configuration;
+    public OidcConfiguration Configuration => configurationMonitor.Match(
+        () => configuration,
+        monitor => monitor.CurrentValue);
     public IReadOnlyList<OidcProviderConfiguration> Providers =>
         Configuration.Providers.Where(provider => provider.Enabled).ToArray();
-    public bool IsEnabled => accounts?.CurrentValue.Oidc ?? true;
+    public bool IsEnabled => accounts.Match(
+        () => true,
+        monitor => monitor.CurrentValue.Oidc);
 
-    public OidcProviderCatalog(OidcConfiguration configuration, IOptionsMonitor<AccountsConfiguration>? accounts = null,
-        IOptionsMonitor<OidcConfiguration>? configurationMonitor = null)
+    public OidcProviderCatalog(OidcConfiguration configuration,
+        Option<IOptionsMonitor<AccountsConfiguration>> accounts = default,
+        Option<IOptionsMonitor<OidcConfiguration>> configurationMonitor = default)
     {
         this.accounts = accounts;
         this.configurationMonitor = configurationMonitor;
@@ -40,6 +46,12 @@ public sealed class OidcProviderCatalog
             if (!provider.Enabled)
             {
                 continue;
+            }
+
+            if (OidcProviderCatalog.Scheme(provider.Id) is OidcExtensions.CookieScheme
+                or OidcExtensions.TemplateScheme)
+            {
+                failures.Add($"OIDC provider '{provider.Id}' collides with an internal authentication scheme.");
             }
 
             if (!Uri.TryCreate(provider.Authority, UriKind.Absolute, out var authority)

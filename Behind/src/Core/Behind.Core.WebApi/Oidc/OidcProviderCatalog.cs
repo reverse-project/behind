@@ -6,15 +6,20 @@ namespace Behind.Core.WebApi.Oidc;
 public sealed class OidcProviderCatalog
 {
     private readonly IOptionsMonitor<AccountsConfiguration>? accounts;
+    private readonly OidcConfiguration configuration;
+    private readonly IOptionsMonitor<OidcConfiguration>? configurationMonitor;
 
-    public OidcConfiguration Configuration { get; }
-    public IReadOnlyList<OidcProviderConfiguration> Providers { get; }
+    public OidcConfiguration Configuration => configurationMonitor?.CurrentValue ?? configuration;
+    public IReadOnlyList<OidcProviderConfiguration> Providers =>
+        Configuration.Providers.Where(provider => provider.Enabled).ToArray();
     public bool IsEnabled => accounts?.CurrentValue.Oidc ?? true;
 
-    public OidcProviderCatalog(OidcConfiguration configuration, IOptionsMonitor<AccountsConfiguration>? accounts = null)
+    public OidcProviderCatalog(OidcConfiguration configuration, IOptionsMonitor<AccountsConfiguration>? accounts = null,
+        IOptionsMonitor<OidcConfiguration>? configurationMonitor = null)
     {
         this.accounts = accounts;
-        Configuration = configuration;
+        this.configurationMonitor = configurationMonitor;
+        this.configuration = configuration;
         var failures = new List<string>();
         if (configuration.TicketLifetime <= TimeSpan.Zero
             || configuration.AuthenticationTimeout <= TimeSpan.Zero || configuration.MaxPendingTickets <= 0)
@@ -60,7 +65,6 @@ public sealed class OidcProviderCatalog
             throw new OptionsValidationException(OidcConfiguration.SectionName, typeof(OidcConfiguration), failures);
         }
 
-        Providers = configuration.Providers.Where(provider => provider.Enabled).ToArray();
     }
 
     public OidcProviderConfiguration? Find(string id) =>

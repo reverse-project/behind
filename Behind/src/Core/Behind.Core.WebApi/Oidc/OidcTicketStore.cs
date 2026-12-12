@@ -3,7 +3,8 @@ using System.Text;
 
 namespace Behind.Core.WebApi.Oidc;
 
-public sealed record OidcTicket(OidcIdentity Identity, string FlowId, byte[] BrowserProof, DateTimeOffset Expires);
+public sealed record OidcTicket(OidcIdentity Identity, string FlowId, byte[] BrowserProof, DateTimeOffset Expires,
+    string ConfigurationHash);
 
 public sealed class OidcTicketStore(OidcProviderCatalog catalog, TimeProvider timeProvider)
 {
@@ -13,13 +14,19 @@ public sealed class OidcTicketStore(OidcProviderCatalog catalog, TimeProvider ti
 
     private readonly HashSet<string> reserved = new(StringComparer.Ordinal);
 
-    public string Issue(OidcIdentity identity, string flowId, string browserProof)
+    public string Issue(OidcIdentity identity, string flowId, string browserProof, string? configurationHash = null)
     {
         lock (gate)
         {
             if (!IsEnabled)
             {
                 throw new InvalidOperationException("OIDC sign-in is globally disabled.");
+            }
+
+            var provider = catalog.Find(identity.ProviderId);
+            if (provider is null || configurationHash is not null && configurationHash != OidcExtensions.Hash(provider))
+            {
+                throw new InvalidOperationException("The OIDC provider is unavailable or has changed.");
             }
 
             var now = timeProvider.GetUtcNow();
@@ -35,7 +42,7 @@ public sealed class OidcTicketStore(OidcProviderCatalog catalog, TimeProvider ti
 
             var code = RandomNumberGenerator.GetHexString(32);
             tickets.Add(code, new OidcTicket(identity, flowId, Hash(browserProof),
-                now + catalog.Configuration.TicketLifetime));
+                now + catalog.Configuration.TicketLifetime, OidcExtensions.Hash(provider)));
             return code;
         }
     }
@@ -57,6 +64,13 @@ public sealed class OidcTicketStore(OidcProviderCatalog catalog, TimeProvider ti
             }
 
             if (ticket.Expires <= timeProvider.GetUtcNow())
+            {
+                tickets.Remove(code);
+                return null;
+            }
+
+            var provider = catalog.Find(ticket.Identity.ProviderId);
+            if (provider is null || OidcExtensions.Hash(provider) != ticket.ConfigurationHash)
             {
                 tickets.Remove(code);
                 return null;

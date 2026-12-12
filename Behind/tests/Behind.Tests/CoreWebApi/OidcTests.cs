@@ -5,6 +5,7 @@ using Behind.Tests.Helpers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
@@ -100,9 +101,64 @@ public sealed class OidcTests
     }
 
     [Fact]
+    public async Task ProvidersAndOptionsReloadWithoutRestartAndInvalidSettingsAreRejected()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Frontend:Url"] = "https://behind.example.test/"
+        });
+        builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+        builder.AddOidc();
+        await using var services = builder.Services.BuildServiceProvider();
+        var catalog = services.GetRequiredService<OidcProviderCatalog>();
+        var schemes = services.GetRequiredService<IAuthenticationSchemeProvider>();
+        var options = services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>();
+        Assert.Empty(catalog.Providers);
+        Assert.Null(await schemes.GetSchemeAsync(OidcProviderCatalog.Scheme("company")));
+
+        builder.Configuration["Security:Oidc:Providers:0:Id"] = "company";
+        builder.Configuration["Security:Oidc:Providers:0:DisplayName"] = "Company";
+        builder.Configuration["Security:Oidc:Providers:0:Authority"] = "https://id.example.test";
+        builder.Configuration["Security:Oidc:Providers:0:ClientId"] = "first";
+        ((IConfigurationRoot)builder.Configuration).Reload();
+        Assert.NotNull(await schemes.GetSchemeAsync(OidcProviderCatalog.Scheme("company")));
+        Assert.Contains(await schemes.GetRequestHandlerSchemesAsync(),
+            scheme => scheme.Name == OidcProviderCatalog.Scheme("company"));
+        Assert.Equal("first", options.Get(OidcProviderCatalog.Scheme("company")).ClientId);
+
+        builder.Configuration["Security:Oidc:Providers:0:ClientId"] = "second";
+        builder.Configuration["Security:Oidc:TicketLifetime"] = "00:05:00";
+        ((IConfigurationRoot)builder.Configuration).Reload();
+        Assert.NotNull(await schemes.GetSchemeAsync(OidcProviderCatalog.Scheme("company")));
+        Assert.Equal("second", options.Get(OidcProviderCatalog.Scheme("company")).ClientId);
+        Assert.Equal(TimeSpan.FromMinutes(5), catalog.Configuration.TicketLifetime);
+
+        builder.Configuration["Security:Oidc:Providers:0:Authority"] = "http://insecure.example.test";
+        ((IConfigurationRoot)builder.Configuration).Reload();
+        Assert.Equal("https://id.example.test", catalog.Find("company")!.Authority);
+        Assert.Equal("second", options.Get(OidcProviderCatalog.Scheme("company")).ClientId);
+
+        builder.Configuration["Security:Oidc:Providers:0:Authority"] = "https://id.example.test";
+        builder.Configuration["Security:Oidc:Providers:0:Id"] = "replacement";
+        ((IConfigurationRoot)builder.Configuration).Reload();
+        Assert.Null(await schemes.GetSchemeAsync(OidcProviderCatalog.Scheme("company")));
+        Assert.NotNull(await schemes.GetSchemeAsync(OidcProviderCatalog.Scheme("replacement")));
+        Assert.Null(catalog.Find("company"));
+        Assert.NotNull(catalog.Find("replacement"));
+
+        builder.Configuration["Security:Oidc:Providers:0:Enabled"] = "false";
+        ((IConfigurationRoot)builder.Configuration).Reload();
+        Assert.Null(catalog.Find("replacement"));
+        Assert.Null(await schemes.GetSchemeAsync(OidcProviderCatalog.Scheme("replacement")));
+        Assert.DoesNotContain(await schemes.GetRequestHandlerSchemesAsync(),
+            scheme => scheme.Name == OidcProviderCatalog.Scheme("replacement"));
+    }
+
+    [Fact]
     public void TicketsAreBrowserBoundAndSingleUse()
     {
-        var store = new OidcTicketStore(new(new()), new FixedTimeProvider(Now));
+        var store = new OidcTicketStore(new(new() { Providers = [Provider] }), new FixedTimeProvider(Now));
         var code = store.Issue(Identity, "flow", "proof");
         Assert.Null(store.Redeem(code, _ => "wrong"));
         Assert.Null(store.Redeem(code, _ => null));
@@ -115,7 +171,7 @@ public sealed class OidcTests
     [Fact]
     public void TicketReservationsAreExclusiveAndRollbackRestoresTheTicket()
     {
-        var store = new OidcTicketStore(new(new()), new FixedTimeProvider(Now));
+        var store = new OidcTicketStore(new(new() { Providers = [Provider] }), new FixedTimeProvider(Now));
         var code = store.Issue(Identity, "flow", "proof");
         using (var reservation = store.Reserve(code, _ => "proof"))
         {
@@ -133,7 +189,7 @@ public sealed class OidcTests
     public void ExpiredTicketsCannotBeRedeemedAndCapacityIsBounded()
     {
         var clock = new MutableClock(Now);
-        var store = new OidcTicketStore(new(new() { MaxPendingTickets = 1 }), clock);
+        var store = new OidcTicketStore(new(new() { MaxPendingTickets = 1, Providers = [Provider] }), clock);
         var code = store.Issue(Identity, "flow", "proof");
         Assert.Throws<InvalidOperationException>(() => store.Issue(Identity, "other", "proof"));
         clock.Now = Now.AddMinutes(2);
@@ -144,7 +200,7 @@ public sealed class OidcTests
     [Fact]
     public async Task ConcurrentRedemptionSucceedsOnlyOnce()
     {
-        var store = new OidcTicketStore(new(new()), new FixedTimeProvider(Now));
+        var store = new OidcTicketStore(new(new() { Providers = [Provider] }), new FixedTimeProvider(Now));
         var code = store.Issue(Identity, "flow", "proof");
         var results = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ =>
             Task.Run(() => store.Redeem(code, _ => "proof"))));

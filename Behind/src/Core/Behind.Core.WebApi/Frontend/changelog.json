@@ -3,6 +3,7 @@
     "version": "1.0.4",
     "date": "2026-12-06",
     "changes": [
+      { "type": "changed", "text": "OpenID Connect provider and handoff settings reload without restarting. Sign-ins in progress may need to be started again." },
       { "type": "fixed", "text": "Require a patched .NET runtime and update the cryptography dependency to address CVE-2026-128145." }
     ]
   },

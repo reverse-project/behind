@@ -28,27 +28,6 @@ services:
       - ./config:/app/config:Z
       - ./data:/app/data:Z
 
-  core-database-migrator:
-    image: ghcr.io/reverse-project/behind/core-database-migrator:latest
-    container_name: core-database-migrator
-    restart: "no"
-    <<: *behind-user
-    profiles:
-      - init
-    environment:
-      - DOTNET_RUNNING_IN_CONTAINER=true
-      - DOTNET_USE_POLLING_FILE_WATCHER=true
-    volumes:
-      - type: bind
-        source: ./config/database.json
-        target: /app/database.json
-        bind: *behind-config-bind
-      - type: bind
-        source: ./config/backend.json
-        target: /app/backend.json
-        bind: *behind-config-bind
-      - ./data:/app/data:Z
-
   web-database-migrator:
     image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/web-database-migrator:latest
     container_name: web-database-migrator

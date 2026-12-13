@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Core.WebApi.Settings;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
@@ -20,10 +21,10 @@ public sealed class DynamicForwardedHeadersMiddleware(RequestDelegate next)
             }
         }
 
-        if (context.Request.Headers.TryGetValue("X-Forwarded-Proto", out var forwardedProto)
-            && current.ResolveScheme(peer, forwardedProto) is { } scheme)
+        if (context.Request.Headers.TryGetValue("X-Forwarded-Proto", out var forwardedProto))
         {
-            context.Request.Scheme = scheme;
+            current.ResolveScheme(peer.ToOption(), forwardedProto)
+                .Match(() => { }, scheme => context.Request.Scheme = scheme);
         }
 
         return next(context);

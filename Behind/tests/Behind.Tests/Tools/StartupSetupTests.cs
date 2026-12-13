@@ -494,6 +494,35 @@ public sealed class StartupSetupTests : IDisposable
         Assert.False(File.Exists(SecurityPath));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Run_ConflictingObjectFieldsFailBeforeWriting(bool parentFirst)
+    {
+        var parent = new ModuleConfigurationField("example.json", "Example:Options",
+            JsonSerializer.SerializeToElement(new { }),
+            value => value.ValueKind == JsonValueKind.Object && !value.EnumerateObject().Any());
+        var child = new ModuleConfigurationField("example.json", "Example:Options:Enabled",
+            JsonSerializer.SerializeToElement(true),
+            value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
+        Assert.True(parent.Accepts(parent.DefaultValue));
+        Assert.False(parent.Accepts(JsonSerializer.SerializeToElement(new { Enabled = true })));
+        var module = new ModuleDescriptor("example", "Example")
+        {
+            ConfigurationFiles = ["example.json"],
+            ConfigurationFields = parentFirst ? [parent, child] : [child, parent]
+        };
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            (Request() with { Modules = new ModuleCatalog([module]) }).Run(new StringWriter()));
+        Assert.Contains("Conflicting configuration fields", error.Message);
+        Assert.Contains("Example:Options", error.Message);
+        Assert.Contains("Example:Options:Enabled", error.Message);
+        Assert.False(File.Exists(SecurityPath));
+        Assert.False(File.Exists(CertificatePath));
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, "example.json")));
+    }
+
     [Fact]
     public void Command_Create_WritesTheFrontendUrl()
     {

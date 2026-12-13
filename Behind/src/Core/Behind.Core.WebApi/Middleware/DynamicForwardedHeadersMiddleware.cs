@@ -8,15 +8,24 @@ public sealed class DynamicForwardedHeadersMiddleware(RequestDelegate next)
 {
     public Task InvokeAsync(HttpContext context, IOptionsMonitor<ForwardedHeadersPolicy> policy)
     {
+        var current = policy.CurrentValue;
+        var peer = context.Connection.RemoteIpAddress;
         if (context.Request.Headers.TryGetValue("X-Forwarded-For", out var chain))
         {
-            var client = policy.CurrentValue.Resolve(context.Connection.RemoteIpAddress, chain);
+            var client = current.Resolve(peer, chain);
             if (client is not null)
             {
                 context.Connection.RemoteIpAddress = client;
                 context.Connection.RemotePort = 0;
             }
         }
+
+        if (context.Request.Headers.TryGetValue("X-Forwarded-Proto", out var forwardedProto)
+            && current.ResolveScheme(peer, forwardedProto) is { } scheme)
+        {
+            context.Request.Scheme = scheme;
+        }
+
         return next(context);
     }
 }

@@ -147,4 +147,31 @@ public sealed class ForwardedHeadersPolicy
         }
         return resolved;
     }
+
+    internal string? ResolveScheme(IPAddress? peer, StringValues forwardedProto)
+    {
+        var current = peer?.IsIPv4MappedToIPv6 == true ? peer.MapToIPv4() : peer;
+        if (current is null || !_networks.Any(network => network.Contains(current)))
+        {
+            return null;
+        }
+
+        if (forwardedProto.Count == 0)
+        {
+            return null;
+        }
+
+        var value = forwardedProto[^1].AsSpan();
+        var comma = value.LastIndexOf(',');
+        value = value[(comma + 1)..].Trim();
+        if (value.Equals("https", StringComparison.OrdinalIgnoreCase))
+        {
+            return "https";
+        }
+        if (value.Equals("http", StringComparison.OrdinalIgnoreCase))
+        {
+            return "http";
+        }
+        return null;
+    }
 }

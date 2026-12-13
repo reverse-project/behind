@@ -192,6 +192,8 @@ public sealed class OidcProtocolTests
             Assert.Equal("code", parameters["response_type"]);
             Assert.Equal("S256", parameters["code_challenge_method"]);
             Assert.False(string.IsNullOrEmpty(parameters["code_challenge"]));
+            builder.Configuration["Frontend:Url"] = "https://new-frontend.example.test/active/";
+            ((IConfigurationRoot)builder.Configuration).Reload();
             if (!globallyEnabled)
             {
                 builder.Configuration[$"{AccountsConfiguration.SectionName}:Oidc"] = "false";
@@ -222,7 +224,8 @@ public sealed class OidcProtocolTests
                     ["state"] = parameters["state"].ToString()
                 }));
             Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
-            Assert.Equal("frontend.example.test", callback.Headers.Location!.Host);
+            Assert.Equal("new-frontend.example.test", callback.Headers.Location!.Host);
+            Assert.StartsWith("/active/", callback.Headers.Location.AbsolutePath);
             var fragment = callback.Headers.Location.Fragment;
             if (validNonce && validSignature && globallyEnabled && !changeProvider)
             {

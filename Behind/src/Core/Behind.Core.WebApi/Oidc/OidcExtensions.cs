@@ -75,8 +75,10 @@ public static class OidcExtensions
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(provider))));
 
     internal static void Configure(OpenIdConnectOptions options, OidcProviderConfiguration provider,
-        OidcConfiguration configuration, Uri frontend)
+        OidcConfiguration configuration, IConfiguration frontendConfiguration)
     {
+        Uri Frontend() => OidcExtensions.Frontend(frontendConfiguration);
+
         options.SignInScheme = CookieScheme;
         options.Authority = provider.Authority;
         options.ClientId = provider.ClientId;
@@ -114,7 +116,7 @@ public static class OidcExtensions
                     || !context.Properties.Items.TryGetValue(Proof, out var proof) || proof is null
                     || context.Request.Cookies[CookieName(flow)] != proof)
                 {
-                    Reject(context.HttpContext, frontend, provider.Id, "unavailable sign-in or lost browser binding");
+                    Reject(context.HttpContext, Frontend(), provider.Id, "unavailable sign-in or lost browser binding");
                     context.HandleResponse();
                     return Task.CompletedTask;
                 }
@@ -127,20 +129,20 @@ public static class OidcExtensions
                 }
                 catch (Exception exception) when (exception is JsonException or InvalidOperationException)
                 {
-                    Reject(context.HttpContext, frontend, provider.Id, exception.GetType().Name);
+                    Reject(context.HttpContext, Frontend(), provider.Id, exception.GetType().Name);
                     context.HandleResponse();
                     return Task.CompletedTask;
                 }
                 context.Response.Headers.CacheControl = "no-store";
                 context.Response.Headers["Referrer-Policy"] = "no-referrer";
-                context.Response.Redirect(frontend.ToFrontendLink("/signin",
+                context.Response.Redirect(Frontend().ToFrontendLink("/signin",
                     [new KeyValuePair<string, string?>("oidc", ticket)]));
                 context.HandleResponse();
                 return Task.CompletedTask;
             },
             OnRemoteFailure = context =>
             {
-                Reject(context.HttpContext, frontend, provider.Id, context.Failure?.GetType().Name);
+                Reject(context.HttpContext, Frontend(), provider.Id, context.Failure?.GetType().Name);
                 context.HandleResponse();
                 return Task.CompletedTask;
             }

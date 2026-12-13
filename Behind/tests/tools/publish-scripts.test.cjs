@@ -86,6 +86,7 @@ test("individual publish scripts use default and custom repositories", () => {
             assertImageCommands(commands, image, repository);
             assert.equal(commands.filter(command => command.startsWith("dotnet publish ")).length, 2);
             assert.ok(commands.filter(command => command.startsWith("dotnet publish ")).every(command => command.includes("-p:SelfContained=true")));
+            assert.ok(commands.filter(command => command.startsWith("dotnet publish ")).every(command => command.includes("-p:LocalRegistry=Podman")));
             assert.equal(commands.filter(command => command.startsWith("podman manifest push ")).length, 2);
             assert.match(result.stdout, /\[8\/8\] Removing local manifest/);
             assert.match(result.stdout, /Published .* \(latest, 1\.2\.3\)/);

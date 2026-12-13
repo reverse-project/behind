@@ -19,20 +19,20 @@ A `--` választja el a `dotnet run` kapcsolóit a `behind-core` parancsnak átad
 Indítási konfigurációs fájlok, adatvédelmi tanúsítvány és kulcsok létrehozása a modulokat tartalmazó gazdagéppel:
 
 ```bash
-dotnet run --project src/Web/Behind.Web.Tools -- startup create
+dotnet run --project Behind/src/Web/Behind.Web.Tools -- startup create
 ```
 
 Webhely telepítéséhez használja a saját eszközprojektjét, hogy a generált modulkapcsolók és konfigurációk megfeleljenek a webhelynek:
 
 ```bash
-dotnet run --project src/Sites/Behind.Sites.FSE.Tools -- startup create
-dotnet run --project src/Sites/Behind.Sites.RPDotHu.Tools -- startup create
+dotnet run --project Behind/src/Sites/Behind.Sites.FSE.Tools -- startup create
+dotnet run --project Behind/src/Sites/Behind.Sites.RPDotHu.Tools -- startup create
 ```
 
 Az alapértelmezett adatkönyvtár a `data`, a konfigurációs könyvtár pedig a `.`. A gazdagép az indítási konfiguráció létrehozásához átadja a telepített modulok leíróit. Az opcionális `Backend:Modules:<kulcs>` kapcsolók és a modulkonfigurációs fájlok ezekből a leírókból és mezőikből készülnek. A modulmező szokásos alapértéke továbbra is a Beállítások alapértéke; egy opcionális indítási alapérték-előállító a generáláskor megkapja az adatkönyvtár útvonalát (a Markdown Viewer így adja meg a `docs` és `docs-site` útvonalakat). Ezek a generálási alapértékek nem változtatják meg a meglévő modulkonfigurációs értékeket. Az önálló Core Tools üres modulkatalógust használ, ezért nem generál opcionális modulkapcsolókat vagy modulkonfigurációs fájlokat:
 
 ```bash
-dotnet run --project src/Core/Behind.Core.Tools -- startup create
+dotnet run --project Behind/src/Core/Behind.Core.Tools -- startup create
 ```
 
 A `--help` megmutatja az adat- és konfigurációs könyvtár, a JWT-kibocsátó és -közönség, a webhely nyilvános címe (`--frontend-url`, alapértelmezés: `http://localhost:8080/`), az e-mail-megerősítés, a tanúsítványjelszó bekérése, a meglévő fájlok felülírása és a meglévő konfigurációk `--skip-existing` kapcsolóval történő megtartásának lehetőségeit.

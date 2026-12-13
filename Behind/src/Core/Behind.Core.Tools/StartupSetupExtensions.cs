@@ -203,8 +203,24 @@ public static class StartupSetupExtensions
         {
             var options = new JsonNodeOptions { PropertyNameCaseInsensitive = true };
             var root = new JsonObject(options);
-            foreach (var field in module.ConfigurationFields.Where(field =>
-                         string.Equals(field.File, file, StringComparison.OrdinalIgnoreCase)))
+            var fields = module.ConfigurationFields.Where(field =>
+                string.Equals(field.File, file, StringComparison.OrdinalIgnoreCase)).ToArray();
+            for (var index = 0; index < fields.Length; index++)
+            {
+                var path = fields[index].Path.Split(':');
+                for (var otherIndex = index + 1; otherIndex < fields.Length; otherIndex++)
+                {
+                    var otherPath = fields[otherIndex].Path.Split(':');
+                    var commonLength = Math.Min(path.Length, otherPath.Length);
+                    if (path.Take(commonLength).SequenceEqual(otherPath.Take(commonLength), StringComparer.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException(
+                            $"Conflicting configuration fields '{fields[index].Path}' and '{fields[otherIndex].Path}' in '{file}'.");
+                    }
+                }
+            }
+
+            foreach (var field in fields)
             {
                 var value = field.StartupDefault.Match(
                     () => field.DefaultValue,

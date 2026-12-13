@@ -475,6 +475,26 @@ public sealed class StartupSetupTests : IDisposable
     }
 
     [Fact]
+    public void Run_ConflictingNestedFieldsFailBeforeWritingWhenAncestorComesLater()
+    {
+        var module = new ModuleDescriptor("example", "Example")
+        {
+            ConfigurationFiles = ["example.json"],
+            ConfigurationFields =
+            [
+                new("example.json", "Example:Value:Child", JsonSerializer.SerializeToElement(true),
+                    value => value.ValueKind is JsonValueKind.True or JsonValueKind.False),
+                new("example.json", "Example:Value", JsonSerializer.SerializeToElement("text"),
+                    value => value.ValueKind == JsonValueKind.String)
+            ]
+        };
+
+        Assert.Throws<InvalidOperationException>(() =>
+            (Request() with { Modules = new ModuleCatalog([module]) }).Run(new StringWriter()));
+        Assert.False(File.Exists(SecurityPath));
+    }
+
+    [Fact]
     public void Command_Create_WritesTheFrontendUrl()
     {
         var root = new RootCommand().AddStartupCommands(WebToolsModules.Catalog);

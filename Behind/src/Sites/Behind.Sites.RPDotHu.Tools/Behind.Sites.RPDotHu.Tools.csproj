@@ -6,6 +6,12 @@
     <Nullable>enable</Nullable>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>behind-rpdothu</ToolCommandName>
+    <ContainerRepository>reverse-project/behind/sites/rpdothu-tools</ContainerRepository>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <ContainerBaseImage>mcr.microsoft.com/dotnet/runtime-deps:11.0-resolute</ContainerBaseImage>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Core/Behind.Core.Tools/Behind.Core.Tools.csproj" />

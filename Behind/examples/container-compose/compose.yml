@@ -2,9 +2,13 @@ x-behind-user: &behind-user
   user: "${BEHIND_UID:-1000}:${BEHIND_GID:-1000}"
   userns_mode: keep-id
 
+x-behind-config-bind: &behind-config-bind
+  create_host_path: false
+  selinux: Z
+
 services:
   core-tools:
-    image: ghcr.io/reverse-project/behind/core-tools:latest
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/core-tools:latest
     container_name: core-tools
     restart: "no"
     profiles:
@@ -35,12 +39,39 @@ services:
       - DOTNET_RUNNING_IN_CONTAINER=true
       - DOTNET_USE_POLLING_FILE_WATCHER=true
     volumes:
-      - ./config/database.json:/app/database.json:Z
-      - ./config/backend.json:/app/backend.json:Z
+      - type: bind
+        source: ./config/database.json
+        target: /app/database.json
+        bind: *behind-config-bind
+      - type: bind
+        source: ./config/backend.json
+        target: /app/backend.json
+        bind: *behind-config-bind
+      - ./data:/app/data:Z
+
+  web-database-migrator:
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/web-database-migrator:latest
+    container_name: web-database-migrator
+    restart: "no"
+    <<: *behind-user
+    profiles:
+      - init
+    environment:
+      - DOTNET_RUNNING_IN_CONTAINER=true
+      - DOTNET_USE_POLLING_FILE_WATCHER=true
+    volumes:
+      - type: bind
+        source: ./config/database.json
+        target: /app/database.json
+        bind: *behind-config-bind
+      - type: bind
+        source: ./config/backend.json
+        target: /app/backend.json
+        bind: *behind-config-bind
       - ./data:/app/data:Z
 
   web:
-    image: ghcr.io/reverse-project/behind/web:latest
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/web:latest
     container_name: web
     restart: always
     <<: *behind-user
@@ -50,18 +81,40 @@ services:
       - DOTNET_RUNNING_IN_CONTAINER=true
       - DOTNET_USE_POLLING_FILE_WATCHER=true
     volumes:
-      - ./config/database.json:/app/database.json:Z
-      - ./config/backend.json:/app/backend.json:Z
       - ./data:/app/data:Z
-      - ./config/appsettings.json:/app/appsettings.json:Z
-      - ./config/security.json:/app/security.json:Z
-      - ./config/frontend.json:/app/frontend.json:Z
-      - ./config/email.json:/app/email.json:Z
-      - ./config/forum.json:/app/forum.json:Z
-      - ./config/markdownviewer.json:/app/markdownviewer.json:Z
+      - type: bind
+        source: ./config/database.json
+        target: /app/database.json
+        bind: *behind-config-bind
+      - type: bind
+        source: ./config/backend.json
+        target: /app/backend.json
+        bind: *behind-config-bind
+      - type: bind
+        source: ./config/appsettings.json
+        target: /app/appsettings.json
+        bind: *behind-config-bind
+      - type: bind
+        source: ./config/security.json
+        target: /app/security.json
+        bind: *behind-config-bind
+      - type: bind
+        source: ./config/frontend.json
+        target: /app/frontend.json
+        bind: *behind-config-bind
+      - type: bind
+        source: ./config/email.json
+        target: /app/email.json
+        bind: *behind-config-bind
+      - type: bind
+        source: ./config/forum.json
+        target: /app/forum.json
+        bind: *behind-config-bind
+      - type: bind
+        source: ./config/markdownviewer.json
+        target: /app/markdownviewer.json
+        bind: *behind-config-bind
       - type: bind
         source: ./config/caching.json
         target: /app/caching.json
-        bind:
-          create_host_path: false
-          selinux: Z
+        bind: *behind-config-bind

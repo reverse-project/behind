@@ -22,6 +22,13 @@ Generate startup configuration files, a data protection certificate, and keys fr
 dotnet run --project src/Web/Behind.Web.Tools -- startup create
 ```
 
+For a site installation, use its own tools host so the generated module switches and configuration match the site:
+
+```bash
+dotnet run --project src/Sites/Behind.Sites.FSE.Tools -- startup create
+dotnet run --project src/Sites/Behind.Sites.RPDotHu.Tools -- startup create
+```
+
 Defaults are `data` for the data directory and `.` for the configuration directory. The bundled host supplies its installed module descriptors to startup generation. Optional `Backend:Modules:<key>` switches and module configuration files are generated from those descriptors and their fields. A module field's regular default remains the Settings default; an optional startup-default factory can use the data-directory path to choose generated paths (Markdown Viewer supplies its `docs` and `docs-site` paths). These startup-specific defaults do not change existing module configuration values. Standalone Core Tools has an empty module catalog and therefore generates no optional module switches or module configuration files:
 
 ```bash

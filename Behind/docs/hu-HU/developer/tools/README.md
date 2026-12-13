@@ -22,6 +22,13 @@ Indítási konfigurációs fájlok, adatvédelmi tanúsítvány és kulcsok lét
 dotnet run --project src/Web/Behind.Web.Tools -- startup create
 ```
 
+Webhely telepítéséhez használja a saját eszközprojektjét, hogy a generált modulkapcsolók és konfigurációk megfeleljenek a webhelynek:
+
+```bash
+dotnet run --project src/Sites/Behind.Sites.FSE.Tools -- startup create
+dotnet run --project src/Sites/Behind.Sites.RPDotHu.Tools -- startup create
+```
+
 Az alapértelmezett adatkönyvtár a `data`, a konfigurációs könyvtár pedig a `.`. A gazdagép az indítási konfiguráció létrehozásához átadja a telepített modulok leíróit. Az opcionális `Backend:Modules:<kulcs>` kapcsolók és a modulkonfigurációs fájlok ezekből a leírókból és mezőikből készülnek. A modulmező szokásos alapértéke továbbra is a Beállítások alapértéke; egy opcionális indítási alapérték-előállító a generáláskor megkapja az adatkönyvtár útvonalát (a Markdown Viewer így adja meg a `docs` és `docs-site` útvonalakat). Ezek a generálási alapértékek nem változtatják meg a meglévő modulkonfigurációs értékeket. Az önálló Core Tools üres modulkatalógust használ, ezért nem generál opcionális modulkapcsolókat vagy modulkonfigurációs fájlokat:
 
 ```bash

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>behind-fse</ToolCommandName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Core/Behind.Core.Tools/Behind.Core.Tools.csproj" />
+    <ProjectReference Include="../../Core/Behind.Core.WebApi/Behind.Core.WebApi.csproj" />
+    <ProjectReference Include="../../Sport/Behind.Sport.WebApi/Behind.Sport.WebApi.csproj" />
+  </ItemGroup>
+</Project>

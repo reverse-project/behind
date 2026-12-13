@@ -4,7 +4,7 @@
     "date": "2026-12-06",
     "changes": [
       { "type": "fixed", "text": "OIDC ticket redemption shares its authentication transaction with account linking, account creation and role synchronization instead of failing with nested database transactions." },
-      { "type": "fixed", "text": "Moderated OIDC sign-ups persist their pending account and approval request without creating a session." },
+      { "type": "fixed", "text": "Moderated OIDC sign-ups persist their pending account and approval request without creating a session; banned sign-ups roll back." },
       { "type": "fixed", "text": "OIDC sign-ins restart when the configured frontend host changes during authentication." },
       { "type": "fixed", "text": "OpenID Connect callback redirects use the current Frontend:Url after configuration changes." },
       { "type": "changed", "text": "The Compose example initializes configuration directly with the tools service; missing configuration file mounts no longer create directories." },

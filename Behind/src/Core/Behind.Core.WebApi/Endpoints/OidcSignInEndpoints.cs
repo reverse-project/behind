@@ -103,9 +103,11 @@ public sealed class OidcSignInEndpoints
             var result = await SignInEndpoints.StartSession(user, jwt, security.Value.EmailConfirmation,
                 sessions, bans, timeProvider.GetUtcNow(), context, logger, Some(twoFactor),
                 primaryOidcProviderId: ticket.Identity.ProviderId);
-            if (result is JsonHttpResult<SignInEndpoints.ApprovalPendingResponse>)
+            if (result is JsonHttpResult<SignInEndpoints.ApprovalPendingResponse>
+                && transaction is not null
+                && await bans.FindActiveBan(user.Id, timeProvider.GetUtcNow(), context.RequestAborted) == None)
             {
-                transaction?.CommitForPendingApproval();
+                transaction.CommitForPendingApproval();
             }
             if (transaction is null && result is not IStatusCodeHttpResult { StatusCode: >= 400 })
             {

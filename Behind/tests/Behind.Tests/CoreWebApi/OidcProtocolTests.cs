@@ -124,14 +124,16 @@ public sealed class OidcProtocolTests
     }
 
     [Theory]
-    [InlineData(true, true, true, false, false)]
-    [InlineData(false, true, true, false, false)]
-    [InlineData(true, false, true, false, false)]
-    [InlineData(true, true, false, false, false)]
-    [InlineData(true, true, true, true, false)]
-    [InlineData(true, true, true, false, true)]
+    [InlineData(true, true, true, false, false, false)]
+    [InlineData(false, true, true, false, false, false)]
+    [InlineData(true, false, true, false, false, false)]
+    [InlineData(true, true, false, false, false, false)]
+    [InlineData(true, true, true, true, false, false)]
+    [InlineData(true, true, true, false, true, false)]
+    [InlineData(true, true, true, false, false, true)]
     public async Task BrowserFlowValidatesTokenAndNonceBeforeIssuingBoundTicket(
-        bool validNonce, bool validSignature, bool globallyEnabled, bool changeProvider, bool changeBeforeRedeem)
+        bool validNonce, bool validSignature, bool globallyEnabled, bool changeProvider, bool changeBeforeRedeem,
+        bool changeFrontendHost)
     {
         using var rsa = RSA.Create(2048);
         using var wrongRsa = RSA.Create(2048);
@@ -192,6 +194,10 @@ public sealed class OidcProtocolTests
             Assert.Equal("code", parameters["response_type"]);
             Assert.Equal("S256", parameters["code_challenge_method"]);
             Assert.False(string.IsNullOrEmpty(parameters["code_challenge"]));
+            builder.Configuration["Frontend:Url"] = changeFrontendHost
+                ? "https://new-frontend.example.test/active/"
+                : "https://frontend.example.test/active/";
+            ((IConfigurationRoot)builder.Configuration).Reload();
             if (!globallyEnabled)
             {
                 builder.Configuration[$"{AccountsConfiguration.SectionName}:Oidc"] = "false";
@@ -222,9 +228,11 @@ public sealed class OidcProtocolTests
                     ["state"] = parameters["state"].ToString()
                 }));
             Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
-            Assert.Equal("frontend.example.test", callback.Headers.Location!.Host);
+                Assert.Equal(changeFrontendHost ? "new-frontend.example.test" : "frontend.example.test",
+                    callback.Headers.Location!.Host);
+            Assert.StartsWith("/active/", callback.Headers.Location.AbsolutePath);
             var fragment = callback.Headers.Location.Fragment;
-            if (validNonce && validSignature && globallyEnabled && !changeProvider)
+                if (validNonce && validSignature && globallyEnabled && !changeProvider && !changeFrontendHost)
             {
                 Assert.StartsWith("#/signin?oidc=", fragment);
                 var code = QueryHelpers.ParseQuery(fragment["#/signin".Length..])["oidc"].ToString();

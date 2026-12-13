@@ -21,6 +21,7 @@ public static class OidcExtensions
 {
     internal const string FlowId = "Behind.Oidc.Flow";
     internal const string Proof = "Behind.Oidc.Proof";
+    internal const string FrontendAuthority = "Behind.Oidc.FrontendAuthority";
     internal const string ConfigurationHash = "Behind.Oidc.Configuration";
     internal const string CookieScheme = "Behind.Oidc.Unused";
     internal const string TemplateScheme = "Behind.Oidc.Template";
@@ -75,8 +76,10 @@ public static class OidcExtensions
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(provider))));
 
     internal static void Configure(OpenIdConnectOptions options, OidcProviderConfiguration provider,
-        OidcConfiguration configuration, Uri frontend)
+        OidcConfiguration configuration, IConfiguration frontendConfiguration)
     {
+        Uri Frontend() => OidcExtensions.Frontend(frontendConfiguration);
+
         options.SignInScheme = CookieScheme;
         options.Authority = provider.Authority;
         options.ClientId = provider.ClientId;
@@ -99,6 +102,7 @@ public static class OidcExtensions
             OnRedirectToIdentityProvider = context =>
             {
                 context.Properties.Items[ConfigurationHash] = Hash(provider);
+                context.Properties.Items[FrontendAuthority] = Frontend().Authority;
                 return Task.CompletedTask;
             },
             OnTicketReceived = context =>
@@ -114,7 +118,16 @@ public static class OidcExtensions
                     || !context.Properties.Items.TryGetValue(Proof, out var proof) || proof is null
                     || context.Request.Cookies[CookieName(flow)] != proof)
                 {
-                    Reject(context.HttpContext, frontend, provider.Id, "unavailable sign-in or lost browser binding");
+                    Reject(context.HttpContext, Frontend(), provider.Id, "unavailable sign-in or lost browser binding");
+                    context.HandleResponse();
+                    return Task.CompletedTask;
+                }
+
+                var frontend = Frontend();
+                if (!context.Properties.Items.TryGetValue(FrontendAuthority, out var frontendAuthority)
+                    || !string.Equals(frontendAuthority, frontend.Authority, StringComparison.OrdinalIgnoreCase))
+                {
+                    Reject(context.HttpContext, frontend, provider.Id, "frontend host changed");
                     context.HandleResponse();
                     return Task.CompletedTask;
                 }
@@ -140,7 +153,7 @@ public static class OidcExtensions
             },
             OnRemoteFailure = context =>
             {
-                Reject(context.HttpContext, frontend, provider.Id, context.Failure?.GetType().Name);
+                Reject(context.HttpContext, Frontend(), provider.Id, context.Failure?.GetType().Name);
                 context.HandleResponse();
                 return Task.CompletedTask;
             }

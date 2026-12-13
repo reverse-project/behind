@@ -3,6 +3,8 @@
     "version": "1.0.4",
     "date": "2026-12-06",
     "changes": [
+      { "type": "fixed", "text": "OIDC sign-ins restart when the configured frontend host changes during authentication." },
+      { "type": "fixed", "text": "OpenID Connect callback redirects use the current Frontend:Url after configuration changes." },
       { "type": "fixed", "text": "OIDC sign-in works behind a trusted HTTPS-terminating reverse proxy by honoring its forwarded protocol header." },
       { "type": "changed", "text": "OpenID Connect provider and handoff settings reload without restarting. Sign-ins in progress may need to be started again." },
       { "type": "fixed", "text": "Require a patched .NET runtime and update the cryptography dependency to address CVE-2026-128145." }

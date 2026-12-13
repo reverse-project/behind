@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.WebApi;
 using Behind.Forum.Common;
 using Behind.Forum.Database;
@@ -15,12 +16,18 @@ public sealed class ForumPostLocalePermission(
     public async Task<bool> CanEdit(HttpContext context, Guid entityId)
     {
         var user = await identity.UserId(context);
-        if (user is null || !(await authorization.AuthorizeAsync(context.User, null, ForumNames.Read)).Succeeded)
+        if (user.IsNone() || !(await authorization.AuthorizeAsync(context.User, null, ForumNames.Read)).Succeeded)
         {
             return false;
         }
+        var userId = user.Match(() => throw new InvalidOperationException(), value => value);
         var post = await queries.Post(entityId, context.RequestAborted);
-        return post is not null && (post.Entity.AuthorId == user
-            || (await authorization.AuthorizeAsync(context.User, null, ForumNames.Moderate)).Succeeded);
+        if (post.IsNone())
+        {
+            return false;
+        }
+        var current = post.Match(() => throw new InvalidOperationException(), value => value);
+        return current.Entity.AuthorId == userId
+            || (await authorization.AuthorizeAsync(context.User, null, ForumNames.Moderate)).Succeeded;
     }
 }

@@ -118,7 +118,8 @@ public class OpenTelemetryConfigurationTests
         var provider = application.Services.GetRequiredService<LoggerProvider>();
         var sessionId = Guid.NewGuid();
         var userId = Guid.NewGuid();
-        using (SessionLogContext.Begin(new SessionLogInformation("hu-HU", sessionId, userId, null)))
+        using (SessionLogContext.Begin(new SessionLogInformation(
+                   "hu-HU", Some(sessionId), Some(userId), None)))
         {
             application.Services.GetRequiredService<ILoggerFactory>().CreateLogger("session-test")
                 .LogWarning("Session export test");

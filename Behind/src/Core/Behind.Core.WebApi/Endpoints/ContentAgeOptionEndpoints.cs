@@ -14,10 +14,11 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Npgsql;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
-public static class ContentAgeOptionEndpoints
+public static partial class ContentAgeOptionEndpoints
 {
     public sealed record CreateRequest([property: Range(1, ContentAgePolicy.MaximumAge)] int Age, string? Name);
 
@@ -48,7 +49,7 @@ public static class ContentAgeOptionEndpoints
         HttpContext httpContext, AbstractCoreContext context, bool deleted = false)
     {
         httpContext.Response.Headers.CacheControl = "no-store";
-        using var scope = deleted ? context.SoftDelete.IncludeDeleted() : null;
+        using var scope = context.SoftDelete.IncludeDeleted(deleted);
         var state = deleted ? DeletionState.Deleted : DeletionState.Active;
         var options = await context.ContentAgeOptions
             .InDeletionState(context, AbstractCoreContext.DeletionRecorded, state)
@@ -63,11 +64,14 @@ public static class ContentAgeOptionEndpoints
     public static async Task<IResult> Create(
         CreateRequest request, HttpContext httpContext, AbstractCoreContext context)
     {
-        var name = ValidName(request.Name);
-        if (request.Age is < 1 or > ContentAgePolicy.MaximumAge || name is null)
+        var name = ValidName(request.Name.ToOption());
+        if (request.Age is < 1 or > ContentAgePolicy.MaximumAge || name.IsNone())
         {
             return Results.BadRequest();
         }
+        var validName = name.Match(
+            () => throw new InvalidOperationException("A valid content-age option name is required."),
+            value => value);
 
         return await ExecuteMutation(context, httpContext.RequestAborted, async () =>
         {
@@ -77,11 +81,11 @@ public static class ContentAgeOptionEndpoints
             }
 
             var id = Guid.NewGuid();
-            var option = new ContentAgeOption(new VersionedKey<Guid>(id, 1), request.Age, name);
+            var option = new ContentAgeOption(new VersionedKey<Guid>(id, 1), request.Age, validName);
             context.ContentAgeOptions.Add(option);
             context.Entry(option).StampVersionedKey(id, 1);
             await context.SaveChangesAsync(httpContext.RequestAborted);
-            return Results.Created("/content-age-options", new AgeOptionResponse(id, request.Age, name));
+            return Results.Created("/content-age-options", new AgeOptionResponse(id, request.Age, validName));
         });
     }
 
@@ -89,55 +93,63 @@ public static class ContentAgeOptionEndpoints
     public static async Task<IResult> Update(
         Guid id, UpdateRequest request, HttpContext httpContext, AbstractCoreContext context)
     {
-        var name = ValidName(request.Name);
-        if (name is null)
+        var name = ValidName(request.Name.ToOption());
+        if (name.IsNone())
         {
             return Results.BadRequest();
         }
+        var validName = name.Match(
+            () => throw new InvalidOperationException("A valid content-age option name is required."),
+            value => value);
 
         return await ExecuteMutation(context, httpContext.RequestAborted, async () =>
         {
             var option = await context.ActiveContentAgeOptions.OfKey(id)
                 .SingleOrDefaultAsync(httpContext.RequestAborted);
-            if (option is null)
-            {
-                return Results.NotFound();
-            }
-
-            var previous = context.Entry(option).VersionedId;
-            var next = new ContentAgeOption(previous with { Version = previous.Version + 1 }, option.Age, name);
-            context.ContentAgeOptions.Add(next);
-            context.Entry(next).StampVersionedKey(previous.Key, previous.Version + 1);
-            await context.SaveChangesAsync(httpContext.RequestAborted);
-            return Results.Ok(new AgeOptionResponse(id, option.Age, name));
+            return await option.ToOption().Match(
+                () => Task.FromResult<IResult>(Results.NotFound()),
+                async current =>
+                {
+                    var previous = context.Entry(current).VersionedId;
+                    var next = new ContentAgeOption(previous with { Version = previous.Version + 1 }, current.Age, validName);
+                    context.ContentAgeOptions.Add(next);
+                    context.Entry(next).StampVersionedKey(previous.Key, previous.Version + 1);
+                    await context.SaveChangesAsync(httpContext.RequestAborted);
+                    return Results.Ok(new AgeOptionResponse(id, current.Age, validName));
+                });
         });
     }
 
-    private static string? ValidName(string? value)
+    private static Option<string> ValidName(Option<string> value) =>
+        value.Match(
+            () => None,
+            text => ValidName(text));
+
+    private static Option<string> ValidName(string value)
     {
-        var name = value?.Trim();
+        var name = value.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > 200)
         {
-            return null;
+            return None;
         }
 
         for (var index = 0; index < name.Length; index++)
         {
             if (char.IsControl(name[index]))
             {
-                return null;
+                return None;
             }
             if (char.IsSurrogate(name[index]))
             {
                 if (!char.IsHighSurrogate(name[index]) || index + 1 == name.Length
                     || !char.IsLowSurrogate(name[index + 1]))
                 {
-                    return null;
+                    return None;
                 }
                 index++;
             }
         }
-        return name;
+        return Some(name);
     }
 
     [IgnoreETag]
@@ -146,43 +158,43 @@ public static class ContentAgeOptionEndpoints
         {
             var option = await context.ActiveContentAgeOptions.OfKey(id)
                 .SingleOrDefaultAsync(httpContext.RequestAborted);
-            if (option is null)
-            {
-                return Results.NotFound();
-            }
-
-            await context.MarkSoftDeletedAsync(context.ContentAgeOptions.OfKey(id), httpContext.RequestAborted);
-            await context.SaveChangesAsync(httpContext.RequestAborted);
-            return Results.NoContent();
+            return await option.ToOption().Match(
+                () => Task.FromResult<IResult>(Results.NotFound()),
+                async _ =>
+                {
+                    await context.MarkSoftDeletedAsync(context.ContentAgeOptions.OfKey(id), httpContext.RequestAborted);
+                    await context.SaveChangesAsync(httpContext.RequestAborted);
+                    return Results.NoContent();
+                });
         });
 
     [IgnoreETag]
     public static async Task<IResult> Restore(Guid id, HttpContext httpContext, AbstractCoreContext context) =>
         await ExecuteMutation(context, httpContext.RequestAborted, async () =>
         {
-            ContentAgeOption? option;
+            Option<ContentAgeOption> option;
             using (context.SoftDelete.IncludeDeleted())
             {
-                option = await context.ContentAgeOptions
+                option = (await context.ContentAgeOptions
                     .InDeletionState(context, AbstractCoreContext.DeletionRecorded, DeletionState.Deleted)
                     .LatestOf(context.ContentAgeOptions).OfKey(id)
-                    .SingleOrDefaultAsync(httpContext.RequestAborted);
+                    .SingleOrDefaultAsync(httpContext.RequestAborted)).ToOption();
             }
 
-            if (option is null)
-            {
-                return Results.NotFound();
-            }
+            return await option.Match(
+                () => Task.FromResult<IResult>(Results.NotFound()),
+                async current =>
+                {
+                    if (await context.ActiveContentAgeOptions.AnyAsync(
+                            item => item.Age == current.Age, httpContext.RequestAborted))
+                    {
+                        return Results.Conflict();
+                    }
 
-            if (await context.ActiveContentAgeOptions.AnyAsync(
-                    item => item.Age == option.Age, httpContext.RequestAborted))
-            {
-                return Results.Conflict();
-            }
-
-            await context.MarkRestoredAsync(context.ContentAgeOptions.OfKey(id), httpContext.RequestAborted);
-            await context.SaveChangesAsync(httpContext.RequestAborted);
-            return Results.NoContent();
+                    await context.MarkRestoredAsync(context.ContentAgeOptions.OfKey(id), httpContext.RequestAborted);
+                    await context.SaveChangesAsync(httpContext.RequestAborted);
+                    return Results.NoContent();
+                });
         });
 
     [IgnoreETag]
@@ -221,19 +233,4 @@ public static class ContentAgeOptionEndpoints
         PostgresException postgres => postgres.SqlState is "40001" or "40P01" or "23505",
         _ => false
     };
-
-    extension(IEndpointRouteBuilder application)
-    {
-        public void MapContentAgeOptionEndpoints()
-        {
-            application.MapGet("/content-age-options", ListAuthorized).RequireAuthorization();
-            application.MapPost("/content-age-options", Create).RequireAuthorization("ContentAge.Manage")
-                .AddEndpointFilter<DataAnnotationValidationFilter<CreateRequest>>();
-            var group = application.MapGroup("/content-age-options").RequireAuthorization("ContentAge.Manage");
-            group.MapPost("/{id:guid}/update", Update);
-            group.MapPost("/{id:guid}/delete", Delete);
-            group.MapPost("/{id:guid}/restore", Restore).RequireAuthorization("RawDatabase.Manage");
-            group.MapPost("/{id:guid}/hard/delete", HardDelete).RequireAuthorization("RawDatabase.Manage");
-        }
-    }
 }

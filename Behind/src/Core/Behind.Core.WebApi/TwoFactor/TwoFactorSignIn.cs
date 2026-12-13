@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Logging;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
@@ -17,10 +18,10 @@ public interface ITwoFactorSignIn
 {
     Task<IResult> Complete(
         Guid userId,
-        MagicLinkFunction? function,
-        IReadOnlyList<string>? recoveryCodes,
+        Option<MagicLinkFunction> function,
+        Option<IReadOnlyList<string>> recoveryCodes,
         HttpContext httpContext,
-        TwoFactorTicket? ticket = null);
+        Option<TwoFactorTicket> ticket = default);
 }
 
 public sealed class TwoFactorSignIn(
@@ -35,15 +36,21 @@ public sealed class TwoFactorSignIn(
 {
     public async Task<IResult> Complete(
         Guid userId,
-        MagicLinkFunction? function,
-        IReadOnlyList<string>? recoveryCodes,
+        Option<MagicLinkFunction> function,
+        Option<IReadOnlyList<string>> recoveryCodes,
         HttpContext httpContext,
-        TwoFactorTicket? ticket = null)
+        Option<TwoFactorTicket> ticket = default)
     {
-        if (ticket?.Nonce is not { } nonce || ticket.UserId != userId || ticket.Function != function
-            || ticket.Stage is not (TwoFactorStage.Verify or TwoFactorStage.Setup)
-            || !await magicLinkCommands.ConsumeForFunction(nonce, userId, MagicLinkFunction.TwoFactorChallenge,
-                timeProvider.GetUtcNow(), httpContext.RequestAborted))
+        var nonce = ticket.Bind(challenge => challenge.Nonce.ToOption().Where(_ =>
+            challenge.UserId == userId
+            && challenge.Function.ToOption() == function
+            && challenge.Stage is TwoFactorStage.Verify or TwoFactorStage.Setup));
+        if (nonce.IsNone() || !await magicLinkCommands.ConsumeForFunction(
+                nonce.Match(() => throw new InvalidOperationException(), value => value),
+                userId,
+                MagicLinkFunction.TwoFactorChallenge,
+                timeProvider.GetUtcNow(),
+                httpContext.RequestAborted))
         {
             logger.LogWarning("Second-factor challenge rejected for user {UserId}: invalid or already used", () => [userId]);
             return TwoFactorSignInEndpoints.TicketRejected();
@@ -68,9 +75,10 @@ public sealed class TwoFactorSignIn(
                 httpContext,
                 logger,
                 None,
-                function,
-                recoveryCodes is { Count: > 0 } ? recoveryCodes : null,
+                function.Match<MagicLinkFunction?>(() => null, value => value),
+                recoveryCodes.Where(codes => codes.Count > 0)
+                    .Match<IReadOnlyList<string>?>(() => null, codes => codes),
                 passwordResetGrants,
-                emailSignIn: ticket.EmailSignIn));
+                emailSignIn: ticket.Bind(challenge => challenge.EmailSignIn.ToOption())));
     }
 }

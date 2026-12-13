@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Behind.Common;
 
 namespace Behind.Core.WebApi.Captcha;
 
@@ -17,5 +18,5 @@ public interface ICaptchaService
 {
     CaptchaChallenge Create();
 
-    bool Verify(CaptchaResponse? response);
+    bool Verify(Option<CaptchaResponse> response);
 }

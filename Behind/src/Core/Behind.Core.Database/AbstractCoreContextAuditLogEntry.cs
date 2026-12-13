@@ -53,16 +53,19 @@ public partial class AbstractCoreContext : IRepository<AuditLogEntry, Guid>
         var ids = new[] { result.UserId, result.BehalfOfId }.OfType<Guid>().ToList();
         var services = await this.ServiceUserNames(ids, cancellationToken);
         User user = result.UserId.HasValue
-            ? result.UserId.Value.ToUser(result.DisplayName, result.PrimaryEmails, services)
+            ? result.UserId.Value.ToUser(result.DisplayName.ToOption(), result.PrimaryEmails, services)
             : new GuestUser(None);
 
         Option<User> behalfOf = result.BehalfOfId.HasValue
-            ? Some(result.BehalfOfId.Value.ToUser(result.BehalfOfDisplayName, result.BehalfOfEmails, services))
+            ? Some(result.BehalfOfId.Value.ToUser(result.BehalfOfDisplayName.ToOption(), result.BehalfOfEmails, services))
             : None;
 
         return Some(result.Audit with
         {
-            User = user, BehalfOf = behalfOf, ActorId = result.UserId, BehalfOfActorId = result.BehalfOfId
+            User = user,
+            BehalfOf = behalfOf,
+            ActorId = result.UserId.ToOption(),
+            BehalfOfActorId = result.BehalfOfId.ToOption()
         });
     }
     async Task IRepository<AuditLogEntry, Guid>.

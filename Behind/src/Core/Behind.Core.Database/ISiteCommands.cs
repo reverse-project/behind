@@ -13,7 +13,7 @@ public interface ISiteCommands
         Option<Guid> ImageId,
         string ImageAlt,
         SiteSectionImagePosition ImagePosition,
-        Guid? Id = null);
+        Option<Guid> Id = default);
 
     Task<SiteSaveResult> Create(
         string title,
@@ -21,7 +21,7 @@ public interface ISiteCommands
         string content,
         bool publish,
         bool hideTitle = false,
-        IReadOnlyList<SiteSectionDraft>? sections = null,
+        Option<IReadOnlyList<SiteSectionDraft>> sections = default,
         CancellationToken cancellationToken = default);
 
     Task<SiteSaveResult> SaveVersion(
@@ -31,7 +31,7 @@ public interface ISiteCommands
         string content,
         bool publish,
         bool hideTitle = false,
-        IReadOnlyList<SiteSectionDraft>? sections = null,
+        Option<IReadOnlyList<SiteSectionDraft>> sections = default,
         CancellationToken cancellationToken = default);
 
     Task<SiteSaveResult> Activate(VersionedKey<Guid> id, CancellationToken cancellationToken = default);

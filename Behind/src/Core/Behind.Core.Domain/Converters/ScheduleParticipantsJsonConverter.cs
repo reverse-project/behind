@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Behind.Common;
 
 namespace Behind.Core.Domain.Converters;
 
@@ -11,7 +12,7 @@ public sealed class ScheduleParticipantsJsonConverter : JsonConverter<SchedulePa
 
         try
         {
-            return ScheduleExtensions.ParseScheduleParticipants(document.RootElement.GetRawText());
+            return ScheduleExtensions.ParseScheduleParticipants(document.RootElement.GetRawText().ToOption());
         }
         catch (FormatException exception)
         {

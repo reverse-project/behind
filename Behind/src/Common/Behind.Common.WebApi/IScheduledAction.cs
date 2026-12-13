@@ -17,13 +17,13 @@ public sealed record ScheduledActionParameter(
     ScheduledActionParameterKind Kind,
     bool Required)
 {
-    public string? DefaultValue { get; init; }
+    public Option<string> DefaultValue { get; init; }
 
     public IReadOnlyList<string> Placeholders { get; init; } = [];
 
-    public int? Minimum { get; init; }
+    public Option<int> Minimum { get; init; }
 
-    public int? Maximum { get; init; }
+    public Option<int> Maximum { get; init; }
 }
 
 public sealed record ScheduledActionDescriptor(
@@ -33,7 +33,7 @@ public sealed record ScheduledActionDescriptor(
 
 public sealed record ScheduledActionOption(string Value, string Label);
 
-public sealed record ScheduledActionLink(string Route, IReadOnlyDictionary<string, string?> Query);
+public sealed record ScheduledActionLink(string Route, IReadOnlyDictionary<string, Option<string>> Query);
 
 public sealed record ScheduledActionInvocation(
     Guid ScheduleId,

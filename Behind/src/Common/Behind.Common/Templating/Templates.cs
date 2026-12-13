@@ -44,17 +44,17 @@ public sealed class Templates : IEnumerable<Template>
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    public Option<Template> Get(string name)
-    {
-        var template = _templates.SingleOrDefault(t => t.Name == name);
-        return template is null ? None : template;
-    }
+    public Option<Template> Get(string name) =>
+        _templates
+            .Where(template => template.Name == name)
+            .Select(template => (Option<Template>)Some(template))
+            .SingleOrDefault(None);
 
     public Template GetOrDefault(string name, Template defaultTemplate)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(defaultTemplate);
 
-        return _templates.SingleOrDefault(t => t.Name == name) ?? defaultTemplate;
+        return Get(name).GetOrElse(defaultTemplate);
     }
 }

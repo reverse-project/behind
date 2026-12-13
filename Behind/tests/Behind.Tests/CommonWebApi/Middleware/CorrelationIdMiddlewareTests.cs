@@ -5,7 +5,7 @@ namespace Behind.Tests.CommonWebApi.Middleware;
 
 public class CorrelationIdMiddlewareTests
 {
-    private static async Task<(DefaultHttpContext Context, string? SeenByEndpoint)> InvokeAsync(
+    private static async Task<(DefaultHttpContext Context, Option<string> SeenByEndpoint)> InvokeAsync(
         string? headerValue = null,
         CorrelationIdOptions? options = null)
     {
@@ -17,7 +17,7 @@ public class CorrelationIdMiddlewareTests
             context.Request.Headers[resolved.HeaderName] = headerValue;
         }
 
-        string? seen = null;
+        Option<string> seen = None;
         var middleware = new CorrelationIdMiddleware(ctx =>
         {
             seen = ctx.CorrelationId;
@@ -37,8 +37,8 @@ public class CorrelationIdMiddlewareTests
         var generated = context.Response.Headers[CorrelationIdOptions.DefaultHeaderName].ToString();
         Assert.True(Guid.TryParse(generated, out var guid));
         Assert.Equal(7, guid.Version);
-        Assert.Equal(generated, seen);
-        Assert.Equal(generated, context.CorrelationId);
+        Assert.Equal(Some(generated), seen);
+        Assert.Equal(Some(generated), context.CorrelationId);
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public class CorrelationIdMiddlewareTests
     {
         var (context, seen) = await InvokeAsync("order-42");
 
-        Assert.Equal("order-42", seen);
+        Assert.Equal(Some("order-42"), seen);
         Assert.Equal("order-42", context.Response.Headers[CorrelationIdOptions.DefaultHeaderName].ToString());
     }
 
@@ -55,7 +55,7 @@ public class CorrelationIdMiddlewareTests
     {
         var (_, seen) = await InvokeAsync("  abc-123  ");
 
-        Assert.Equal("abc-123", seen);
+        Assert.Equal(Some("abc-123"), seen);
     }
 
     [Theory]
@@ -67,7 +67,10 @@ public class CorrelationIdMiddlewareTests
     {
         var (_, seen) = await InvokeAsync(header);
 
-        Assert.True(Guid.TryParse(seen, out var guid));
+        var seenValue = seen.Match(
+            () => throw new InvalidOperationException("The generated correlation ID is missing."),
+            value => value);
+        Assert.True(Guid.TryParse(seenValue, out var guid));
         Assert.Equal(7, guid.Version);
     }
 
@@ -78,7 +81,10 @@ public class CorrelationIdMiddlewareTests
 
         var (_, seen) = await InvokeAsync("123456", options);
 
-        Assert.True(Guid.TryParse(seen, out _));
+        var seenValue = seen.Match(
+            () => throw new InvalidOperationException("The generated correlation ID is missing."),
+            value => value);
+        Assert.True(Guid.TryParse(seenValue, out _));
     }
 
     [Fact]
@@ -88,13 +94,13 @@ public class CorrelationIdMiddlewareTests
 
         var (context, seen) = await InvokeAsync(options: options);
 
-        Assert.Equal("generated", seen);
+        Assert.Equal(Some("generated"), seen);
         Assert.Equal("generated", context.Response.Headers["X-Request-Id"].ToString());
     }
 
     [Fact]
     public void CorrelationId_WithoutMiddleware_IsNull()
     {
-        Assert.Null(new DefaultHttpContext().CorrelationId);
+        Assert.Equal(None, new DefaultHttpContext().CorrelationId);
     }
 }

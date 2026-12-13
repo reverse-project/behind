@@ -67,13 +67,13 @@ public sealed class ScheduleRunQueries(AbstractCoreContext context) : IScheduleR
             row.Action,
             row.ScheduledFor,
             row.StartedAt,
-            row.FinishedAt,
+            row.FinishedAt.ToOption(),
             row.Status,
             row.Summary,
-            row.Link,
+            row.Link.ToOption(),
             row.Email,
             row.Recipients);
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 }

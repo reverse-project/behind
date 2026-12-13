@@ -8,12 +8,17 @@ namespace Behind.Core.Database.Queries;
 public sealed class EmailQueries(AbstractCoreContext context) : IEmailQueries
 {
     public async Task<IReadOnlyList<IEmailQueries.Address>> Addresses(
-        Guid userId, CancellationToken cancellationToken = default) =>
-        await context.Emails
+        Guid userId, CancellationToken cancellationToken = default)
+    {
+        var addresses = await context.Emails
             .Where(email => EF.Property<Guid>(email, "UserId") == userId)
             .OrderBy(email => EF.Property<Guid>(email, "Id"))
-            .Select(email => new IEmailQueries.Address(EF.Property<Guid>(email, "Id"), email.Value, email.ConfirmedAt))
+            .Select(email => new { Id = EF.Property<Guid>(email, "Id"), email.Value, email.ConfirmedAt })
             .AsNoTracking().ToListAsync(cancellationToken);
+
+        return addresses.Select(email =>
+            new IEmailQueries.Address(email.Id, email.Value, email.ConfirmedAt.ToOption())).ToArray();
+    }
 
     public async Task<Option<Email>> GetEmailByValue(string value, CancellationToken cancellationToken = default)
     {

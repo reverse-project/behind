@@ -10,7 +10,7 @@ public class DownloadTests
     [InlineData(null, "guide.pdf", "guide.pdf")]
     public void ToDownloadDisplayName_TrimsAndFallsBackToTheFileName(string? name, string fallback, string expected)
     {
-        Assert.Equal(expected, name.ToDownloadDisplayName(fallback));
+        Assert.Equal(expected, name.ToOption().ToDownloadDisplayName(fallback));
     }
 
     [Fact]
@@ -18,7 +18,7 @@ public class DownloadTests
     {
         Assert.Equal(
             Download.MaxDisplayNameLength,
-            new string('n', Download.MaxDisplayNameLength + 50).ToDownloadDisplayName("x").Length);
+            new string('n', Download.MaxDisplayNameLength + 50).ToOption().ToDownloadDisplayName("x").Length);
     }
 
     [Fact]

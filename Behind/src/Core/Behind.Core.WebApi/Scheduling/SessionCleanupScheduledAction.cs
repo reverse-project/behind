@@ -22,9 +22,9 @@ public sealed class SessionCleanupScheduledAction(
             Array.AsReadOnly<ScheduledActionParameter>([
                 new(AgeParameter, "schedules.sessionCleanup.invalidatedAgeDays", ScheduledActionParameterKind.Number, false)
                 {
-                    DefaultValue = DefaultAgeDays.ToString(CultureInfo.InvariantCulture),
-                    Minimum = 1,
-                    Maximum = configuration.CurrentValue.SessionCleanupAgeLimit
+                    DefaultValue = Some(DefaultAgeDays.ToString(CultureInfo.InvariantCulture)),
+                    Minimum = Some(1),
+                    Maximum = Some(configuration.CurrentValue.SessionCleanupAgeLimit)
                 }
             ]));
 

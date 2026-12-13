@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.MarkdownViewer.WebApi.Markdown;
 
 namespace Behind.Tests.MarkdownViewer;
@@ -78,7 +79,7 @@ public class MarkdownLinkExtensionsTests
     [InlineData("en-US", "README.md", "../en-US/guide.md", "#/docs/guide.md")]
     public void Rewrite_Localized_ResolvesDocumentsAcrossLocalesAndTheSharedRoot(string locale, string document, string url, string expected)
     {
-        Assert.Equal(expected, MarkdownLinks.ViewerFor(locale, Locales).Rewrite(document, url));
+        Assert.Equal(expected, MarkdownLinks.ViewerFor(locale.ToOption(), Locales).Rewrite(document, url));
     }
 
     [Theory]
@@ -87,7 +88,7 @@ public class MarkdownLinkExtensionsTests
     [InlineData("README.md", "CONTRIBUTING.md", "#/docs/~%2FCONTRIBUTING.md")]
     public void Rewrite_Localized_FromASharedDocument(string document, string url, string expected)
     {
-        Assert.Equal(expected, MarkdownLinks.ViewerFor(null, Locales).Rewrite("~/" + document, url));
+        Assert.Equal(expected, MarkdownLinks.ViewerFor(None, Locales).Rewrite("~/" + document, url));
     }
 
     [Theory]
@@ -97,13 +98,13 @@ public class MarkdownLinkExtensionsTests
     [InlineData("../other/readme.png")]
     public void Rewrite_Localized_LeavesLinksOutsideTheDocumentationAlone(string url)
     {
-        Assert.Equal(url, MarkdownLinks.ViewerFor("en-US", Locales).Rewrite("README.md", url));
+        Assert.Equal(url, MarkdownLinks.ViewerFor(Some("en-US"), Locales).Rewrite("README.md", url));
     }
 
     [Fact]
     public void Rewrite_Localized_PointsAssetsAtTheirLocale()
     {
-        var links = MarkdownLinks.ViewerFor("en-US", Locales);
+        var links = MarkdownLinks.ViewerFor(Some("en-US"), Locales);
 
         Assert.Equal("/markdownviewer/files/img/a.png?locale=en-US", links.Rewrite("guide/index.md", "../img/a.png"));
         Assert.Equal("/markdownviewer/files/a.png?locale=hu-HU", links.Rewrite("README.md", "../hu-HU/a.png"));
@@ -115,6 +116,6 @@ public class MarkdownLinkExtensionsTests
     [InlineData("setup.md#a", "setup.html#a")]
     public void Rewrite_StaticLocalized_KeepsTheRelativeLinksOfTheOutput(string url, string expected)
     {
-        Assert.Equal(expected, MarkdownLinks.StaticFor("en-US").Rewrite("guide.md", url.StartsWith("../") ? url : url));
+        Assert.Equal(expected, MarkdownLinks.StaticFor(Some("en-US")).Rewrite("guide.md", url.StartsWith("../") ? url : url));
     }
 }

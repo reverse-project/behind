@@ -2,7 +2,7 @@ namespace Behind.Tests.Common;
 
 public class FunctionalExtensionsTests
 {
-    // ── Curry ──────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Curry_TwoArgFunc_ReturnsCorrectResult()
@@ -21,7 +21,7 @@ public class FunctionalExtensionsTests
         Assert.Equal(15, times3(5));
     }
 
-    // ── CurryFirst ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void CurryFirst_ThreeArgFunc_CurriesFirstArgOnly()
@@ -36,10 +36,10 @@ public class FunctionalExtensionsTests
     {
         Func<int, int, int, int> sub = (a, b, c) => a - b - c;
         var from10 = sub.CurryFirst()(10);
-        Assert.Equal(3, from10(5, 2));  // 10-5-2 = 3
+        Assert.Equal(3, from10(5, 2));
     }
 
-    // ── Tap ────────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Tap_ReturnsOriginalValue()
@@ -58,7 +58,7 @@ public class FunctionalExtensionsTests
         Assert.Equal(99, captured);
     }
 
-    // ── Pipe(Func) ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Pipe_WithFunc_AppliesFunction()
@@ -74,7 +74,7 @@ public class FunctionalExtensionsTests
         Assert.Equal(40, result);
     }
 
-    // ── Pipe(Action) ──────────────────────────────────────────────────────
+
 
     [Fact]
     public void Pipe_WithAction_ReturnsOriginalValue()
@@ -91,7 +91,7 @@ public class FunctionalExtensionsTests
         Assert.Equal(5, captured);
     }
 
-    // ── List ───────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void List_WithItems_CreatesEnumerable()
@@ -116,7 +116,7 @@ public class FunctionalExtensionsTests
         Assert.Empty(list);
     }
 
-    // ── Pair ───────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Pair_StoresKey()
@@ -132,7 +132,7 @@ public class FunctionalExtensionsTests
         Assert.Equal(42, pair.Value);
     }
 
-    // ── Unit ───────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Unit_ReturnsDefaultValueTuple()
@@ -142,14 +142,14 @@ public class FunctionalExtensionsTests
     }
 }
 
-// ── CommonExtensions.GetTimestamp ─────────────────────────────────────────────
+
 
 public class CommonExtensionsTests
 {
     [Fact]
     public void GetTimestamp_UuidV7_ReturnsEmbeddedTimestamp()
     {
-        var ms = 1_700_000_000_000L; // a fixed Unix epoch ms
+        var ms = 1_700_000_000_000L;
         var expected = DateTimeOffset.FromUnixTimeMilliseconds(ms);
         var guid = Guid.CreateVersion7(expected);
 

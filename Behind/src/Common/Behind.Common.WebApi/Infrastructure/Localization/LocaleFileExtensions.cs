@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Behind.Common;
 using Microsoft.Extensions.FileProviders;
 using static Behind.Common.FunctionalExtensions;
 
@@ -53,7 +54,10 @@ public static class LocaleFileExtensions
                 {
                     using (document)
                     {
-                        return new LocaleInfo(code, document!.RootElement.NameOr(code), document.RootElement.Flag);
+                        return new LocaleInfo(
+                            code,
+                            document!.RootElement.NameOr(code),
+                            document.RootElement.Flag.Match<string?>(() => null, flag => flag));
                     }
                 });
     }
@@ -68,12 +72,12 @@ public static class LocaleFileExtensions
                 ? name.GetString()!
                 : fallback;
 
-        private string? Flag =>
+        private Option<string> Flag =>
             root.ValueKind == JsonValueKind.Object
             && root.TryGetProperty(FlagProperty, out var flag)
             && flag.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(flag.GetString())
-                ? flag.GetString()
-                : null;
+                ? flag.GetString().ToOption()
+                : None;
     }
 }

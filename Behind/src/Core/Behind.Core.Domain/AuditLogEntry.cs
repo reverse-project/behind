@@ -14,10 +14,10 @@ public sealed record AuditLogEntry(
 )
 {
     [NotMapped]
-    public Guid? ActorId { get; init; }
+    public Option<Guid> ActorId { get; init; }
 
     [NotMapped]
-    public Guid? BehalfOfActorId { get; init; }
+    public Option<Guid> BehalfOfActorId { get; init; }
 
     public abstract record AuditAction;
 
@@ -56,19 +56,4 @@ public sealed record AuditLogEntry(
         new GuestUser(None),
         None
     );
-}
-
-public static class AuditLogEntryExtensions
-{
-    extension(AuditLogEntry auditLogEntry)
-    {
-        public AuditLogEntry WithUser(User user)
-        {
-            return auditLogEntry with { User = user };
-        }
-        public AuditLogEntry WithBehalfOf(User behalfOf)
-        {
-            return auditLogEntry with { BehalfOf = behalfOf };
-        }
-    }
 }

@@ -3,6 +3,7 @@ using Behind.Core.Database.Sqlite;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Domain;
 using Behind.Common.Database;
+using Behind.Common;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
 
@@ -16,6 +17,9 @@ public sealed class PrivateMessageStoreTests : IDisposable
     private readonly Guid _hidden;
     private readonly Guid _other;
     private readonly Guid _role;
+
+    private static T Value<T>(Option<T> option) =>
+        option.Match(() => throw new InvalidOperationException("Expected an option value."), value => value);
 
     public PrivateMessageStoreTests()
     {
@@ -38,9 +42,9 @@ public sealed class PrivateMessageStoreTests : IDisposable
         var created = await store.Create(_sender, "subject", "initial", [_recipient], [], [_hidden], [], true, false);
         Assert.True(created.Succeeded);
         Assert.True((await store.SetBlock(_sender, _hidden, true)).Succeeded);
-        var reply = await store.Reply(_hidden, created.Id!.Value, "blocked private contact");
+        var reply = await store.Reply(_hidden, MessageId(created), "blocked private contact");
         Assert.False(reply.Succeeded);
-        Assert.Single((await store.Find(_sender, created.Id.Value))!.Messages);
+        Assert.Single(Value(await store.Find(_sender, MessageId(created))).Messages);
     }
 
     [Fact]
@@ -50,19 +54,19 @@ public sealed class PrivateMessageStoreTests : IDisposable
         var store = new PrivateMessageStore(context);
         var created = await store.Create(_sender, "subject", "initial", [_recipient], [], [_hidden], [], true, false);
         Assert.True(created.Succeeded);
-        var id = created.Id!.Value;
+        var id = MessageId(created);
         var before = Assert.Single((await store.List(_recipient, "inbox")).Items);
         var reply = await store.Reply(_hidden, id, "secret");
         Assert.True(reply.Succeeded);
         var after = Assert.Single((await store.List(_recipient, "inbox")).Items);
         Assert.Equal(before, after);
-        var visible = (await store.Find(_recipient, id))!;
+        var visible = Value(await store.Find(_recipient, id));
         Assert.Single(visible.Messages);
         Assert.DoesNotContain(visible.Participants, x => x.Id == _hidden);
-        Assert.Null(await store.FindEvidence(_recipient, reply.Id!.Value));
-        Assert.Equal("secret", (await store.FindEvidence(_sender, reply.Id.Value))!.Content);
-        Assert.Equal(2, (await store.Find(_hidden, id))!.Messages.Count);
-        Assert.False((await store.Reply(_recipient, id, "probe", reply.Id)).Succeeded);
+        Assert.True((await store.FindEvidence(_recipient, MessageId(reply))).IsNone());
+        Assert.Equal("secret", Value(await store.FindEvidence(_sender, MessageId(reply))).Content);
+        Assert.Equal(2, Value(await store.Find(_hidden, id)).Messages.Count);
+        Assert.False((await store.Reply(_recipient, id, "probe", MessageId(reply))).Succeeded);
     }
 
     [Fact]
@@ -73,27 +77,27 @@ public sealed class PrivateMessageStoreTests : IDisposable
         Assert.False((await store.Create(_sender, "empty", "initial", [], [_role], [], [], true, false, true)).Succeeded);
         await AddRole(context, _other, _role);
         var created = await store.Create(_sender, "subject", "initial", [], [_role], [], [], true, false, true);
-        var id = created.Id!.Value;
-        Assert.Null(await store.Find(_recipient, id));
+        var id = MessageId(created);
+        Assert.True((await store.Find(_recipient, id)).IsNone());
         await AddRole(context, _recipient, _role);
-        Assert.Single((await store.Find(_recipient, id))!.Messages);
+        Assert.Single(Value(await store.Find(_recipient, id)).Messages);
         Assert.True((await store.SetMailbox(_recipient, id, "read")).Succeeded);
         Assert.Single((await store.List(_recipient, "read")).Items);
         Assert.Single((await store.List(_other, "inbox")).Items);
         Assert.True((await store.SetMailbox(_recipient, id, "delete")).Succeeded);
         Assert.Single((await store.List(_recipient, "deleted")).Items);
-        Assert.NotNull(await store.Find(_other, id));
+        Assert.False((await store.Find(_other, id)).IsNone());
         Assert.True((await store.SetMailbox(_recipient, id, "restore")).Succeeded);
         Assert.Single((await store.List(_recipient, "read")).Items);
         Assert.True((await store.Leave(_recipient, id)).Succeeded);
-        Assert.Null(await store.Find(_recipient, id));
+        Assert.True((await store.Find(_recipient, id)).IsNone());
         Assert.True((await store.Join(_recipient, id)).Succeeded);
-        Assert.NotNull(await store.Find(_recipient, id));
+        Assert.False((await store.Find(_recipient, id)).IsNone());
         var membership = await context.Set<Dictionary<string, object>>("UserRoles")
             .SingleAsync(x => EF.Property<Guid>(x, "UserId") == _recipient && EF.Property<Guid>(x, "RoleId") == _role);
         context.Remove(membership);
         await context.SaveChangesAsync();
-        Assert.Null(await store.Find(_recipient, id));
+        Assert.True((await store.Find(_recipient, id)).IsNone());
     }
 
     [Fact]
@@ -106,12 +110,12 @@ public sealed class PrivateMessageStoreTests : IDisposable
         Assert.False((await store.Create(_recipient, "subject", "initial", [_sender], [], [], [], false, false)).Succeeded);
         var created = await store.Create(_sender, "notice", "initial", [_recipient, _hidden], [], [], [], true, true, true);
         Assert.True(created.Succeeded);
-        var id = created.Id!.Value;
+        var id = MessageId(created);
         var reply = await store.Reply(_recipient, id, "private response");
         Assert.True(reply.Succeeded);
-        Assert.Single((await store.Find(_hidden, id))!.Messages);
-        Assert.Equal(2, (await store.Find(_other, id, systemModerator: true))!.Messages.Count);
-        Assert.Null(await store.Find(_other, id));
+        Assert.Single(Value(await store.Find(_hidden, id)).Messages);
+        Assert.Equal(2, Value(await store.Find(_other, id, systemModerator: true)).Messages.Count);
+        Assert.True((await store.Find(_other, id)).IsNone());
         Assert.False((await store.Reply(_other, id, "no", systemModerator: true)).Succeeded);
         Assert.True((await store.SetBlock(_recipient, _sender, false)).Succeeded);
         Assert.Empty(await store.Blocks(_recipient));
@@ -123,15 +127,15 @@ public sealed class PrivateMessageStoreTests : IDisposable
         await using var context = Context(true);
         var store = new PrivateMessageStore(context);
         var id = await store.CreateReport(_sender, "report", "reason");
-        Assert.Null(await store.Find(_other, id, systemModerator: true));
-        Assert.NotNull(await store.Find(_other, id, reportModerator: true));
+        Assert.True((await store.Find(_other, id, systemModerator: true)).IsNone());
+        Assert.False((await store.Find(_other, id, reportModerator: true)).IsNone());
         await store.AppendReportMessage(id, _other, "moderator response");
-        Assert.Equal(2, (await store.Find(_sender, id))!.Messages.Count);
+        Assert.Equal(2, Value(await store.Find(_sender, id)).Messages.Count);
         Assert.True((await store.Reply(_other, id, "further", reportModerator: true)).Succeeded);
-        Assert.Equal(3, (await store.Find(_sender, id))!.Messages.Count);
-        Assert.Null(await store.Find(_recipient, id));
+        Assert.Equal(3, Value(await store.Find(_sender, id)).Messages.Count);
+        Assert.True((await store.Find(_recipient, id)).IsNone());
         await store.DeleteReportConversation(id, CancellationToken.None);
-        Assert.Null(await store.Find(_sender, id));
+        Assert.True((await store.Find(_sender, id)).IsNone());
     }
 
     [Fact]
@@ -139,9 +143,9 @@ public sealed class PrivateMessageStoreTests : IDisposable
     {
         await using var context = Context(true);
         var store = new PrivateMessageStore(context);
-        var first = (await store.Create(_sender, "one", "one", [_recipient], [], [], [], false, false)).Id!.Value;
-        var second = (await store.Create(_sender, "two", "two", [_recipient], [], [], [], false, false)).Id!.Value;
-        var firstMessage = Assert.Single((await store.Find(_recipient, first))!.Messages);
+        var first = MessageId(await store.Create(_sender, "one", "one", [_recipient], [], [], [], false, false));
+        var second = MessageId(await store.Create(_sender, "two", "two", [_recipient], [], [], [], false, false));
+        var firstMessage = Assert.Single(Value(await store.Find(_recipient, first)).Messages);
         Assert.NotNull(firstMessage.CreatedAt);
         Assert.False((await store.Reply(_recipient, second, "bad", firstMessage.Id)).Succeeded);
         Assert.True((await store.SetMailbox(_recipient, first, "read")).Succeeded);
@@ -160,15 +164,15 @@ public sealed class PrivateMessageStoreTests : IDisposable
         {
             var id = await store.CreateReport(_sender, "report", "reason");
             await store.AppendReportMessage(id, _other, "response");
-            Assert.NotNull(await store.Find(_sender, id));
+            Assert.False((await store.Find(_sender, id)).IsNone());
             await transaction.RollbackAsync();
         }
 
         context.ChangeTracker.Clear();
         Assert.Empty((await store.List(_sender, "sent")).Items);
-        var ordinary = (await store.Create(_sender, "ordinary", "message", [_recipient], [], [], [], false, false)).Id!.Value;
+        var ordinary = MessageId(await store.Create(_sender, "ordinary", "message", [_recipient], [], [], [], false, false));
         await store.DeleteReportConversation(ordinary, CancellationToken.None);
-        Assert.NotNull(await store.Find(_sender, ordinary));
+        Assert.False((await store.Find(_sender, ordinary)).IsNone());
     }
 
     [Fact]
@@ -178,12 +182,12 @@ public sealed class PrivateMessageStoreTests : IDisposable
         await AddRole(context, _hidden, _role);
         await AddRole(context, _other, _role);
         var store = new PrivateMessageStore(context);
-        var id = (await store.Create(_sender, "role", "message", [_recipient], [], [], [_role], true, false, true)).Id!.Value;
+        var id = MessageId(await store.Create(_sender, "role", "message", [_recipient], [], [], [_role], true, false, true));
         var reply = await store.Reply(_hidden, id, "role secret");
         Assert.True(reply.Succeeded);
-        Assert.Single((await store.Find(_other, id))!.Messages);
-        Assert.Null(await store.FindEvidence(_other, reply.Id!.Value));
-        Assert.DoesNotContain((await store.Find(_recipient, id))!.Participants, x => x.Id == _role);
+        Assert.Single(Value(await store.Find(_other, id)).Messages);
+        Assert.True((await store.FindEvidence(_other, MessageId(reply))).IsNone());
+        Assert.DoesNotContain(Value(await store.Find(_recipient, id)).Participants, x => x.Id == _role);
     }
 
     [Fact]
@@ -191,7 +195,7 @@ public sealed class PrivateMessageStoreTests : IDisposable
     {
         await using var context = Context(true);
         var store = new PrivateMessageStore(context);
-        var conversation = (await store.Create(_sender, "subject", "initial", [_recipient], [], [], [], false, false)).Id!.Value;
+        var conversation = MessageId(await store.Create(_sender, "subject", "initial", [_recipient], [], [], [], false, false));
         var firstId = Guid.NewGuid();
         var first = new PrivateMailbox(new(firstId, 1), conversation, _recipient, false, false);
         await context.PrivateMailboxes.AddAsync(first);
@@ -209,15 +213,15 @@ public sealed class PrivateMessageStoreTests : IDisposable
     {
         await using var context = Context(true);
         var store = new PrivateMessageStore(context);
-        var id = (await store.Create(_sender, "group", "history", [_recipient], [], [], [], true, false)).Id!.Value;
+        var id = MessageId(await store.Create(_sender, "group", "history", [_recipient], [], [], [], true, false));
         Assert.False((await store.Join(_other, id)).Succeeded);
         Assert.False((await store.Invite(_recipient, id, [_other], [], [], [])).Succeeded);
         Assert.True((await store.Invite(_sender, id, [], [], [_other], [])).Succeeded);
-        Assert.Equal("history", Assert.Single((await store.Find(_other, id))!.Messages).Content);
-        Assert.DoesNotContain((await store.Find(_recipient, id))!.Participants, x => x.Id == _other);
+        Assert.Equal("history", Assert.Single(Value(await store.Find(_other, id)).Messages).Content);
+        Assert.DoesNotContain(Value(await store.Find(_recipient, id)).Participants, x => x.Id == _other);
         Assert.False((await store.Invite(_sender, id, [_other], [], [], [])).Succeeded);
         Assert.True((await store.Leave(_sender, id)).Succeeded);
-        Assert.Null(await store.Find(_sender, id));
+        Assert.True((await store.Find(_sender, id)).IsNone());
         var left = Assert.Single((await store.List(_sender, "left")).Items);
         Assert.Equal(id, left.Id);
         Assert.Null(left.UpdatedAt);
@@ -225,9 +229,9 @@ public sealed class PrivateMessageStoreTests : IDisposable
         Assert.True((await store.Join(_sender, id)).Succeeded);
         Assert.True((await store.Invite(_sender, id, [_hidden], [], [], [])).Succeeded);
         Assert.True((await store.Leave(_other, id)).Succeeded);
-        Assert.Null(await store.Find(_other, id));
+        Assert.True((await store.Find(_other, id)).IsNone());
         Assert.True((await store.Join(_other, id)).Succeeded);
-        Assert.NotNull(await store.Find(_other, id));
+        Assert.False((await store.Find(_other, id)).IsNone());
     }
 
     [Fact]
@@ -235,8 +239,8 @@ public sealed class PrivateMessageStoreTests : IDisposable
     {
         await using var context = Context(true);
         var store = new PrivateMessageStore(context);
-        var id = (await store.Create(_sender, "old subject", "old message", [_recipient], [], [], [], true, false)).Id!.Value;
-        var first = (await store.Find(_recipient, id))!;
+        var id = MessageId(await store.Create(_sender, "old subject", "old message", [_recipient], [], [], [], true, false));
+        var first = Value(await store.Find(_recipient, id));
         var firstMessage = Assert.Single(first.Messages);
         var conversation = new PrivateConversation(new(id, 2), _sender, "new subject", true, false, false);
         await context.PrivateConversations.AddAsync(conversation);
@@ -250,7 +254,7 @@ public sealed class PrivateMessageStoreTests : IDisposable
         await context.PrivateConversationRecipients.AddAsync(updatedRecipient);
         context.Entry(updatedRecipient).StampVersionedKey(recipientId, 2);
         await context.SaveChangesAsync();
-        var latest = (await store.Find(_recipient, id))!;
+        var latest = Value(await store.Find(_recipient, id));
         Assert.Equal("new subject", latest.Subject);
         Assert.Equal("new message", Assert.Single(latest.Messages).Content);
         Assert.DoesNotContain(latest.Participants, x => x.Id == _recipient);
@@ -262,14 +266,14 @@ public sealed class PrivateMessageStoreTests : IDisposable
     {
         await using var context = Context(true);
         var store = new PrivateMessageStore(context);
-        var id = (await store.Create(_sender, "group", "history", [_recipient], [], [], [], true, false)).Id!.Value;
+        var id = MessageId(await store.Create(_sender, "group", "history", [_recipient], [], [], [], true, false));
         Assert.True((await store.SetBlock(_other, _sender, true)).Succeeded);
         Assert.False((await store.Invite(_sender, id, [_other], [], [], [])).Succeeded);
         Assert.False((await store.Create(_sender, "group", "initial", [_other, _hidden], [], [], [], true, false)).Succeeded);
         Assert.True((await store.Invite(_sender, id, [], [_role], [], [], systemModerator: true)).Succeeded);
         await AddRole(context, _hidden, _role);
-        Assert.Equal("history", Assert.Single((await store.Find(_hidden, id))!.Messages).Content);
-        var notice = (await store.Create(_sender, "system", "notice", [_recipient], [], [], [], true, true, true)).Id!.Value;
+        Assert.Equal("history", Assert.Single(Value(await store.Find(_hidden, id)).Messages).Content);
+        var notice = MessageId(await store.Create(_sender, "system", "notice", [_recipient], [], [], [], true, true, true));
         Assert.False((await store.Invite(_sender, notice, [_hidden], [], [], [])).Succeeded);
         Assert.False((await store.Leave(_recipient, notice)).Succeeded);
         Assert.False((await store.Join(_sender, notice)).Succeeded);
@@ -308,18 +312,18 @@ public sealed class PrivateMessageStoreTests : IDisposable
     {
         await using var context = Context(true);
         var store = new PrivateMessageStore(context);
-        var id = (await store.Create(_sender, "chat", "history", [_recipient], [], [], [], false, false)).Id!.Value;
-        Assert.True((await store.Find(_sender, id))!.IsGroup);
+        var id = MessageId(await store.Create(_sender, "chat", "history", [_recipient], [], [], [], false, false));
+        Assert.True(Value(await store.Find(_sender, id)).IsGroup);
         var legacy = new PrivateConversation(new(id, 2), _sender, "chat", false, false, false);
         await context.PrivateConversations.AddAsync(legacy);
         context.Entry(legacy).StampVersionedKey(id, 2);
         await context.SaveChangesAsync();
-        Assert.True((await store.Find(_sender, id))!.IsGroup);
+        Assert.True(Value(await store.Find(_sender, id)).IsGroup);
         Assert.True((await store.Leave(_recipient, id)).Succeeded);
         Assert.True(Assert.Single((await store.List(_recipient, "left")).Items).IsGroup);
         Assert.True((await store.Join(_recipient, id)).Succeeded);
         Assert.True((await store.Invite(_sender, id, [_other], [], [], [])).Succeeded);
-        Assert.Equal("history", Assert.Single((await store.Find(_other, id))!.Messages).Content);
+        Assert.Equal("history", Assert.Single(Value(await store.Find(_other, id)).Messages).Content);
     }
 
     [Fact]
@@ -327,11 +331,11 @@ public sealed class PrivateMessageStoreTests : IDisposable
     {
         await using var context = Context(true);
         var store = new PrivateMessageStore(context);
-        Assert.Equal("forbidden", (await store.Create(_sender, "chat", "body", [_recipient], [_role], [], [], true, false)).Error);
-        Assert.Equal("forbidden", (await store.Create(_sender, "chat", "body", [_recipient], [], [], [_role], true, false)).Error);
-        var id = (await store.Create(_sender, "chat", "body", [_recipient], [], [], [], false, false)).Id!.Value;
-        Assert.Equal("forbidden", (await store.Invite(_sender, id, [], [_role], [], [])).Error);
-        Assert.Equal("forbidden", (await store.Invite(_sender, id, [], [], [], [_role])).Error);
+        Assert.Equal(Some("forbidden"), (await store.Create(_sender, "chat", "body", [_recipient], [_role], [], [], true, false)).Error);
+        Assert.Equal(Some("forbidden"), (await store.Create(_sender, "chat", "body", [_recipient], [], [], [_role], true, false)).Error);
+        var id = MessageId(await store.Create(_sender, "chat", "body", [_recipient], [], [], [], false, false));
+        Assert.Equal(Some("forbidden"), (await store.Invite(_sender, id, [], [_role], [], [])).Error);
+        Assert.Equal(Some("forbidden"), (await store.Invite(_sender, id, [], [], [], [_role])).Error);
     }
 
     [Fact]
@@ -343,9 +347,9 @@ public sealed class PrivateMessageStoreTests : IDisposable
         await context.SaveChangesAsync();
         var userId = context.Entry(user).Property<Guid>("Id").CurrentValue;
         var store = new PrivateMessageStore(context);
-        var id = (await store.Create(_sender, "label", "message", [userId], [], [], [], false, false)).Id!.Value;
+        var id = MessageId(await store.Create(_sender, "label", "message", [userId], [], [], [], false, false));
         var expected = userId.ToUserLabel("");
-        Assert.Equal(expected, (await store.Find(_sender, id))!.Participants.Single(x => x.Id == userId).DisplayName);
+        Assert.Equal(expected, Value(await store.Find(_sender, id)).Participants.Single(x => x.Id == userId).DisplayName);
         Assert.Equal(expected, (await store.Recipients(null)).Users.Single(x => x.Id == userId).DisplayName);
         Assert.True((await store.SetBlock(_sender, userId, true)).Succeeded);
         Assert.Equal(expected, Assert.Single(await store.Blocks(_sender)).DisplayName);
@@ -353,6 +357,9 @@ public sealed class PrivateMessageStoreTests : IDisposable
 
     private CoreContextSqlite Context(bool audited = false) =>
         audited ? _factory.CreateAuditedContext(AuditActor.ForUser(_sender)) : _factory.CreateContext();
+
+    private static Guid MessageId(PrivateMessageStore.Result result) =>
+        result.Id.Match(() => throw new InvalidOperationException("Expected a message identifier."), id => id);
 
     private static Guid SeedUser(CoreContextSqlite context, string email)
     {

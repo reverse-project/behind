@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreWebApi.Endpoints;
 
@@ -37,8 +38,8 @@ public sealed class PrivateMessagingHttpTests : IAsyncLifetime
 
     private sealed class HeaderIdentity : IModuleIdentity
     {
-        public Task<Guid?> UserId(HttpContext context) =>
-            Task.FromResult<Guid?>(Guid.TryParse(context.Request.Headers["Test-User"], out var id) ? id : null);
+        public Task<Option<Guid>> UserId(HttpContext context) =>
+            Task.FromResult(Guid.TryParse(context.Request.Headers["Test-User"], out var id) ? Some(id) : None);
     }
 
     private sealed class HeaderAuthentication(
@@ -366,13 +367,13 @@ public sealed class PrivateMessagingHttpTests : IAsyncLifetime
         }
         var users = _application.Services.GetRequiredService<IModuleUsers>();
         users.Find(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(missingProfile ? Array.Empty<IModuleUsers.Profile>() : new[] { new IModuleUsers.Profile(_outsider, "Administrator#1234", null) });
+            .Returns(missingProfile ? Array.Empty<IModuleUsers.Profile>() : new[] { new IModuleUsers.Profile(_outsider, "Administrator#1234", None) });
         As(_outsider, "Report.Manage");
         var detail = (await _client.GetFromJsonAsync<JsonNode>($"/reports/{id}"))!;
         if (handled)
         {
             Assert.Equal(_outsider, detail["resolvedById"]!.GetValue<Guid>());
-            Assert.Equal(missingProfile ? _outsider.ToUserLabel(null) : "Administrator#1234",
+            Assert.Equal(missingProfile ? _outsider.ToUserLabel(None) : "Administrator#1234",
                 detail["resolvedByName"]!.GetValue<string>());
             await users.Received().Find(Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(_outsider)), Arg.Any<CancellationToken>());
         }

@@ -13,7 +13,7 @@ public class VfsReferenceTests
                        <a href="/sites/images/{First.ToString().ToUpperInvariant()}">again</a>
                        """;
 
-        Assert.Equal([First, Second], content.ReferencedKeys(VfsTypes.SiteImageUrl));
+        Assert.Equal([First, Second], content.ToOption().ReferencedKeys(VfsTypes.SiteImageUrl));
     }
 
     [Fact]
@@ -21,7 +21,7 @@ public class VfsReferenceTests
     {
         var content = $"""<img src="/galleries/images/{First}"><img src="/sites/images/not-a-guid"><img src="/sites/images/1234">""";
 
-        Assert.Empty(content.ReferencedKeys(VfsTypes.SiteImageUrl));
+        Assert.Empty(content.ToOption().ReferencedKeys(VfsTypes.SiteImageUrl));
     }
 
     [Theory]
@@ -29,7 +29,7 @@ public class VfsReferenceTests
     [InlineData("")]
     public void ReferencedKeys_NoContent_ReturnsNothing(string? content)
     {
-        Assert.Empty(content.ReferencedKeys(VfsTypes.SiteImageUrl));
+        Assert.Empty(content.ToOption().ReferencedKeys(VfsTypes.SiteImageUrl));
     }
 }
 

@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Core.Domain;
 
 namespace Behind.Core.Database;
@@ -12,7 +13,7 @@ public interface IScheduleParticipantQueries
 
     public sealed record LabeledParticipant(ScheduleParticipantKind Kind, string Value, string Label);
 
-    Task<ParticipantDirectory> Directory(string? search, int limit, CancellationToken cancellationToken = default);
+    Task<ParticipantDirectory> Directory(Option<string> search, int limit, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<LabeledParticipant>> Label(
         ScheduleParticipants participants,

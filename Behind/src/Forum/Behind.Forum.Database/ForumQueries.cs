@@ -18,7 +18,7 @@ public sealed class ForumQueries(IForumContext context)
     public async Task<Page<ForumBoardCategory>> Categories(
         Flipper page, DeletionState state, CancellationToken cancellationToken)
     {
-        using var scope = state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+        using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var rows = context.InDeletionState(context.ForumBoardCategories, state)
             .LatestOf(context.ForumBoardCategories);
         var total = await rows.LongCountAsync(cancellationToken);
@@ -38,7 +38,7 @@ public sealed class ForumQueries(IForumContext context)
 
     public async Task<Page<ForumBoard>> Boards(Flipper page, DeletionState state, CancellationToken cancellationToken)
     {
-        using var scope = state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+        using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var rows = context.InDeletionState(context.ForumBoards, state).LatestOf(context.ForumBoards);
         var total = await rows.LongCountAsync(cancellationToken);
         var categories = context.ForumBoardCategories.LatestOf(context.ForumBoardCategories);
@@ -52,42 +52,41 @@ public sealed class ForumQueries(IForumContext context)
                 .ToKeyedAsync(cancellationToken));
     }
 
-    public async Task<Keyed<ForumBoard>?> Board(Guid id, CancellationToken cancellationToken) =>
-        (await context.ForumBoards.LatestOf(context.ForumBoards).OfKey(id).ToKeyedAsync(cancellationToken)).SingleOrDefault();
+    public async Task<Option<Keyed<ForumBoard>>> Board(Guid id, CancellationToken cancellationToken) =>
+        (await context.ForumBoards.LatestOf(context.ForumBoards).OfKey(id).ToKeyedAsync(cancellationToken))
+        .SingleOrDefault().ToOption();
 
-    public async Task<Keyed<ForumPost>?> Post(Guid id, CancellationToken cancellationToken) =>
-        (await context.ForumPosts.LatestOf(context.ForumPosts).OfKey(id).ToKeyedAsync(cancellationToken)).SingleOrDefault();
+    public async Task<Option<Keyed<ForumPost>>> Post(Guid id, CancellationToken cancellationToken) =>
+        (await context.ForumPosts.LatestOf(context.ForumPosts).OfKey(id).ToKeyedAsync(cancellationToken))
+        .SingleOrDefault().ToOption();
 
-    public async Task<Keyed<ForumPost>?> PublicPost(Guid id, CancellationToken cancellationToken) =>
+    public async Task<Option<Keyed<ForumPost>>> PublicPost(Guid id, CancellationToken cancellationToken) =>
         (await PublicPosts(context.ForumPosts.LatestOf(context.ForumPosts)).OfKey(id)
-            .ToKeyedAsync(cancellationToken)).SingleOrDefault();
+            .ToKeyedAsync(cancellationToken)).SingleOrDefault().ToOption();
 
     public async Task<Page<ForumPost>> Posts(
         Flipper page,
-        Guid? boardId,
-        Guid? topicId,
+        Option<Guid> boardId,
+        Option<Guid> topicId,
         bool management,
-        PublicationState? publication,
+        Option<PublicationState> publication,
         DeletionState state,
         CancellationToken cancellationToken)
     {
-        using var scope = state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+        using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var rows = context.InDeletionState(context.ForumPosts, state).LatestOf(context.ForumPosts);
 
         if (!management)
         {
-            rows = PublicPosts(rows).Where(post => post.TopicId == topicId);
+            rows = topicId.Match(
+                () => PublicPosts(rows).Where(post => post.TopicId == null),
+                id => PublicPosts(rows).Where(post => post.TopicId == id));
         }
 
-        if (boardId.HasValue)
-        {
-            rows = rows.Where(post => post.BoardId == boardId.Value);
-        }
+        rows = boardId.Match(() => rows, id => rows.Where(post => post.BoardId == id));
 
-        if (management && publication.HasValue)
-        {
-            rows = rows.Where(post => post.State == publication.Value);
-        }
+        if (management)
+            rows = publication.Match(() => rows, value => rows.Where(post => post.State == value));
 
         var total = await rows.LongCountAsync(cancellationToken);
 
@@ -95,6 +94,16 @@ public sealed class ForumQueries(IForumContext context)
             await page.Apply(rows.OrderBy(post => EF.Property<Guid>(post, VersionedColumns.Key)))
                 .ToKeyedAsync(cancellationToken));
     }
+
+    public Task<Page<ForumPost>> Posts(
+        Flipper page,
+        Guid? boardId,
+        Guid? topicId,
+        bool management,
+        PublicationState? publication,
+        DeletionState state,
+        CancellationToken cancellationToken) =>
+        Posts(page, boardId.ToOption(), topicId.ToOption(), management, publication.ToOption(), state, cancellationToken);
 
     public async Task<Page<ForumPost>> LatestPosts(
         IModuleCreationOrder ordering, int limit, CancellationToken cancellationToken)
@@ -118,14 +127,14 @@ public sealed class ForumQueries(IForumContext context)
                 && topic.TopicId == null && topic.State == PublicationState.Published)));
     }
 
-    public async Task<ModerationMode?> UserMode(Guid userId, CancellationToken cancellationToken) =>
-        await context.ForumUserModerations.OfKey(userId).LatestOf(context.ForumUserModerations)
-            .Select(rule => (ModerationMode?)rule.Moderation).SingleOrDefaultAsync(cancellationToken);
+    public async Task<Option<ModerationMode>> UserMode(Guid userId, CancellationToken cancellationToken) =>
+        (await context.ForumUserModerations.OfKey(userId).LatestOf(context.ForumUserModerations)
+            .Select(rule => (ModerationMode?)rule.Moderation).SingleOrDefaultAsync(cancellationToken)).ToOption();
 
     public async Task<Page<ForumUserModeration>> UserRules(
         Flipper page, DeletionState state, CancellationToken cancellationToken)
     {
-        using var scope = state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+        using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var rows = context.InDeletionState(context.ForumUserModerations, state).LatestOf(context.ForumUserModerations);
         var total = await rows.LongCountAsync(cancellationToken);
 

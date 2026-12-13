@@ -38,7 +38,7 @@ public sealed class OidcAccountStoreTests : IDisposable
             await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             var store = new OidcAccountStore(context);
             await store.Link(existing, "provider", "issuer", "existing", CancellationToken.None);
-            Assert.True(await store.CreateAndLink(
+            Assert.True(await store.CreateAndLinkAtomically(
                 async () =>
                 {
                     await CreateUserAsync(context, created, "ambient-created@test.com");
@@ -60,9 +60,9 @@ public sealed class OidcAccountStoreTests : IDisposable
         Assert.Equal(commit, await HasRoleAsync("ambient-role"));
         await WithStoreAsync(async store =>
         {
-            Assert.Equal(commit ? existing : (Guid?)null,
+            Assert.Equal(commit ? Some(existing) : None,
                 await store.FindUser("provider", "issuer", "existing", CancellationToken.None));
-            Assert.Equal(commit ? created : (Guid?)null,
+            Assert.Equal(commit ? Some(created) : None,
                 await store.FindUser("provider", "issuer", "created", CancellationToken.None));
         });
     }
@@ -75,7 +75,7 @@ public sealed class OidcAccountStoreTests : IDisposable
         {
             await using var transaction = await context.Database.BeginTransactionAsync();
             var store = new OidcAccountStore(context);
-            Assert.False(await store.CreateAndLink(
+            Assert.False(await store.CreateAndLinkAtomically(
                 async () =>
                 {
                     await CreateUserAsync(context, created, "ambient-rejected@test.com");
@@ -116,15 +116,15 @@ public sealed class OidcAccountStoreTests : IDisposable
             await store.Link(secondUser, "provider-a", "issuer-a", "subject-2", CancellationToken.None);
             await store.Link(firstUser, "provider-a", "issuer-a", "subject", CancellationToken.None);
 
-            Assert.Equal(firstUser, await store.FindUser(
+            Assert.Equal(Some(firstUser), await store.FindUser(
                 "provider-a", "issuer-a", "subject", CancellationToken.None));
-            Assert.Equal(secondUser, await store.FindUser(
+            Assert.Equal(Some(secondUser), await store.FindUser(
                 "provider-b", "issuer-a", "subject", CancellationToken.None));
-            Assert.Equal(secondUser, await store.FindUser(
+            Assert.Equal(Some(secondUser), await store.FindUser(
                 "provider-a", "issuer-b", "subject", CancellationToken.None));
-            Assert.Equal(secondUser, await store.FindUser(
+            Assert.Equal(Some(secondUser), await store.FindUser(
                 "provider-a", "issuer-a", "subject-2", CancellationToken.None));
-            Assert.Null(await store.FindUser(
+            Assert.Equal(None, await store.FindUser(
                 "provider-a", "issuer-a", "unknown", CancellationToken.None));
             await Assert.ThrowsAsync<InvalidOperationException>(() => store.Link(
                 secondUser, "provider-a", "issuer-a", "subject", CancellationToken.None));
@@ -137,7 +137,7 @@ public sealed class OidcAccountStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateAndLink_RollsBackTheNewUserWhenLinkingFails()
+    public async Task CreateAndLinkAtomically_RollsBackTheNewUserWhenLinkingFails()
     {
         var owner = await SeedUserAsync("owner@test.com");
         await WithStoreAsync(store => store.Link(owner, "provider", "issuer", "subject", CancellationToken.None));
@@ -146,7 +146,7 @@ public sealed class OidcAccountStoreTests : IDisposable
         await using (var context = _factory.CreateContext())
         {
             var store = new OidcAccountStore(context);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => store.CreateAndLink(
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.CreateAndLinkAtomically(
                 async () =>
                 {
                     await CreateUserAsync(context, newUser, "new@test.com");
@@ -159,7 +159,7 @@ public sealed class OidcAccountStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateAndLink_CommitsTheUserWithItsBindingOrRollsBackARejectedCreation()
+    public async Task CreateAndLinkAtomically_CommitsTheUserWithItsBindingOrRollsBackARejectedCreation()
     {
         var rejected = Guid.NewGuid();
         var accepted = Guid.NewGuid();
@@ -167,14 +167,14 @@ public sealed class OidcAccountStoreTests : IDisposable
         await using (var context = _factory.CreateContext())
         {
             var store = new OidcAccountStore(context);
-            Assert.False(await store.CreateAndLink(
+            Assert.False(await store.CreateAndLinkAtomically(
                 async () =>
                 {
                     await CreateUserAsync(context, rejected, "rejected@test.com");
                     return false;
                 },
                 rejected, "provider", "issuer", "rejected", CancellationToken.None));
-            Assert.True(await store.CreateAndLink(
+            Assert.True(await store.CreateAndLinkAtomically(
                 async () =>
                 {
                     await CreateUserAsync(context, accepted, "accepted@test.com");
@@ -187,8 +187,8 @@ public sealed class OidcAccountStoreTests : IDisposable
         Assert.True(await UserExistsAsync(accepted));
         await WithStoreAsync(async store =>
         {
-            Assert.Null(await store.FindUser("provider", "issuer", "rejected", CancellationToken.None));
-            Assert.Equal(accepted, await store.FindUser("provider", "issuer", "accepted", CancellationToken.None));
+            Assert.Equal(None, await store.FindUser("provider", "issuer", "rejected", CancellationToken.None));
+            Assert.Equal(Some(accepted), await store.FindUser("provider", "issuer", "accepted", CancellationToken.None));
         });
     }
 
@@ -204,7 +204,7 @@ public sealed class OidcAccountStoreTests : IDisposable
 
         await WithStoreAsync(async store =>
         {
-            Assert.Equal(deletedUser, await store.FindUser(
+            Assert.Equal(Some(deletedUser), await store.FindUser(
                 "provider", "issuer", "subject", CancellationToken.None));
             await Assert.ThrowsAsync<InvalidOperationException>(() => store.Link(
                 activeUser, "provider", "issuer", "subject", CancellationToken.None));

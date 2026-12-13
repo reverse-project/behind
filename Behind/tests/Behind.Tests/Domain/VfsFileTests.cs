@@ -10,7 +10,7 @@ public class VfsFileTests
     [InlineData(null, "fallback")]
     public void ToVfsFileName_KeepsOnlyTheFileName(string? fileName, string expected)
     {
-        Assert.Equal(expected, fileName.ToVfsFileName("fallback"));
+        Assert.Equal(expected, fileName.ToOption().ToVfsFileName("fallback"));
     }
 
     [Fact]
@@ -18,7 +18,7 @@ public class VfsFileTests
     {
         var name = new string('a', VfsFile.MaxFileNameLength + 20);
 
-        Assert.Equal(VfsFile.MaxFileNameLength, name.ToVfsFileName("fallback").Length);
+        Assert.Equal(VfsFile.MaxFileNameLength, name.ToOption().ToVfsFileName("fallback").Length);
     }
 
     [Fact]

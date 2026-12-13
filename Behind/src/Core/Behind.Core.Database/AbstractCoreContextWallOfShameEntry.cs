@@ -51,8 +51,8 @@ public partial class AbstractCoreContext : IRepository<WallOfShameEntry, Guid>
         }
 
         var services = await this.ServiceUserNames([result.UserId, result.GivenById], cancellationToken);
-        var user = result.UserId.ToUser(result.DisplayName, result.UserEmails, services);
-        var givenBy = result.GivenById.ToUser(result.GivenByDisplayName, result.GivenByEmails, services);
+        var user = result.UserId.ToUser(result.DisplayName.ToOption(), result.UserEmails, services);
+        var givenBy = result.GivenById.ToUser(result.GivenByDisplayName.ToOption(), result.GivenByEmails, services);
 
         Option<DateTimeOffset> expires = result.ExpiresAt.HasValue
             ? Some(result.ExpiresAt.Value)

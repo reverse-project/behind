@@ -19,7 +19,7 @@ public static class MarkdownNavigationExtensions
                 document => document.Markdown.LinkLabels());
 
             return new MarkdownNavigation(
-                home.Match<string?>(() => null, document => document.Path),
+                home.Map(document => document.Path),
                 entries,
                 entries.ToSections(homePath, labels));
         }
@@ -39,7 +39,7 @@ public static class MarkdownNavigationExtensions
 
             return
             [
-                ..general.Take(1).Select(_ => new MarkdownSection(string.Empty, null, general)),
+                ..general.Take(1).Select(_ => new MarkdownSection(string.Empty, None, general)),
                 ..folders
             ];
         }
@@ -53,10 +53,10 @@ public static class MarkdownNavigationExtensions
                 string.Equals(entry.Path, $"{folder.Key}/{name}", StringComparison.OrdinalIgnoreCase)));
 
             return index.Match(
-                () => new MarkdownSection(folder.Key.Humanize(), null, [..folder]),
+                () => new MarkdownSection(folder.Key.Humanize(), None, [..folder]),
                 found => new MarkdownSection(
                     labels.TryGetValue(found.Path, out var label) ? label : found.Title,
-                    found.Path,
+                    Some(found.Path),
                     [..folder.Where(entry => entry.Path != found.Path)]));
         }
     }

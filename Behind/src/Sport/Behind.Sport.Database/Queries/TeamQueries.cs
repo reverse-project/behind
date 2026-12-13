@@ -46,7 +46,7 @@ public sealed class TeamQueries(ISportContext context) : ListingQueries<Team, Te
             .Select(row => new TeamListing(
                 row.Key,
                 row.Entity.DisciplineId,
-                disciplines.Find(row.Entity.DisciplineId)?.Name ?? string.Empty,
+                disciplines.Find(row.Entity.DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
                 row.Entity.Name,
                 row.Entity.ShortName,
                 row.Entity.City,

@@ -8,18 +8,18 @@ public class SearchTermExtensionsTests
     [InlineData("   ")]
     public void ToSearchTerm_BlankValue_ReturnsNone(string? value)
     {
-        Assert.Equal(None, value.ToSearchTerm(10));
+        Assert.Equal(None, value.ToOption().ToSearchTerm(10));
     }
 
     [Fact]
     public void ToSearchTerm_TrimsTheValue()
     {
-        Assert.Equal(Some("ada"), "  ada ".ToSearchTerm(10));
+        Assert.Equal(Some("ada"), "  ada ".ToOption().ToSearchTerm(10));
     }
 
     [Fact]
     public void ToSearchTerm_TruncatesToTheMaximumLength()
     {
-        Assert.Equal(Some("abc"), "abcdef".ToSearchTerm(3));
+        Assert.Equal(Some("abc"), "abcdef".ToOption().ToSearchTerm(3));
     }
 }

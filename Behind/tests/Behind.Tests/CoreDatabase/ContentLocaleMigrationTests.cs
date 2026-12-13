@@ -40,9 +40,9 @@ public sealed class ContentLocaleMigrationTests
         }
         await context.Database.MigrateAsync();
         var id = Guid.NewGuid();
-        await context.StageContentLocale(nameof(Site), id, "hu-HU");
+        await context.StageContentLocale(nameof(Site), id, "hu-HU".ToOption());
         await context.SaveChangesAsync();
-        Assert.Equal("hu-HU", await context.FindContentLocale(nameof(Site), id));
+        Assert.Equal(Some("hu-HU"), await context.FindContentLocale(nameof(Site), id));
         Assert.Equal(upgrade ? 1 : 0, await context.RouteAliases.CountAsync());
         Assert.False(context.Database.HasPendingModelChanges());
     }
@@ -98,9 +98,9 @@ public sealed class ContentLocaleMigrationTests
         var discipline = new Discipline("Translated", "shared");
         shared.Set<Discipline>().Add(discipline);
         shared.Entry(discipline).StampVersionedKey(id, 1);
-        await shared.StageContentLocale(nameof(Discipline), id, "hu-HU");
+        await shared.StageContentLocale(nameof(Discipline), id, "hu-HU".ToOption());
         await shared.SaveChangesAsync();
-        Assert.Equal("hu-HU", await shared.FindContentLocale(nameof(Discipline), id));
+        Assert.Equal(Some("hu-HU"), await shared.FindContentLocale(nameof(Discipline), id));
         shared.HiddenLocaleContentKeys = await shared.HiddenForContentLocale(
             [new(nameof(Discipline), id, "hu-HU")], null);
         shared.IncludeAllContentLocales = false;

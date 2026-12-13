@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database.Modules;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -12,7 +13,7 @@ public sealed class UserApprovalCommands(AbstractCoreContext context) : IUserApp
         await using var transaction = context.Database.CurrentTransaction is null
             ? await context.Database.BeginTransactionAsync(cancellationToken)
             : null;
-        if (await FindPending(userId, cancellationToken) is not null)
+        if (!(await FindPending(userId, cancellationToken)).IsNone())
         {
             return;
         }
@@ -35,12 +36,12 @@ public sealed class UserApprovalCommands(AbstractCoreContext context) : IUserApp
             : null;
         var pending = await FindPending(userId, cancellationToken);
 
-        if (pending is null)
+        if (pending.IsNone())
         {
             return false;
         }
 
-        Pending.Remove(pending);
+        Pending.Remove(pending.Match(() => throw new InvalidOperationException(), value => value));
         await context.SaveChangesAsync(cancellationToken);
         await new NotificationStore(context).Raise(new ModuleNotification(
             "core", $"registration-approved:{userId}", "notifications.registrationApproved", "#/profile",
@@ -56,8 +57,8 @@ public sealed class UserApprovalCommands(AbstractCoreContext context) : IUserApp
     private DbSet<Dictionary<string, object>> Pending =>
         context.Set<Dictionary<string, object>>(UserApprovalStore.Table);
 
-    private Task<Dictionary<string, object>?> FindPending(Guid userId, CancellationToken cancellationToken) =>
-        Pending
+    private async Task<Option<Dictionary<string, object>>> FindPending(Guid userId, CancellationToken cancellationToken) =>
+        (await Pending
             .Where(row => EF.Property<Guid>(row, UserApprovalStore.UserId) == userId)
-            .FirstOrDefaultAsync(cancellationToken);
+            .FirstOrDefaultAsync(cancellationToken)).ToOption();
 }

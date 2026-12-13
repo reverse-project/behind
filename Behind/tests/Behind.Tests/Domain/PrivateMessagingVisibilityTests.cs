@@ -17,7 +17,7 @@ public sealed class PrivateMessagingVisibilityTests
         new(Hidden, false, true),
         new(Role, true, true)
     ];
-    private static readonly PrivateMessagingMessage Root = new(Guid.NewGuid(), ConversationId, Sender, null, true);
+    private static readonly PrivateMessagingMessage Root = new(Guid.NewGuid(), ConversationId, Sender, None, true);
 
     private static PrivateMessagingViewer Viewer(Guid id, bool moderator = false, params Guid[] roles) =>
         new(id, roles.ToHashSet(), moderator);
@@ -44,7 +44,7 @@ public sealed class PrivateMessagingVisibilityTests
     {
         Assert.True(PrivateMessagingVisibility.TryGetReplyRecipient(
             Conversation, Recipients, Viewer(Hidden), Root, out var audience));
-        Assert.Equal(Hidden, audience);
+        Assert.Equal(Some(Hidden), audience);
 
         var reply = new PrivateMessagingMessage(Guid.NewGuid(), ConversationId, Hidden, audience, false);
         Assert.True(PrivateMessagingVisibility.CanReadMessage(Conversation, Recipients, reply, Viewer(Hidden)));
@@ -58,7 +58,7 @@ public sealed class PrivateMessagingVisibilityTests
     {
         var member = Viewer(Other, false, Role);
         Assert.True(PrivateMessagingVisibility.TryGetReplyRecipient(Conversation, Recipients, member, Root, out var audience));
-        Assert.Equal(Other, audience);
+        Assert.Equal(Some(Other), audience);
         var reply = new PrivateMessagingMessage(Guid.NewGuid(), ConversationId, Other, audience, false);
 
         Assert.False(PrivateMessagingVisibility.CanReadMessage(Conversation, Recipients, reply, Viewer(Hidden)));
@@ -70,7 +70,7 @@ public sealed class PrivateMessagingVisibilityTests
     {
         Assert.True(PrivateMessagingVisibility.TryGetReplyRecipient(
             Conversation, Recipients, Viewer(Visible, false, Role), Root, out var audience));
-        Assert.Equal(Visible, audience);
+        Assert.Equal(Some(Visible), audience);
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class PrivateMessagingVisibilityTests
         var reply = new PrivateMessagingMessage(Guid.NewGuid(), ConversationId, Hidden, Hidden, false);
         Assert.True(PrivateMessagingVisibility.TryGetReplyRecipient(
             Conversation, Recipients, Viewer(Sender), reply, out var audience));
-        Assert.Equal(Hidden, audience);
+        Assert.Equal(Some(Hidden), audience);
         Assert.False(PrivateMessagingVisibility.TryGetReplyRecipient(
             Conversation, Recipients, Viewer(Visible), reply, out _));
     }
@@ -98,7 +98,7 @@ public sealed class PrivateMessagingVisibilityTests
         var system = Conversation with { IsSystem = true };
         Assert.True(PrivateMessagingVisibility.TryGetReplyRecipient(
             system, Recipients, Viewer(Visible), Root, out var audience));
-        Assert.Equal(Visible, audience);
+        Assert.Equal(Some(Visible), audience);
         var reply = new PrivateMessagingMessage(Guid.NewGuid(), ConversationId, Visible, audience, false);
 
         Assert.True(PrivateMessagingVisibility.CanReadMessage(system, Recipients, reply, Viewer(Other, true)));
@@ -106,14 +106,14 @@ public sealed class PrivateMessagingVisibilityTests
         Assert.False(PrivateMessagingVisibility.TryGetReplyRecipient(system, Recipients, Viewer(Other, true), reply, out _));
         Assert.False(PrivateMessagingVisibility.TryGetReplyRecipient(system, Recipients, Viewer(Sender), Root, out _));
         Assert.True(PrivateMessagingVisibility.TryGetReplyRecipient(system, Recipients, Viewer(Sender), reply, out var senderAudience));
-        Assert.Equal(Visible, senderAudience);
+        Assert.Equal(Some(Visible), senderAudience);
     }
 
     [Fact]
     public void SystemRepliesWithoutPrivateAudienceAreNeverVisible()
     {
         var system = Conversation with { IsSystem = true };
-        var invalid = new PrivateMessagingMessage(Guid.NewGuid(), ConversationId, Visible, null, false);
+        var invalid = new PrivateMessagingMessage(Guid.NewGuid(), ConversationId, Visible, None, false);
         Assert.False(PrivateMessagingVisibility.CanReadMessage(system, Recipients, invalid, Viewer(Sender)));
         Assert.False(PrivateMessagingVisibility.CanReadMessage(system, Recipients, invalid, Viewer(Other, true)));
         Assert.False(PrivateMessagingVisibility.CanReadMessage(

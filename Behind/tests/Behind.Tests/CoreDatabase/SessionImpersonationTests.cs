@@ -231,7 +231,7 @@ public sealed class SessionImpersonationTests : IDisposable
     {
         await using (var ctx = _factory.CreateAuditedContext(AuditActor.ForSession(_targetId, Some(_impersonatorId))))
         {
-            await new UserCommands(ctx).ChangeDisplayName(_targetId, "Changed".ToDisplayName());
+            await new UserCommands(ctx).ChangeDisplayName(_targetId, "Changed".ToOption().ToDisplayName());
         }
 
         var entry = Assert.Single(

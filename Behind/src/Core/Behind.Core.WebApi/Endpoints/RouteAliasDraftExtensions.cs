@@ -11,11 +11,11 @@ public static class RouteAliasDraftExtensions
     {
         public Option<IRouteAliasCommands.RouteAliasDraft> ToDraft()
         {
-            var target = (request.Target ?? string.Empty).Trim();
+            var target = request.Target.Trim().ToOption();
 
-            return (request.Alias ?? string.Empty).ToSlug(RouteAlias.MaxAliasLength).Bind(alias =>
+            return request.Alias.ToOption().ToSlug(RouteAlias.MaxAliasLength).Bind(alias =>
                 target.IsValidRouteTarget
-                    ? Some(new IRouteAliasCommands.RouteAliasDraft(alias, target))
+                    ? Some(new IRouteAliasCommands.RouteAliasDraft(alias, target.GetOrElse(string.Empty)))
                     : None);
         }
     }

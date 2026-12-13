@@ -7,6 +7,7 @@ using Behind.Core.WebApi.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreWebApi.Endpoints;
 
@@ -20,6 +21,19 @@ public sealed class ProfilePictureTests : IDisposable
         new(context, new VfsCommands(context, _bed.ContentStore), new VfsQueries(context, _bed.ContentStore));
 
     [Fact]
+    public async Task Get_MissingProfileReturnsNotFound()
+    {
+        await using var context = _bed.Read();
+        var identity = Substitute.For<IModuleIdentity>();
+        identity.UserId(Arg.Any<HttpContext>()).Returns(Some(Guid.NewGuid()));
+
+        var result = await ProfilePictureEndpoints.Get(
+            new DefaultHttpContext(), identity, new UserProfiles(context, Files(context)));
+
+        Assert.IsType<NotFound>(result);
+    }
+
+    [Fact]
     public async Task Picture_IsStoredInUserVfsAttachedToOwnerAndServedOnlyWhileCurrent()
     {
         var bytes = TestImages.Png(16, 16);
@@ -29,7 +43,7 @@ public sealed class ProfilePictureTests : IDisposable
             var files = Files(context);
             picture = await files.Add(new IModuleFiles.Upload(UserProfiles.FileType, "avatar.png", "image/png", bytes));
             var profiles = new UserProfiles(context, files);
-            Assert.True(await profiles.SetPicture(_bed.AuthorId, picture, default));
+            Assert.True(await profiles.SetPicture(_bed.AuthorId, Some(picture), default));
         }
 
         await using (var context = _bed.Read())
@@ -50,7 +64,7 @@ public sealed class ProfilePictureTests : IDisposable
 
         await using (var context = _bed.Write())
         {
-            Assert.True(await new UserProfiles(context, Files(context)).SetPicture(_bed.AuthorId, null, default));
+            Assert.True(await new UserProfiles(context, Files(context)).SetPicture(_bed.AuthorId, None, default));
         }
 
         await using (var context = _bed.Read())
@@ -67,7 +81,7 @@ public sealed class ProfilePictureTests : IDisposable
         var files = Files(context);
         var profiles = new UserProfiles(context, files);
         var identity = Substitute.For<IModuleIdentity>();
-        identity.UserId(Arg.Any<HttpContext>()).Returns((Guid?)_bed.AuthorId);
+        identity.UserId(Arg.Any<HttpContext>()).Returns(Some(_bed.AuthorId));
 
         using var invalid = new MemoryStream([1, 2, 3]);
         var unsupported = await ProfilePictureEndpoints.Upload(
@@ -80,7 +94,7 @@ public sealed class ProfilePictureTests : IDisposable
             new DefaultHttpContext(), identity, files, profiles);
         Assert.Equal(413, Assert.IsAssignableFrom<IStatusCodeHttpResult>(tooLarge).StatusCode);
 
-        identity.UserId(Arg.Any<HttpContext>()).Returns((Guid?)null);
+        identity.UserId(Arg.Any<HttpContext>()).Returns(None);
         Assert.IsType<UnauthorizedHttpResult>(await ProfilePictureEndpoints.Upload(
             null, new DefaultHttpContext(), identity, files, profiles));
         Assert.Empty(await context.VfsFiles.ToListAsync());
@@ -93,7 +107,7 @@ public sealed class ProfilePictureTests : IDisposable
         var files = Files(context);
         var profiles = new UserProfiles(context, files);
         var identity = Substitute.For<IModuleIdentity>();
-        identity.UserId(Arg.Any<HttpContext>()).Returns((Guid?)_bed.AuthorId);
+        identity.UserId(Arg.Any<HttpContext>()).Returns(Some(_bed.AuthorId));
         using var stream = new MemoryStream(TestImages.Png(16, 16));
         var result = await ProfilePictureEndpoints.Upload(
             new FormFile(stream, 0, stream.Length, "file", "avatar.png") { Headers = new HeaderDictionary(), ContentType = "text/plain" },

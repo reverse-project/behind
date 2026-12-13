@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Behind.Common;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Common.Configuration;
 
@@ -84,9 +86,11 @@ public static class JsonConfigurationFileExtensions
                 }
 
                 await using (var stream = new FileStream(temporary, options))
-                await using (var writer = new StreamWriter(stream))
                 {
-                    await writer.WriteAsync(content.AsMemory(), cancellationToken);
+                    await using (var writer = new StreamWriter(stream))
+                    {
+                        await writer.WriteAsync(content.AsMemory(), cancellationToken);
+                    }
                 }
 
                 if (!OperatingSystem.IsWindows())
@@ -109,8 +113,10 @@ public static class JsonConfigurationFileExtensions
 
     extension(JsonObject root)
     {
-        public JsonValue? FindValue(string path) =>
-            path.Split(PathSeparator).Aggregate((JsonNode?)root, (current, segment) => current?.Child(segment)) as JsonValue;
+        public Option<JsonValue> FindValue(string path) =>
+            path.Split(PathSeparator)
+                .Aggregate(Some<JsonNode>(root), (current, segment) => current.Bind(node => node.Child(segment)))
+                .Bind(node => (node as JsonValue).ToOption());
 
         public IReadOnlyList<JsonConfigurationField> Fields() => [..root.Leaves(string.Empty)];
 
@@ -118,9 +124,11 @@ public static class JsonConfigurationFileExtensions
         {
             var parent = path[..^1].Aggregate(
                 (JsonNode)root,
-                (current, segment) => current.Child(segment) is { } child and (JsonObject or JsonArray)
-                    ? child
-                    : ((JsonObject)current).ReplaceWithObject(segment));
+                (current, segment) => current.Child(segment).Match(
+                    () => ((JsonObject)current).ReplaceWithObject(segment),
+                    child => child is JsonObject or JsonArray
+                        ? child
+                        : ((JsonObject)current).ReplaceWithObject(segment)));
 
             parent.SetChild(path[^1], value);
         }
@@ -128,12 +136,12 @@ public static class JsonConfigurationFileExtensions
 
     extension(JsonNode node)
     {
-        private JsonNode? Child(string segment) =>
+        private Option<JsonNode> Child(string segment) =>
             node switch
             {
-                JsonObject container => container[segment],
-                JsonArray container when container.TryIndex(segment, out var index) => container[index],
-                _ => null
+                JsonObject container => container[segment].ToOption(),
+                JsonArray container when container.TryIndex(segment, out var index) => container[index].ToOption(),
+                _ => None
             };
 
         private void SetChild(string segment, JsonNode? value)

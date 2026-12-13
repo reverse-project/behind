@@ -98,7 +98,7 @@ Behind is a modern .NET 11 application built with clean architecture principles,
 
 ## Project Purpose
 
-Behind is designed as a scalable, maintainable backend system using microservices architecture (via .NET Aspire) with:
+Behind is designed as a scalable, maintainable backend system using microservices architecture with:
 - Strong domain-driven design
 - Functional programming patterns
 - Type-safe error handling
@@ -147,18 +147,7 @@ Behind is designed as a scalable, maintainable backend system using microservice
 - **Dynamic Queries**: System.Linq.Dynamic.Core 1.7.3
 - **Serialization**: System.Text.Json with TypeDescriptor factories
 
-### Orchestration
-- **Service Hosting**: Aspire 13.6.5
-- **Containers**: Docker support via Aspire
-- **Data Services**: PostgreSQL, Valkey (Redis alternative)
-
 ## Project Structure
-
-### /src/Aspire
-.NET Aspire orchestration project for service composition and local development setup.
-
-**Key Projects:**
-- `Behind.AppHost` - Service orchestration and configuration
 
 ### /src/Common
 Reusable libraries shared across all projects.
@@ -413,9 +402,8 @@ Domain objects use `record` types for:
 
 ### Local Development
 - Dev container with .NET 11 SDK pre-configured
-- Aspire orchestration for service coordination
 - SQLite (or PostgreSQL) for the local database
-- Docker compose via Aspire
+- Docker Compose for containerized deployments
 
 ### Development Environment
 - Configuration via `appsettings.json` and `appsettings.Development.json`
@@ -423,7 +411,6 @@ Domain objects use `record` types for:
 - Database migrations via `Behind.Core.Database.Migrator`
 
 ### Production Deployment
-- Docker containers orchestrated by Aspire
 - PostgreSQL for persistent data
 - OTLP exporter for centralized observability
 - JWT authentication required
@@ -463,7 +450,6 @@ Domain objects use `record` types for:
 ### Scalability
 - Stateless API design (JWT)
 - Repository pattern enables easy data source changes
-- Aspire orchestration supports horizontal scaling
 - OpenTelemetry for distributed tracing
 
 ## Security

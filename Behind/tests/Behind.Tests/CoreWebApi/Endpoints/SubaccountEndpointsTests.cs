@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Claims;
 using System.Text.Json;
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Core.Common;
@@ -838,7 +839,9 @@ public sealed class SubaccountEndpointsTests
         }
         var profiles = new UserProfiles(db, Substitute.For<IModuleFiles>());
         await profiles.SetDetails(childId, new(new DateOnly(1980, 1, 1), false), default);
-        Assert.Equal(new UserProfiles.Details(birthday, false, true), await profiles.GetDetails(childId, default));
+        Assert.Equal(new UserProfiles.Details(Some(birthday), false, true),
+            (await profiles.GetDetails(childId, default))
+            .Match(() => throw new InvalidOperationException("Expected user details."), value => value));
         await SubaccountEndpoints.List(parent.Http, parent.Queries, db, Options.Create(new SecurityConfiguration()));
 
         var child = AsUser(childId);

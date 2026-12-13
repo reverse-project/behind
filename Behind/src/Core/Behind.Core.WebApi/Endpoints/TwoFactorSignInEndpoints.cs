@@ -39,7 +39,7 @@ public sealed class TwoFactorSignInEndpoints
         ILogger<TwoFactorSignInEndpoints> logger) =>
         WithTicket(request.Ticket, TwoFactorStage.Verify, tickets, logger, async ticket =>
             await verification.VerifyTotp(ticket.UserId, request.Code, httpContext.RequestAborted)
-                ? await signIn.Complete(ticket.UserId, ticket.Function, null, httpContext, ticket)
+                ? await signIn.Complete(ticket.UserId, ticket.Function.ToOption(), None, httpContext, Some(ticket))
                 : Rejected(logger, ticket, "authenticator code"));
 
     [IgnoreETag]
@@ -62,7 +62,8 @@ public sealed class TwoFactorSignInEndpoints
                         "Recovery code used by user {UserId}, new codes issued: {Issued}",
                         () => [ticket.UserId, used.NewCodes.Count > 0]);
 
-                    return signIn.Complete(ticket.UserId, ticket.Function, used.NewCodes, httpContext, ticket);
+                    return signIn.Complete(
+                        ticket.UserId, ticket.Function.ToOption(), Some(used.NewCodes), httpContext, Some(ticket));
                 });
         });
 
@@ -135,7 +136,8 @@ public sealed class TwoFactorSignInEndpoints
                     parsed,
                     request.Credential,
                     httpContext.RequestAborted)
-                    ? await signIn.Complete(ticket.UserId, ticket.Function, null, httpContext, ticket)
+                    ? await signIn.Complete(
+                        ticket.UserId, ticket.Function.ToOption(), None, httpContext, Some(ticket))
                     : Rejected(logger, ticket, "passkey"));
         });
 
@@ -167,7 +169,8 @@ public sealed class TwoFactorSignInEndpoints
 
             return await enrolled.Match(
                 () => Task.FromResult(Rejected(logger, ticket, "authenticator code")),
-                done => signIn.Complete(user.Id, ticket.Function, done.RecoveryCodes, httpContext, ticket));
+                done => signIn.Complete(
+                    user.Id, ticket.Function.ToOption(), Some(done.RecoveryCodes), httpContext, Some(ticket)));
         });
 
     [IgnoreETag]
@@ -209,7 +212,8 @@ public sealed class TwoFactorSignInEndpoints
 
             return await enrolled.Match(
                 () => Task.FromResult(Rejected(logger, ticket, "passkey")),
-                done => signIn.Complete(ticket.UserId, ticket.Function, done.RecoveryCodes, httpContext, ticket));
+                done => signIn.Complete(
+                    ticket.UserId, ticket.Function.ToOption(), Some(done.RecoveryCodes), httpContext, Some(ticket)));
         });
 
     private static async Task<IResult> WithTicket(
@@ -219,7 +223,7 @@ public sealed class TwoFactorSignInEndpoints
         ILogger logger,
         Func<TwoFactorTicket, Task<IResult>> action)
     {
-        var ticket = tickets.Open(token).Where(opened => opened.Stage == stage);
+        var ticket = tickets.Open(token.ToOption()).Where(opened => opened.Stage == stage);
 
         return await ticket.Match(
             () =>

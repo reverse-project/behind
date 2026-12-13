@@ -35,7 +35,8 @@ public sealed class OidcSignInEndpoints
         IOptions<AccountsConfiguration> accounts, IOptions<SecurityConfiguration> security,
         HttpContext context, ILogger<OidcSignInEndpoints> logger)
     {
-        if (catalog.Find(id) is null || !accounts.Value.SignIn || !security.Value.Jwt.Match(() => false, _ => true))
+        if (!catalog.Find(id).Match(() => false, _ => true)
+            || !accounts.Value.SignIn || !security.Value.Jwt.Match(() => false, _ => true))
         {
             logger.LogWarning("OIDC challenge rejected: provider or sign-in is unavailable");
             return Results.NotFound();
@@ -66,19 +67,27 @@ public sealed class OidcSignInEndpoints
         ILogger<OidcSignInEndpoints> logger)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var jwt = security.Value.Jwt.Match<JwtSettings?>(() => null, value => value);
-        if (!tickets.IsEnabled || !accounts.Value.SignIn || jwt is null)
+        var jwt = security.Value.Jwt;
+        if (!tickets.IsEnabled || !accounts.Value.SignIn || !jwt.Match(() => false, _ => true))
         {
             logger.LogWarning("OIDC ticket redemption rejected: sign-in is unavailable");
             return Results.NotFound();
         }
+        var jwtSettings = jwt.Match(
+            () => throw new InvalidOperationException("JWT configuration disappeared during OIDC redemption."),
+            value => value);
 
-        var reservation = tickets.Reserve(request.Ticket, flow => context.Request.Cookies[OidcExtensions.CookieName(flow)]);
-        if (reservation is null)
+        var reservationOption = tickets.Reserve(
+            request.Ticket,
+            flow => context.Request.Cookies[OidcExtensions.CookieName(flow)].ToOption());
+        if (!reservationOption.Match(() => false, _ => true))
         {
             logger.LogWarning("OIDC ticket redemption rejected: invalid, expired or unbound ticket");
             return Results.Unauthorized();
         }
+        var reservation = reservationOption.Match(
+            () => throw new InvalidOperationException("The OIDC ticket reservation disappeared."),
+            value => value);
 
         var transaction = context.Features.Get<AuthenticationTransaction>();
         var ticket = reservation.Ticket;
@@ -95,17 +104,20 @@ public sealed class OidcSignInEndpoints
         try
         {
             var user = await signIn.Resolve(ticket.Identity, ticket.Provider, context.RequestAborted);
-            if (user is null)
+            if (!user.Match(() => false, _ => true))
             {
                 return Results.Unauthorized();
             }
+            var applicationUser = user.Match(
+                () => throw new InvalidOperationException("OIDC account resolution returned no user."),
+                value => value);
 
-            var result = await SignInEndpoints.StartSession(user, jwt, security.Value.EmailConfirmation,
+            var result = await SignInEndpoints.StartSession(applicationUser, jwtSettings, security.Value.EmailConfirmation,
                 sessions, bans, timeProvider.GetUtcNow(), context, logger, Some(twoFactor),
                 primaryOidcProviderId: ticket.Identity.ProviderId);
             if (result is JsonHttpResult<SignInEndpoints.ApprovalPendingResponse>
                 && transaction is not null
-                && await bans.FindActiveBan(user.Id, timeProvider.GetUtcNow(), context.RequestAborted) == None)
+                && await bans.FindActiveBan(applicationUser.Id, timeProvider.GetUtcNow(), context.RequestAborted) == None)
             {
                 transaction.CommitForPendingApproval();
             }

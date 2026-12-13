@@ -48,9 +48,9 @@ public sealed class ContentLocaleModuleTests : IDisposable
         context.Quotes.Add(quote);
         var quoteId = Guid.NewGuid();
         context.Entry(quote).StampVersionedKey(quoteId, 1);
-        await context.StageContentLocale(nameof(ForumBoardCategory), category, "hu-HU");
-        await context.StageContentLocale(nameof(Behind.Sport.Domain.Discipline), discipline, "hu-HU");
-        await context.StageContentLocale(nameof(Quote), quoteId, "hu-HU");
+        await context.StageContentLocale(nameof(ForumBoardCategory), category, "hu-HU".ToOption());
+        await context.StageContentLocale(nameof(Behind.Sport.Domain.Discipline), discipline, "hu-HU".ToOption());
+        await context.StageContentLocale(nameof(Quote), quoteId, "hu-HU".ToOption());
         await context.SaveChangesAsync();
         var http = new DefaultHttpContext();
         if (locale is not null)
@@ -79,7 +79,7 @@ public sealed class ContentLocaleModuleTests : IDisposable
             new(nameof(Behind.Sport.Domain.Discipline), discipline, "hu-HU"),
             new DefaultHttpContext { RequestServices = services }, context, Locales(), authorization, []);
         Assert.Equal(204, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
-        Assert.Equal("hu-HU", await context.FindContentLocale(nameof(Behind.Sport.Domain.Discipline), discipline));
+        Assert.Equal(Some("hu-HU"), await context.FindContentLocale(nameof(Behind.Sport.Domain.Discipline), discipline));
         Assert.Contains(context.Modules.Databases.SelectMany(database => database.ContentLocaleEditPolicies),
             item => item.Key == nameof(Quote) && item.Value == "Quotes.Write");
     }
@@ -90,12 +90,12 @@ public sealed class ContentLocaleModuleTests : IDisposable
         await using var context = bed.Write();
         var commands = new DisciplineCommands(context);
         context.ContentLocaleSpecified = true;
-        context.SelectedContentLocale = "hu-HU";
+        context.SelectedContentLocale = "hu-HU".ToOption();
         var hungarian = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(new DisciplineDraft("Hungarian", "shared")));
-        context.SelectedContentLocale = "en-US";
+        context.SelectedContentLocale = "en-US".ToOption();
         var english = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(new DisciplineDraft("English", "shared")));
         Assert.IsType<VersionedSaveResult.Rejected>(await commands.Create(new DisciplineDraft("Duplicate", "shared")));
-        Assert.Equal("hu-HU", await context.FindContentLocale(nameof(Behind.Sport.Domain.Discipline), hungarian.Id.Key));
-        Assert.Equal("en-US", await context.FindContentLocale(nameof(Behind.Sport.Domain.Discipline), english.Id.Key));
+        Assert.Equal(Some("hu-HU"), await context.FindContentLocale(nameof(Behind.Sport.Domain.Discipline), hungarian.Id.Key));
+        Assert.Equal(Some("en-US"), await context.FindContentLocale(nameof(Behind.Sport.Domain.Discipline), english.Id.Key));
     }
 }

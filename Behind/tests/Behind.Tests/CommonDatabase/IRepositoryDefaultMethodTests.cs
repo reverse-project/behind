@@ -1,20 +1,20 @@
 namespace Behind.Tests.CommonDatabase;
 
-/// <summary>
-/// Tests for the default <see cref="IRepository{TAggregate,TKey}.DeleteAsync"/> method.
-///
-/// NSubstitute does not call default interface-method bodies, so we wrap the
-/// substitute in a thin concrete class that delegates every explicit interface
-/// method to the mock while leaving <c>DeleteAsync</c> to the interface's
-/// default implementation.
-/// </summary>
+
+
+
+
+
+
+
+
 public class IRepositoryDefaultMethodTests
 {
-    /// <summary>
-    /// Forwards all non-default interface members to an inner <see cref="IRepository{T,TKey}"/>
-    /// mock.  <c>DeleteAsync</c> is intentionally NOT overridden, so the default
-    /// interface implementation runs when called on this type.
-    /// </summary>
+
+
+
+
+
     private sealed class RepositoryWrapper(IRepository<Email, Guid> inner)
         : IRepository<Email, Guid>
     {
@@ -25,10 +25,10 @@ public class IRepositoryDefaultMethodTests
         public void Update(Guid key, Email aggregate) => inner.Update(key, aggregate);
 
         public void Delete(Email aggregate) => inner.Delete(aggregate);
-        // DeleteAsync deliberately absent → interface default implementation is used
+
     }
 
-    // ── DeleteAsync when entity is found ──────────────────────────────────
+
 
     [Fact]
     public async Task DeleteAsync_WhenEntityFound_CallsDeleteOnce()
@@ -62,7 +62,7 @@ public class IRepositoryDefaultMethodTests
         mock.Received(1).Delete(email);
     }
 
-    // ── DeleteAsync when entity is not found ──────────────────────────────
+
 
     [Fact]
     public async Task DeleteAsync_WhenEntityNotFound_NeverCallsDelete()
@@ -94,7 +94,7 @@ public class IRepositoryDefaultMethodTests
         await mock.Received(1).TryFindAsync(id, Arg.Any<CancellationToken>());
     }
 
-    // ── CancellationToken is forwarded ────────────────────────────────────
+
 
     [Fact]
     public async Task DeleteAsync_ForwardsCancellationTokenToTryFindAsync()

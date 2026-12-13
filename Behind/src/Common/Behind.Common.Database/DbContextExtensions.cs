@@ -5,10 +5,11 @@ namespace Behind.Common.Database;
 
 public static class DbContextExtensions
 {
-    public static IImmutableEntityRepository<TEntity> ToImmutableEntityRepository<TEntity>(
-        this DbSet<TEntity> dbSet, DbContext dbContext, params string[] includes)
-        where TEntity : class =>
-        new ImmutableEntityRepository<TEntity>(dbContext, dbSet, includes);
+    extension<TEntity>(DbSet<TEntity> dbSet) where TEntity : class
+    {
+        public IImmutableEntityRepository<TEntity> ToImmutableEntityRepository(DbContext dbContext, params string[] includes) =>
+            new ImmutableEntityRepository<TEntity>(dbContext, dbSet, includes);
+    }
 
     extension(DbContext dbContext)
     {

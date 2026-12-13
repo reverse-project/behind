@@ -31,10 +31,7 @@ public static class HostApplicationBuilderExtensions
                 .GetSection(DatabaseConfiguration.SectionName)
                 .GetOptionAware<DatabaseConfiguration>();
 
-            if (database is not null)
-            {
-                register(database, builder);
-            }
+            database.Match(() => builder, value => register(value, builder));
 
             builder.Configuration.AddJsonFile("backend.json", optional: false, reloadOnChange: true);
             builder.Services.AddVfsContentStore(builder.Configuration);

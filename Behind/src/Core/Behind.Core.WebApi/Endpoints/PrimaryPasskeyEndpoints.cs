@@ -56,7 +56,10 @@ public sealed class PrimaryPasskeyEndpoints
                 context.RequestAborted);
         }
 
-        var ticket = tickets.Create(user?.Id ?? Guid.NewGuid(), TwoFactorStage.PrimaryPasskey, ceremony: options.ToJson())
+        var ticket = tickets.Create(
+            user?.Id ?? Guid.NewGuid(),
+            TwoFactorStage.PrimaryPasskey,
+            ceremony: options.ToJson().ToOption())
             with
         { Nonce = nonce, Email = request.Email };
         return Results.Json(new PasskeyAssertionChallenge(tickets.Seal(ticket), options));
@@ -100,7 +103,7 @@ public sealed class PrimaryPasskeyEndpoints
         TimeProvider timeProvider)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var opened = tickets.Open(request.Ticket)
+        var opened = tickets.Open(request.Ticket.ToOption())
             .Where(ticket => ticket.Stage == TwoFactorStage.LegacyPasskeyLink && ticket.Nonce.HasValue);
         return await opened.Match(
             () => Task.FromResult<IResult>(Results.Unauthorized()),
@@ -121,7 +124,10 @@ public sealed class PrimaryPasskeyEndpoints
                         options.UserVerification = UserVerificationRequirement.Required;
                         var challenge = MagicLink.Create(now, TwoFactorTickets.Lifetime, MagicLinkFunction.PasskeyChallenge);
                         await commands.Issue(ticket.UserId, challenge, context.RequestAborted);
-                        var next = tickets.Create(ticket.UserId, TwoFactorStage.PrimaryPasskey, ceremony: options.ToJson())
+                        var next = tickets.Create(
+                            ticket.UserId,
+                            TwoFactorStage.PrimaryPasskey,
+                            ceremony: options.ToJson().ToOption())
                             with
                         { Nonce = challenge.Nonce.Nonce, Email = ticket.Email };
                         return Results.Json(new PasskeyAssertionChallenge(tickets.Seal(next), options));
@@ -152,7 +158,7 @@ public sealed class PrimaryPasskeyEndpoints
             return Results.Unauthorized();
         }
 
-        var opened = tickets.Open(request.Ticket)
+        var opened = tickets.Open(request.Ticket.ToOption())
             .Where(ticket => ticket.Stage == TwoFactorStage.PrimaryPasskey && ticket.Nonce is not null);
         return await opened.Match(
             () => Task.FromResult<IResult>(TwoFactorSignInEndpoints.TicketRejected()),

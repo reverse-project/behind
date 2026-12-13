@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
 using Behind.Core.Domain;
@@ -15,13 +16,14 @@ public sealed class NewsCommentLocalePermission(
     public async Task<bool> CanEdit(HttpContext context, Guid entityId)
     {
         var user = await identity.UserId(context);
-        if (user is null)
+        if (user.IsNone())
         {
             return false;
         }
+        var userId = user.Match(() => throw new InvalidOperationException(), value => value);
         var author = await comments.FindAuthor(entityId, context.RequestAborted);
         return await author.Match(
             () => Task.FromResult(false),
-            async id => id == user || await authorization.HoldsGrantAsync(context.User, NewsCommentEndpoints.EditGrant));
+            async id => id == userId || await authorization.HoldsGrantAsync(context.User, NewsCommentEndpoints.EditGrant));
     }
 }

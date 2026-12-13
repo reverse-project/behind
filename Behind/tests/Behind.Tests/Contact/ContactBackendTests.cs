@@ -32,6 +32,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.Contact;
 
@@ -475,7 +476,7 @@ public sealed class ContactBackendTests : IDisposable
         Assert.True(await commands.Delete(deletedId));
         var label = known.ToUserLabel("Administrator");
         _users.Find(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<IModuleUsers.Profile>>([new(known, label, null)]));
+            .Returns(Task.FromResult<IReadOnlyList<IModuleUsers.Profile>>([new(known, label, None)]));
         using var cancellation = new CancellationTokenSource();
         var http = new DefaultHttpContext { RequestAborted = cancellation.Token };
         var auth = Substitute.For<IAuthorizationService>();
@@ -485,7 +486,7 @@ public sealed class ContactBackendTests : IDisposable
         var response = await ContactEndpoints.ManageRequests(http, context, auth, order, _users);
         var page = Assert.IsType<PageResponse<ContactRequestResponse>>(((IValueHttpResult)response).Value);
         Assert.Equal(label, Assert.Single(page.Items, item => item.Id == first).ReadByName);
-        Assert.Equal(missing.ToUserLabel(null), Assert.Single(page.Items, item => item.Id == missingId).ReadByName);
+        Assert.Equal(missing.ToUserLabel(None), Assert.Single(page.Items, item => item.Id == missingId).ReadByName);
         Assert.Null(Assert.Single(page.Items, item => item.Name == "Unread").ReadByName);
         await _users.Received(1).Find(Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2 && ids.Contains(known) && ids.Contains(missing)), cancellation.Token);
 
@@ -494,7 +495,7 @@ public sealed class ContactBackendTests : IDisposable
         Assert.Equal(known, item.ReadBy);
         Assert.Equal(label, item.ReadByName);
         var deleted = await ContactEndpoints.ManageRequest(deletedId, http, context, auth, order, _users, true);
-        Assert.Equal(missing.ToUserLabel(null), Assert.IsType<ContactRequestResponse>(((IValueHttpResult)deleted).Value).ReadByName);
+        Assert.Equal(missing.ToUserLabel(None), Assert.IsType<ContactRequestResponse>(((IValueHttpResult)deleted).Value).ReadByName);
 
         _users.ClearReceivedCalls();
         await ContactEndpoints.ManageRequests(http, context, auth, order, _users, unreadOnly: true);
@@ -514,7 +515,7 @@ public sealed class ContactBackendTests : IDisposable
         var reader = Guid.NewGuid();
         var readerLabel = reader.ToUserLabel("Administrator");
         _users.Find(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<IModuleUsers.Profile>>([new(reader, readerLabel, null)]));
+            .Returns(Task.FromResult<IReadOnlyList<IModuleUsers.Profile>>([new(reader, readerLabel, None)]));
         await commands.Create(new ContactRequest(form, "Help", "", "Ada", "ada@example.org", "Question", "Test message", ContactFieldValues.Empty, "notRequested", null));
         await commands.Create(new ContactRequest(form, "Help", "", "Bob", "bob@example.org", "Question", "Test message", ContactFieldValues.Empty, "notRequested", reader));
         var builder = WebApplication.CreateSlimBuilder();
@@ -560,8 +561,8 @@ public sealed class ContactBackendTests : IDisposable
         var order = new ModuleCreationOrder(context);
         var missing = Guid.NewGuid();
         var times = await order.CreatedAtAsync<ContactRequest>([saved.Id.Key, saved.Id.Key, missing]);
-        Assert.Equal(audit.Timestamp, times[saved.Id.Key]);
-        Assert.Null(times[missing]);
+        Assert.Equal(Some(audit.Timestamp), times[saved.Id.Key]);
+        Assert.Equal(None, times[missing]);
         Assert.Empty(await order.CreatedAtAsync<ContactRequest>([]));
         var http = new DefaultHttpContext();
         var auth = Substitute.For<IAuthorizationService>();
@@ -739,7 +740,7 @@ public sealed class ContactBackendTests : IDisposable
 
     private sealed class Identity(Guid id) : IModuleIdentity
     {
-        public Task<Guid?> UserId(HttpContext httpContext) => Task.FromResult<Guid?>(id);
+        public Task<Option<Guid>> UserId(HttpContext httpContext) => Task.FromResult(Some(id));
     }
 
     private sealed class BlockingSender : IModuleEmailSender

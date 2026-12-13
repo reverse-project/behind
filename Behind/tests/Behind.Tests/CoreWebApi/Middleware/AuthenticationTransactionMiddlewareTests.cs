@@ -32,7 +32,8 @@ public sealed class AuthenticationTransactionMiddlewareTests : IAsyncLifetime
         builder.Services.AddScoped<IUnitOfWork>(_ => new TransactionDatabase(
             new DbContextOptionsBuilder().UseSqlite("Data Source=:memory:").Options));
         var captcha = Substitute.For<ICaptchaService>();
-        captcha.Verify(Arg.Any<CaptchaResponse?>()).Returns(call => call.Arg<CaptchaResponse?>()?.Answer == "valid");
+        captcha.Verify(Arg.Any<Option<CaptchaResponse>>())
+            .Returns(call => call.Arg<Option<CaptchaResponse>>().Match(() => false, response => response.Answer == "valid"));
         builder.Services.AddSingleton(captcha);
         application = builder.Build();
         application.UseMiddleware<AuthenticationTransactionMiddleware>();

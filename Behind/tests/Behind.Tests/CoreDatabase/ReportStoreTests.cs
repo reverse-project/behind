@@ -31,8 +31,9 @@ public sealed class ReportStoreTests : IDisposable
         }
 
         await using var read = _factory.CreateContext();
-        var current = await new ReportStore(read).Find(id, false, default);
-        Assert.NotNull(current);
+        var current = (await new ReportStore(read).Find(id, false, default)).Match(
+            () => throw new InvalidOperationException("The saved report should be available."),
+            report => report);
         Assert.Equal(2, current.Id.Version);
         Assert.Equal("Private evidence", current.EvidenceContent);
         Assert.Equal("resolved", current.Status);
@@ -81,15 +82,15 @@ public sealed class ReportStoreTests : IDisposable
         await using (var context = _factory.CreateAuditedContext(AuditActor.Anonymous))
         {
             var store = new ReportStore(context);
-            Assert.Null(await store.Find(id, false, default));
-            Assert.NotNull(await store.Find(id, true, default));
+            Assert.Equal(None, await store.Find(id, false, default));
+            Assert.True((await store.Find(id, true, default)).Match(() => false, _ => true));
             Assert.True(await store.Delete(id, "restore", default));
         }
 
         await using (var context = _factory.CreateAuditedContext(AuditActor.Anonymous))
         {
             var store = new ReportStore(context);
-            Assert.NotNull(await store.Find(id, false, default));
+            Assert.True((await store.Find(id, false, default)).Match(() => false, _ => true));
             Assert.True(await store.Delete(id, "delete", default));
         }
 

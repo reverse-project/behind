@@ -64,15 +64,17 @@ public sealed class PlayerSeasonQueries(ISportContext context) : ListingQueries<
                 return new PlayerSeasonListing(
                     row.Key,
                     row.Entity.PlayerId,
-                    player?.FullName ?? string.Empty,
-                    player?.FirstName ?? string.Empty,
-                    player?.LastName ?? string.Empty,
-                    player?.PositionId,
-                    positions.Find(player?.PositionId)?.Name,
+                    player.Map(found => found.FullName).GetOrElse(string.Empty),
+                    player.Map(found => found.FirstName).GetOrElse(string.Empty),
+                    player.Map(found => found.LastName).GetOrElse(string.Empty),
+                    player.Bind(found => found.PositionId.ToOption()).ToNullable(),
+                    player.Bind(found => found.PositionId.ToOption())
+                        .Bind(positionId => positions.Find(positionId))
+                        .Match<string?>(() => null, position => position.Name),
                     row.Entity.SeasonId,
-                    seasons.Find(row.Entity.SeasonId)?.Name ?? string.Empty,
+                    seasons.Find(row.Entity.SeasonId).Map(season => season.Name).GetOrElse(string.Empty),
                     row.Entity.TeamId,
-                    teams.Find(row.Entity.TeamId)?.Name ?? string.Empty,
+                    teams.Find(row.Entity.TeamId).Map(team => team.Name).GetOrElse(string.Empty),
                     row.Entity.ShirtNumber,
                     row.Entity.PictureId,
                     state == DeletionState.Deleted);

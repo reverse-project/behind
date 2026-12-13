@@ -29,7 +29,9 @@ public sealed class SportAuditLabelSource(ISportContext context) : IAuditLabelSo
         var statStatTypes = await lookups.StatTypes(stats.Values.Select(row => row.StatTypeId), cancellationToken);
         var statSeasons = await lookups.Seasons(stats.Values.Select(row => row.SeasonId), cancellationToken);
         var subjects = await lookups.SubjectNames(
-            stats.Values.Select(row => (row.SubjectId, statStatTypes.Find(row.StatTypeId)?.Scope ?? StatScope.Player)),
+            stats.Values.Select(row => (
+                row.SubjectId,
+                statStatTypes.Find(row.StatTypeId).Map(statType => statType.Scope).GetOrElse(StatScope.Player))),
             cancellationToken);
 
         return
@@ -44,16 +46,16 @@ public sealed class SportAuditLabelSource(ISportContext context) : IAuditLabelSo
                 row.Key,
                 string.Join(
                     Separator,
-                    membershipPlayers.Find(row.Value.PlayerId)?.FullName,
-                    membershipSeasons.Find(row.Value.SeasonId)?.Name,
-                    membershipTeams.Find(row.Value.TeamId)?.Name))),
+                    membershipPlayers.Find(row.Value.PlayerId).Match<string?>(() => null, player => player.FullName),
+                    membershipSeasons.Find(row.Value.SeasonId).Match<string?>(() => null, season => season.Name),
+                    membershipTeams.Find(row.Value.TeamId).Match<string?>(() => null, team => team.Name)))),
             ..stats.Select(row => new AuditLabel(
                 row.Key,
                 string.Join(
                     Separator,
                     subjects.GetValueOrDefault(row.Value.SubjectId)?.Name,
-                    statStatTypes.Find(row.Value.StatTypeId)?.Name,
-                    statSeasons.Find(row.Value.SeasonId)?.Name)))
+                    statStatTypes.Find(row.Value.StatTypeId).Match<string?>(() => null, statType => statType.Name),
+                    statSeasons.Find(row.Value.SeasonId).Match<string?>(() => null, season => season.Name))))
         ];
     }
 }

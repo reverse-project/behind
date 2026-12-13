@@ -142,17 +142,15 @@ Az `AddEmail()` metódus a `WebApiExtensions.cs` fájlban:
 ```csharp
 WebApplicationBuilder AddEmail()
 {
-    // A konfiguráció betöltése (email.json)
     builder.Configuration.AddJsonFile("email.json", false, true);
     
     EmailConfiguration emailConfiguration = builder.Configuration
         .GetSection(EmailConfiguration.SectionName)
-        .GetOptionAware<EmailConfiguration>() ?? new LoggerEmailConfiguration();
+        .GetOptionAware<EmailConfiguration>()
+        .GetOrElse(new LoggerEmailConfiguration());
     
-    // Regisztráció singletonként (megváltoztathatatlan és környezetfüggő)
     builder.Services.AddSingleton(Options.Create(emailConfiguration));
     
-    // Az implementációk regisztrálása transientként (kérésenként, szálbiztos)
     builder.Services.AddTransient<IEmailSender>(emailConfiguration.GetInstance);
     builder.Services.AddTransient<IEmailSender<ApplicationUser>>(emailConfiguration.GetInstance);
     

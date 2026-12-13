@@ -25,10 +25,10 @@ public sealed class EmailTwoFactorEndpoints
         WithTicket(request.Ticket, context, tickets, users, async (user, ticket) =>
         {
             var result = await email.GetAddresses(user, ticket, context.RequestAborted);
-            return result.Error is null
-                ? Results.Json(new AddressesResponse(result.Addresses.Select(address =>
-                    new AddressResponse(address.Id, address.Display)).ToList()))
-                : Failure(result.Error);
+            return result.Error.Match(
+                () => Results.Json(new AddressesResponse(result.Addresses.Select(address =>
+                    new AddressResponse(address.Id, address.Display)).ToList())),
+                Failure);
         });
 
     [IgnoreETag]
@@ -38,9 +38,9 @@ public sealed class EmailTwoFactorEndpoints
         WithTicket(request.Ticket, context, tickets, users, async (user, ticket) =>
         {
             var result = await email.Begin(user, ticket, request.AddressId, context.RequestAborted);
-            return result.Error is null && result.Ticket is not null
-                ? Results.Json(new DeliveryResponse(result.Ticket))
-                : Failure(result.Error ?? EmailTwoFactor.DeliveryFailed);
+            return result.Ticket.Match(
+                () => Failure(result.Error.GetOrElse(EmailTwoFactor.DeliveryFailed)),
+                value => Results.Json(new DeliveryResponse(value)));
         });
 
     [IgnoreETag]
@@ -50,9 +50,10 @@ public sealed class EmailTwoFactorEndpoints
         WithTicket(request.Ticket, context, tickets, users, async (user, ticket) =>
         {
             var result = await email.Verify(user, ticket, request.Code, context.RequestAborted);
-            return result.Error is null && result.Ticket is not null
-                ? await signIn.Complete(user.Id, result.Ticket.Function, null, context, result.Ticket)
-                : Failure(result.Error ?? TwoFactorFailure.InvalidCode);
+            return await result.Ticket.Match(
+                () => Task.FromResult(Failure(result.Error.GetOrElse(TwoFactorFailure.InvalidCode))),
+                async completed => await signIn.Complete(
+                    user.Id, completed.Function.ToOption(), None, context, Some(completed)));
         });
 
     private static async Task<IResult> WithTicket(
@@ -60,7 +61,7 @@ public sealed class EmailTwoFactorEndpoints
         Func<ApplicationUser, TwoFactorTicket, Task<IResult>> action)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var ticket = tickets.Open(token).Where(found => found.Stage is TwoFactorStage.Verify or TwoFactorStage.Setup);
+        var ticket = tickets.Open(token.ToOption()).Where(found => found.Stage is TwoFactorStage.Verify or TwoFactorStage.Setup);
         return await ticket.Match(
             () => Task.FromResult(TwoFactorSignInEndpoints.TicketRejected()),
             async found =>

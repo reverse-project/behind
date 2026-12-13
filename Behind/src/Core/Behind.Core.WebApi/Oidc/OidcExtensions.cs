@@ -63,8 +63,9 @@ public static class OidcExtensions
 
     internal static Uri Frontend(IConfiguration configuration)
     {
-        var frontend = configuration.FrontendUri().Match<Uri?>(() => null, value => value)
-            ?? throw new InvalidOperationException("OIDC requires a valid Frontend:Url.");
+        var frontend = configuration.FrontendUri().Match(
+            () => throw new InvalidOperationException("OIDC requires a valid Frontend:Url."),
+            value => value);
         if (frontend.Scheme != "https")
         {
             throw new InvalidOperationException("OIDC requires an HTTPS Frontend:Url for browser-bound cookies.");
@@ -109,20 +110,24 @@ public static class OidcExtensions
             {
                 var accounts = context.HttpContext.RequestServices.GetRequiredService<IOptions<AccountsConfiguration>>();
                 var security = context.HttpContext.RequestServices.GetRequiredService<IOptions<SecurityConfiguration>>();
-                var current = context.HttpContext.RequestServices.GetRequiredService<OidcProviderCatalog>().Find(provider.Id);
-                if (current is null || Hash(current) != Hash(provider)
+                var currentOption = context.HttpContext.RequestServices.GetRequiredService<OidcProviderCatalog>().Find(provider.Id);
+                if (!currentOption.Match(() => false, current => Hash(current) == Hash(provider))
                     || !accounts.Value.SignIn || !security.Value.Jwt.Match(() => false, _ => true)
                     || context.Principal is null || context.Properties is null
-                    || !context.Properties.Items.TryGetValue(ConfigurationHash, out var hash) || hash != Hash(current)
+                    || !context.Properties.Items.TryGetValue(ConfigurationHash, out var hash) || hash != Hash(provider)
                     || !context.Properties.Items.TryGetValue(FlowId, out var flow) || flow is null
                     || !context.Properties.Items.TryGetValue(Proof, out var proof) || proof is null
                     || context.Request.Cookies[CookieName(flow)] != proof)
                 {
-                    Reject(context.HttpContext, Frontend(), provider.Id, "unavailable sign-in or lost browser binding");
+                    Reject(context.HttpContext, Frontend(), provider.Id,
+                        "unavailable sign-in or lost browser binding");
                     context.HandleResponse();
                     return Task.CompletedTask;
                 }
 
+                var current = currentOption.Match(
+                    () => throw new InvalidOperationException("The OIDC provider disappeared during ticket validation."),
+                    value => value);
                 var frontend = Frontend();
                 if (!context.Properties.Items.TryGetValue(FrontendAuthority, out var frontendAuthority)
                     || !string.Equals(frontendAuthority, frontend.Authority, StringComparison.OrdinalIgnoreCase))
@@ -153,17 +158,19 @@ public static class OidcExtensions
             },
             OnRemoteFailure = context =>
             {
-                Reject(context.HttpContext, Frontend(), provider.Id, context.Failure?.GetType().Name);
+                Reject(context.HttpContext, Frontend(), provider.Id,
+                    context.Failure?.GetType().Name.ToOption() ?? None);
                 context.HandleResponse();
                 return Task.CompletedTask;
             }
         };
     }
 
-    private static void Reject(HttpContext context, Uri frontend, string providerId, string? reason)
+    private static void Reject(HttpContext context, Uri frontend, string providerId, Option<string> reason)
     {
         context.RequestServices.GetRequiredService<ILogger<OidcTicketStore>>()
-            .LogWarning("OIDC provider {ProviderId} sign-in failed ({Reason})", providerId, reason);
+            .LogWarning("OIDC provider {ProviderId} sign-in failed ({Reason})", providerId,
+                reason.GetOrElse("unspecified"));
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         context.Response.Redirect(frontend.ToFrontendLink("/signin",

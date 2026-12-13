@@ -1,5 +1,6 @@
 using Behind.Common.WebApi;
 using Behind.Common.Modules;
+using Behind.Common;
 using Behind.Common.WebApi.Infrastructure.Localization;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
@@ -92,10 +93,13 @@ public static class LayoutEndpoints
         var deleted = await authorization.HoldsGrantAsync(context.User, ManagedListExtensions.DeletedRecordsGrant);
         var result = await layouts.Save(request, deleted, cancellationToken);
 
-        if (result.Error is not null)
+        if (!result.Error.IsNone())
         {
-            logger.LogWarning("Layout configuration save rejected: {Reason}", result.Error);
-            return result.Error switch
+            var error = result.Error.Match(
+                () => throw new InvalidOperationException("A rejected layout save must include an error."),
+                value => value);
+            logger.LogWarning("Layout configuration save rejected: {Reason}", error);
+            return error switch
             {
                 "conflict" => Results.Conflict(),
                 "forbidden" => Results.StatusCode(StatusCodes.Status403Forbidden),
@@ -103,22 +107,25 @@ public static class LayoutEndpoints
             };
         }
 
+        var saved = result.Configuration.Match(
+            () => throw new InvalidOperationException("A successful layout save must include its configuration."),
+            value => value);
         await files.AttachSiteImagesOf(
             VfsTypes.Layouts,
             LayoutConfiguration.ImagesKey,
-            result.Configuration!.Layouts.SelectMany(layout => layout.Sections)
+            saved.Layouts.SelectMany(layout => layout.Sections)
                 .SelectMany(section => section.Widgets)
                 .Where(widget => widget.Type == "core.custom")
                 .Select(widget => widget.Content),
-            result.Configuration.Layouts.SelectMany(layout => layout.Badges)
+            saved.Layouts.SelectMany(layout => layout.Badges)
                 .Where(badge => badge.Image.Length > 0)
                 .Select(badge => Guid.Parse(badge.Image[(VfsTypes.LayoutImageUrl.Length + 1)..])),
             cancellationToken);
 
-        logger.LogInformation("Layout configuration saved at revision {Revision}", result.Configuration.Revision);
-        return Results.Json(result.Configuration with
+        logger.LogInformation("Layout configuration saved at revision {Revision}", saved.Revision);
+        return Results.Json(saved with
         {
-            Layouts = result.Configuration.Layouts.Where(layout => deleted || !layout.Deleted).ToArray()
+            Layouts = saved.Layouts.Where(layout => deleted || !layout.Deleted).ToArray()
         });
     }
 }

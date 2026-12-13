@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Common.Modules;
@@ -15,10 +16,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
-public static class ContentLocaleEndpoints
+public static partial class ContentLocaleEndpoints
 {
     public sealed record SaveRequest(
         [property: Required, MaxLength(200)] string EntityType,
@@ -59,9 +61,9 @@ public static class ContentLocaleEndpoints
         IAuthorizationService authorization, IEnumerable<IContentLocalePermission> permissions)
     {
         var error = await Check(entityType, id, http, context, authorization, permissions);
-        if (error is not null)
+        if (!error.IsNone())
         {
-            return error;
+            return error.Match(() => throw new InvalidOperationException(), value => value);
         }
 
         var assignments = await context.ContentLocales.LatestOf(context.ContentLocales)
@@ -70,7 +72,8 @@ public static class ContentLocaleEndpoints
         var scope = await context.ResolveContentLocales(assignments, null, http.RequestAborted);
         return Results.Json(new
         {
-            Locale = await context.FindContentLocale(entityType, id, http.RequestAborted),
+            Locale = (await context.FindContentLocale(entityType, id, http.RequestAborted))
+                .Match<string?>(() => null, value => value),
             EffectiveLocale = scope.EffectiveLocales.GetValueOrDefault(entityType + ":" + id)
         });
     }
@@ -90,7 +93,9 @@ public static class ContentLocaleEndpoints
         foreach (var item in request.Items)
         {
             var error = await Check(item.EntityType, item.EntityId, http, context, authorization, permissions);
-            statuses.Add((item, (error as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK));
+            statuses.Add((item, error.Match(
+                () => StatusCodes.Status200OK,
+                result => (result as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK)));
         }
         var assignments = statuses.Any(item => item.Status == StatusCodes.Status200OK)
             ? await context.ContentLocales.LatestOf(context.ContentLocales)
@@ -116,36 +121,37 @@ public static class ContentLocaleEndpoints
         IAuthorizationService authorization, IEnumerable<IContentLocalePermission> permissions)
     {
         var error = await Check(request.EntityType, request.EntityId, http, context, authorization, permissions);
-        if (error is not null)
+        if (!error.IsNone())
         {
-            return error;
+            return error.Match(() => throw new InvalidOperationException(), value => value);
         }
 
-        var locale = await Normalize(request.Locale, locales, http.RequestAborted);
-        if (request.Locale is not null && locale is null)
+        var locale = await Normalize(request.Locale.ToOption(), locales, http.RequestAborted);
+        if (request.Locale is not null && locale.IsNone())
         {
             return Results.BadRequest();
         }
+        var normalizedLocale = locale.Match<string?>(() => null, value => value);
 
         var conflicts = request.EntityType switch
         {
-            nameof(Site) => context.InContentLocale(context.Sites, nameof(Site), locale)
+            nameof(Site) => context.InContentLocale(context.Sites, nameof(Site), normalizedLocale.ToOption())
                 .AnyAsync(candidate => EF.Property<Guid>(candidate, "SiteId") != request.EntityId
                     && context.Sites.Where(current => Microsoft.EntityFrameworkCore.EF.Property<Guid>(current, "SiteId") == request.EntityId)
                         .Any(current => current.Slug == candidate.Slug), http.RequestAborted),
-            nameof(RouteAlias) => context.InContentLocale(context.RouteAliases.LatestOf(context.RouteAliases), nameof(RouteAlias), locale)
+            nameof(RouteAlias) => context.InContentLocale(context.RouteAliases.LatestOf(context.RouteAliases), nameof(RouteAlias), normalizedLocale.ToOption())
                 .AnyAsync(candidate => EF.Property<Guid>(candidate, VersionedColumns.Key) != request.EntityId
                     && context.RouteAliases.OfKey(request.EntityId).LatestOf(context.RouteAliases).Any(current => current.Alias == candidate.Alias), http.RequestAborted),
             _ => context.HasContentLocaleSlugConflict(
                 context.LocalizedContentTypes.Single(type => type.Name == request.EntityType),
-                request.EntityId, locale, http.RequestAborted)
+                request.EntityId, normalizedLocale.ToOption(), http.RequestAborted)
         };
         if (await conflicts)
         {
             return Results.Conflict();
         }
 
-        await context.StageContentLocale(request.EntityType, request.EntityId, locale, http.RequestAborted);
+        await context.StageContentLocale(request.EntityType, request.EntityId, normalizedLocale.ToOption(), http.RequestAborted);
         try
         {
             await context.SaveChangesAsync(http.RequestAborted);
@@ -159,52 +165,45 @@ public static class ContentLocaleEndpoints
         return Results.NoContent();
     }
 
-    public static async Task<string?> Normalize(string? locale, LocaleCatalog locales, CancellationToken cancellationToken) =>
-        await locales.NormalizeContentLocale(locale, cancellationToken);
+    public static Task<Option<string>> Normalize(Option<string> locale, LocaleCatalog locales, CancellationToken cancellationToken) =>
+        locales.NormalizeContentLocale(locale, cancellationToken);
 
-    internal static async Task<IResult?> Check(
+    internal static async Task<Option<IResult>> Check(
         string entityType, Guid id, HttpContext http, AbstractCoreContext context,
         IAuthorizationService authorization, IEnumerable<IContentLocalePermission> permissions)
     {
         if (http.RequestServices.GetService<ModuleAvailability>() is { } availability
             && !availability.IsEntityEnabled(context.Modules, entityType))
         {
-            return Results.NotFound();
+            return Some<IResult>(Results.NotFound());
         }
 
         var type = context.LocalizedContentTypes.SingleOrDefault(type => type.Name == entityType);
         if (type is null || id == Guid.Empty)
         {
-            return Results.BadRequest();
+            return Some<IResult>(Results.BadRequest());
         }
 
         var policy = EditPolicy(context, entityType);
         var permission = permissions.FirstOrDefault(item => item.EntityType == entityType);
         var allowed = permission is not null
             ? await permission.CanEdit(http, id)
-            : policy is not null && await authorization.HoldsGrantAsync(http.User, policy);
+            : await policy.Match(
+                () => Task.FromResult(false),
+                policyName => authorization.HoldsGrantAsync(http.User, policyName));
         if (!allowed)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return Some<IResult>(Results.StatusCode(StatusCodes.Status403Forbidden));
         }
 
-        return await context.ContentItemExists(type, id, http.RequestAborted) ? null : Results.NotFound();
+        return await context.ContentItemExists(type, id, http.RequestAborted)
+            ? None
+            : Some<IResult>(Results.NotFound());
     }
 
-    public static string? EditPolicy(AbstractCoreContext context, string entityType) =>
-        CorePolicies.GetValueOrDefault(entityType) ?? context.Modules.Databases
-            .Select(database => database.ContentLocaleEditPolicies.GetValueOrDefault(entityType))
-            .FirstOrDefault(item => item is not null);
-
-    extension(IEndpointRouteBuilder application)
-    {
-        public void MapContentLocaleEndpoints()
-        {
-            application.MapGet("/content-locales", List);
-            application.MapGet("/content-locales/{entityType}/{id:guid}", Get).RequireAuthorization();
-            application.MapPost("/content-locales", Save).RequireAuthorization()
-                .AddEndpointFilter<DataAnnotationValidationFilter<SaveRequest>>();
-            application.MapPost("/content-locales/query", Query).RequireAuthorization();
-        }
-    }
+    public static Option<string> EditPolicy(AbstractCoreContext context, string entityType) =>
+        CorePolicies.GetValueOrDefault(entityType).ToOption().OrElse(() =>
+            context.Modules.Databases
+                .Select(database => database.ContentLocaleEditPolicies.GetValueOrDefault(entityType))
+                .FirstOrDefault(item => item is not null).ToOption());
 }

@@ -42,7 +42,7 @@ public sealed class NewsCommentEndpoints
 
         var comments = await queries.List(
             id,
-            Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+            Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
             timeProvider.GetUtcNow(),
             httpContext.RequestAborted);
 
@@ -97,7 +97,8 @@ public sealed class NewsCommentEndpoints
                 sessionQueries,
                 queries,
                 authorization,
-                async () => await commands.Update(commentId, content, httpContext.RequestAborted, request.IsAnonymous)
+                async () => await commands.Update(
+                    commentId, content, httpContext.RequestAborted, request.IsAnonymous.ToOption())
                     ? Results.NoContent()
                     : Results.NotFound());
     }

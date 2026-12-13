@@ -57,8 +57,8 @@ public sealed class QuoteQueries(IQuotesContext context) : IQuoteQueries
     private static IQuoteQueries.QuoteListing ToListing(QuoteRow row) =>
         new(new VersionedKey<Guid>(row.Key, row.Version), row.Text, row.Author);
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
     private IQueryable<Quote> Matching(Option<string> search, DeletionState state)
     {

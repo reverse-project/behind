@@ -51,9 +51,9 @@ public sealed class RawDatabaseEndpoints
         var rows = await queries.ListRows(
             table,
             new RawRowQuery(
-                Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
-                search.ToSearchTerm(MaxSearchLength),
-                orderBy.ToSearchTerm(MaxColumnNameLength),
+                Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+                search.ToOption().ToSearchTerm(MaxSearchLength),
+                orderBy.ToOption().ToSearchTerm(MaxColumnNameLength),
                 descending),
             httpContext.RequestAborted);
 

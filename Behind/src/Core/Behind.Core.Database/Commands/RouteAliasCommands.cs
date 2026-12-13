@@ -137,7 +137,10 @@ public sealed class RouteAliasCommands(AbstractCoreContext context) : IRouteAlia
         var locale = context.ContentLocaleSpecified
             ? context.SelectedContentLocale
             : await context.FindContentLocale(nameof(RouteAlias), aliasId, cancellationToken);
-        return await context.InContentLocale(context.LatestRouteAliasesIn(DeletionState.Active), nameof(RouteAlias), locale)
+        return await context.InContentLocale(
+                context.LatestRouteAliasesIn(DeletionState.Active),
+                nameof(RouteAlias),
+                locale)
             .AnyAsync(
                 candidate => candidate.Alias == alias && EF.Property<Guid>(candidate, VersionedColumns.Key) != aliasId,
                 cancellationToken);

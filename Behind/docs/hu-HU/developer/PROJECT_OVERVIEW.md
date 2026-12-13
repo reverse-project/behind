@@ -101,7 +101,7 @@ A Behind egy modern .NET 11 alkalmazás, amely a tiszta architektúra elveire, a
 
 ## A projekt célja
 
-A Behind egy skálázható, karbantartható háttérrendszernek készült, amely mikroszolgáltatás-architektúrát használ (a .NET Aspire segítségével), és a következőket nyújtja:
+A Behind egy skálázható, karbantartható háttérrendszernek készült, amely mikroszolgáltatás-architektúrát használ, és a következőket nyújtja:
 - Erős domain-vezérelt tervezés
 - Funkcionális programozási minták
 - Típusbiztos hibakezelés
@@ -150,18 +150,7 @@ A Behind egy skálázható, karbantartható háttérrendszernek készült, amely
 - **Dinamikus lekérdezések**: System.Linq.Dynamic.Core 1.7.3
 - **Szerializáció**: System.Text.Json TypeDescriptor gyárakkal
 
-### Orkesztráció
-- **Szolgáltatások üzemeltetése**: Aspire 13.6.5
-- **Konténerek**: Docker-támogatás az Aspire-on keresztül
-- **Adatszolgáltatások**: PostgreSQL, Valkey (a Redis alternatívája)
-
 ## Projektstruktúra
-
-### /src/Aspire
-.NET Aspire orkesztrációs projekt a szolgáltatások összeállításához és a helyi fejlesztői környezet beállításához.
-
-**Fő projektek:**
-- `Behind.AppHost` - Szolgáltatás-orkesztráció és konfiguráció
 
 ### /src/Common
 Újrafelhasználható könyvtárak, amelyeket az összes projekt megoszt.
@@ -415,9 +404,8 @@ A domain objektumok `record` típusokat használnak a következőkért:
 
 ### Helyi fejlesztés
 - Dev container előre beállított .NET 11 SDK-val
-- Aspire-orkesztráció a szolgáltatások összehangolásához
 - SQLite (vagy PostgreSQL) a helyi adatbázishoz
-- Docker compose az Aspire-on keresztül
+- Docker Compose konténeres telepítésekhez
 
 ### Fejlesztői környezet
 - Konfiguráció az `appsettings.json` és az `appsettings.Development.json` fájlon keresztül
@@ -425,7 +413,6 @@ A domain objektumok `record` típusokat használnak a következőkért:
 - Adatbázis-migrációk a `Behind.Core.Database.Migrator` segítségével
 
 ### Éles telepítés
-- Aspire által orkesztrált Docker-konténerek
 - PostgreSQL a tartós adatokhoz
 - OTLP exporter a központosított megfigyelhetőséghez
 - JWT-hitelesítés kötelező
@@ -465,7 +452,6 @@ A domain objektumok `record` típusokat használnak a következőkért:
 ### Skálázhatóság
 - Állapotmentes API-tervezés (JWT)
 - A repository minta megkönnyíti az adatforrás cseréjét
-- Az Aspire-orkesztráció támogatja a horizontális skálázást
 - OpenTelemetry az elosztott nyomkövetéshez
 
 ## Biztonság

@@ -22,11 +22,12 @@ public sealed class ScheduleTests
     {
         Assert.Equal("notRequested", ScheduleRunEmail.NotRequested.Key);
         Assert.Equal("succeeded", ScheduleRunStatus.Succeeded.Key);
-        Assert.Equal(Some(ScheduleNotification.Failure), " FAILURE ".ToScheduleNotification());
-        Assert.Equal(Some(ScheduleParticipantKind.Email), "email".ToScheduleParticipantKind());
-        Assert.Equal(Some(ScheduleRunEmail.NoRecipients), "noRecipients".ToScheduleRunEmail());
-        Assert.True("unknown".ToScheduleRunStatus().IsNone());
-        Assert.True(((string?)null).ToScheduleNotification().IsNone());
+        Assert.Equal(Some(ScheduleNotification.Failure), " FAILURE ".ToOption().ToScheduleNotification());
+        Assert.Equal(Some(ScheduleParticipantKind.Email), "email".ToOption().ToScheduleParticipantKind());
+        Assert.Equal(Some(ScheduleRunEmail.NoRecipients), "noRecipients".ToOption().ToScheduleRunEmail());
+        Assert.True("unknown".ToOption().ToScheduleRunStatus().IsNone());
+        Option<string> missing = None;
+        Assert.True(missing.ToScheduleNotification().IsNone());
     }
 
     [Theory]
@@ -75,16 +76,16 @@ public sealed class ScheduleTests
         var json = participants.ToJson();
 
         Assert.Contains("\"kind\":\"role\"", json);
-        Assert.Equal(participants, ScheduleExtensions.ParseScheduleParticipants(json));
+        Assert.Equal(participants, ScheduleExtensions.ParseScheduleParticipants(json.ToOption()));
         Assert.Equal(participants, JsonSerializer.Deserialize<ScheduleParticipants>(JsonSerializer.Serialize(participants)));
-        Assert.Equal(ScheduleParticipants.Empty, ScheduleExtensions.ParseScheduleParticipants(null));
-        Assert.Throws<FormatException>(() => ScheduleExtensions.ParseScheduleParticipants("[{\"kind\":\"robot\",\"value\":\"x\"}]"));
+        Assert.Equal(ScheduleParticipants.Empty, ScheduleExtensions.ParseScheduleParticipants(((string?)null).ToOption()));
+        Assert.Throws<FormatException>(() => ScheduleExtensions.ParseScheduleParticipants("[{\"kind\":\"robot\",\"value\":\"x\"}]".ToOption()));
     }
 
     [Fact]
     public void Participants_NullEntryIsAJsonError()
     {
-        Assert.Throws<FormatException>(() => ScheduleExtensions.ParseScheduleParticipants("[null]"));
+        Assert.Throws<FormatException>(() => ScheduleExtensions.ParseScheduleParticipants("[null]".ToOption()));
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ScheduleParticipants>("[null]"));
     }
 
@@ -108,9 +109,9 @@ public sealed class ScheduleTests
         var parameters = new ScheduleParameters(new Dictionary<string, string> { ["b"] = "2", ["a"] = "1" });
 
         Assert.Equal("{\"a\":\"1\",\"b\":\"2\"}", parameters.ToJson());
-        Assert.Equal(parameters, ScheduleExtensions.ParseScheduleParameters(parameters.ToJson()));
+        Assert.Equal(parameters, ScheduleExtensions.ParseScheduleParameters(parameters.ToJson().ToOption()));
         Assert.Equal(parameters, new ScheduleParameters(new Dictionary<string, string> { ["a"] = "1", ["b"] = "2" }));
-        Assert.Equal(ScheduleParameters.Empty, ScheduleExtensions.ParseScheduleParameters(""));
+        Assert.Equal(ScheduleParameters.Empty, ScheduleExtensions.ParseScheduleParameters("".ToOption()));
     }
 
     [Fact]

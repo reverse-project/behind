@@ -26,7 +26,7 @@ public class MarkdownNavigationExtensionsTests
     {
         var navigation = Documents.ToNavigation("README.md");
 
-        Assert.Equal("README.md", navigation.Home);
+        Assert.Equal(Some("README.md"), navigation.Home);
         Assert.Equal(6, navigation.Entries.Count);
         Assert.DoesNotContain(navigation.Sections.SelectMany(section => section.Entries), entry => entry.Path == "README.md");
         Assert.DoesNotContain(navigation.Sections, section => section.Title == "Behind Documentation");
@@ -38,7 +38,7 @@ public class MarkdownNavigationExtensionsTests
         var sections = Documents.ToNavigation("README.md").Sections;
 
         Assert.Equal(["Developer documentation", "User manual"], sections.Select(section => section.Title));
-        Assert.Equal(["developer/README.md", "user-manual/README.md"], sections.Select(section => section.Path));
+        Assert.Equal([Some("developer/README.md"), Some("user-manual/README.md")], sections.Select(section => section.Path));
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public class MarkdownNavigationExtensionsTests
         var sections = documents.ToNavigation("README.md").Sections;
 
         Assert.Equal("The guide", sections.Single().Title);
-        Assert.Equal("guide/README.md", sections.Single().Path);
+        Assert.Equal(Some("guide/README.md"), sections.Single().Path);
     }
 
     [Theory]
@@ -69,7 +69,7 @@ public class MarkdownNavigationExtensionsTests
     {
         var sections = new[] { Document($"{folder}/a.md", "A") }.ToNavigation("README.md").Sections;
 
-        Assert.Equal(new MarkdownSection(title, null, [new MarkdownEntry($"{folder}/a.md", "A")]), sections.Single(), SectionComparer.Instance);
+        Assert.Equal(new MarkdownSection(title, None, [new MarkdownEntry($"{folder}/a.md", "A")]), sections.Single(), SectionComparer.Instance);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public class MarkdownNavigationExtensionsTests
     {
         var navigation = new[] { Document("a.md", "A"), Document("b.md", "B") }.ToNavigation("README.md");
 
-        Assert.Null(navigation.Home);
+        Assert.Equal(None, navigation.Home);
         Assert.Equal(["a.md", "b.md"], navigation.Sections.Single().Entries.Select(entry => entry.Path));
     }
 

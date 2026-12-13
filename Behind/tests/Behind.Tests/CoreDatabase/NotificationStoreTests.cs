@@ -13,7 +13,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using System.Security.Claims;
 using static Behind.Common.FunctionalExtensions;
-
 namespace Behind.Tests.CoreDatabase;
 
 public sealed class NotificationStoreTests : IDisposable
@@ -52,7 +51,7 @@ public sealed class NotificationStoreTests : IDisposable
         Assert.Single(await context.AuditLogEntries.Where(item => item.EntityName == nameof(Notification)
             && item.EntityKey == $"{id}:1").ToListAsync());
         var creation = await new ModuleCreationOrder(context).CreatedAtAsync<Notification>([id]);
-        Assert.NotNull(creation[id]);
+        Assert.True(creation[id].Match(() => false, _ => true));
     }
 
     [Fact]
@@ -97,6 +96,7 @@ public sealed class NotificationStoreTests : IDisposable
             context, settings, configuration, TimeProvider.System);
         var http = new DefaultHttpContext();
         var id = await store.Raise(new ModuleNotification("core", "private", "title", "#/private", Some(user), Some("Test.Read")));
+        Assert.Equal(404, await inbox.Change(http, user, Guid.NewGuid(), 0, "read"));
         var first = await inbox.List(http, user, "inbox", 1, 20);
         Assert.Equal(1, first.UnreadCount);
         Assert.Single(await inbox.ListUnreadForUser(http, user));

@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
+using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Common.Converters;
 using Behind.Common.Logging;
@@ -77,7 +78,7 @@ public static class WebApiExtensions
 
             var database = builder.Configuration
                 .GetSection(DatabaseConfiguration.SectionName)
-                .GetOptionAware<DatabaseConfiguration>() ?? new DatabaseConfiguration();
+                .GetOptionAware<DatabaseConfiguration>().GetOrElse(new DatabaseConfiguration());
             database.RegisterSqlite(builder);
             database.RegisterPostgres(builder);
 
@@ -139,7 +140,7 @@ public static class WebApiExtensions
 
             SecurityConfiguration securityConfiguration = builder.Configuration
                 .GetSection(SecurityConfiguration.SectionName)
-                .GetOptionAware<SecurityConfiguration>() ?? new SecurityConfiguration();
+                .GetOptionAware<SecurityConfiguration>().GetOrElse(new SecurityConfiguration());
 
             builder.Services.AddReloadableOptions(SecurityConfiguration.SectionName, () => new SecurityConfiguration());
 
@@ -1113,7 +1114,7 @@ public static class WebApiExtensions
                 .Produces<PublicProfileEndpoints.ProfileResponse>().Produces(404);
             application.MapGet("/profile/details", PublicProfileEndpoints.GetDetails)
                 .WithSummary("Read your private birthday and public email visibility preference.")
-                .Produces<UserProfiles.Details>().Produces(401);
+                .Produces<PublicProfileEndpoints.DetailsResponse>().Produces(401);
             application.MapGet("/profile/emails", ProfileEmailEndpoints.Get)
                 .WithSummary("List your email addresses and their confirmation status.")
                 .Produces<ProfileEmailEndpoints.AddressesResponse>().Produces(401).Produces(403);

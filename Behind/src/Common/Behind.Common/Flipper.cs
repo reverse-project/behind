@@ -8,6 +8,6 @@ public sealed record Flipper(int Index, int Size)
 
     public IQueryable<T> Apply<T>(IQueryable<T> queryable) => queryable.Skip(Skip).Take(Size);
 
-    public static Flipper Create(int? index, int? size, int defaultSize, int maxSize) =>
-        new(Math.Max(index ?? 1, 1), Math.Clamp(size ?? defaultSize, 1, maxSize));
+    public static Flipper Create(Option<int> index, Option<int> size, int defaultSize, int maxSize) =>
+        new(Math.Max(index.GetOrElse(1), 1), Math.Clamp(size.GetOrElse(defaultSize), 1, maxSize));
 }

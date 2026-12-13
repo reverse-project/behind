@@ -1,10 +1,11 @@
 using System.Text.Json;
+using Behind.Common;
 
 namespace Behind.Core.Tools;
 
 public static class ReleaseNotesGenerator
 {
-    public static string Generate(string changelogJson, string? version = null)
+    public static string Generate(string changelogJson, Option<string> version = default)
     {
         using JsonDocument document = JsonDocument.Parse(changelogJson);
         JsonElement releases = document.RootElement;
@@ -14,22 +15,17 @@ public static class ReleaseNotesGenerator
         }
 
         JsonElement release;
-        if (version is null)
-        {
-            release = releases[0];
-        }
-        else
-        {
-            release = releases.EnumerateArray()
+        release = version.Match(
+            () => releases[0],
+            selectedVersion => releases.EnumerateArray()
                 .FirstOrDefault(candidate =>
                     candidate.ValueKind == JsonValueKind.Object &&
                     candidate.TryGetProperty("version", out JsonElement candidateVersion) &&
                     candidateVersion.ValueKind == JsonValueKind.String &&
-                    candidateVersion.GetString() == version);
-            if (release.ValueKind == JsonValueKind.Undefined)
-            {
-                throw new InvalidDataException($"Version '{version}' was not found in the changelog.");
-            }
+                    candidateVersion.GetString() == selectedVersion));
+        if (release.ValueKind == JsonValueKind.Undefined)
+        {
+            throw new InvalidDataException($"Version '{version.GetOrElse(string.Empty)}' was not found in the changelog.");
         }
 
         string releaseVersion = GetRequiredString(release, "version", "The selected release");

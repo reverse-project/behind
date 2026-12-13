@@ -2,6 +2,7 @@ using Behind.Common.WebApi;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.Endpoints;
 using Microsoft.AspNetCore.Http;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreWebApi;
 
@@ -11,7 +12,7 @@ public sealed class ReportTargetPrivacyTests
     public async Task SourceReportsReserveCapacityBeforeResolvingPrivateEvidence()
     {
         var identity = Substitute.For<IModuleIdentity>();
-        identity.UserId(Arg.Any<HttpContext>()).Returns(Guid.NewGuid());
+        identity.UserId(Arg.Any<HttpContext>()).Returns(Some(Guid.NewGuid()));
         var source = Substitute.For<IReportEvidenceSource>();
         source.SourceType.Returns("test");
         var targets = Enumerable.Range(0, UserReport.MaxTargets).Select(_ => Guid.NewGuid()).ToArray();

@@ -171,7 +171,6 @@ dotnet build Behind.slnx
 ```
 Behind/
 ├── src/
-│   ├── Aspire/              # Szolgáltatás-orkesztráció
 │   ├── Common/              # Megosztott könyvtárak
 │   │   ├── Behind.Common
 │   │   ├── Behind.Common.Database
@@ -335,19 +334,7 @@ dotnet run \
 # Application runs at https://localhost:5001
 ```
 
-### 2. lehetőség: Aspire-orkesztráció (ajánlott)
-
-```bash
-cd Behind/src/Aspire
-
-# Run Aspire dashboard and services
-dotnet run --project Behind.AppHost/Behind.AppHost.csproj
-
-# Services coordinated automatically via Aspire
-# Dashboard at http://localhost:18888
-```
-
-### 3. lehetőség: Docker
+### 2. lehetőség: Docker
 
 ```bash
 # Build Docker image

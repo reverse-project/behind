@@ -10,17 +10,17 @@ public class LoggerEmailSenderTests
     [Fact]
     public async Task SendEmailAsync_LogsEmailInformation()
     {
-        // Arrange
+
         var logger = EnabledLogger.For<LoggerEmailSender>();
         var sender = new LoggerEmailSender(logger, FakeHostEnvironment.Production);
         const string email = "test@example.com";
         const string subject = "Test Subject";
         const string htmlMessage = "<p>Test message</p>";
 
-        // Act
+
         await sender.SendEmailAsync(email, subject, htmlMessage);
 
-        // Assert
+
         logger.Received(1).Log(
             LogLevel.Information,
             Arg.Any<EventId>(),
@@ -69,14 +69,14 @@ public class LoggerEmailSenderTests
     [Fact]
     public async Task SendEmailAsync_CompletesSuccessfully()
     {
-        // Arrange
+
         var logger = Substitute.For<ILogger<LoggerEmailSender>>();
         var sender = new LoggerEmailSender(logger, FakeHostEnvironment.Production);
 
-        // Act
+
         var task = sender.SendEmailAsync("test@example.com", "Subject", "<p>Message</p>");
 
-        // Assert
+
         await task;
         Assert.True(task.IsCompletedSuccessfully);
     }
@@ -84,16 +84,16 @@ public class LoggerEmailSenderTests
     [Fact]
     public async Task SendConfirmationLinkAsync_UsesCorrectTemplate()
     {
-        // Arrange
+
         var logger = EnabledLogger.For<LoggerEmailSender>();
         var sender = new LoggerEmailSender(logger, FakeHostEnvironment.Production);
         var user = new ApplicationUser { DisplayName = "Test User" };
         const string confirmationLink = "https://example.com/confirm?token=abc123";
 
-        // Act
+
         await sender.SendConfirmationLinkAsync(user, "test@example.com", confirmationLink);
 
-        // Assert
+
         logger.Received(1).Log(
             LogLevel.Information,
             Arg.Any<EventId>(),
@@ -106,16 +106,16 @@ public class LoggerEmailSenderTests
     [Fact]
     public async Task SendPasswordResetCodeAsync_UsesCorrectTemplate()
     {
-        // Arrange
+
         var logger = EnabledLogger.For<LoggerEmailSender>();
         var sender = new LoggerEmailSender(logger, FakeHostEnvironment.Production);
         var user = new ApplicationUser { DisplayName = "Test User" };
         const string resetCode = "123456";
 
-        // Act
+
         await sender.SendPasswordResetCodeAsync(user, "test@example.com", resetCode);
 
-        // Assert
+
         logger.Received(1).Log(
             LogLevel.Information,
             Arg.Any<EventId>(),
@@ -128,16 +128,16 @@ public class LoggerEmailSenderTests
     [Fact]
     public async Task SendPasswordResetLinkAsync_UsesCorrectTemplate()
     {
-        // Arrange
+
         var logger = EnabledLogger.For<LoggerEmailSender>();
         var sender = new LoggerEmailSender(logger, FakeHostEnvironment.Production);
         var user = new ApplicationUser { DisplayName = "Test User" };
         const string resetLink = "https://example.com/reset?token=xyz789";
 
-        // Act
+
         await sender.SendPasswordResetLinkAsync(user, "test@example.com", resetLink);
 
-        // Assert
+
         logger.Received(1).Log(
             LogLevel.Information,
             Arg.Any<EventId>(),

@@ -4,7 +4,7 @@ public class WallOfShameEntryTests
 {
     private static readonly Reason TestReason = new Reason("Repeated spam");
 
-    // ── Reason-only constructor ────────────────────────────────────────────
+
 
     [Fact]
     public void ReasonOnlyCtor_SetsReason()
@@ -35,7 +35,7 @@ public class WallOfShameEntryTests
         Assert.Equal(none, entry.Expires);
     }
 
-    // ── Full (primary) constructor ─────────────────────────────────────────
+
 
     [Fact]
     public void FullCtor_SetsUser()
@@ -93,7 +93,7 @@ public class WallOfShameEntryTests
         Assert.Equal(none, entry.Expires);
     }
 
-    // ── Extension methods ──────────────────────────────────────────────────
+
 
     [Fact]
     public void WithUser_ChangesUser()

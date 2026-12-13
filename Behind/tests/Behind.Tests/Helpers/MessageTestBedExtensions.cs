@@ -1,4 +1,6 @@
+using Behind.Common;
 using Behind.Common.Database;
+using static Behind.Common.FunctionalExtensions;
 using Behind.Core.Database;
 using Behind.Core.Database.Commands;
 using Behind.Core.Database.Queries;
@@ -15,7 +17,7 @@ public static class MessageTestBedExtensions
         MessageLevel level = MessageLevel.Warning,
         DateTimeOffset? startsAt = null,
         DateTimeOffset? endsAt = null) =>
-        new(name, title, content, level, startsAt, endsAt);
+        new(name, title, content, level, startsAt.ToOption(), endsAt.ToOption());
 
     extension(NewsTestBed bed)
     {

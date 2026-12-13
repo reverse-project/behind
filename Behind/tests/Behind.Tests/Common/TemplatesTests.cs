@@ -5,7 +5,7 @@ namespace Behind.Tests.Common;
 
 public class TemplatesTests
 {
-    // ── Add(Template) ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Add_Template_MakesItRetrievableByName()
@@ -39,7 +39,7 @@ public class TemplatesTests
         Assert.Equal([first, second], templates);
     }
 
-    // ── Add(name, content) ───────────────────────────────────────────────────
+
 
     [Fact]
     public void Add_NameAndContent_CreatesSimpleTemplate()
@@ -69,7 +69,7 @@ public class TemplatesTests
         Assert.Throws<ArgumentNullException>(() => templates.Add("name", null!));
     }
 
-    // ── Remove(name) ─────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Remove_Name_RemovesMatchingTemplate()
@@ -114,7 +114,7 @@ public class TemplatesTests
         Assert.Throws<ArgumentNullException>(() => templates.Remove((string)null!));
     }
 
-    // ── Remove(Template) ─────────────────────────────────────────────────────
+
 
     [Fact]
     public void Remove_Template_RemovesExactInstance()
@@ -149,7 +149,7 @@ public class TemplatesTests
         Assert.Throws<ArgumentNullException>(() => templates.Remove((Template)null!));
     }
 
-    // ── Enumeration ──────────────────────────────────────────────────────────
+
 
     [Fact]
     public void GetEnumerator_NoTemplates_YieldsNothing()
@@ -171,7 +171,7 @@ public class TemplatesTests
         Assert.False(nonGenericEnumerator.MoveNext());
     }
 
-    // ── Get ──────────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Get_ExistingName_ReturnsSomeWithTemplate()
@@ -181,9 +181,7 @@ public class TemplatesTests
 
         var result = templates.Get("greeting");
 
-        var template = result.Match<Template?>(() => null, t => t);
-        Assert.NotNull(template);
-        Assert.Equal("greeting", template.Name);
+        Assert.True(result.Match(() => false, template => template.Name == "greeting"));
     }
 
     [Fact]
@@ -206,7 +204,7 @@ public class TemplatesTests
         Assert.Throws<InvalidOperationException>(() => templates.Get("greeting"));
     }
 
-    // ── GetOrDefault ─────────────────────────────────────────────────────────
+
 
     [Fact]
     public void GetOrDefault_ExistingName_ReturnsMatchingTemplate()

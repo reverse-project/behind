@@ -10,7 +10,7 @@ public class RouteTargetExtensionsTests
     [InlineData("#/news?page=2")]
     public void IsValidRouteTarget_InternalRoutes_AreAccepted(string target)
     {
-        Assert.True(target.IsValidRouteTarget);
+        Assert.True(target.ToOption().IsValidRouteTarget);
     }
 
     [Theory]
@@ -26,14 +26,14 @@ public class RouteTargetExtensionsTests
     [InlineData("#/down\\loads")]
     public void IsValidRouteTarget_AnythingElse_IsRejected(string? target)
     {
-        Assert.False(target.IsValidRouteTarget);
+        Assert.False(target.ToOption().IsValidRouteTarget);
     }
 
     [Fact]
     public void IsValidRouteTarget_TooLongTarget_IsRejected()
     {
-        Assert.True($"#/{new string('a', RouteAlias.MaxTargetLength - 2)}".IsValidRouteTarget);
-        Assert.False($"#/{new string('a', RouteAlias.MaxTargetLength - 1)}".IsValidRouteTarget);
+        Assert.True($"#/{new string('a', RouteAlias.MaxTargetLength - 2)}".ToOption().IsValidRouteTarget);
+        Assert.False($"#/{new string('a', RouteAlias.MaxTargetLength - 1)}".ToOption().IsValidRouteTarget);
     }
 
     [Fact]

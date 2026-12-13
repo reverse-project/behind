@@ -1,3 +1,4 @@
+using static Behind.Common.FunctionalExtensions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -15,7 +16,7 @@ public static class ReloadableConfigurationExtensions
                 Path = path,
                 Optional = optional,
                 ReloadOnChange = true,
-                OnReloadFailed = builder.ReloadFailures.Report
+                OnReloadFailed = Some<Action<string, Exception>>(builder.ReloadFailures.Report)
             };
             source.ResolveFileProvider();
             builder.Configuration.Add(source);

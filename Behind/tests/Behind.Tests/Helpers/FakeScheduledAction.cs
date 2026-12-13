@@ -48,7 +48,7 @@ public sealed class FakeScheduledAction(
             ? new ScheduledActionResult(
                 true,
                 "Report created",
-                Some(new ScheduledActionLink("/reports/42", new Dictionary<string, string?> { ["tab"] = "summary" })))
+                Some(new ScheduledActionLink("/reports/42", new Dictionary<string, Option<string>> { ["tab"] = Some("summary") })))
             : await run(invocation, cancellationToken);
     }
 }

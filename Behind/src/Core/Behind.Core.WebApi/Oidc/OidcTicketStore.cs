@@ -2,6 +2,7 @@ using Behind.Common;
 using Behind.Core.Common.Configuration;
 using System.Security.Cryptography;
 using System.Text;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Oidc;
 
@@ -27,12 +28,17 @@ public sealed class OidcTicketStore(OidcProviderCatalog catalog, TimeProvider ti
             }
 
             var provider = catalog.Find(identity.ProviderId);
-            if (provider is null || configurationHash.Match(
+            if (!provider.Match(
                     () => false,
-                    hash => hash != OidcExtensions.Hash(provider)))
+                    value => configurationHash.Match(
+                        () => true,
+                        hash => hash == OidcExtensions.Hash(value))))
             {
                 throw new InvalidOperationException("The OIDC provider is unavailable or has changed.");
             }
+            var providerConfiguration = provider.Match(
+                () => throw new InvalidOperationException("The OIDC provider is unavailable."),
+                value => value);
 
             var now = timeProvider.GetUtcNow();
             foreach (var expired in tickets.Where(pair => pair.Value.Expires <= now && !reserved.Contains(pair.Key)).Select(pair => pair.Key).ToArray())
@@ -47,48 +53,59 @@ public sealed class OidcTicketStore(OidcProviderCatalog catalog, TimeProvider ti
 
             var code = RandomNumberGenerator.GetHexString(32);
             tickets.Add(code, new OidcTicket(identity, flowId, Hash(browserProof),
-                now + catalog.Configuration.TicketLifetime, OidcExtensions.Hash(provider), provider));
+                now + catalog.Configuration.TicketLifetime, OidcExtensions.Hash(providerConfiguration), providerConfiguration));
             return code;
         }
     }
 
-    public OidcTicket? Redeem(string code, Func<string, string?> browserProof)
+    public Option<OidcTicket> Redeem(string code, Func<string, Option<string>> browserProof)
     {
-        using var reservation = Reserve(code, browserProof);
-        reservation?.Commit();
-        return reservation?.Ticket;
+        return Reserve(code, browserProof).Match(
+            () => None,
+            reservation =>
+            {
+                using (reservation)
+                {
+                    reservation.Commit();
+                    return Some(reservation.Ticket);
+                }
+            });
     }
 
-    public Reservation? Reserve(string code, Func<string, string?> browserProof)
+    public Option<Reservation> Reserve(string code, Func<string, Option<string>> browserProof)
     {
         lock (gate)
         {
             if (reserved.Contains(code) || !tickets.TryGetValue(code, out var ticket))
             {
-                return null;
+                return None;
             }
 
             if (ticket.Expires <= timeProvider.GetUtcNow())
             {
                 tickets.Remove(code);
-                return null;
+                return None;
             }
 
             var provider = catalog.Find(ticket.Identity.ProviderId);
-            if (provider is null || OidcExtensions.Hash(provider) != ticket.ConfigurationHash)
+            if (!provider.Match(
+                    () => false,
+                    value => OidcExtensions.Hash(value) == ticket.ConfigurationHash))
             {
                 tickets.Remove(code);
-                return null;
+                return None;
             }
 
             var proof = browserProof(ticket.FlowId);
-            if (proof is null || !CryptographicOperations.FixedTimeEquals(ticket.BrowserProof, Hash(proof)))
+            if (!proof.Match(
+                    () => false,
+                    value => CryptographicOperations.FixedTimeEquals(ticket.BrowserProof, Hash(value))))
             {
-                return null;
+                return None;
             }
 
             reserved.Add(code);
-            return new Reservation(this, code, ticket);
+            return Some(new Reservation(this, code, ticket));
         }
     }
 

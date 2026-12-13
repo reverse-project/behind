@@ -27,9 +27,8 @@ public static class CaptchaTicketExtensions
             return Base64Url.EncodeToString([.. nonce, .. tag, .. cipher]);
         }
 
-        public bool Accepts(string? answer) =>
-            answer is not null
-            && CryptographicOperations.FixedTimeEquals(
+        public bool Accepts(string answer) =>
+            CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(answer.Trim().ToUpperInvariant()),
                 Encoding.UTF8.GetBytes(ticket.Answer));
     }

@@ -880,7 +880,6 @@ button:focus-visible,
     }
 }
 
-/* Keep the caret beside its link; the dropdown menu is absolutely positioned from lg up (navbar-expand-lg). */
 @media (min-width: 992px) {
     :is(#header-container, .behind-page-header) .rp-menu .menu-parent {
         flex-wrap: nowrap;
@@ -895,7 +894,6 @@ button:focus-visible,
         align-self: center;
     }
 
-    /* Bridge the gap between the item and its dropdown so the pointer can reach the submenu without closing it. */
     :is(#header-container, .behind-page-header) .rp-menu .menu-parent > .dropdown-menu::before {
         content: "";
         position: absolute;

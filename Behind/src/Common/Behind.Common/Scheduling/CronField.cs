@@ -71,7 +71,6 @@ public sealed class CronField : IEquatable<CronField>
 
     public override string ToString() => Text;
 
-    // Like cronie, a field starting with * or ? (including */N) stays a wildcard for day matching.
     private static bool IsWildcardText(string text) =>
         text.StartsWith(Wildcard, StringComparison.Ordinal) || text.StartsWith(AnyValue, StringComparison.Ordinal);
 

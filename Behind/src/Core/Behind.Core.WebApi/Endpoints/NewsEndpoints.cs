@@ -42,7 +42,7 @@ public sealed class NewsEndpoints
     {
         httpContext.Response.Headers.CacheControl = NoStore;
 
-        var letterFilter = LetterBucketExtensions.ParseLetterBucket(letter);
+        var letterFilter = LetterBucketExtensions.ParseLetterBucket(letter.ToOption());
 
         if (!string.IsNullOrWhiteSpace(letter) && letterFilter.Match(() => true, _ => false))
         {
@@ -52,7 +52,7 @@ public sealed class NewsEndpoints
         var now = timeProvider.GetUtcNow();
 
         var news = await queries.List(
-            Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+            Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
             category.ToOption(),
             letterFilter,
             now,
@@ -86,7 +86,7 @@ public sealed class NewsEndpoints
             async query =>
             {
                 var news = await queries.ListManaged(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     query.Search,
                     query.Letter,
                     query.State,

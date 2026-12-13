@@ -46,7 +46,7 @@ public static class CarouselResponseExtensions
                 slide.ImageId,
                 slide.ImageId.ToCarouselImageUrl(),
                 slide.Caption,
-                slide.LinkUrl.IsSafeCarouselLink ? slide.LinkUrl : string.Empty,
+                slide.LinkUrl.ToOption().IsSafeCarouselLink ? slide.LinkUrl : string.Empty,
                 slide.Position);
     }
 

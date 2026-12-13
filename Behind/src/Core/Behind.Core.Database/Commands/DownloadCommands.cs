@@ -32,7 +32,7 @@ public sealed class DownloadCommands(AbstractCoreContext context, IVfsCommands f
                 folderId,
                 fileId,
                 uploadedById,
-                draft.DisplayName.ToDownloadDisplayName(draft.FileName)),
+                draft.DisplayName.ToOption().ToDownloadDisplayName(draft.FileName)),
             cancellationToken);
 
         if (saved is not DownloadSaveResult.Saved added)
@@ -64,7 +64,7 @@ public sealed class DownloadCommands(AbstractCoreContext context, IVfsCommands f
             row => AddVersion(
                 downloadId,
                 row.Version,
-                row with { DisplayName = displayName.ToDownloadDisplayName(row.DisplayName) },
+                row with { DisplayName = displayName.ToOption().ToDownloadDisplayName(row.DisplayName) },
                 cancellationToken));
     }
 

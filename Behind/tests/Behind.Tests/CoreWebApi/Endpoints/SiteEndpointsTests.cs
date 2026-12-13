@@ -17,8 +17,9 @@ public class SiteEndpointsTests
     private static readonly Guid SiteId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid SectionId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
-    private static IReadOnlyList<ISiteCommands.SiteSectionDraft>? NoSections =>
-        Arg.Is<IReadOnlyList<ISiteCommands.SiteSectionDraft>?>(sections => sections != null && sections.Count == 0);
+    private static Option<IReadOnlyList<ISiteCommands.SiteSectionDraft>> NoSections =>
+        Arg.Is<Option<IReadOnlyList<ISiteCommands.SiteSectionDraft>>>(
+            sections => sections.Match(() => false, drafts => drafts.Count == 0));
 
     private static SiteEndpoints.SaveSiteRequest Request(
         string title = "About us",
@@ -332,11 +333,12 @@ public class SiteEndpointsTests
             "<p>hi</p>",
             false,
             false,
-            Arg.Is<IReadOnlyList<ISiteCommands.SiteSectionDraft>?>(drafts => drafts!.SequenceEqual(new[]
+            Arg.Is<Option<IReadOnlyList<ISiteCommands.SiteSectionDraft>>>(sections => sections.Match(
+                () => false, drafts => drafts.SequenceEqual(new[]
             {
                 new ISiteCommands.SiteSectionDraft(SiteSectionTheme.Accented, "Hero", "<p>a</p>", Some(imageId), "Team", SiteSectionImagePosition.Right),
                 new ISiteCommands.SiteSectionDraft(SiteSectionTheme.Normal, string.Empty, "<p>b</p>", None, string.Empty, SiteSectionImagePosition.Left)
-            })),
+            }))),
             Arg.Any<CancellationToken>());
     }
 
@@ -354,7 +356,8 @@ public class SiteEndpointsTests
             "<p>hi</p>",
             false,
             false,
-            Arg.Is<IReadOnlyList<ISiteCommands.SiteSectionDraft>?>(drafts => drafts!.Count == 1),
+            Arg.Is<Option<IReadOnlyList<ISiteCommands.SiteSectionDraft>>>(sections =>
+                sections.Match(() => false, drafts => drafts.Count == 1)),
             Arg.Any<CancellationToken>());
     }
 
@@ -374,7 +377,8 @@ public class SiteEndpointsTests
             Arg.Any<string>(),
             Arg.Any<bool>(),
             Arg.Any<bool>(),
-            Arg.Is<IReadOnlyList<ISiteCommands.SiteSectionDraft>?>(drafts => drafts![0].ImageAlt == string.Empty),
+            Arg.Is<Option<IReadOnlyList<ISiteCommands.SiteSectionDraft>>>(sections =>
+                sections.Match(() => false, drafts => drafts[0].ImageAlt == string.Empty)),
             Arg.Any<CancellationToken>());
     }
 

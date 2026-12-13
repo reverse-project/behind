@@ -48,7 +48,7 @@ public class CaptchaFilterTests
     [Fact]
     public async Task Invoke_RejectsARequestWithoutACaptcha()
     {
-        _service.Verify(null).Returns(false);
+        _service.Verify(None).Returns(false);
 
         Assert.IsType<BadRequest<CaptchaRejectedResponse>>(
             await Invoke(new SignInEndpoints.PasswordRequest("a@b.c", "pw")));

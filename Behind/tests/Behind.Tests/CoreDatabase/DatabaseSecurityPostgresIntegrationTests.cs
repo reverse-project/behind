@@ -144,7 +144,7 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
                 session.RefreshToken.Nonce, AccessToken.Create(guest), RefreshToken.Create(guest));
         }
         var results = await Task.WhenAll(Rotate(), Rotate());
-        Assert.Single(results.Where(result => result));
+        Assert.Single(results, result => result);
         var sessionActions = await context.AuditLogEntries.Where(entry => entry.EntityName == nameof(ValidSession)
                 && entry.EntityKey == sessionId.ToString())
             .Select(entry => entry.Action).ToListAsync();

@@ -54,27 +54,34 @@ public static class SettingsChangeExtensions
                 && McpSettings.IsValid(file, path, incoming);
             var keepsSecret = path.IsSensitiveConfigurationPath && incoming.IsBlank;
             var field = known.FirstOrDefault(field => string.Equals(field.Path, path, StringComparison.OrdinalIgnoreCase));
-            var existing = KnownSettings.FindNode(root, path) ?? field?.Value;
-            if (isEditable && existing is JsonArray && field is not null && SerilogSettings.IsCollection(file, path))
-            {
-                return SerilogSettings.Merge(existing, incoming, path).Map(node => KeyValuePair.Create(field.Path, (JsonNode?)node));
-            }
-            if (existing is JsonObject or JsonArray && field is null)
-            {
-                return None;
-            }
-            if (existing is JsonObject && incoming.ValueKind == JsonValueKind.Object && path.IsSensitiveConfigurationPath)
-            {
-                return isEditable
-                    ? MergeSensitiveMap(existing.AsObject(), incoming).Map(node =>
-                        KeyValuePair.Create(field?.Path ?? KnownSettings.ActualPath(root, path), (JsonNode?)node))
-                    : None;
-            }
+            var existing = KnownSettings.FindNode(root, path)
+                .OrElse(() => field is null ? None : Some(field.Value));
+            return existing.Match(
+                () => None,
+                value =>
+                {
+                    if (isEditable && value is JsonArray && field is not null && SerilogSettings.IsCollection(file, path))
+                    {
+                        return SerilogSettings.Merge(value, incoming, path)
+                            .Map(node => KeyValuePair.Create(field.Path, (JsonNode?)node));
+                    }
+                    if (value is JsonObject or JsonArray && field is null)
+                    {
+                        return None;
+                    }
+                    if (value is JsonObject && incoming.ValueKind == JsonValueKind.Object && path.IsSensitiveConfigurationPath)
+                    {
+                        return isEditable
+                            ? MergeSensitiveMap(value.AsObject(), incoming).Map(node =>
+                                KeyValuePair.Create(field?.Path ?? KnownSettings.ActualPath(root, path), (JsonNode?)node))
+                            : None;
+                    }
 
-            return isEditable && !keepsSecret && existing is not null
-                ? existing.Coerce(incoming).Map(node =>
-                    KeyValuePair.Create(field?.Path ?? KnownSettings.ActualPath(root, path), (JsonNode?)node))
-                : None;
+                    return isEditable && !keepsSecret
+                        ? value.Coerce(incoming).Map(node =>
+                            KeyValuePair.Create(field?.Path ?? KnownSettings.ActualPath(root, path), (JsonNode?)node))
+                        : None;
+                });
         }
     }
 

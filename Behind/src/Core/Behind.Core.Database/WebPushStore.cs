@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database;
 
@@ -11,11 +13,11 @@ public sealed class WebPushStore(AbstractCoreContext context)
     public static Guid EndpointKey(string endpoint) =>
         new(SHA256.HashData(Encoding.UTF8.GetBytes(endpoint)).AsSpan(0, 16));
 
-    public async Task<WebPushSubscription?> Find(Guid id, CancellationToken cancellationToken)
+    public async Task<Option<WebPushSubscription>> Find(Guid id, CancellationToken cancellationToken)
     {
         var row = (await context.WebPushSubscriptions.LatestOf(context.WebPushSubscriptions)
             .OfKey(id).AsNoTracking().ToKeyedAsync(cancellationToken)).SingleOrDefault();
-        return row is null ? null : row.Entity with { Id = new(row.Key, row.Version) };
+        return row is null ? None : Some(row.Entity with { Id = new(row.Key, row.Version) });
     }
 
     public async Task<IReadOnlyList<WebPushSubscription>> ForUser(Guid userId, CancellationToken cancellationToken)
@@ -34,19 +36,19 @@ public sealed class WebPushStore(AbstractCoreContext context)
         return rows.Select(row => row.Entity with { Id = new(row.Key, row.Version) }).ToArray();
     }
 
-    public async Task<WebPushDelivery?> FindDelivery(Guid id, CancellationToken cancellationToken)
+    public async Task<Option<WebPushDelivery>> FindDelivery(Guid id, CancellationToken cancellationToken)
     {
         var row = (await context.WebPushDeliveries.LatestOf(context.WebPushDeliveries)
             .OfKey(id).AsNoTracking().ToKeyedAsync(cancellationToken)).SingleOrDefault();
-        return row is null ? null : row.Entity with { Id = new(row.Key, row.Version) };
+        return row is null ? None : Some(row.Entity with { Id = new(row.Key, row.Version) });
     }
 
-    public async Task<DateTimeOffset?> DeliveryVersionTime(WebPushDelivery delivery, CancellationToken cancellationToken)
+    public async Task<Option<DateTimeOffset>> DeliveryVersionTime(WebPushDelivery delivery, CancellationToken cancellationToken)
     {
         var key = $"{delivery.Id.Key}:{delivery.Id.Version}";
-        return await context.AuditLogEntries.AsNoTracking()
+        return (await context.AuditLogEntries.AsNoTracking()
             .Where(item => item.EntityName == nameof(WebPushDelivery) && item.EntityKey == key)
-            .Select(item => (DateTimeOffset?)item.Timestamp).MaxAsync(cancellationToken);
+            .Select(item => (DateTimeOffset?)item.Timestamp).MaxAsync(cancellationToken)).ToOption();
     }
 
     public async Task<bool> AppendDelivery(WebPushDelivery item, CancellationToken cancellationToken)
@@ -71,36 +73,45 @@ public sealed class WebPushStore(AbstractCoreContext context)
         }
     }
 
-    public async Task<WebPushSubscription?> Register(Guid userId, Guid sessionId, string endpoint, string p256dh,
+    public async Task<Option<WebPushSubscription>> Register(Guid userId, Guid sessionId, string endpoint, string p256dh,
         string auth, CancellationToken cancellationToken)
     {
         var id = EndpointKey(endpoint);
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var old = await Find(id, cancellationToken);
-            if (old is not null && (old.UserId != userId || old.Endpoint != endpoint))
+            var conflict = old.Match(
+                () => false,
+                subscription => subscription.UserId != userId || subscription.Endpoint != endpoint);
+            if (conflict)
             {
-                return null;
+                return None;
             }
-            var item = new WebPushSubscription(new(id, (old?.Id.Version ?? 0) + 1),
+            var version = old.Match(() => 1L, subscription => subscription.Id.Version + 1);
+            var item = new WebPushSubscription(new(id, version),
                 userId, sessionId, endpoint, p256dh, auth, true);
             if (await Append(item, cancellationToken))
             {
-                return item;
+                return Some(item);
             }
         }
-        return null;
+        return None;
     }
 
     public async Task<bool> Disable(Guid id, Guid userId, CancellationToken cancellationToken, long? expectedVersion = null)
     {
         var old = await Find(id, cancellationToken);
-        if (old is null || old.UserId != userId || !old.Enabled
-            || expectedVersion.HasValue && old.Id.Version != expectedVersion.Value)
+        if (old.IsNone())
         {
             return false;
         }
-        return await Append(old with { Id = new(id, old.Id.Version + 1), Enabled = false }, cancellationToken);
+        var subscription = old.Match(() => throw new InvalidOperationException(), value => value);
+        if (subscription.UserId != userId || !subscription.Enabled
+            || expectedVersion.HasValue && subscription.Id.Version != expectedVersion.Value)
+        {
+            return false;
+        }
+        return await Append(subscription with { Id = new(id, subscription.Id.Version + 1), Enabled = false }, cancellationToken);
     }
 
     public async Task<bool> Append(WebPushSubscription item, CancellationToken cancellationToken)

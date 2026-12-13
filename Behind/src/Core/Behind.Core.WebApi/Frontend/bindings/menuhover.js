@@ -2,7 +2,6 @@ define(["jquery", "ko", "bootstrap"], function ($, ko, bootstrap) {
     var namespace = ".menuhover";
     var hoverMedia = window.matchMedia("(hover: hover)");
     var hoverCapable = {
-        // Hover menus only apply when the navbar is expanded, i.e. its toggler is hidden.
         get matches() {
             if (!hoverMedia.matches) {
                 return false;

@@ -4,7 +4,7 @@ namespace Behind.Tests.Common;
 
 public class SimpleTemplateTests
 {
-    // ── Construction ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Constructor_SetsNameAndContent()
@@ -21,7 +21,7 @@ public class SimpleTemplateTests
         Assert.Empty(template.Parameters);
     }
 
-    // ── Render (no parameters) ──────────────────────────────────────────────
+
 
     [Fact]
     public void Render_NoParameters_ReturnsContentUnchanged()
@@ -37,7 +37,7 @@ public class SimpleTemplateTests
         Assert.Equal("No placeholders here.", template.Render());
     }
 
-    // ── AddParameter / Render ────────────────────────────────────────────────
+
 
     [Fact]
     public void AddParameter_ReplacesMatchingPlaceholder()
@@ -97,9 +97,9 @@ public class SimpleTemplateTests
     [Fact]
     public void AddParameter_LaterParameterWithSameProperty_DoesNotOverwriteEarlierReplacement()
     {
-        // Replacement runs sequentially per parameter: once the first
-        // parameter replaces the placeholder text, the second parameter's
-        // Replace call has nothing left in the string to match.
+
+
+
         var template = new SimpleTemplate("greeting", "Hello {{name}}!")
             .AddParameter(new Parameter("name", "First"))
             .AddParameter(new Parameter("name", "Second"));

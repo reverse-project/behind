@@ -8,7 +8,7 @@ namespace Behind.Core.Database.Commands;
 
 public sealed class DownloadFolderCommands(AbstractCoreContext context, IVfsCommands files) : IDownloadFolderCommands
 {
-    private sealed record Latest(long Version, Guid? ParentId, string Slug);
+    private sealed record Latest(long Version, Option<Guid> ParentId, string Slug);
 
     public async Task<DownloadFolderSaveResult> Create(
         Option<Guid> parentId,
@@ -22,7 +22,7 @@ public sealed class DownloadFolderCommands(AbstractCoreContext context, IVfsComm
             return new DownloadFolderSaveResult.ParentNotFound();
         }
 
-        return await AddVersion(Guid.CreateVersion7(), 0, parentId.ToNullable(), draft, cancellationToken);
+        return await AddVersion(Guid.CreateVersion7(), 0, parentId, draft, cancellationToken);
     }
 
     public async Task<DownloadFolderSaveResult> Update(
@@ -39,7 +39,7 @@ public sealed class DownloadFolderCommands(AbstractCoreContext context, IVfsComm
 
         return await latest.Match(
             () => Task.FromResult<DownloadFolderSaveResult>(new DownloadFolderSaveResult.NotFound()),
-            row => AddVersion(folderId, row.Version, row.ParentId, draft, cancellationToken));
+            row => AddVersion(folderId, row.Version, row.ParentId.ToOption(), draft, cancellationToken));
     }
 
     public async Task<bool> Delete(Guid folderId, CancellationToken cancellationToken = default)
@@ -62,7 +62,9 @@ public sealed class DownloadFolderCommands(AbstractCoreContext context, IVfsComm
 
         var latest = await LatestOf(folderId, cancellationToken);
 
-        if (latest.ParentId is { } parentId && !await IsActive(parentId, cancellationToken))
+        if (await latest.ParentId.Match(
+            () => Task.FromResult(false),
+            async parentId => !await IsActive(parentId, cancellationToken)))
         {
             return new DownloadFolderSaveResult.ParentDeleted();
         }
@@ -134,7 +136,7 @@ public sealed class DownloadFolderCommands(AbstractCoreContext context, IVfsComm
     private async Task<DownloadFolderSaveResult> AddVersion(
         Guid key,
         long previousVersion,
-        Guid? parentId,
+        Option<Guid> parentId,
         IDownloadFolderCommands.FolderDraft draft,
         CancellationToken cancellationToken)
     {
@@ -150,7 +152,7 @@ public sealed class DownloadFolderCommands(AbstractCoreContext context, IVfsComm
 
         var entry = context.Entry(folder);
         entry.StampVersionedKey(id.Key, id.Version);
-        entry.Property<Guid?>(DownloadFolderConfiguration.ParentIdProperty).CurrentValue = parentId;
+        entry.Property<Guid?>(DownloadFolderConfiguration.ParentIdProperty).CurrentValue = parentId.ToNullable();
         if (context.ContentLocaleSpecified)
         {
             await context.StageContentLocale(nameof(DownloadFolder), key, context.SelectedContentLocale, cancellationToken);
@@ -183,24 +185,28 @@ public sealed class DownloadFolderCommands(AbstractCoreContext context, IVfsComm
             .ToRows()
             .FirstAsync(cancellationToken);
 
-        return new Latest(row.Version, row.ParentId, row.Slug);
+        return new Latest(row.Version, row.ParentId.ToOption(), row.Slug);
     }
 
     private async Task<bool> IsSlugTaken(
         Guid folderId,
-        Guid? parentId,
+        Option<Guid> parentId,
         string slug,
         CancellationToken cancellationToken)
     {
         var lowered = slug.ToLowerInvariant();
+        var nullableParentId = parentId.ToNullable();
         var locale = context.ContentLocaleSpecified
             ? context.SelectedContentLocale
             : await context.FindContentLocale(nameof(DownloadFolder), folderId, cancellationToken);
 
-        return await context.InContentLocale(context.LatestFoldersIn(DeletionState.Active), nameof(DownloadFolder), locale)
+        return await context.InContentLocale(
+                context.LatestFoldersIn(DeletionState.Active),
+                nameof(DownloadFolder),
+                locale)
             .AnyAsync(
                 folder => folder.Slug.ToLower() == lowered
-                          && EF.Property<Guid?>(folder, DownloadFolderConfiguration.ParentIdProperty) == parentId
+                          && EF.Property<Guid?>(folder, DownloadFolderConfiguration.ParentIdProperty) == nullableParentId
                           && EF.Property<Guid>(folder, VersionedColumns.Key) != folderId,
                 cancellationToken);
     }

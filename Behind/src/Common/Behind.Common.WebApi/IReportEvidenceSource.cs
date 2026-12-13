@@ -1,3 +1,4 @@
+using Behind.Common;
 using Microsoft.AspNetCore.Http;
 
 namespace Behind.Common.WebApi;
@@ -8,5 +9,5 @@ public interface IReportEvidenceSource
 {
     string SourceType { get; }
 
-    Task<ReportEvidence?> Find(HttpContext http, Guid sourceId, CancellationToken cancellationToken);
+    Task<Option<ReportEvidence>> Find(HttpContext http, Guid sourceId, CancellationToken cancellationToken);
 }

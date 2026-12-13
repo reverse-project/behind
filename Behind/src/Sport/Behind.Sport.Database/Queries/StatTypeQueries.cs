@@ -36,7 +36,7 @@ public sealed class StatTypeQueries(ISportContext context) : ListingQueries<Stat
             .Select(row => new StatTypeListing(
                 row.Key,
                 row.Entity.DisciplineId,
-                disciplines.Find(row.Entity.DisciplineId)?.Name ?? string.Empty,
+                disciplines.Find(row.Entity.DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
                 row.Entity.Name,
                 row.Entity.Abbreviation,
                 row.Entity.Scope,

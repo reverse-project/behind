@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Behind.Common;
+using Behind.Common.Database;
 using Behind.Common.WebApi;
 using Behind.Common.WebApi.Infrastructure.Localization;
 using Behind.Common.WebApi.Middleware;
@@ -75,7 +76,7 @@ public sealed class DownloadEndpoints
         HttpContext httpContext,
         IDownloadFolderCommands commands,
         [FromServices] AbstractCoreContext? context = null, [FromServices] LocaleCatalog? locales = null) =>
-        await request.SelectContentLocale(context, locales, httpContext.RequestAborted)
+        await request.SelectContentLocale((context as IContentLocaleStore).ToOption(), locales.ToOption(), httpContext.RequestAborted)
             ? await SaveFolder(request, draft => commands.Create(None, draft, httpContext.RequestAborted))
             : Results.BadRequest();
 
@@ -86,7 +87,7 @@ public sealed class DownloadEndpoints
         HttpContext httpContext,
         IDownloadFolderCommands commands,
         [FromServices] AbstractCoreContext? context = null, [FromServices] LocaleCatalog? locales = null) =>
-        await request.SelectContentLocale(context, locales, httpContext.RequestAborted)
+        await request.SelectContentLocale((context as IContentLocaleStore).ToOption(), locales.ToOption(), httpContext.RequestAborted)
             ? await SaveFolder(request, draft => commands.Create(id, draft, httpContext.RequestAborted))
             : Results.BadRequest();
 
@@ -97,7 +98,7 @@ public sealed class DownloadEndpoints
         HttpContext httpContext,
         IDownloadFolderCommands commands,
         [FromServices] AbstractCoreContext? context = null, [FromServices] LocaleCatalog? locales = null) =>
-        await request.SelectContentLocale(context, locales, httpContext.RequestAborted)
+        await request.SelectContentLocale((context as IContentLocaleStore).ToOption(), locales.ToOption(), httpContext.RequestAborted)
             ? await SaveFolder(request, draft => commands.Update(id, draft, httpContext.RequestAborted))
             : Results.BadRequest();
 
@@ -202,7 +203,7 @@ public sealed class DownloadEndpoints
         IDownloadCommands commands,
         long limit)
     {
-        var fileName = file.FileName.ToVfsFileName("file");
+        var fileName = file.FileName.ToOption().ToVfsFileName("file");
 
         if (file.Length == 0)
         {
@@ -218,7 +219,7 @@ public sealed class DownloadEndpoints
             folderId,
             userId,
             new IDownloadCommands.FileDraft(
-                displayName.ToDownloadDisplayName(fileName),
+                displayName.ToOption().ToDownloadDisplayName(fileName),
                 fileName,
                 file.ToStoredContentType(VfsFile.MaxContentTypeLength),
                 await file.ReadAllBytesAsync(httpContext.RequestAborted)),

@@ -15,7 +15,7 @@ public class MinimumLevelConfigurationTests
     [InlineData("Fatal", LogEventLevel.Fatal)]
     public void TryParseLevel_AcceptsTheLevelNames(string value, LogEventLevel expected)
     {
-        Assert.True(MinimumLevelConfiguration.TryParseLevel(value, out var level));
+        Assert.True(MinimumLevelConfiguration.TryParseLevel(value.ToOption(), out var level));
         Assert.Equal(expected, level);
     }
 
@@ -27,7 +27,7 @@ public class MinimumLevelConfigurationTests
     [InlineData("99")]
     public void TryParseLevel_RefusesEverythingElse(string? value)
     {
-        Assert.False(MinimumLevelConfiguration.TryParseLevel(value, out _));
+        Assert.False(MinimumLevelConfiguration.TryParseLevel(value.ToOption(), out _));
     }
 
     [Fact]

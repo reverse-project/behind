@@ -32,7 +32,7 @@ internal sealed record NewsLookups(
     IReadOnlyDictionary<Guid, long> CommentCounts,
     IReadOnlyDictionary<Guid, AuditTimes> Times)
 {
-    public string AuthorOf(NewsRow row) => Authors.GetValueOrDefault(row.AuthorId, row.AuthorId.ToUserLabel(null));
+    public string AuthorOf(NewsRow row) => Authors.GetValueOrDefault(row.AuthorId, row.AuthorId.ToUserLabel(None));
 
     public Option<INewsQueries.NewsCategoryInfo> CategoryOf(NewsRow row) =>
         row.CategoryId.ToOption().Bind(id => Categories.TryGetValue(id, out var category)

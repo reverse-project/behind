@@ -1,15 +1,15 @@
 namespace Behind.Tests.Common;
 
-// ── Flipper ───────────────────────────────────────────────────────────────────
+
 
 public class FlipperTests
 {
-    // Skip
+
 
     [Theory]
-    [InlineData(1, 3, 0)]   // first page → no skip
-    [InlineData(2, 3, 3)]   // second page → skip 1*Size
-    [InlineData(3, 3, 6)]   // third page  → skip 2*Size
+    [InlineData(1, 3, 0)]
+    [InlineData(2, 3, 3)]
+    [InlineData(3, 3, 6)]
     public void Skip_ReturnsCorrectValue(int index, int size, int expectedSkip)
     {
         var flipper = new Flipper(index, size);
@@ -27,7 +27,7 @@ public class FlipperTests
     public void Skip_IndexGreaterThanOne_IsIndexMinusOneTimesSize()
     {
         var flipper = new Flipper(4, 5);
-        Assert.Equal(15, flipper.Skip); // (4-1)*5 = 15
+        Assert.Equal(15, flipper.Skip);
     }
 
     [Theory]
@@ -60,12 +60,12 @@ public class FlipperTests
     [InlineData(2, 5000, 2, 100)]
     public void Create_AppliesDefaultsAndClampsToTheAllowedRange(int? index, int? size, int expectedIndex, int expectedSize)
     {
-        var flipper = Flipper.Create(index, size, 10, 100);
+        var flipper = Flipper.Create(index.ToOption(), size.ToOption(), 10, 100);
 
         Assert.Equal(new Flipper(expectedIndex, expectedSize), flipper);
     }
 
-    // Apply
+
 
     [Fact]
     public void Apply_FirstPage_TakesFirstNElements()
@@ -92,7 +92,7 @@ public class FlipperTests
     }
 }
 
-// ── OrderByCollection.Create ──────────────────────────────────────────────────
+
 
 public class OrderByCollectionCreateTests
 {
@@ -176,7 +176,7 @@ public class OrderByCollectionCreateTests
     }
 }
 
-// ── OrderByCollection.Apply on IQueryable ─────────────────────────────────────
+
 
 public class OrderByCollectionApplyTests
 {
@@ -223,7 +223,7 @@ public class OrderByCollectionApplyTests
     {
         var items = new List<Item> { new("B", 2), new("A", 1) }.AsQueryable();
         var sorted = new OrderByCollection().Apply(items).ToList();
-        Assert.Equal("B", sorted[0].Name); // order unchanged
+        Assert.Equal("B", sorted[0].Name);
         Assert.Equal("A", sorted[1].Name);
     }
 

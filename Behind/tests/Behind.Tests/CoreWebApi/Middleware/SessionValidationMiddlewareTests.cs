@@ -88,7 +88,7 @@ public sealed class SessionValidationMiddlewareTests : IDisposable
         context.Request.Headers[ContentLocaleMiddleware.Header] = "hu-HU";
         var original = CultureInfo.CurrentCulture;
         var originalUi = CultureInfo.CurrentUICulture;
-        SessionLogInformation? captured = null;
+        Option<SessionLogInformation> captured = None;
 
         await InvokeAsync(context, async _ =>
         {
@@ -99,10 +99,11 @@ public sealed class SessionValidationMiddlewareTests : IDisposable
             captured = SessionLogContext.Current;
         });
 
-        Assert.Equal(new SessionLogInformation("hu-HU", id, DomainConstants.SystemUserId, null), captured);
+        Assert.Equal(Some(new SessionLogInformation(
+            "hu-HU", Some(id), Some(DomainConstants.SystemUserId), None)), captured);
         Assert.Equal(original, CultureInfo.CurrentCulture);
         Assert.Equal(originalUi, CultureInfo.CurrentUICulture);
-        Assert.Null(SessionLogContext.Current);
+        Assert.Equal(None, SessionLogContext.Current);
     }
 
     [Fact]
@@ -123,7 +124,7 @@ public sealed class SessionValidationMiddlewareTests : IDisposable
         await InvokeAsync(new DefaultHttpContext(), _ =>
         {
             Assert.Equal("en-US", CultureInfo.CurrentCulture.Name);
-            Assert.Equal(new SessionLogInformation("en-US", null, null, null), SessionLogContext.Current);
+            Assert.Equal(Some(new SessionLogInformation("en-US", None, None, None)), SessionLogContext.Current);
             return Task.CompletedTask;
         });
     }
@@ -146,7 +147,8 @@ public sealed class SessionValidationMiddlewareTests : IDisposable
 
         await InvokeAsync(context, _ =>
         {
-            Assert.Equal(new SessionLogInformation("hu-HU", id, DomainConstants.SystemUserId, impersonator), SessionLogContext.Current);
+            Assert.Equal(Some(new SessionLogInformation(
+                "hu-HU", Some(id), Some(DomainConstants.SystemUserId), Some(impersonator))), SessionLogContext.Current);
             return Task.CompletedTask;
         });
     }
@@ -158,14 +160,14 @@ public sealed class SessionValidationMiddlewareTests : IDisposable
         context.Request.Headers[ContentLocaleMiddleware.Header] = "hu-HU";
         var original = CultureInfo.CurrentCulture;
         var originalUi = CultureInfo.CurrentUICulture;
-        using var outer = SessionLogContext.Begin(new SessionLogInformation("outer", null, null, null));
+        using var outer = SessionLogContext.Begin(new SessionLogInformation("outer", None, None, None));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => InvokeAsync(context, _ =>
             throw new InvalidOperationException("test")));
 
         Assert.Equal(original, CultureInfo.CurrentCulture);
         Assert.Equal(originalUi, CultureInfo.CurrentUICulture);
-        Assert.Equal("outer", SessionLogContext.Current?.Locale);
+        Assert.Equal(Some("outer"), SessionLogContext.Current.Map(session => session.Locale));
     }
 
     [Fact]
@@ -184,13 +186,13 @@ public sealed class SessionValidationMiddlewareTests : IDisposable
             await other;
             Assert.Equal(expected, CultureInfo.CurrentCulture.Name);
             Assert.Equal(expected, CultureInfo.CurrentUICulture.Name);
-            Assert.Equal(expected, SessionLogContext.Current?.Locale);
+            Assert.Equal(Some(expected), SessionLogContext.Current.Map(session => session.Locale));
         }
 
         await Task.WhenAll(
             InvokeAsync(first, _ => Check(firstReady, secondReady.Task, "hu-HU")),
             InvokeAsync(second, _ => Check(secondReady, firstReady.Task, "en-US")));
-        Assert.Null(SessionLogContext.Current);
+        Assert.Equal(None, SessionLogContext.Current);
     }
 
     [Fact]

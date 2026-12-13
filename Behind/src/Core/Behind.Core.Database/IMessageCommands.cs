@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Domain;
 
@@ -10,6 +11,6 @@ public interface IMessageCommands : IVersionedCommands<IMessageCommands.MessageD
         string Title,
         string Content,
         MessageLevel Level,
-        DateTimeOffset? StartsAt,
-        DateTimeOffset? EndsAt);
+        Option<DateTimeOffset> StartsAt,
+        Option<DateTimeOffset> EndsAt);
 }

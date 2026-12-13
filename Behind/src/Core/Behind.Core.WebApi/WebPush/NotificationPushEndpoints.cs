@@ -22,7 +22,7 @@ public static class NotificationPushEndpoints
     public static async Task<IResult> Config(HttpContext http, ISessionQueries sessions, IConfiguration configuration)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (await Human(http, sessions) is null)
+        if ((await Human(http, sessions)).IsNone())
         {
             return Results.Unauthorized();
         }
@@ -37,11 +37,12 @@ public static class NotificationPushEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         var identity = await Human(http, sessions);
-        if (identity is null)
+        if (identity.IsNone())
         {
             return Results.Unauthorized();
         }
-        var items = await store.ForUser(identity.Value.UserId, http.RequestAborted);
+        var current = identity.Match(() => throw new InvalidOperationException(), value => value);
+        var items = await store.ForUser(current.UserId, http.RequestAborted);
         return Results.Ok(items.Select(item => new PushSubscriptionItem(item.Id.Key, item.Id.Version, item.Endpoint)).ToArray());
     }
 
@@ -51,10 +52,11 @@ public static class NotificationPushEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         var identity = await Human(http, sessions);
-        if (identity is null)
+        if (identity.IsNone())
         {
             return Results.Unauthorized();
         }
+        var current = identity.Match(() => throw new InvalidOperationException(), value => value);
         var settings = Read(configuration);
         if (!settings.IsValid || !settings.Enabled || !settings.WebPush.Enabled || !ValidConfiguration(settings.WebPush))
         {
@@ -67,10 +69,11 @@ public static class NotificationPushEndpoints
             return Results.BadRequest();
         }
         var canonical = endpoint.AbsoluteUri;
-        var result = await store.Register(identity.Value.UserId, identity.Value.SessionId,
+        var result = await store.Register(current.UserId, current.SessionId,
             canonical, request.Keys.P256dh, request.Keys.Auth, http.RequestAborted);
-        return result is null ? Results.Conflict()
-            : Results.Ok(new PushSubscriptionResult(result.Id.Key, result.Id.Version));
+        return result.Match<IResult>(
+            () => Results.Conflict(),
+            subscription => Results.Ok(new PushSubscriptionResult(subscription.Id.Key, subscription.Id.Version)));
     }
 
     [IgnoreETag]
@@ -78,12 +81,18 @@ public static class NotificationPushEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         var identity = await Human(http, sessions);
-        if (identity is null)
+        if (identity.IsNone())
         {
             return Results.Unauthorized();
         }
-        var subscription = await store.Find(id, http.RequestAborted);
-        if (subscription is null || subscription.UserId != identity.Value.UserId)
+        var current = identity.Match(() => throw new InvalidOperationException(), value => value);
+        var found = await store.Find(id, http.RequestAborted);
+        if (found.IsNone())
+        {
+            return Results.NotFound();
+        }
+        var subscription = found.Match(() => throw new InvalidOperationException(), value => value);
+        if (subscription.UserId != current.UserId)
         {
             return Results.NotFound();
         }
@@ -91,7 +100,7 @@ public static class NotificationPushEndpoints
         {
             return Results.Conflict();
         }
-        return await store.Disable(id, identity.Value.UserId, http.RequestAborted, version)
+        return await store.Disable(id, current.UserId, http.RequestAborted, version)
             ? Results.NoContent() : Results.Conflict();
     }
 
@@ -119,19 +128,19 @@ public static class NotificationPushEndpoints
         }
     }
 
-    private static async Task<(Guid UserId, Guid SessionId)?> Human(HttpContext http, ISessionQueries sessions)
+    private static async Task<Option<(Guid UserId, Guid SessionId)>> Human(HttpContext http, ISessionQueries sessions)
     {
         var claims = http.User.SessionClaims;
         return await claims.Match(
-            () => Task.FromResult<(Guid, Guid)?>(null),
+            () => Task.FromResult<Option<(Guid UserId, Guid SessionId)>>(None),
             async current =>
             {
                 var found = await sessions.TryFindByIdWithUserId(current.SessionId, http.RequestAborted);
-                return found.Match<(Guid, Guid)?>(
-                    () => null,
+                return found.Match(
+                    () => None,
                     result => result.Session is ValidSession valid && valid.User is HumanUser
                               && valid.RejectionFor(current.Nonce, DateTimeOffset.UtcNow) == None
-                        ? (result.UserId, current.SessionId) : null);
+                        ? Some((result.UserId, current.SessionId)) : None);
             });
     }
 }

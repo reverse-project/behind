@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Sockets;
+using Behind.Common;
 using Lib.Net.Http.WebPush;
 using Lib.Net.Http.WebPush.Authentication;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Domain;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.WebPush;
 
@@ -59,7 +61,7 @@ public sealed class WebPushSender
         {
             throw new HttpRequestException("Push service resolved to a prohibited address.");
         }
-        Exception? last = null;
+        Option<Exception> last = None;
         foreach (var address in addresses)
         {
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
@@ -79,6 +81,8 @@ public sealed class WebPushSender
                 throw;
             }
         }
-        throw new HttpRequestException("Unable to connect to push service.", last);
+        throw new HttpRequestException(
+            "Unable to connect to push service.",
+            last.Match<Exception?>(() => null, exception => exception));
     }
 }

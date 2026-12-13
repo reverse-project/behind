@@ -178,8 +178,8 @@ public sealed class ArticleQueries(AbstractCoreContext context) : IArticleQuerie
             lookups.UpdatedAtOf(row),
             lookups.CategoryOf(row)) { AuthorId = row.AuthorId };
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
     private IQueryable<Article> Latest(Option<string> search, DeletionState state) =>
         context.Articles

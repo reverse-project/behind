@@ -29,7 +29,7 @@ public static class DetailEndpoints
         HttpContext httpContext,
         ISportDetailQueries queries,
         [FromQuery] int? limit = null) =>
-        Found(queries.Leaderboards(seasonId, Limit(limit), httpContext.RequestAborted));
+        Found(queries.Leaderboards(seasonId, Limit(limit.ToOption()), httpContext.RequestAborted));
 
     [IgnoreETag]
     public static Task<IResult> Leaderboard(
@@ -38,10 +38,10 @@ public static class DetailEndpoints
         HttpContext httpContext,
         ISportDetailQueries queries,
         [FromQuery] int? limit = null) =>
-        Found(queries.Leaderboard(seasonId, statTypeId, Limit(limit), httpContext.RequestAborted));
+        Found(queries.Leaderboard(seasonId, statTypeId, Limit(limit.ToOption()), httpContext.RequestAborted));
 
-    private static int Limit(int? limit) =>
-        Math.Clamp(limit ?? DefaultLeaderboardSize, 1, MaxLeaderboardSize);
+    private static int Limit(Option<int> limit) =>
+        Math.Clamp(limit.GetOrElse(DefaultLeaderboardSize), 1, MaxLeaderboardSize);
 
     private static async Task<IResult> Found<T>(Task<Option<T>> detail) =>
         (await detail).Match(() => Results.NotFound(), found => Results.Json(found));

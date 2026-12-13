@@ -34,9 +34,9 @@ public sealed class AuditLogEntryQueriesTests : IDisposable
             Flipper: flipper ?? new Flipper(1, 20),
             OrderByCollection: orderBy ?? new OrderByCollection());
 
-    // -----------------------------------------------------------------------
-    // Empty results
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task GetAuditLog_NoEntries_ReturnsNone()
@@ -50,9 +50,9 @@ public sealed class AuditLogEntryQueriesTests : IDisposable
         Assert.True(isNone);
     }
 
-    // -----------------------------------------------------------------------
-    // Single entry
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task GetAuditLog_OneEntry_ReturnsSomeWithTotal1()
@@ -74,9 +74,9 @@ public sealed class AuditLogEntryQueriesTests : IDisposable
             });
     }
 
-    // -----------------------------------------------------------------------
-    // User resolution in query results
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task GetAuditLog_EntryWithHumanUser_ItemHasHumanUserWithEmail()
@@ -137,9 +137,9 @@ public sealed class AuditLogEntryQueriesTests : IDisposable
         });
     }
 
-    // -----------------------------------------------------------------------
-    // Date range filtering
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task GetAuditLog_EntryOutsideDateRange_IsExcluded()
@@ -148,7 +148,7 @@ public sealed class AuditLogEntryQueriesTests : IDisposable
         await using var seed = _factory.CreateContext();
         await DatabaseSeedHelper.SeedAuditLogEntryAsync(seed, timestamp: oldTimestamp);
 
-        // Request covers yesterday to tomorrow — old entry should be excluded
+
         await using var ctx = _factory.CreateContext();
         var result = await new AuditLogEntryQueries(ctx, []).GetAuditLog(TodayRequest());
 
@@ -176,9 +176,9 @@ public sealed class AuditLogEntryQueriesTests : IDisposable
         });
     }
 
-    // -----------------------------------------------------------------------
-    // Pagination
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task GetAuditLog_Pagination_Page2Returns2Items()
@@ -228,16 +228,16 @@ public sealed class AuditLogEntryQueriesTests : IDisposable
         });
     }
 
-    // -----------------------------------------------------------------------
-    // Default ordering (by Timestamp) is applied when OrderByCollection is empty
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task GetAuditLog_DefaultOrder_ReturnsEntriesOrderedByTimestamp()
     {
         var baseTs = DateTimeOffset.UtcNow;
         await using var seed = _factory.CreateContext();
-        // Insert in reverse chronological order
+
         await DatabaseSeedHelper.SeedAuditLogEntryAsync(seed, timestamp: baseTs.AddSeconds(2));
         await DatabaseSeedHelper.SeedAuditLogEntryAsync(seed, timestamp: baseTs);
         await DatabaseSeedHelper.SeedAuditLogEntryAsync(seed, timestamp: baseTs.AddSeconds(1));
@@ -251,7 +251,7 @@ public sealed class AuditLogEntryQueriesTests : IDisposable
             {
                 var list = items.ToList();
                 Assert.Equal(3, list.Count);
-                // After default ordering by Timestamp ascending, the ticks should be non-decreasing
+
                 for (int i = 1; i < list.Count; i++)
                 {
                     Assert.True(list[i].Timestamp >= list[i - 1].Timestamp);

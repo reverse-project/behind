@@ -19,7 +19,7 @@ public sealed class OidcTests
     {
         Id = "company", DisplayName = "Company", Authority = "https://id.example.test", ClientId = "behind"
     };
-    private static OidcIdentity Identity => new("company", "https://id.example.test", "subject", null, false, null, []);
+    private static OidcIdentity Identity => new("company", "https://id.example.test", "subject", None, false, None, []);
 
     [Fact]
     public void ConfigurationBindsMultipleProvidersAndRoleMappings()
@@ -140,12 +140,16 @@ public sealed class OidcTests
 
         builder.Configuration["Security:Oidc:Providers:0:Authority"] = "http://insecure.example.test";
         ((IConfigurationRoot)builder.Configuration).Reload();
-        Assert.Equal("https://id.example.test", catalog.Find("company")!.Authority);
+        Assert.Equal("https://id.example.test", catalog.Find("company").Match(
+            () => throw new InvalidOperationException("The enabled provider should be present."),
+            provider => provider.Authority));
         Assert.Equal("second", options.Get(OidcProviderCatalog.Scheme("company")).ClientId);
 
         builder.Configuration["Frontend:Url"] = "http://behind.example.test/";
         ((IConfigurationRoot)builder.Configuration).Reload();
-        Assert.Equal("https://id.example.test", catalog.Find("company")!.Authority);
+        Assert.Equal("https://id.example.test", catalog.Find("company").Match(
+            () => throw new InvalidOperationException("The enabled provider should be present."),
+            provider => provider.Authority));
         Assert.Equal("second", options.Get(OidcProviderCatalog.Scheme("company")).ClientId);
 
         builder.Configuration["Frontend:Url"] = "https://behind.example.test/";
@@ -154,12 +158,12 @@ public sealed class OidcTests
         ((IConfigurationRoot)builder.Configuration).Reload();
         Assert.Null(await schemes.GetSchemeAsync(OidcProviderCatalog.Scheme("company")));
         Assert.NotNull(await schemes.GetSchemeAsync(OidcProviderCatalog.Scheme("replacement")));
-        Assert.Null(catalog.Find("company"));
-        Assert.NotNull(catalog.Find("replacement"));
+        Assert.Equal(None, catalog.Find("company"));
+        Assert.NotEqual(None, catalog.Find("replacement"));
 
         builder.Configuration["Security:Oidc:Providers:0:Enabled"] = "false";
         ((IConfigurationRoot)builder.Configuration).Reload();
-        Assert.Null(catalog.Find("replacement"));
+        Assert.Equal(None, catalog.Find("replacement"));
         Assert.Null(await schemes.GetSchemeAsync(OidcProviderCatalog.Scheme("replacement")));
         Assert.DoesNotContain(await schemes.GetRequestHandlerSchemesAsync(),
             scheme => scheme.Name == OidcProviderCatalog.Scheme("replacement"));
@@ -170,12 +174,13 @@ public sealed class OidcTests
     {
         var store = new OidcTicketStore(new(new() { Providers = [Provider] }), new FixedTimeProvider(Now));
         var code = store.Issue(Identity, "flow", "proof");
-        Assert.Null(store.Redeem(code, _ => "wrong"));
-        Assert.Null(store.Redeem(code, _ => null));
-        var ticket = store.Redeem(code, flow => flow == "flow" ? "proof" : null);
-        Assert.NotNull(ticket);
-        Assert.Equal(Identity, ticket.Identity);
-        Assert.Null(store.Redeem(code, _ => "proof"));
+        Assert.Equal(None, store.Redeem(code, _ => "wrong"));
+        Assert.Equal(None, store.Redeem(code, _ => None));
+        var ticket = store.Redeem(code, flow => (flow == "flow" ? "proof" : null).ToOption());
+        Assert.Equal(Identity, ticket.Match(
+            () => throw new InvalidOperationException("The valid ticket should be redeemed."),
+            redeemed => redeemed.Identity));
+        Assert.Equal(None, store.Redeem(code, _ => "proof"));
     }
 
     [Fact]
@@ -183,16 +188,20 @@ public sealed class OidcTests
     {
         var store = new OidcTicketStore(new(new() { Providers = [Provider] }), new FixedTimeProvider(Now));
         var code = store.Issue(Identity, "flow", "proof");
-        using (var reservation = store.Reserve(code, _ => "proof"))
+        var reservationOption = store.Reserve(code, _ => "proof");
+        Assert.NotEqual(None, reservationOption);
+        using (var reservation = reservationOption.Match(
+                   () => throw new InvalidOperationException("The first ticket reservation should succeed."),
+                   value => value))
         {
-            Assert.NotNull(reservation);
-            Assert.Null(store.Reserve(code, _ => "proof"));
-            Assert.Null(store.Redeem(code, _ => "proof"));
+            Assert.Equal(None, store.Reserve(code, _ => "proof"));
+            Assert.Equal(None, store.Redeem(code, _ => "proof"));
         }
-        using var retry = store.Reserve(code, _ => "proof");
-        Assert.NotNull(retry);
+        using var retry = store.Reserve(code, _ => "proof").Match(
+            () => throw new InvalidOperationException("The released ticket should be reservable again."),
+            value => value);
         retry.Commit();
-        Assert.Null(store.Redeem(code, _ => "proof"));
+        Assert.Equal(None, store.Redeem(code, _ => "proof"));
     }
 
     [Fact]
@@ -203,7 +212,7 @@ public sealed class OidcTests
         var code = store.Issue(Identity, "flow", "proof");
         Assert.Throws<InvalidOperationException>(() => store.Issue(Identity, "other", "proof"));
         clock.Now = Now.AddMinutes(2);
-        Assert.Null(store.Redeem(code, _ => "proof"));
+        Assert.Equal(None, store.Redeem(code, _ => "proof"));
         Assert.NotEmpty(store.Issue(Identity, "other", "proof"));
     }
 
@@ -214,7 +223,7 @@ public sealed class OidcTests
         var code = store.Issue(Identity, "flow", "proof");
         var results = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ =>
             Task.Run(() => store.Redeem(code, _ => "proof"))));
-        Assert.Single(results, result => result is not null);
+        Assert.Single(results, result => result.Match(() => false, _ => true));
     }
 
     [Fact]

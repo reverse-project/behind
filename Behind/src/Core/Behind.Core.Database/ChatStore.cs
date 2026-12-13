@@ -4,6 +4,7 @@ using Behind.Common.Database;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database;
 
@@ -29,30 +30,32 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
                 .Min()
         });
 
-    public async Task<IChatStore.Page?> List(Guid? before, int size, CancellationToken cancellationToken)
+    public async Task<Option<IChatStore.Page>> List(Option<Guid> before, int size, CancellationToken cancellationToken)
     {
         var rows = Rows;
+        var cursor = before.Match<Guid?>(() => null, value => value);
 
-        if (before is { } cursor)
+        if (cursor is { } cursorId)
         {
-            var anchor = await Creation(cursor, cancellationToken);
+            var anchor = await Creation(cursorId, cancellationToken);
 
-            if (anchor is null)
+            if (anchor.IsNone())
             {
-                return null;
+                return None;
             }
 
-            rows = rows.Where(row => row.CreatedAt < anchor.Value
-                || row.CreatedAt == anchor.Value && row.Id.CompareTo(cursor) < 0);
+            var creationTime = anchor.Match(() => throw new InvalidOperationException(), value => value);
+            rows = rows.Where(row => row.CreatedAt < creationTime
+                || row.CreatedAt == creationTime && row.Id.CompareTo(cursorId) < 0);
         }
 
         var found = await rows.OrderByDescending(row => row.CreatedAt).ThenByDescending(row => row.Id)
             .Take(size + 1).AsNoTracking().ToListAsync(cancellationToken);
         var page = found.Take(size).ToArray();
 
-        return new IChatStore.Page(
+        return Some(new IChatStore.Page(
             await Messages(page.Reverse().ToArray(), cancellationToken),
-            found.Count > size ? page[^1].Id : null);
+            found.Count > size ? Some(page[^1].Id) : None));
     }
 
     public async Task<IReadOnlyList<IChatStore.Message>> Find(
@@ -61,17 +64,18 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
             cancellationToken);
 
     public async Task<IChatStore.SaveResult> Add(
-        Guid authorId, string text, Guid? replyToId, CancellationToken cancellationToken, bool isAnonymous = false)
+        Guid authorId, string text, Option<Guid> replyToId, CancellationToken cancellationToken, bool isAnonymous = false)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var replyTo = replyToId.Match<Guid?>(() => null, value => value);
 
-        if (replyToId is { } parent && !await Latest.OfKey(parent).AnyAsync(cancellationToken))
+        if (replyTo is { } parent && !await Latest.OfKey(parent).AnyAsync(cancellationToken))
         {
             return new(IChatStore.SaveStatus.InvalidReply);
         }
 
         var id = Guid.CreateVersion7();
-        var result = await Save(new ChatMessage(new(id, 1), authorId, text, replyToId, isAnonymous), cancellationToken);
+        var result = await Save(new ChatMessage(new(id, 1), authorId, text, replyTo, isAnonymous), cancellationToken);
 
         if (result.Status == IChatStore.SaveStatus.Saved)
         {
@@ -82,11 +86,17 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
     }
 
     public async Task<IChatStore.SaveResult> Update(
-        Guid id, long version, Guid authorId, string text, CancellationToken cancellationToken, bool? isAnonymous = null)
+        Guid id, long version, Guid authorId, string text, CancellationToken cancellationToken, Option<bool> isAnonymous = default)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var found = await Latest.OfKey(id)
-            .Select(message => new { Version = EF.Property<long>(message, VersionedColumns.Version), message.AuthorId, message.ReplyToId, message.IsAnonymous })
+            .Select(message => new
+            {
+                Version = EF.Property<long>(message, VersionedColumns.Version),
+                message.AuthorId,
+                message.ReplyToId,
+                message.IsAnonymous
+            })
             .SingleOrDefaultAsync(cancellationToken);
 
         if (found is null)
@@ -101,7 +111,12 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
 
         var created = await Creation(id, cancellationToken);
 
-        if (created is null || timeProvider.GetUtcNow() >= created.Value + ChatMessage.EditWindow)
+        if (created.IsNone())
+        {
+            return new(IChatStore.SaveStatus.Expired);
+        }
+        var creationTime = created.Match(() => throw new InvalidOperationException(), value => value);
+        if (timeProvider.GetUtcNow() >= creationTime + ChatMessage.EditWindow)
         {
             return new(IChatStore.SaveStatus.Expired);
         }
@@ -112,7 +127,7 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
         }
 
         var result = await Save(new ChatMessage(new(id, version + 1), authorId, text, found.ReplyToId,
-            isAnonymous ?? found.IsAnonymous), cancellationToken);
+            isAnonymous.Match(() => found.IsAnonymous, value => value)), cancellationToken);
 
         if (result.Status == IChatStore.SaveStatus.Saved)
         {
@@ -135,7 +150,7 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
     {
         await context.ChatMessages.AddAsync(message, cancellationToken);
         context.Entry(message).StampVersionedKey(message.Id.Key, message.Id.Version);
-        if (message.Id.Version == 1 && context.SelectedContentLocale is not null)
+        if (message.Id.Version == 1 && !context.SelectedContentLocale.IsNone())
         {
             await context.StageContentLocale(nameof(ChatMessage), message.Id.Key, context.SelectedContentLocale, cancellationToken);
         }
@@ -153,13 +168,13 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
         }
     }
 
-    private async Task<DateTimeOffset?> Creation(Guid id, CancellationToken cancellationToken)
+    private async Task<Option<DateTimeOffset>> Creation(Guid id, CancellationToken cancellationToken)
     {
         var key = $"{id.ToString().ToLowerInvariant()}:1";
-        return await context.AuditLogEntries
+        return (await context.AuditLogEntries
             .Where(audit => audit.EntityName == nameof(ChatMessage) && audit.EntityKey == key
                 && audit.Action == new AuditLogEntry.Created())
-            .Select(audit => (DateTimeOffset?)audit.Timestamp).MinAsync(cancellationToken);
+            .Select(audit => (DateTimeOffset?)audit.Timestamp).MinAsync(cancellationToken)).ToOption();
     }
 
     private async Task<IReadOnlyList<IChatStore.Message>> Messages(
@@ -167,8 +182,8 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
     {
         var times = await context.AuditTimesAsync<ChatMessage>(
             rows.ToDictionary(row => row.Id, row => row.Version), cancellationToken);
-        return rows.Select(row => new IChatStore.Message(row.Id, row.Version, row.AuthorId, row.Text, row.ReplyToId,
-            row.CreatedAt, times[row.Id].UpdatedAt.ToNullable(), row.IsAnonymous)).ToArray();
+        return rows.Select(row => new IChatStore.Message(row.Id, row.Version, row.AuthorId, row.Text, row.ReplyToId.ToOption(),
+            row.CreatedAt, times[row.Id].UpdatedAt, row.IsAnonymous)).ToArray();
     }
 
     private sealed record Row

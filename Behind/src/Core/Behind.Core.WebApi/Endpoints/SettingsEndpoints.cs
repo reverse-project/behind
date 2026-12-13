@@ -123,20 +123,22 @@ public sealed class SettingsEndpoints
         var pageSize = PlannedInteger("Backend:Notifications:PageSize", defaults.PageSize);
         var maxPageSize = PlannedInteger("Backend:Notifications:MaxPageSize", defaults.MaxPageSize);
 
-        return pageSize is { } page && maxPageSize is { } max
-            && NotificationsConfiguration.IsValidPageSize(page, max);
+        return pageSize.Match(
+            () => false,
+            page => maxPageSize.Match(
+                () => false,
+                max => NotificationsConfiguration.IsValidPageSize(page, max)));
 
-        int? PlannedInteger(string path, int fallback)
+        Option<int> PlannedInteger(string path, int fallback)
         {
             var value = changes.FirstOrDefault(pair =>
-                string.Equals(pair.Key, path, StringComparison.OrdinalIgnoreCase)).Value
-                ?? KnownSettings.FindNode(root, path);
-            if (value is null)
-            {
-                return fallback;
-            }
-
-            return value is JsonValue scalar && scalar.TryGetValue<int>(out var result) ? result : null;
+                string.Equals(pair.Key, path, StringComparison.OrdinalIgnoreCase)).Value.ToOption()
+                .OrElse(() => KnownSettings.FindNode(root, path));
+            return value.Match(
+                () => Some(fallback),
+                node => node is JsonValue scalar && scalar.TryGetValue<int>(out var result)
+                    ? Some(result)
+                    : None);
         }
     }
 
@@ -211,8 +213,10 @@ public sealed class SettingsEndpoints
                     {
                         var root = await target.ReadJsonAsync(cancellationToken);
                         var secret = KnownSettings.FindNode(root, action.Path);
-                        var missing = secret is null || secret is System.Text.Json.Nodes.JsonValue value
-                            && value.TryGetValue<string>(out var text) && string.IsNullOrWhiteSpace(text);
+                        var missing = secret.Match(
+                            () => true,
+                            node => node is System.Text.Json.Nodes.JsonValue value
+                                && value.TryGetValue<string>(out var text) && string.IsNullOrWhiteSpace(text));
                         if (!await rotator.RotateNowAsync(cancellationToken,
                             missing ? generated => ReadInitialMagicLink(target, action.Path, generated) : null))
                         {
@@ -231,7 +235,9 @@ public sealed class SettingsEndpoints
         configuration.AddInMemoryCollection(new Dictionary<string, string?> { [path] = secret.ToConfigurationValue() });
         return configuration.GetSection($"{SecurityConfiguration.SectionName}:{nameof(SecurityConfiguration.MagicLink)}")
             .GetOptionAware<MagicLinkSettings>()
-            ?? throw new InvalidOperationException("Magic link settings cannot be initialized.");
+            .Match(
+                () => throw new InvalidOperationException("Magic link settings cannot be initialized."),
+                value => value);
     }
 
     public static async Task<IResult> GetForwardedHeaders(ConfigurationFileCatalog catalog, CancellationToken cancellationToken) =>
@@ -253,7 +259,8 @@ public sealed class SettingsEndpoints
                 KnownForwarders = request.KnownForwarders,
                 ForwardLimit = request.ForwardLimit
             };
-            if (request.KnownForwarders is null || !ForwardedHeadersPolicy.TryCreate(configuration, out _))
+            if (request.KnownForwarders is null
+                || ForwardedHeadersPolicy.TryCreate(configuration).Match(() => true, _ => false))
             {
                 return Results.BadRequest();
             }
@@ -319,7 +326,7 @@ public sealed class SettingsEndpoints
     {
         var root = await target.ReadJsonAsync(cancellationToken);
 
-        if (root.FindValue(action.Path) is null && !action.CreatesMissing)
+        if (root.FindValue(action.Path).IsNone() && !action.CreatesMissing)
         {
             return Results.NotFound();
         }

@@ -8,16 +8,24 @@ public class SportSupportExtensionsTests
     [InlineData("   ", "")]
     public void ToRequiredText_TrimsAndNeverReturnsNull(string? value, string expected)
     {
-        Assert.Equal(expected, value.ToRequiredText());
+        Assert.Equal(expected, value.ToOption().ToRequiredText());
     }
 
     [Theory]
     [InlineData("  a b ", "a b")]
     [InlineData(null, null)]
     [InlineData("   ", null)]
-    public void ToOptionalText_TrimsAndTurnsBlankIntoNull(string? value, string? expected)
+    public void ToOptionalText_TrimsAndReturnsAnOption(string? value, string? expected)
     {
-        Assert.Equal(expected, value.ToOptionalText());
+        var result = value.ToOption().ToOptionalText();
+        if (expected is null)
+        {
+            Assert.True(result.IsNone());
+        }
+        else
+        {
+            Assert.Equal(Some(expected), result);
+        }
     }
 
     [Fact]

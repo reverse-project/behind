@@ -45,10 +45,10 @@ public sealed class ScheduleRunCommands(AbstractCoreContext context)
             Truncate(draft.Action, Schedule.MaxActionLength),
             draft.ScheduledFor,
             draft.StartedAt,
-            draft.FinishedAt,
+            draft.FinishedAt.ToNullable(),
             draft.Status,
             Truncate(draft.Summary, ScheduleRun.MaxSummaryLength),
-            draft.Link,
+            draft.Link.Match<string?>(() => null, link => link),
             draft.Email,
             draft.Recipients);
 
@@ -59,7 +59,7 @@ public sealed class ScheduleRunCommands(AbstractCoreContext context)
         Task.FromResult<Option<string>>(
             draft.ScheduleId == Guid.Empty
             || draft.Recipients < 0
-            || draft.Link is { Length: > ScheduleRun.MaxLinkLength }
+            || draft.Link.Match(() => false, link => link.Length > ScheduleRun.MaxLinkLength)
             || !Enum.IsDefined(draft.Status)
             || !Enum.IsDefined(draft.Email)
                 ? Some(InvalidReason)

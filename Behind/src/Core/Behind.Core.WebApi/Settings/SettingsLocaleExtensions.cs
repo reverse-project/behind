@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
+using Behind.Common;
 using Behind.Common.WebApi.Infrastructure.Localization;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Settings;
 
@@ -9,10 +11,11 @@ public static class SettingsLocaleExtensions
 
     extension(IReadOnlyList<LocaleInfo> locales)
     {
-        public IReadOnlyList<SettingsOption>? OptionsFor(string file, string path) =>
+        public Option<IReadOnlyList<SettingsOption>> OptionsFor(string file, string path) =>
             IsDefaultLocale(file, path)
-                ? [..locales.Select(locale => new SettingsOption(locale.Code, locale.Name))]
-                : null;
+                ? Some<IReadOnlyList<SettingsOption>>(
+                    [..locales.Select(locale => new SettingsOption(locale.Code, locale.Name))])
+                : None;
     }
 
     extension(IReadOnlyDictionary<string, JsonNode?> planned)

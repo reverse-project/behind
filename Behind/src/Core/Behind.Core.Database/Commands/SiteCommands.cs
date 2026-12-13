@@ -20,9 +20,10 @@ public sealed class SiteCommands(
         string content,
         bool publish,
         bool hideTitle = false,
-        IReadOnlyList<ISiteCommands.SiteSectionDraft>? sections = null,
+        Option<IReadOnlyList<ISiteCommands.SiteSectionDraft>> sections = default,
         CancellationToken cancellationToken = default) =>
-        AddVersion(Guid.CreateVersion7(), 0, title, slug, content, publish, hideTitle, sections ?? [], cancellationToken);
+        AddVersion(Guid.CreateVersion7(), 0, title, slug, content, publish, hideTitle,
+            sections.Match<IReadOnlyList<ISiteCommands.SiteSectionDraft>>(() => [], value => value), cancellationToken);
 
     public async Task<SiteSaveResult> SaveVersion(
         Guid siteId,
@@ -31,14 +32,15 @@ public sealed class SiteCommands(
         string content,
         bool publish,
         bool hideTitle = false,
-        IReadOnlyList<ISiteCommands.SiteSectionDraft>? sections = null,
+        Option<IReadOnlyList<ISiteCommands.SiteSectionDraft>> sections = default,
         CancellationToken cancellationToken = default)
     {
         var latest = (await context.LatestSiteVersionsAsync([siteId], cancellationToken)).Values.Head();
 
         return await latest.Match(
             () => Task.FromResult<SiteSaveResult>(new SiteSaveResult.NotFound()),
-            version => AddVersion(siteId, version, title, slug, content, publish, hideTitle, sections ?? [], cancellationToken));
+            version => AddVersion(siteId, version, title, slug, content, publish, hideTitle,
+                sections.Match<IReadOnlyList<ISiteCommands.SiteSectionDraft>>(() => [], value => value), cancellationToken));
     }
 
     public async Task<SiteSaveResult> Activate(VersionedKey<Guid> id, CancellationToken cancellationToken = default)
@@ -210,7 +212,7 @@ public sealed class SiteCommands(
 
         if (!await HasImages(sections, cancellationToken)
             || !await context.HasContentChildren<SiteSection>(siteId, SiteSectionConfiguration.SiteIdProperty,
-                sections.Select(section => section.Id), cancellationToken))
+                sections.Select(section => section.Id.ToNullable()), cancellationToken))
         {
             return new SiteSaveResult.UnknownImage();
         }
@@ -265,7 +267,7 @@ public sealed class SiteCommands(
         await context.SiteSections.AddAsync(section, cancellationToken);
 
         var entry = context.Entry(section);
-        entry.StampVersionedKey(draft.Id ?? Guid.CreateVersion7(), site.Version);
+        entry.StampVersionedKey(draft.Id.Match(Guid.CreateVersion7, id => id), site.Version);
         entry.Property<Guid>(SiteSectionConfiguration.SiteIdProperty).CurrentValue = site.Key;
         entry.Property<Guid?>(SiteSectionConfiguration.ImageIdProperty).CurrentValue =
             draft.ImageId.Match<Guid?>(() => null, imageId => imageId);

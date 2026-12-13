@@ -55,7 +55,7 @@ public static class ResourceEndpoints
         [FromServices] ISportContext? context = null, [FromServices] LocaleCatalog? locales = null)
         where TDraft : IDraft<TDraft> =>
         draft is ContentLocaleDraft selection && !await selection.SelectContentLocale(
-            context?.Context as IContentLocaleStore, locales, httpContext.RequestAborted)
+            (context?.Context as IContentLocaleStore).ToOption(), locales.ToOption(), httpContext.RequestAborted)
             ? Results.BadRequest()
             : (await commands.Create(draft.Normalized(), httpContext.RequestAborted)).ToResult();
 
@@ -68,7 +68,7 @@ public static class ResourceEndpoints
         [FromServices] ISportContext? context = null, [FromServices] LocaleCatalog? locales = null)
         where TDraft : IDraft<TDraft> =>
         draft is ContentLocaleDraft selection && !await selection.SelectContentLocale(
-            context?.Context as IContentLocaleStore, locales, httpContext.RequestAborted)
+            (context?.Context as IContentLocaleStore).ToOption(), locales.ToOption(), httpContext.RequestAborted)
             ? Results.BadRequest()
             : (await commands.Update(id, draft.Normalized(), httpContext.RequestAborted)).ToResult();
 
@@ -108,7 +108,7 @@ public static class ResourceEndpoints
             async managed =>
             {
                 var request = new ListRequest(
-                    Flipper.Create(query.Page, query.PageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(query.Page.ToOption(), query.PageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     managed.Search,
                     managed.Letter,
                     managed.State,

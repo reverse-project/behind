@@ -80,7 +80,7 @@ public sealed record ServiceUser : User
 
 public sealed record ServiceUserVersion
 {
-    public VersionedKey<Guid> Id { get; init; } = default;
+    public VersionedKey<Guid> Id { get; init; } = new(Guid.Empty);
     public string Name { get; init; } = string.Empty;
 
     [Sensible]

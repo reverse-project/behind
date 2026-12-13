@@ -55,7 +55,7 @@ public sealed class RouteAliasEndpoints
             async query =>
             {
                 var aliases = await queries.List(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     query.Search,
                     query.Letter,
                     query.State,
@@ -75,7 +75,7 @@ public sealed class RouteAliasEndpoints
         IRouteAliasCommands commands,
         [FromServices] AbstractCoreContext? context = null, [FromServices] LocaleCatalog? locales = null)
     {
-        if (!await request.SelectContentLocale(context, locales, httpContext.RequestAborted))
+        if (!await request.SelectContentLocale((context as IContentLocaleStore).ToOption(), locales.ToOption(), httpContext.RequestAborted))
         {
             return Results.BadRequest();
         }
@@ -92,7 +92,7 @@ public sealed class RouteAliasEndpoints
         IRouteAliasCommands commands,
         [FromServices] AbstractCoreContext? context = null, [FromServices] LocaleCatalog? locales = null)
     {
-        if (!await request.SelectContentLocale(context, locales, httpContext.RequestAborted))
+        if (!await request.SelectContentLocale((context as IContentLocaleStore).ToOption(), locales.ToOption(), httpContext.RequestAborted))
         {
             return Results.BadRequest();
         }

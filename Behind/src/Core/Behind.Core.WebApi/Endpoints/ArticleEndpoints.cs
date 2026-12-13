@@ -36,9 +36,9 @@ public sealed class ArticleEndpoints
         httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
 
         var articles = await queries.List(
-            Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+            Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
             category.ToOption(),
-            search.ToSearchTerm(ManagedListExtensions.MaxSearchLength),
+            search.ToOption().ToSearchTerm(ManagedListExtensions.MaxSearchLength),
             httpContext.RequestAborted);
 
         var active = await categories.ListActive(httpContext.RequestAborted);
@@ -66,7 +66,7 @@ public sealed class ArticleEndpoints
             async query =>
             {
                 var articles = await queries.ListManaged(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     query.Search,
                     query.Letter,
                     query.State,

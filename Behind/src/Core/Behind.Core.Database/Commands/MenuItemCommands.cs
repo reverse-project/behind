@@ -3,6 +3,7 @@ using Behind.Common.Database;
 using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database.Commands;
 
@@ -100,9 +101,9 @@ public sealed class MenuItemCommands(AbstractCoreContext context) : IMenuItemCom
     {
         var rejection = await Rejection(key, previousVersion, menuId, draft, cancellationToken);
 
-        if (rejection is not null)
+        if (!rejection.IsNone())
         {
-            return rejection;
+            return rejection.Match(() => throw new InvalidOperationException(), value => value);
         }
 
         var id = new VersionedKey<Guid>(key, previousVersion + 1);
@@ -141,7 +142,7 @@ public sealed class MenuItemCommands(AbstractCoreContext context) : IMenuItemCom
             [MenuItemConfiguration.RolesRoleIdProperty] = roleId
         };
 
-    private async Task<MenuItemSaveResult?> Rejection(
+    private async Task<Option<MenuItemSaveResult>> Rejection(
         Guid key,
         long previousVersion,
         Guid menuId,
@@ -150,22 +151,24 @@ public sealed class MenuItemCommands(AbstractCoreContext context) : IMenuItemCom
     {
         if (!await context.ActiveMenus().OfKey(menuId).AnyAsync(cancellationToken))
         {
-            return new MenuItemSaveResult.UnknownMenu();
+            return Some<MenuItemSaveResult>(new MenuItemSaveResult.UnknownMenu());
         }
 
         var hasParent = draft.ParentId.Match(() => false, _ => true);
 
         if (draft.Kind == MenuItemKind.User && (!BuiltInMenus.IsMain(menuId) || hasParent))
         {
-            return new MenuItemSaveResult.KindNotAllowed();
+            return Some<MenuItemSaveResult>(new MenuItemSaveResult.KindNotAllowed());
         }
 
         if (hasParent && !await IsValidParent(key, previousVersion, menuId, draft, cancellationToken))
         {
-            return new MenuItemSaveResult.InvalidParent();
+            return Some<MenuItemSaveResult>(new MenuItemSaveResult.InvalidParent());
         }
 
-        return await AllRolesExist(draft.RoleIds, cancellationToken) ? null : new MenuItemSaveResult.UnknownRole();
+        return await AllRolesExist(draft.RoleIds, cancellationToken)
+            ? None
+            : Some<MenuItemSaveResult>(new MenuItemSaveResult.UnknownRole());
     }
 
     private async Task<bool> IsValidParent(

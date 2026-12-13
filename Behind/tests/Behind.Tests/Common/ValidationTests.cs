@@ -2,7 +2,7 @@ namespace Behind.Tests.Common;
 
 public class ValidationTests
 {
-    // ── Construction / IsValid ─────────────────────────────────────────────
+
 
     [Fact]
     public void Valid_IsValidTrue()
@@ -39,7 +39,7 @@ public class ValidationTests
         Assert.False(v.IsValid);
     }
 
-    // ── Match ──────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Match_Valid_ReturnsValidBranchResult()
@@ -60,11 +60,11 @@ public class ValidationTests
     {
         var errorMsg = "bad input";
         var errors = Invalid<int>(Error(errorMsg))
-            .Match(errs => errs.Select(e => e.Message ?? "").ToList(), _ => new List<string>());
+            .Match(errs => errs.Select(e => e.Message.GetOrElse("")).ToList(), _ => new List<string>());
         Assert.Contains(errorMsg, errors);
     }
 
-    // ── Map ────────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Map_Valid_TransformsValue()
@@ -82,7 +82,7 @@ public class ValidationTests
         Assert.False(result.IsValid);
     }
 
-    // ── Apply ──────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Apply_ValidFuncAndValidValue_ReturnsValid()
@@ -120,7 +120,7 @@ public class ValidationTests
         Assert.Equal(2, errorCount);
     }
 
-    // ── Bind ───────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Bind_Valid_AppliesFunction()
@@ -150,7 +150,7 @@ public class ValidationTests
         Assert.False(result.IsValid);
     }
 
-    // ── LINQ Select ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Select_Valid_TransformsValue()
@@ -167,7 +167,7 @@ public class ValidationTests
         Assert.False(result.IsValid);
     }
 
-    // ── LINQ SelectMany ────────────────────────────────────────────────────
+
 
     [Fact]
     public void SelectMany_BothValid_ReturnsProjected()
@@ -197,7 +197,7 @@ public class ValidationTests
         Assert.False(result.IsValid);
     }
 
-    // ── ToString ───────────────────────────────────────────────────────────
+
 
     [Fact]
     public void ToString_Valid_ContainsValue()

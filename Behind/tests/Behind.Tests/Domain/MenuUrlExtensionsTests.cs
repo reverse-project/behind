@@ -14,7 +14,7 @@ public class MenuUrlExtensionsTests
     [InlineData("tel:+3612345678")]
     public void IsSafeMenuUrl_RelativeLinksAndAllowedSchemes_AreSafe(string url)
     {
-        Assert.True(url.IsSafeMenuUrl);
+        Assert.True(url.ToOption().IsSafeMenuUrl);
     }
 
     [Theory]
@@ -33,13 +33,13 @@ public class MenuUrlExtensionsTests
     [InlineData("http://example.com/\u0000")]
     public void IsSafeMenuUrl_UnsafeSchemesAndWhitespace_AreRejected(string? url)
     {
-        Assert.False(url.IsSafeMenuUrl);
+        Assert.False(url.ToOption().IsSafeMenuUrl);
     }
 
     [Fact]
     public void IsSafeMenuUrl_LongerThanTheLimit_IsRejected()
     {
-        Assert.True(new string('a', MenuItem.MaxUrlLength).IsSafeMenuUrl);
-        Assert.False(new string('a', MenuItem.MaxUrlLength + 1).IsSafeMenuUrl);
+        Assert.True(new string('a', MenuItem.MaxUrlLength).ToOption().IsSafeMenuUrl);
+        Assert.False(new string('a', MenuItem.MaxUrlLength + 1).ToOption().IsSafeMenuUrl);
     }
 }

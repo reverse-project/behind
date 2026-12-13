@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Domain;
 
@@ -11,10 +12,10 @@ public interface IScheduleRunCommands : IVersionedCommands<IScheduleRunCommands.
         string Action,
         DateTimeOffset ScheduledFor,
         DateTimeOffset StartedAt,
-        DateTimeOffset? FinishedAt,
+        Option<DateTimeOffset> FinishedAt,
         ScheduleRunStatus Status,
         string Summary,
-        string? Link,
+        Option<string> Link,
         ScheduleRunEmail Email,
         int Recipients);
 }

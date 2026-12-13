@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,7 @@ public sealed class OidcAccountStore(AbstractCoreContext context) : IOidcAccount
     private const string SerializationFailure = "40001";
     private const string DeadlockDetected = "40P01";
 
-    public async Task<Guid?> FindUser(
+    public async Task<Option<Guid>> FindUser(
         string providerId,
         string issuer,
         string subject,
@@ -31,7 +32,7 @@ public sealed class OidcAccountStore(AbstractCoreContext context) : IOidcAccount
             .Select(row => (Guid?)EF.Property<Guid>(row, "UserId"))
             .FirstOrDefaultAsync(cancellationToken);
 
-        return binding;
+        return binding.ToOption();
     }
 
     public async Task Link(
@@ -55,7 +56,7 @@ public sealed class OidcAccountStore(AbstractCoreContext context) : IOidcAccount
         }
     }
 
-    public async Task<bool> CreateAndLink(
+    public async Task<bool> CreateAndLinkAtomically(
         Func<Task<bool>> create,
         Guid userId,
         string providerId,

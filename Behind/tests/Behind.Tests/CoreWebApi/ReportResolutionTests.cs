@@ -77,7 +77,9 @@ public sealed class ReportResolutionTests : IDisposable
         {
             Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         }
-        var report = (await reports.Find(id, false, default))!;
+        var report = (await reports.Find(id, false, default)).Match(
+            () => throw new InvalidOperationException("The report should be available."),
+            item => item);
         if (developerTarget)
         {
             Assert.Equal("open", report.Status);
@@ -95,7 +97,9 @@ public sealed class ReportResolutionTests : IDisposable
             Assert.True(ban.Match(() => false, active => active.Expires.Match(() => false, expires => expires == until)));
             Assert.Equal("Misconduct", ban.Match(() => "", active => active.Reason));
             await sessions.Received(1).InvalidateAllSessions(target, actor, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
-            Assert.Equal(2, (await conversations.Find(reporter, conversationId))!.Messages.Count);
+            Assert.Equal(2, (await conversations.Find(reporter, conversationId))
+                .Match(() => throw new InvalidOperationException("Expected the report conversation."), value => value)
+                .Messages.Count);
             var repeated = await ReportEndpoints.Resolve(id, new("ban", until, null, null),
                 http, gate, users, new WallOfShameCommands(context), sessions, context, reports, conversations, dispatcher);
             Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(repeated).StatusCode);

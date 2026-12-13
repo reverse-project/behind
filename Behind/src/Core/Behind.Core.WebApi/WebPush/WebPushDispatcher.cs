@@ -75,9 +75,10 @@ public sealed class WebPushDispatcher(
                     return;
                 }
                 var key = DeliveryKey(notification.Id, subscription.Id.Key);
-                var delivery = await store.FindDelivery(key, cancellationToken);
-                if (delivery is not null)
+                var previousDelivery = await store.FindDelivery(key, cancellationToken);
+                if (!previousDelivery.IsNone())
                 {
+                    var delivery = previousDelivery.Match(() => throw new InvalidOperationException(), value => value);
                     if (delivery.Status is not ("sending" or "failed" or "sent" or "cancelled") || delivery.Attempts < 0)
                     {
                         logger.LogError("Web Push delivery {DeliveryId} has an invalid state", key);
@@ -91,29 +92,43 @@ public sealed class WebPushDispatcher(
                     var delay = delivery.Status == "sending"
                         ? Math.Max(settings.RetryDelaySeconds, settings.DeliveryTimeoutSeconds + 1)
                         : settings.RetryDelaySeconds;
-                    if (!last.HasValue || last.Value.AddSeconds(Math.Max(1, delay)) > DateTimeOffset.UtcNow)
+                    if (last.IsNone()
+                        || last.Match(() => throw new InvalidOperationException(), value => value)
+                        .AddSeconds(Math.Max(1, delay)) > DateTimeOffset.UtcNow)
                     {
                         continue;
                     }
                 }
-                var claimed = new WebPushDelivery(new(key, (delivery?.Id.Version ?? 0) + 1),
-                    notification.Id, subscription.Id.Key, "sending", (delivery?.Attempts ?? 0) + 1);
+                var nextVersion = previousDelivery.Match(() => 1L, delivery => delivery.Id.Version + 1);
+                var attempts = previousDelivery.Match(() => 1, delivery => delivery.Attempts + 1);
+                var claimed = new WebPushDelivery(new(key, nextVersion),
+                    notification.Id, subscription.Id.Key, "sending", attempts);
                 if (!await store.AppendDelivery(claimed, cancellationToken))
                 {
                     continue;
                 }
                 processed++;
                 var current = await store.Find(subscription.Id.Key, cancellationToken);
-                var live = current is not null && current.Enabled && current.Id.Version == subscription.Id.Version
-                           && await IsLiveSession(sessions, bans, approvals, current, cancellationToken);
+                var live = false;
+                if (!current.IsNone())
+                {
+                    var currentSubscription = current.Match(() => throw new InvalidOperationException(), value => value);
+                    live = currentSubscription.Enabled && currentSubscription.Id.Version == subscription.Id.Version
+                           && await IsLiveSession(sessions, bans, approvals, currentSubscription, cancellationToken);
+                }
                 var visible = live
                               && (await inbox.ListUnreadForUserWithAccess(subscription.UserId, cancellationToken))
                                   .Any(item => item.Id == notification.Id);
                 if (visible)
                 {
                     current = await store.Find(subscription.Id.Key, cancellationToken);
-                    visible = current is not null && current.Enabled && current.Id.Version == subscription.Id.Version
-                              && await IsLiveSession(sessions, bans, approvals, current, cancellationToken);
+                    visible = false;
+                    if (!current.IsNone())
+                    {
+                        var currentSubscription = current.Match(() => throw new InvalidOperationException(), value => value);
+                        visible = currentSubscription.Enabled && currentSubscription.Id.Version == subscription.Id.Version
+                                  && await IsLiveSession(sessions, bans, approvals, currentSubscription, cancellationToken);
+                    }
                 }
                 if (!visible)
                 {

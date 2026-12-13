@@ -1,4 +1,5 @@
 using Behind.Common.Database;
+using Behind.Common;
 using Behind.Core.Database;
 using Behind.Core.Database.Sqlite;
 using Behind.Core.Domain;
@@ -40,7 +41,10 @@ public sealed class PrivateMessagingMigrationTests
         var notification = Assert.Single(await new PrivateMessageEmailStore(context).Pending(default));
         Assert.Equal(recipient, notification.UserId);
         Assert.Equal("notifications@example.test", notification.Email);
-        var conversation = (await store.Find(recipient, result.Id!.Value))!;
+        var conversation = (await store.Find(recipient, result.Id.Match(
+            () => throw new InvalidOperationException("Expected the created conversation identifier."),
+            id => id)))
+            .Match(() => throw new InvalidOperationException("Expected the conversation."), value => value);
         var messageId = Assert.Single(conversation.Messages).Id;
         var readId = Guid.NewGuid();
         context.Add(new PrivateMessageRead(messageId, recipient)).StampVersionedKey(readId, 1);

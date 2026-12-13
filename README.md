@@ -9,7 +9,6 @@ Behind is a modular, self-hosted web application built with ASP.NET Core and .NE
 - Read and archive module notifications from the menu bell; optionally subscribe to browser and mobile Web Push.
 - Add modules for forums, quotes, sports data, and Markdown documentation.
 - Choose SQLite or PostgreSQL for application data.
-- Develop and orchestrate services with .NET Aspire.
 
 ## Documentation
 

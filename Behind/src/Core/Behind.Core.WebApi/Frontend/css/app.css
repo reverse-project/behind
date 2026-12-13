@@ -824,7 +824,6 @@
     flex: 0 0 100%;
 }
 
-/* Keep the caret beside its link; the dropdown menu is absolutely positioned from md up. */
 @media (min-width: 768px) {
     .menu-parent {
         flex-wrap: nowrap;

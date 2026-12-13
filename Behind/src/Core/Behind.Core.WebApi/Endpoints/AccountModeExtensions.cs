@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.TwoFactor;
@@ -54,21 +55,21 @@ public sealed class AccountModeFilter(AccountMode mode) : IEndpointFilter
         {
             var token = context.Arguments.Select(argument => argument switch
             {
-                TwoFactorSignInEndpoints.TicketRequest request => request.Ticket,
-                TwoFactorSignInEndpoints.CodeRequest request => request.Ticket,
-                TwoFactorSignInEndpoints.PasskeyRequest request => request.Ticket,
-                TwoFactorSignInEndpoints.PasskeyRegistrationRequest request => request.Ticket,
-                EmailTwoFactorEndpoints.AddressRequest request => request.Ticket,
-                EmailTwoFactorEndpoints.SendRequest request => request.Ticket,
-                EmailTwoFactorEndpoints.VerifyRequest request => request.Ticket,
-                _ => null
-            }).FirstOrDefault(value => value is not null);
-            if (token is not null)
+                TwoFactorSignInEndpoints.TicketRequest request => request.Ticket.ToOption(),
+                TwoFactorSignInEndpoints.CodeRequest request => request.Ticket.ToOption(),
+                TwoFactorSignInEndpoints.PasskeyRequest request => request.Ticket.ToOption(),
+                TwoFactorSignInEndpoints.PasskeyRegistrationRequest request => request.Ticket.ToOption(),
+                EmailTwoFactorEndpoints.AddressRequest request => request.Ticket.ToOption(),
+                EmailTwoFactorEndpoints.SendRequest request => request.Ticket.ToOption(),
+                EmailTwoFactorEndpoints.VerifyRequest request => request.Ticket.ToOption(),
+                _ => default(Option<string>)
+            }).FirstOrDefault(value => !value.IsNone());
+            if (!token.IsNone())
             {
                 enabled = services.GetRequiredService<ITwoFactorTickets>().Open(token)
                     .Match(() => true, ticket => ticket.PrimaryOidcProviderId is not null
                         ? settings.SignIn && settings.Oidc && services.GetRequiredService<OidcProviderCatalog>()
-                            .Find(ticket.PrimaryOidcProviderId) is not null
+                            .Find(ticket.PrimaryOidcProviderId).Match(() => false, _ => true)
                         : ticket.Function switch
                     {
                         null => ticket.PrimaryCredentialId is null ? settings.Password : settings.Passkey,

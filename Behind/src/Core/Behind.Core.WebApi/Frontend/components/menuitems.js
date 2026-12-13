@@ -1,5 +1,4 @@
 define(["jquery", "bootstrap", "text!components/menuitems.html", "bindings/menuhover"], function ($, bootstrap, template) {
-    // Collapse the responsive navbar after a menu item is chosen.
     $(document).on("click.menuitems", "#navigation a, #navigation .dropdown-item", function () {
         var navigation = document.getElementById("navigation");
 

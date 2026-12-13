@@ -1,8 +1,10 @@
 using System.Text.Json;
+using Behind.Common;
 using Behind.Common.Modules;
 using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.Layouts;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreWebApi;
 
@@ -32,6 +34,11 @@ public sealed class LayoutConfigurationTests : IDisposable
             }
         ]
     };
+
+    private static LayoutConfiguration Saved(LayoutSaveResult result) =>
+        result.Configuration.Match(
+            () => throw new InvalidOperationException("Expected a saved layout configuration."),
+            configuration => configuration);
 
     [Fact]
     public async Task MissingConfiguration_UsesConfigurableHeaderContentAndFooter()
@@ -117,7 +124,7 @@ public sealed class LayoutConfigurationTests : IDisposable
             }] }]
         };
         var saved = await service.Save(configuration, false, CancellationToken.None);
-        Assert.Null(saved.Error);
+        Assert.True(saved.Error.IsNone());
         using var reopened = Service();
         var loaded = await reopened.Read(CancellationToken.None);
         Assert.Equal(1, loaded.SchemaVersion);
@@ -148,7 +155,7 @@ public sealed class LayoutConfigurationTests : IDisposable
         {
             Id = "header", Type = "core.header", Column = 3, HamburgerPosition = "left"
         }), false, CancellationToken.None);
-        Assert.Null(saved.Error);
+        Assert.True(saved.Error.IsNone());
         var loaded = await service.Read(CancellationToken.None);
         Assert.Equal("left", loaded.Layouts[0].Sections[0].Widgets[1].HamburgerPosition);
     }
@@ -209,7 +216,7 @@ public sealed class LayoutConfigurationTests : IDisposable
             Borderless = true, NoMargin = true, NoPadding = true
         });
         var saved = await service.Save(configuration, false, CancellationToken.None);
-        Assert.Null(saved.Error);
+        Assert.True(saved.Error.IsNone());
         using var reopened = Service();
         var loaded = await reopened.Read(CancellationToken.None);
         var widgets = loaded.Layouts[0].Sections[0].Widgets;
@@ -226,7 +233,7 @@ public sealed class LayoutConfigurationTests : IDisposable
                 Widgets = [widgets[0], widgets[1] with { Borderless = false, NoMargin = false, NoPadding = false }]
             }] }]
         };
-        Assert.Null((await reopened.Save(updated, false, CancellationToken.None)).Error);
+        Assert.True((await reopened.Save(updated, false, CancellationToken.None)).Error.IsNone());
         var reset = (await reopened.Read(CancellationToken.None)).Layouts[0].Sections[0].Widgets[1];
         Assert.False(reset.Borderless);
         Assert.False(reset.NoMargin);
@@ -294,7 +301,7 @@ public sealed class LayoutConfigurationTests : IDisposable
         Assert.Equal("layout-footer-1", sections[2].Widgets[0].Id);
         Assert.Single(migrated.Assignments);
         Assert.True(migrated.IsValid(ModuleCatalog.Empty));
-        Assert.Null((await service.Save(migrated, true, CancellationToken.None)).Error);
+        Assert.True((await service.Save(migrated, true, CancellationToken.None)).Error.IsNone());
         using var reopened = Service();
         var loaded = await reopened.Read(CancellationToken.None);
         Assert.Equal(3, loaded.Layouts[0].Sections.Count);
@@ -434,7 +441,7 @@ public sealed class LayoutConfigurationTests : IDisposable
             ] }]
         };
         var saved = await service.Save(configuration, false, CancellationToken.None);
-        Assert.Null(saved.Error);
+        Assert.True(saved.Error.IsNone());
         using var reopened = Service();
         var sections = (await reopened.Read(CancellationToken.None)).Layouts[0].Sections;
         Assert.Equal(3, sections[0].Widgets[1].Layer);
@@ -542,7 +549,7 @@ public sealed class LayoutConfigurationTests : IDisposable
             Content = $"""<p class="ql-align-right"><img class="ql-image-center" width="120" src="/layouts/images/{image}" onerror="alert(1)"></p>"""
         });
         var saved = await service.Save(configuration, false, CancellationToken.None);
-        Assert.Null(saved.Error);
+        Assert.True(saved.Error.IsNone());
         using var reopened = Service();
         var content = (await reopened.Read(CancellationToken.None)).Layouts[0].Sections[0].Widgets[1].Content;
         Assert.Contains("ql-align-right", content);
@@ -562,14 +569,15 @@ public sealed class LayoutConfigurationTests : IDisposable
             Content = """<p onclick="alert(1)">Hello</p><script>alert(1)</script><a href="javascript:alert(1)">bad</a>"""
         });
         var saved = await service.Save(configuration, false, CancellationToken.None);
-        Assert.Null(saved.Error);
-        Assert.Equal(1, saved.Configuration!.Revision);
-        var content = saved.Configuration.Layouts[0].Sections[0].Widgets[1].Content;
+        Assert.True(saved.Error.IsNone());
+        var savedConfiguration = Saved(saved);
+        Assert.Equal(1, savedConfiguration.Revision);
+        var content = savedConfiguration.Layouts[0].Sections[0].Widgets[1].Content;
         Assert.Contains("Hello", content);
         Assert.DoesNotContain("onclick", content);
         Assert.DoesNotContain("<script", content);
         Assert.DoesNotContain("javascript:", content);
-        Assert.Equal("conflict", (await service.Save(configuration, false, CancellationToken.None)).Error);
+        Assert.Equal(Some("conflict"), (await service.Save(configuration, false, CancellationToken.None)).Error);
 
         using var reopened = Service();
         var persisted = await reopened.Read(CancellationToken.None);
@@ -584,8 +592,8 @@ public sealed class LayoutConfigurationTests : IDisposable
         using var service = Service();
         var saves = await Task.WhenAll(
             Enumerable.Range(0, 10).Select(_ => service.Save(new LayoutConfiguration(), false, CancellationToken.None)));
-        Assert.Single(saves, result => result.Error is null);
-        Assert.Equal(9, saves.Count(result => result.Error == "conflict"));
+        Assert.Single(saves, result => result.Error.IsNone());
+        Assert.Equal(9, saves.Count(result => result.Error == Some("conflict")));
     }
 
     [Fact]
@@ -596,26 +604,27 @@ public sealed class LayoutConfigurationTests : IDisposable
         {
             Layouts = [new SiteLayout(), new SiteLayout { Id = "sidebar", Name = "Sidebar" }]
         };
-        var first = (await service.Save(configuration, false, CancellationToken.None)).Configuration!;
+        var first = Saved(await service.Save(configuration, false, CancellationToken.None));
         var deleted = first with { Layouts = [first.Layouts[0], first.Layouts[1] with { Deleted = true }] };
-        var second = (await service.Save(deleted, false, CancellationToken.None)).Configuration!;
+        var second = Saved(await service.Save(deleted, false, CancellationToken.None));
         var activeOnly = second with { Layouts = [second.Layouts[0]] };
-        var third = (await service.Save(activeOnly, false, CancellationToken.None)).Configuration!;
+        var third = Saved(await service.Save(activeOnly, false, CancellationToken.None));
         Assert.Equal(2, third.Layouts.Count);
         Assert.True(third.Layouts[1].Deleted);
         var restore = third with { Layouts = [third.Layouts[0], third.Layouts[1] with { Deleted = false }] };
-        Assert.Equal("forbidden", (await service.Save(restore, false, CancellationToken.None)).Error);
+        Assert.Equal(Some("forbidden"), (await service.Save(restore, false, CancellationToken.None)).Error);
         var restored = await service.Save(restore, true, CancellationToken.None);
-        Assert.Null(restored.Error);
-        Assert.False(restored.Configuration!.Layouts[1].Deleted);
-        var deletedAgain = restored.Configuration with
+        Assert.True(restored.Error.IsNone());
+        var restoredConfiguration = Saved(restored);
+        Assert.False(restoredConfiguration.Layouts[1].Deleted);
+        var deletedAgain = restoredConfiguration with
         {
-            Layouts = [restored.Configuration.Layouts[0], restored.Configuration.Layouts[1] with { Deleted = true }]
+            Layouts = [restoredConfiguration.Layouts[0], restoredConfiguration.Layouts[1] with { Deleted = true }]
         };
-        var fourth = (await service.Save(deletedAgain, true, CancellationToken.None)).Configuration!;
+        var fourth = Saved(await service.Save(deletedAgain, true, CancellationToken.None));
         var removed = await service.Save(fourth with { Layouts = [fourth.Layouts[0]] }, true, CancellationToken.None);
-        Assert.Null(removed.Error);
-        Assert.Single(removed.Configuration!.Layouts);
+        Assert.True(removed.Error.IsNone());
+        Assert.Single(Saved(removed).Layouts);
     }
 
     [Fact]

@@ -19,24 +19,26 @@ public sealed class TwoFactorChallengeFilter(
     {
         var token = context.Arguments.Select(argument => argument switch
         {
-            TwoFactorSignInEndpoints.TicketRequest request => request.Ticket,
-            TwoFactorSignInEndpoints.CodeRequest request => request.Ticket,
-            TwoFactorSignInEndpoints.PasskeyRequest request => request.Ticket,
-            TwoFactorSignInEndpoints.PasskeyRegistrationRequest request => request.Ticket,
-            EmailTwoFactorEndpoints.VerifyRequest request => request.Ticket,
-            _ => null
-        }).FirstOrDefault(value => value is not null);
-        var ticket = tickets.Open(token)
-            .Where(found => found.Stage is TwoFactorStage.Setup or TwoFactorStage.Verify && found.Nonce is not null);
+            TwoFactorSignInEndpoints.TicketRequest request => request.Ticket.ToOption(),
+            TwoFactorSignInEndpoints.CodeRequest request => request.Ticket.ToOption(),
+            TwoFactorSignInEndpoints.PasskeyRequest request => request.Ticket.ToOption(),
+            TwoFactorSignInEndpoints.PasskeyRegistrationRequest request => request.Ticket.ToOption(),
+            EmailTwoFactorEndpoints.VerifyRequest request => request.Ticket.ToOption(),
+            _ => default(Option<string>)
+        }).FirstOrDefault(value => !value.IsNone());
+        var challenge = tickets.Open(token)
+            .Where(found => found.Stage is TwoFactorStage.Setup or TwoFactorStage.Verify)
+            .Bind(found => found.Nonce.ToOption().Map(nonce => (Ticket: found, Nonce: nonce)));
 
-        return await ticket.Match(
+        return await challenge.Match(
             () => Task.FromResult<object?>(TwoFactorSignInEndpoints.TicketRejected()),
-            async found =>
+            async valid =>
             {
+                var found = valid.Ticket;
                 await using var transaction = database.Database.CurrentTransaction is null
                     ? await database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, context.HttpContext.RequestAborted)
                     : null;
-                if (!await commands.LockForFunction(found.Nonce!.Value, found.UserId, MagicLinkFunction.TwoFactorChallenge,
+                if (!await commands.LockForFunction(valid.Nonce, found.UserId, MagicLinkFunction.TwoFactorChallenge,
                         timeProvider.GetUtcNow(), context.HttpContext.RequestAborted))
                 {
                     logger.LogWarning("Second-factor step rejected for user {UserId}: challenge is no longer usable", found.UserId);

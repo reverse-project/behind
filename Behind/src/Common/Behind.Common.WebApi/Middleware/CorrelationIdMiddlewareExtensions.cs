@@ -1,3 +1,4 @@
+using Behind.Common;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -7,12 +8,14 @@ public static class CorrelationIdMiddlewareExtensions
 {
     extension(IApplicationBuilder app)
     {
-        public IApplicationBuilder UseCorrelationId(CorrelationIdOptions? options = null) =>
-            app.UseMiddleware<CorrelationIdMiddleware>(options ?? CorrelationIdOptions.Default);
+        public IApplicationBuilder UseCorrelationId(Option<CorrelationIdOptions> options = default) =>
+            app.UseMiddleware<CorrelationIdMiddleware>(options.GetOrElse(CorrelationIdOptions.Default));
     }
 
     extension(HttpContext context)
     {
-        public string? CorrelationId => context.Features.Get<CorrelationIdFeature>()?.CorrelationId;
+        public Option<string> CorrelationId => context.Features.Get<CorrelationIdFeature>()
+            .ToOption()
+            .Map(feature => feature.CorrelationId);
     }
 }

@@ -1,3 +1,6 @@
+using Behind.Common;
+using static Behind.Common.FunctionalExtensions;
+
 namespace Behind.Core.Domain;
 
 public sealed record PrivateMessagingRecipient(Guid Id, bool IsRole, bool IsHidden);
@@ -16,7 +19,7 @@ public sealed record PrivateMessagingMessage(
     Guid Id,
     Guid ConversationId,
     Guid AuthorId,
-    Guid? PrivateRecipientId,
+    Option<Guid> PrivateRecipientId,
     bool IsInitial);
 
 public static class PrivateMessagingVisibility
@@ -50,37 +53,41 @@ public static class PrivateMessagingVisibility
             return false;
         }
 
-        if (conversation.IsSystem && message.PrivateRecipientId is null
+        if (conversation.IsSystem && message.PrivateRecipientId.IsNone()
             && (!message.IsInitial || message.AuthorId != conversation.SenderId))
         {
             return false;
         }
 
-        return message.PrivateRecipientId is null
-               || viewer.UserId == conversation.SenderId
-               || viewer.UserId == message.PrivateRecipientId
-               || conversation.IsSystem && viewer.CanModerateSystemMessages
-               || conversation.IsReport && viewer.CanModerateReports;
+        return message.PrivateRecipientId.Match(
+            () => true,
+            privateRecipientId => viewer.UserId == conversation.SenderId
+                                  || viewer.UserId == privateRecipientId
+                                  || conversation.IsSystem && viewer.CanModerateSystemMessages
+                                  || conversation.IsReport && viewer.CanModerateReports);
     }
 
     public static bool TryGetReplyRecipient(
         PrivateMessagingConversation conversation,
         IReadOnlyCollection<PrivateMessagingRecipient> recipients,
         PrivateMessagingViewer viewer,
-        PrivateMessagingMessage? replyTo,
-        out Guid? privateRecipientId)
+        Option<PrivateMessagingMessage> replyTo,
+        out Option<Guid> privateRecipientId)
     {
-        privateRecipientId = null;
+        privateRecipientId = None;
 
         if (viewer.UserId != conversation.SenderId
             && !(conversation.IsReport && viewer.CanModerateReports)
             && !recipients.Any(recipient => Matches(recipient, viewer))
-            || replyTo is not null && !CanReadMessage(conversation, recipients, replyTo, viewer))
+            || replyTo.Match(
+                () => false,
+                message => !CanReadMessage(conversation, recipients, message, viewer)))
         {
             return false;
         }
 
-        if (replyTo?.PrivateRecipientId is { } inheritedRecipient)
+        var inheritedRecipient = replyTo.Bind(message => message.PrivateRecipientId);
+        if (inheritedRecipient.Match(() => false, _ => true))
         {
             privateRecipientId = inheritedRecipient;
             return true;
@@ -94,7 +101,7 @@ public static class PrivateMessagingVisibility
         var hidden = recipients.Any(recipient => recipient.IsHidden && Matches(recipient, viewer));
         if (conversation.IsSystem || hidden)
         {
-            privateRecipientId = viewer.UserId;
+            privateRecipientId = Some(viewer.UserId);
         }
 
         return true;

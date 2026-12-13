@@ -16,7 +16,7 @@ public sealed class MarkdownLocaleTests : IDisposable
     public void Dispose() => _bed.Dispose();
 
     private static IReadOnlyList<string?> Codes(IEnumerable<MarkdownWorkspace> candidates) =>
-        [..candidates.Select(candidate => candidate.LocaleCode)];
+        [..candidates.Select(candidate => candidate.LocaleCode.Match<string?>(() => null, code => code))];
 
     [Fact]
     public void Locales_ListsOnlyTheFoldersNamedAsLocaleCodes()
@@ -32,7 +32,7 @@ public sealed class MarkdownLocaleTests : IDisposable
 
         Assert.Empty(flat.Workspace.Locales);
         Assert.False(flat.Workspace.IsLocalized);
-        Assert.Null(flat.Workspace.LocaleCode);
+        Assert.Equal(None, flat.Workspace.LocaleCode);
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public sealed class MarkdownLocaleTests : IDisposable
         Directory.CreateDirectory(Path.Combine(german.Source.FullName, "hu-HU"));
 
         Assert.Empty(german.Locales);
-        Assert.Equal("de-DE", german.LocaleCode);
+        Assert.Equal(Some("de-DE"), german.LocaleCode);
         Assert.Equal(Path.Combine(_bed.Source, "de-DE"), german.Source.FullName);
     }
 
@@ -57,7 +57,7 @@ public sealed class MarkdownLocaleTests : IDisposable
     [InlineData("", "", new[] { "de-DE" })]
     public void Candidates_AreTheRequestedThenTheDefaultThenTheFirstLocale(string? requested, string? defaultLocale, string[] expected)
     {
-        Assert.Equal(expected, Codes(_bed.Workspace.Candidates(requested, defaultLocale)));
+        Assert.Equal(expected, Codes(_bed.Workspace.Candidates(requested.ToOption(), defaultLocale.ToOption())));
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class MarkdownLocaleTests : IDisposable
     {
         using var flat = new MarkdownSourceTestBed().With("README.md", "# Home");
 
-        var candidates = flat.Workspace.Candidates("hu-HU", "en-US");
+        var candidates = flat.Workspace.Candidates(Some("hu-HU"), Some("en-US"));
 
         Assert.Equal([flat.Source], candidates.Select(candidate => candidate.Source.FullName));
         Assert.Equal([null], Codes(candidates));
@@ -76,6 +76,6 @@ public sealed class MarkdownLocaleTests : IDisposable
     {
         Assert.Equal(
             [Path.Combine(_bed.Source, "hu-HU"), Path.Combine(_bed.Source, "en-US"), Path.Combine(_bed.Source, "de-DE")],
-            _bed.Workspace.Candidates("hu-HU", "en-US").Select(candidate => candidate.Source.FullName));
+            _bed.Workspace.Candidates(Some("hu-HU"), Some("en-US")).Select(candidate => candidate.Source.FullName));
     }
 }

@@ -11,7 +11,7 @@ public sealed record DisciplineDraft(
 {
     public const string SlugPattern = "^[a-z0-9]+(-[a-z0-9]+)*$";
 
-    public DisciplineDraft Normalized() => this with { Name = Name.ToRequiredText(), Slug = Slug.ToRequiredText().ToLowerInvariant() };
+    public DisciplineDraft Normalized() => this with { Name = Name.ToOption().ToRequiredText(), Slug = Slug.ToOption().ToRequiredText().ToLowerInvariant() };
 }
 
 public sealed record PositionDraft(
@@ -20,7 +20,7 @@ public sealed record PositionDraft(
     [property: Required, MaxLength(Position.MaxAbbreviationLength)] string Abbreviation,
     int SortOrder) : IDraft<PositionDraft>
 {
-    public PositionDraft Normalized() => this with { Name = Name.ToRequiredText(), Abbreviation = Abbreviation.ToRequiredText() };
+    public PositionDraft Normalized() => this with { Name = Name.ToOption().ToRequiredText(), Abbreviation = Abbreviation.ToOption().ToRequiredText() };
 }
 
 public sealed record StatTypeDraft(
@@ -30,7 +30,7 @@ public sealed record StatTypeDraft(
     StatScope Scope,
     bool HigherIsBetter) : IDraft<StatTypeDraft>
 {
-    public StatTypeDraft Normalized() => this with { Name = Name.ToRequiredText(), Abbreviation = Abbreviation.ToRequiredText() };
+    public StatTypeDraft Normalized() => this with { Name = Name.ToOption().ToRequiredText(), Abbreviation = Abbreviation.ToOption().ToRequiredText() };
 }
 
 public sealed record SeasonDraft(
@@ -39,7 +39,7 @@ public sealed record SeasonDraft(
     DateOnly? StartsOn,
     DateOnly? EndsOn) : IDraft<SeasonDraft>
 {
-    public SeasonDraft Normalized() => this with { Name = Name.ToRequiredText() };
+    public SeasonDraft Normalized() => this with { Name = Name.ToOption().ToRequiredText() };
 }
 
 public sealed record TeamDraft(
@@ -55,11 +55,11 @@ public sealed record TeamDraft(
     public TeamDraft Normalized() =>
         this with
         {
-            Name = Name.ToRequiredText(),
-            ShortName = ShortName.ToOptionalText(),
-            City = City.ToOptionalText(),
-            Country = Country.ToOptionalText(),
-            Description = Description.ToOptionalText()
+            Name = Name.ToOption().ToRequiredText(),
+            ShortName = ShortName.ToOption().ToOptionalText().Match<string?>(() => null, text => text),
+            City = City.ToOption().ToOptionalText().Match<string?>(() => null, text => text),
+            Country = Country.ToOption().ToOptionalText().Match<string?>(() => null, text => text),
+            Description = Description.ToOption().ToOptionalText().Match<string?>(() => null, text => text)
         };
 }
 
@@ -78,10 +78,10 @@ public sealed record PlayerDraft(
     public PlayerDraft Normalized() =>
         this with
         {
-            FirstName = FirstName.ToRequiredText(),
-            LastName = LastName.ToRequiredText(),
-            Nationality = Nationality.ToOptionalText(),
-            Biography = Biography.ToOptionalText()
+            FirstName = FirstName.ToOption().ToRequiredText(),
+            LastName = LastName.ToOption().ToRequiredText(),
+            Nationality = Nationality.ToOption().ToOptionalText().Match<string?>(() => null, text => text),
+            Biography = Biography.ToOption().ToOptionalText().Match<string?>(() => null, text => text)
         };
 }
 

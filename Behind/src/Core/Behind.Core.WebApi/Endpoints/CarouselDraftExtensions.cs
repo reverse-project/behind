@@ -34,9 +34,9 @@ public static class CarouselDraftExtensions
 
             return slide.ImageId == Guid.Empty
                    || caption.Length > configuration.CaptionLimit
-                   || !link.IsSafeCarouselLink
+                   || !link.ToOption().IsSafeCarouselLink
                 ? None
-                : Some(new ICarouselCommands.CarouselSlideDraft(slide.ImageId, caption, link, slide.Id));
+                : Some(new ICarouselCommands.CarouselSlideDraft(slide.ImageId, caption, link, slide.Id.ToOption()));
         }
     }
 }

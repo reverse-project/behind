@@ -1,3 +1,5 @@
+using Behind.Common;
+
 namespace Behind.Core.WebApi.Layouts;
 
 public sealed record LayoutWidget
@@ -79,4 +81,4 @@ public sealed record LayoutConfiguration
     public IReadOnlyList<LayoutAssignment> Assignments { get; init; } = [];
 }
 
-public sealed record LayoutSaveResult(string? Error, LayoutConfiguration? Configuration);
+public sealed record LayoutSaveResult(Option<string> Error, Option<LayoutConfiguration> Configuration);

@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Json;
+using Behind.Common.Database;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
 using Behind.Core.Domain;
@@ -7,6 +10,10 @@ using Behind.Core.WebApi.Oidc;
 using Behind.Core.WebApi.Middleware;
 using Behind.Core.WebApi.TwoFactor;
 using Behind.Tests.Helpers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
@@ -50,6 +57,67 @@ public sealed class OidcSignInTests
         new(store, users,
             Options.Create(accounts ?? new()), access ?? Substitute.For<IAccessSettingsQueries>(),
             new FixedTimeProvider(Now), NullLogger<OidcSignInService>.Instance);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RedeemOverHttpSharesTheTransactionWithAccountResolution(bool banned)
+    {
+        using var factory = new TestDbContextFactory();
+        Guid userId;
+        await using (var database = factory.CreateContext())
+        {
+            userId = await DatabaseSeedHelper.SeedHumanUserAsync(database, "user@example.test");
+        }
+        var user = User;
+        user.Id = userId;
+        var users = Users();
+        users.FindByEmailAsync("user@example.test").Returns(user);
+        var provider = Provider with { RoleMappings = [], AutoCreateRoles = false };
+        var tickets = new OidcTicketStore(new(new() { Providers = [provider] }), new FixedTimeProvider(Now));
+        var code = tickets.Issue(Identity, "flow", "proof");
+        var bans = Substitute.For<IWallOfShameQueries>();
+        if (banned)
+        {
+            bans.FindActiveBan(userId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+                .Returns(Some(new IWallOfShameQueries.ActiveBan("blocked", None)));
+        }
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddScoped<IUnitOfWork>(_ => factory.CreateContext());
+        builder.Services.AddScoped<IOidcSignInService>(services =>
+            Service(new OidcAccountStore((AbstractCoreContext)services.GetRequiredService<IUnitOfWork>()), users));
+        builder.Services.AddSingleton(tickets);
+        builder.Services.AddSingleton<IOptions<AccountsConfiguration>>(Options.Create(new AccountsConfiguration()));
+        builder.Services.AddSingleton<IOptions<SecurityConfiguration>>(Options.Create(
+            new SecurityConfiguration(false, None, Some(new JwtSettings("issuer", "audience", new string('k', 64))), None)));
+        builder.Services.AddSingleton(Substitute.For<ISessionCommands>());
+        builder.Services.AddSingleton(bans);
+        builder.Services.AddSingleton(Substitute.For<ITwoFactorGate>());
+        builder.Services.AddSingleton<TimeProvider>(new FixedTimeProvider(Now));
+        await using var application = builder.Build();
+        application.UseMiddleware<AuthenticationTransactionMiddleware>();
+        application.MapPost("/sign/in/oidc/redeem", OidcSignInEndpoints.Redeem).RequireAuthenticationTransaction();
+        await application.StartAsync();
+        var address = application.Services.GetRequiredService<IServer>()
+            .Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        client.DefaultRequestHeaders.Add("Cookie", $"{OidcExtensions.CookieName("flow")}=proof");
+        using var response = await client.PostAsJsonAsync("/sign/in/oidc/redeem", new OidcSignInEndpoints.RedeemRequest(code));
+        Assert.Equal(banned ? HttpStatusCode.Forbidden : HttpStatusCode.OK, response.StatusCode);
+        await using var verify = factory.CreateContext();
+        Assert.Equal(banned ? (Guid?)null : userId,
+            await new OidcAccountStore(verify).FindUser("company", Identity.Issuer, Identity.Subject, default));
+        using var reservation = tickets.Reserve(code, _ => "proof");
+        if (banned)
+        {
+            Assert.NotNull(reservation);
+        }
+        else
+        {
+            Assert.Null(reservation);
+        }
+    }
 
     [Fact]
     public async Task LinksVerifiedEmailAndSynchronizesMappedAndPrefixedRoles()

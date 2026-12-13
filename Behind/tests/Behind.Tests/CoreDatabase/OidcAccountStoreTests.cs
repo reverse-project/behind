@@ -26,6 +26,67 @@ public sealed class OidcAccountStoreTests : IDisposable
 
     public void Dispose() => _factory.Dispose();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AccountChangesParticipateInTheCallerTransaction(bool commit)
+    {
+        var existing = await SeedUserAsync("ambient-existing@test.com");
+        var created = Guid.NewGuid();
+        await using (var context = _factory.CreateContext())
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var store = new OidcAccountStore(context);
+            await store.Link(existing, "provider", "issuer", "existing", CancellationToken.None);
+            Assert.True(await store.CreateAndLink(
+                async () =>
+                {
+                    await CreateUserAsync(context, created, "ambient-created@test.com");
+                    return true;
+                }, created, "provider", "issuer", "created", CancellationToken.None));
+            await store.SynchronizeRoles(existing, "provider", [], ["ambient-role"], CancellationToken.None);
+            Assert.Same(transaction, context.Database.CurrentTransaction);
+            if (commit)
+            {
+                await transaction.CommitAsync();
+            }
+            else
+            {
+                await transaction.RollbackAsync();
+            }
+        }
+
+        Assert.Equal(commit, await UserExistsAsync(created));
+        Assert.Equal(commit, await HasRoleAsync("ambient-role"));
+        await WithStoreAsync(async store =>
+        {
+            Assert.Equal(commit ? existing : (Guid?)null,
+                await store.FindUser("provider", "issuer", "existing", CancellationToken.None));
+            Assert.Equal(commit ? created : (Guid?)null,
+                await store.FindUser("provider", "issuer", "created", CancellationToken.None));
+        });
+    }
+
+    [Fact]
+    public async Task RejectedCreationLeavesTheCallerResponsibleForRollback()
+    {
+        var created = Guid.NewGuid();
+        await using (var context = _factory.CreateContext())
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            var store = new OidcAccountStore(context);
+            Assert.False(await store.CreateAndLink(
+                async () =>
+                {
+                    await CreateUserAsync(context, created, "ambient-rejected@test.com");
+                    return false;
+                }, created, "provider", "issuer", "rejected", CancellationToken.None));
+            Assert.Same(transaction, context.Database.CurrentTransaction);
+            await transaction.RollbackAsync();
+        }
+        Assert.False(await UserExistsAsync(created));
+    }
+
     [Fact]
     public async Task AdministrativeRoleSaveRetainsProviderRoleAfterClaimRemoval()
     {

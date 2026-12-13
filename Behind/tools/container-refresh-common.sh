@@ -21,6 +21,16 @@ refresh_arguments() {
     REFRESH_SKIP_LOGIN=${3:-}
 }
 
+# podman-compose lacks `config --images`, so read the image from the resolved YAML.
+compose_service_image() {
+    podman compose --profile init config | awk -v svc="$1" '
+        /^services:/ { in_services = 1; next }
+        /^[^ #]/ { in_services = 0 }
+        in_services && /^  [^ ]/ { name = $1; sub(/:$/, "", name); in_svc = (name == svc); next }
+        in_svc && /^    image:/ { sub(/^    image:[ ]*/, ""); gsub(/["'"'"']/, ""); print; exit }
+    '
+}
+
 refresh_deployment() {
     local tools_image=$1 migrator_image=$2 app_image=$3
     local tools_service=$4 migrator_service=$5 app_service=$6
@@ -38,7 +48,7 @@ refresh_deployment() {
     container_log "[1/7] Checking Compose service images"
     for index in "${!services[@]}"; do
         expected="$REFRESH_REPOSITORY/${images[index]}:latest"
-        actual=$(podman compose --profile init config --images "${services[index]}")
+        actual=$(compose_service_image "${services[index]}") || return 1
         if [[ "$actual" != "$expected" ]]; then
             printf '[refresh] ERROR: Compose service %s resolves to %s, expected %s\n' "${services[index]}" "$actual" "$expected" >&2
             return 1

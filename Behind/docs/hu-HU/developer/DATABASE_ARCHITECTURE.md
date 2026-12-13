@@ -40,7 +40,13 @@ kifejezetten át kell nevezni az azonosítóik megtartásával; a tagságok, men
 és jogosultságkülönbségek megmaradnak. Automatikus összevonás nem történik.
 
 Az OIDC
-korlátozottan próbálja újra a megnevezett egyediségi, szerializációs és holtpontütközéseket.
+önálló szerepkör-szinkronizáláskor korlátozottan próbálja újra a megnevezett
+egyediségi, szerializációs és holtpontütközéseket. OIDC-jegy beváltásakor a
+fiók összekapcsolása, létrehozása és a szerepkörök szinkronizálása a kérés
+hitelesítési tranzakciójában történik, önálló véglegesítés nélkül. Sikertelen
+beváltáskor a változások visszagörgetődnek és a jegyfoglalás felszabadul;
+az ütközések a kérés tranzakciójához jutnak tovább, nem történik újrapróbálkozás
+a már aktív tranzakción belül.
 
 A lecserélt, csak fejlesztésre szánt szerepkör-migrációk már nem részei a
 migrációtörténetnek. Ha ezeket már alkalmazták, az adatbázis mentése után a

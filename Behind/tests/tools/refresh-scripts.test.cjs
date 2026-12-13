@@ -33,20 +33,22 @@ entry="podman $*"
 printf '%s\\n' "$entry" >> "$COMMAND_LOG"
 if [[ -n "$FAIL_MATCH" && "$entry" == *"$FAIL_MATCH"* ]]; then exit 17; fi
 if [[ "$1" == compose && "\${2:-}" == --profile && "\${4:-}" == config ]]; then
-    case "$6" in
-        core-tools) image=core-tools ;;
-        web-database-migrator) image=web-database-migrator ;;
-        web) image=web ;;
-        site-fse-tools) image=sites/fse-tools ;;
-        site-fse-database-migrator) image=sites/fse-database-migrator ;;
-        site-fse) image=sites/fse ;;
-        site-rpdothu-tools) image=sites/rpdothu-tools ;;
-        site-rpdothu-database-migrator) image=sites/rpdothu-database-migrator ;;
-        site-rpdothu) image=sites/rpdothu ;;
-        *) exit 18 ;;
-    esac
-    if [[ "$6" == "$MISMATCH_SERVICE" ]]; then image=wrong; fi
-    printf '%s/%s:latest\\n' "$BEHIND_REPOSITORY" "$image"
+    printf 'services:\\n'
+    while read -r service image; do
+        if [[ "$service" == "$MISMATCH_SERVICE" ]]; then image=wrong; fi
+        printf '  %s:\\n    image: "%s/%s:latest"\\n' "$service" "$BEHIND_REPOSITORY" "$image"
+        if [[ "$service" == core-tools && "$DUPLICATE_IMAGE" == 1 ]]; then
+            printf '    image: ignored\\n'
+        fi
+        if [[ "$service" == core-tools && "$LARGE_CONFIG" == 1 ]]; then
+            printf '%*s\\n' 131072 ''
+        fi
+    done <<'SERVICES'
+${Object.values(deployments).flatMap(([images, services]) => services.map((service, index) => `${service} ${images[index]}`)).join("\n")}
+SERVICES
+    printf 'networks:\\n  default:\\n'
+    printf 'complete\\n' >> "$CONFIG_LOG"
+    if [[ "$CONFIG_FAIL_AFTER_OUTPUT" == 1 ]]; then exit 17; fi
 fi
 `, { mode: 0o755 });
         const result = spawnSync("bash", [path.join(tools, script), ...args], {
@@ -55,14 +57,20 @@ fi
                 ...process.env,
                 PATH: `${directory}${path.delimiter}${process.env.PATH}`,
                 COMMAND_LOG: log,
+                CONFIG_LOG: path.join(directory, "config-log"),
                 FAIL_MATCH: "",
                 MISMATCH_SERVICE: "",
+                DUPLICATE_IMAGE: "",
+                LARGE_CONFIG: "",
+                CONFIG_FAIL_AFTER_OUTPUT: "",
                 ...overrides
             },
             encoding: "utf8"
         });
         const commands = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trimEnd().split("\n") : [];
-        return { ...result, commands };
+        const configLog = path.join(directory, "config-log");
+        const completedConfigs = fs.existsSync(configLog) ? fs.readFileSync(configLog, "utf8").trimEnd().split("\n").length : 0;
+        return { ...result, commands, completedConfigs };
     } finally {
         fs.rmSync(directory, { recursive: true, force: true });
     }
@@ -70,7 +78,7 @@ fi
 
 function deploymentCommands(images, services, repository) {
     return [
-        ...services.map(service => `podman compose --profile init config --images ${service}`),
+        ...services.map(() => "podman compose --profile init config"),
         ...images.map(image => `podman pull ${repository}/${image}:latest`),
         `podman compose --profile init run --rm ${services[0]}`,
         `podman compose --profile init run --rm ${services[1]}`,
@@ -111,7 +119,6 @@ test("refresh-all logs in once and refreshes all deployments in order", () => {
 test("errors stop refresh before subsequent operations", () => {
     for (const failure of [
         "podman login",
-        "config --images core-tools",
         "podman pull ghcr.io/reverse-project/behind/core-tools:latest",
         "podman pull ghcr.io/reverse-project/behind/web-database-migrator:latest",
         "podman pull ghcr.io/reverse-project/behind/web:latest",
@@ -125,6 +132,21 @@ test("errors stop refresh before subsequent operations", () => {
         assert.match(result.stderr, /ERROR/);
         assert.doesNotMatch(result.stdout, /Refreshed web/);
     }
+});
+
+test("Compose image lookup consumes all output and selects the first matching image", () => {
+    const result = runScript("refresh-web.sh", [], { LARGE_CONFIG: "1", DUPLICATE_IMAGE: "1" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.completedConfigs, 3);
+    assert.match(result.stdout, /Refreshed web/);
+});
+
+test("Compose provider failure after output stops refresh before pulls", () => {
+    const result = runScript("refresh-web.sh", [], { CONFIG_FAIL_AFTER_OUTPUT: "1" });
+    assert.notEqual(result.status, 0);
+    assert.equal(result.completedConfigs, 1);
+    assert.equal(result.commands.some(command => command.startsWith("podman pull ")), false);
+    assert.doesNotMatch(result.stdout, /Refreshed web/);
 });
 
 test("mismatched Compose images stop refresh before pulls or runs", () => {

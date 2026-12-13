@@ -22,14 +22,16 @@ refresh_arguments() {
 }
 
 # podman-compose lacks `config --images`, so read the image from the resolved YAML.
-compose_service_image() {
+compose_service_image() (
+    set -o pipefail
     podman compose --profile init config | awk -v svc="$1" '
         /^services:/ { in_services = 1; next }
         /^[^ #]/ { in_services = 0 }
         in_services && /^  [^ ]/ { name = $1; sub(/:$/, "", name); in_svc = (name == svc); next }
-        in_svc && /^    image:/ { sub(/^    image:[ ]*/, ""); gsub(/["'"'"']/, ""); print; exit }
+        in_svc && /^    image:/ && !found { sub(/^    image:[ ]*/, ""); gsub(/["'"'"']/, ""); image = $0; found = 1 }
+        END { if (found) print image }
     '
-}
+)
 
 refresh_deployment() {
     local tools_image=$1 migrator_image=$2 app_image=$3

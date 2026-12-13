@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
 using Behind.Core.WebApi.Endpoints;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreWebApi;
 
@@ -30,7 +32,7 @@ public sealed class OidcAvailabilityTests
             {
                 Id = "company", DisplayName = "Company", Authority = "https://id.example.test", ClientId = "behind"
             }]
-        }, services.GetRequiredService<IOptionsMonitor<AccountsConfiguration>>());
+        }, Some(services.GetRequiredService<IOptionsMonitor<AccountsConfiguration>>()));
         var tickets = new OidcTicketStore(catalog, TimeProvider.System);
         var identity = new OidcIdentity("company", "https://id.example.test", "subject", null, false, null, []);
         var ticket = tickets.Issue(identity, "flow", "proof");
@@ -57,7 +59,7 @@ public sealed class OidcAvailabilityTests
         Assert.IsType<NotFound>(await OidcSignInEndpoints.Redeem(new(ticket), tickets, signIn, accounts, security,
             Substitute.For<ISessionCommands>(), Substitute.For<IWallOfShameQueries>(), Substitute.For<ITwoFactorGate>(),
             TimeProvider.System, context, NullLogger<OidcSignInEndpoints>.Instance));
-        await signIn.DidNotReceiveWithAnyArgs().Resolve(default!, default);
+        await signIn.DidNotReceiveWithAnyArgs().Resolve(default!, default!, default);
 
         configuration["Backend:Accounts:Oidc"] = "true";
         configuration.Reload();

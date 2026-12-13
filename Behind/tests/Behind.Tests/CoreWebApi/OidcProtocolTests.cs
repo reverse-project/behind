@@ -26,13 +26,112 @@ namespace Behind.Tests.CoreWebApi;
 
 public sealed class OidcProtocolTests
 {
+    [Fact]
+    public async Task ProviderAddedAfterStartupCanChallengeAndDisableWithoutRestart()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate)));
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Frontend:Url"] = "https://frontend.example.test/"
+        });
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.Configure<AccountsConfiguration>(builder.Configuration.GetSection(AccountsConfiguration.SectionName));
+        builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+        builder.Services.AddSingleton<IOptions<SecurityConfiguration>>(Options.Create(
+            new SecurityConfiguration(false, None, Some(new JwtSettings("behind", "frontend", new string('k', 64))), None)));
+        builder.AddOidc();
+        var signingKey = new RsaSecurityKey(key) { KeyId = "provider-key" };
+        var token = new TokenEndpoint();
+        builder.Services.Configure<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectOptions>(
+            OidcProviderCatalog.Scheme("company"), options =>
+            {
+                var configuration = new OpenIdConnectConfiguration
+                {
+                    Issuer = "https://provider.example.test",
+                    AuthorizationEndpoint = "https://provider.example.test/authorize",
+                    TokenEndpoint = "https://provider.example.test/token"
+                };
+                configuration.SigningKeys.Add(signingKey);
+                options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
+                options.Backchannel = new HttpClient(token);
+            });
+        await using var application = builder.Build();
+        application.UseAuthentication();
+        application.MapGet("/sign/in/oidc/{id}", OidcSignInEndpoints.Challenge);
+        await application.StartAsync();
+        try
+        {
+            var address = application.Services.GetRequiredService<IServer>().Features
+                .Get<IServerAddressesFeature>()!.Addresses.Single();
+            using var handler = new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                CookieContainer = new CookieContainer(),
+                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+            };
+            using var client = new HttpClient(handler) { BaseAddress = new Uri(address) };
+            using var missing = await client.GetAsync("/sign/in/oidc/company");
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+            builder.Configuration["Security:Oidc:Providers:0:Id"] = "company";
+            builder.Configuration["Security:Oidc:Providers:0:DisplayName"] = "Company";
+            builder.Configuration["Security:Oidc:Providers:0:Authority"] = "https://provider.example.test";
+            builder.Configuration["Security:Oidc:Providers:0:ClientId"] = "first";
+            ((IConfigurationRoot)builder.Configuration).Reload();
+            using var first = await client.GetAsync("/sign/in/oidc/company");
+            Assert.Equal(HttpStatusCode.Redirect, first.StatusCode);
+            var parameters = QueryHelpers.ParseQuery(first.Headers.Location!.Query);
+            Assert.Equal("first", parameters["client_id"]);
+            token.IdToken = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+                issuer: "https://provider.example.test", audience: "first",
+                claims:
+                [
+                    new Claim("sub", "provider-subject"),
+                    new Claim("iat", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture),
+                        ClaimValueTypes.Integer64),
+                    new Claim("nonce", parameters["nonce"].ToString())
+                ],
+                notBefore: DateTime.UtcNow.AddMinutes(-1), expires: DateTime.UtcNow.AddMinutes(5),
+                signingCredentials: new SigningCredentials(signingKey, SecurityAlgorithms.RsaSha256)));
+            using var callback = await client.PostAsync("/sign/in/oidc/callback/company", new FormUrlEncodedContent(
+                new Dictionary<string, string> { ["code"] = "provider-code", ["state"] = parameters["state"].ToString() }));
+            Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+            Assert.StartsWith("#/signin?oidc=", callback.Headers.Location!.Fragment);
+            var code = QueryHelpers.ParseQuery(callback.Headers.Location.Fragment["#/signin".Length..])["oidc"].ToString();
+            var cookies = handler.CookieContainer.GetCookies(new Uri(address + "/sign/in/oidc/redeem"));
+            Assert.NotNull(application.Services.GetRequiredService<OidcTicketStore>().Redeem(code,
+                flow => cookies[OidcExtensions.CookieName(flow)]?.Value));
+
+            builder.Configuration["Security:Oidc:Providers:0:ClientId"] = "second";
+            ((IConfigurationRoot)builder.Configuration).Reload();
+            using var second = await client.GetAsync("/sign/in/oidc/company");
+            Assert.Equal(HttpStatusCode.Redirect, second.StatusCode);
+            Assert.Equal("second", QueryHelpers.ParseQuery(second.Headers.Location!.Query)["client_id"]);
+
+            builder.Configuration["Security:Oidc:Providers:0:Enabled"] = "false";
+            ((IConfigurationRoot)builder.Configuration).Reload();
+            using var disabled = await client.GetAsync("/sign/in/oidc/company");
+            Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+        }
+        finally
+        {
+            await application.StopAsync();
+        }
+    }
+
     [Theory]
-    [InlineData(true, true, true)]
-    [InlineData(false, true, true)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
+    [InlineData(true, true, true, false, false)]
+    [InlineData(false, true, true, false, false)]
+    [InlineData(true, false, true, false, false)]
+    [InlineData(true, true, false, false, false)]
+    [InlineData(true, true, true, true, false)]
+    [InlineData(true, true, true, false, true)]
     public async Task BrowserFlowValidatesTokenAndNonceBeforeIssuingBoundTicket(
-        bool validNonce, bool validSignature, bool globallyEnabled)
+        bool validNonce, bool validSignature, bool globallyEnabled, bool changeProvider, bool changeBeforeRedeem)
     {
         using var rsa = RSA.Create(2048);
         using var wrongRsa = RSA.Create(2048);
@@ -98,6 +197,11 @@ public sealed class OidcProtocolTests
                 builder.Configuration[$"{AccountsConfiguration.SectionName}:Oidc"] = "false";
                 ((IConfigurationRoot)builder.Configuration).Reload();
             }
+            if (changeProvider)
+            {
+                builder.Configuration["Security:Oidc:Providers:0:RoleClaimType"] = "new_roles";
+                ((IConfigurationRoot)builder.Configuration).Reload();
+            }
             token.IdToken = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
                 issuer: "https://provider.example.test", audience: "behind",
                 claims:
@@ -120,13 +224,23 @@ public sealed class OidcProtocolTests
             Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
             Assert.Equal("frontend.example.test", callback.Headers.Location!.Host);
             var fragment = callback.Headers.Location.Fragment;
-            if (validNonce && validSignature && globallyEnabled)
+            if (validNonce && validSignature && globallyEnabled && !changeProvider)
             {
                 Assert.StartsWith("#/signin?oidc=", fragment);
                 var code = QueryHelpers.ParseQuery(fragment["#/signin".Length..])["oidc"].ToString();
                 var cookies = handler.CookieContainer.GetCookies(new Uri(address + "/sign/in/oidc/redeem"));
+                if (changeBeforeRedeem)
+                {
+                    builder.Configuration["Security:Oidc:Providers:0:RoleClaimType"] = "new_roles";
+                    ((IConfigurationRoot)builder.Configuration).Reload();
+                }
                 var ticket = application.Services.GetRequiredService<OidcTicketStore>().Redeem(code,
                     flow => cookies[OidcExtensions.CookieName(flow)]?.Value);
+                if (changeBeforeRedeem)
+                {
+                    Assert.Null(ticket);
+                    return;
+                }
                 Assert.NotNull(ticket);
                 Assert.Equal("provider-subject", ticket.Identity.Subject);
                 Assert.True(ticket.Identity.EmailVerified);

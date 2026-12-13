@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using Behind.Common.Database;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
+using Behind.Core.Database.Commands;
+using Behind.Core.Database.Queries;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi.Identity;
@@ -18,6 +20,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -117,6 +120,63 @@ public sealed class OidcSignInTests
         {
             Assert.Null(reservation);
         }
+    }
+
+    [Fact]
+    public async Task ModeratedOidcSignupRemainsPendingForAdministratorApprovalWithoutCreatingSession()
+    {
+        using var factory = new TestDbContextFactory();
+        var access = Substitute.For<IAccessSettingsQueries>();
+        access.Current(Arg.Any<CancellationToken>()).Returns(AccessSettings.Open with { ModeratedSignUp = true });
+        var provider = Provider with { RoleMappings = [], AutoCreateRoles = false };
+        var identity = Identity with { Roles = [] };
+        var tickets = new OidcTicketStore(new(new() { Providers = [provider] }), new FixedTimeProvider(Now));
+        var code = tickets.Issue(identity, "flow", "proof");
+        var sessions = Substitute.For<ISessionCommands>();
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddScoped<IUnitOfWork>(_ => factory.CreateContext());
+        builder.Services.AddScoped<IOidcSignInService>(services =>
+        {
+            var database = (AbstractCoreContext)services.GetRequiredService<IUnitOfWork>();
+            var users = Users();
+            users.CreateAsync(Arg.Any<ApplicationUser>())
+                .Returns(call => CreatePendingOidcUser(database, call.Arg<ApplicationUser>()));
+            return Service(new OidcAccountStore(database), users, access: access);
+        });
+        builder.Services.AddSingleton(tickets);
+        builder.Services.AddSingleton<IOptions<AccountsConfiguration>>(Options.Create(new AccountsConfiguration()));
+        builder.Services.AddSingleton<IOptions<SecurityConfiguration>>(Options.Create(
+            new SecurityConfiguration(false, None, Some(new JwtSettings("issuer", "audience", new string('k', 64))), None)));
+        builder.Services.AddSingleton(sessions);
+        builder.Services.AddSingleton(Substitute.For<IWallOfShameQueries>());
+        builder.Services.AddSingleton(Substitute.For<ITwoFactorGate>());
+        builder.Services.AddSingleton<TimeProvider>(new FixedTimeProvider(Now));
+        await using var application = builder.Build();
+        application.UseMiddleware<AuthenticationTransactionMiddleware>();
+        application.MapPost("/sign/in/oidc/redeem", OidcSignInEndpoints.Redeem).RequireAuthenticationTransaction();
+        await application.StartAsync();
+        var address = application.Services.GetRequiredService<IServer>()
+            .Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        client.DefaultRequestHeaders.Add("Cookie", $"{OidcExtensions.CookieName("flow")}=proof");
+
+        using var response = await client.PostAsJsonAsync(
+            "/sign/in/oidc/redeem", new OidcSignInEndpoints.RedeemRequest(code));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("approvalPending", await response.Content.ReadAsStringAsync());
+        using var reservation = tickets.Reserve(code, _ => "proof");
+        Assert.Null(reservation);
+        await using var verify = factory.CreateContext();
+        var pendingUsers = await new UserApprovalQueries(verify).ListPending(new Flipper(1, 10), None);
+        var pendingUser = Assert.Single(pendingUsers.Results.GetOrElse([]));
+        Assert.Equal("User", pendingUser.DisplayName);
+        Assert.Equal(["user@example.test"], pendingUser.Emails);
+        Assert.NotNull(await new OidcAccountStore(verify)
+            .FindUser("company", identity.Issuer, identity.Subject, default));
+        Assert.Empty(await verify.Sessions.ToListAsync());
+        await sessions.DidNotReceiveWithAnyArgs().CreateForUserId(default, default!, default);
     }
 
     [Fact]
@@ -357,5 +417,15 @@ public sealed class OidcSignInTests
         Assert.Empty(Assert.IsType<JsonHttpResult<OidcSignInEndpoints.ProviderResponse[]>>(
             OidcSignInEndpoints.Providers(catalog, Options.Create(new AccountsConfiguration { SignIn = false }),
                 security, context)).Value!);
+    }
+
+    private static async Task<IdentityResult> CreatePendingOidcUser(
+        AbstractCoreContext database,
+        ApplicationUser user)
+    {
+        await new UserCommands(database).CreateWithId(
+            user.Id, new HumanUser(user.DisplayName, user.Emails, None));
+        await new UserApprovalCommands(database).RequireApproval(user.Id);
+        return IdentityResult.Success;
     }
 }

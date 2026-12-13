@@ -1,0 +1,93 @@
+x-behind-user: &behind-user
+  user: "${BEHIND_UID:-1000}:${BEHIND_GID:-1000}"
+  userns_mode: keep-id
+
+services:
+  site-rpdothu-tools:
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/rpdothu-tools:latest
+    container_name: site-rpdothu-tools
+    restart: "no"
+    profiles:
+      - init
+    <<: *behind-user
+    command:
+      - startup
+      - create
+      - --data-directory
+      - /app/data
+      - --config-directory
+      - /app/config
+      - --frontend-url
+      - ${BEHIND_FRONTEND_URL:-http://localhost:8082/}
+      - --skip-existing
+    volumes:
+      - ./config:/app/config:Z
+      - ./data:/app/data:Z
+
+  site-rpdothu-database-migrator:
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/rpdothu-database-migrator:latest
+    container_name: site-rpdothu-database-migrator
+    restart: "no"
+    profiles:
+      - init
+    <<: *behind-user
+    environment:
+      - DOTNET_RUNNING_IN_CONTAINER=true
+      - DOTNET_USE_POLLING_FILE_WATCHER=true
+    volumes:
+      - type: bind
+        source: ./config/database.json
+        target: /app/database.json
+        bind:
+          create_host_path: false
+          selinux: Z
+      - type: bind
+        source: ./config/backend.json
+        target: /app/backend.json
+        bind:
+          create_host_path: false
+          selinux: Z
+      - ./data:/app/data:Z
+
+  site-rpdothu:
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/rpdothu:latest
+    container_name: site-rpdothu
+    restart: always
+    <<: *behind-user
+    ports:
+      - "${BEHIND_PORT:-8082}:8080"
+    environment:
+      - DOTNET_RUNNING_IN_CONTAINER=true
+      - DOTNET_USE_POLLING_FILE_WATCHER=true
+    volumes:
+      - ./data:/app/data:Z
+      - type: bind
+        source: ./config/database.json
+        target: /app/database.json
+        bind: &config-bind
+          create_host_path: false
+          selinux: Z
+      - type: bind
+        source: ./config/backend.json
+        target: /app/backend.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/appsettings.json
+        target: /app/appsettings.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/security.json
+        target: /app/security.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/frontend.json
+        target: /app/frontend.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/email.json
+        target: /app/email.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/caching.json
+        target: /app/caching.json
+        bind: *config-bind

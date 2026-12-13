@@ -1,3 +1,4 @@
+using Behind.Common.Modules;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -8,8 +9,9 @@ public static class HostExtensions
 {
     extension(HostApplicationBuilder builder)
     {
-        public HostApplicationBuilder AddTools()
+        public HostApplicationBuilder AddTools(ModuleCatalog catalog)
         {
+            builder.Services.AddSingleton(catalog);
             builder.Services.AddHostedService<CommandLineService>();
             builder.Logging.ClearProviders();
             

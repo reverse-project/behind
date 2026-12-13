@@ -5,6 +5,11 @@
     "changes": [
       { "type": "fixed", "text": "OIDC sign-ins restart when the configured frontend host changes during authentication." },
       { "type": "fixed", "text": "OpenID Connect callback redirects use the current Frontend:Url after configuration changes." },
+      { "type": "changed", "text": "The Compose example initializes configuration directly with the tools service; missing configuration file mounts no longer create directories." },
+      { "type": "added", "text": "Deployment refresh scripts check Compose image names, pull current images, run startup configuration and database migrations, and recreate web or site services with progress logging." },
+      { "type": "changed", "text": "Container publishing logs progress, authenticates once per run and stops on errors." },
+      { "type": "changed", "text": "Startup generation uses installed module descriptors supplied by the bundled Web Tools host for optional backend switches and module configuration. Module startup defaults can derive paths from the data directory without changing Settings defaults; standalone Core Tools uses an empty module catalog." },
+      { "type": "fixed", "text": "Startup generation rejects overlapping module configuration field paths regardless of descriptor order, and container publishing builds images in Podman's local registry for manifest assembly." },
       { "type": "fixed", "text": "OIDC sign-in works behind a trusted HTTPS-terminating reverse proxy by honoring its forwarded protocol header." },
       { "type": "changed", "text": "OpenID Connect provider and handoff settings reload without restarting. Sign-ins in progress may need to be started again." },
       { "type": "fixed", "text": "Require a patched .NET runtime and update the cryptography dependency to address CVE-2026-128145." }

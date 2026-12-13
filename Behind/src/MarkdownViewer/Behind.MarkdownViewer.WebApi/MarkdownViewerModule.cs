@@ -40,8 +40,14 @@ public static class MarkdownViewerModule
         ConfigurationFiles = [MarkdownViewerModuleNames.ConfigurationFile],
         ConfigurationFields =
         [
-            Setting(nameof(MarkdownViewerConfiguration.SourceDirectory), string.Empty),
-            Setting(nameof(MarkdownViewerConfiguration.OutputDirectory), string.Empty),
+            Setting(nameof(MarkdownViewerConfiguration.SourceDirectory), string.Empty) with
+            {
+                StartupDefault = (Func<string, JsonElement>)(data => JsonSerializer.SerializeToElement(Path.Combine(data, "docs")))
+            },
+            Setting(nameof(MarkdownViewerConfiguration.OutputDirectory), string.Empty) with
+            {
+                StartupDefault = (Func<string, JsonElement>)(data => JsonSerializer.SerializeToElement(Path.Combine(data, "docs-site")))
+            },
             Setting(nameof(MarkdownViewerConfiguration.Title), MarkdownViewerConfiguration.DefaultTitle),
             Setting(nameof(MarkdownViewerConfiguration.DefaultDocument), MarkdownViewerConfiguration.DefaultDocumentName)
         ],

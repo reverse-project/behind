@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Behind.Core.Tools;
+using Behind.Web.Tools;
 using Microsoft.Extensions.Configuration;
 
 namespace Behind.Tests.Helpers;
@@ -30,7 +31,7 @@ public sealed class TemporarySiteConfiguration : IDisposable
             false,
             Password,
             false,
-            false).Run(TextWriter.Null);
+            false) { Modules = WebToolsModules.Catalog }.Run(TextWriter.Null);
     }
 
     public string FilePath(string name) => Path.Combine(ConfigDirectory, name);

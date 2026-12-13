@@ -1,8 +1,9 @@
 ﻿using Behind.Core.Tools;
 using Microsoft.Extensions.Hosting;
+using Behind.Common.Modules;
 
 await Host
     .CreateApplicationBuilder()
-    .AddTools()
+    .AddTools(ModuleCatalog.Empty)
     .Build()
     .RunAsync();

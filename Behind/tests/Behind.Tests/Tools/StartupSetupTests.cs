@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Behind.Common.Configuration;
 using Behind.Common.Converters;
 using Behind.Common.Logging;
+using Behind.Common.Modules;
 using Behind.Common.WebApi.Infrastructure.StaticFiles;
 using Behind.Common.Security;
 using Behind.Core.Common.Configuration;
@@ -12,6 +13,9 @@ using Behind.Core.WebApi;
 using Behind.Core.WebApi.Settings;
 using Behind.Forum.Common;
 using Behind.MarkdownViewer.Common;
+using Behind.Web;
+using Behind.Web.Tools;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using static Behind.Common.FunctionalExtensions;
 
@@ -63,7 +67,7 @@ public sealed class StartupSetupTests : IDisposable
             emailConfirmation,
             Password,
             force,
-            skipExisting);
+            skipExisting) { Modules = WebToolsModules.Catalog };
 
     private static JsonElement Section(string path, string name) =>
         JsonDocument.Parse(File.ReadAllText(path)).RootElement.GetProperty(name);
@@ -212,6 +216,21 @@ public sealed class StartupSetupTests : IDisposable
         ];
 
         Assert.Equal(expected, Directory.GetFiles(ConfigDirectory).Select(Path.GetFileName).Order());
+    }
+
+    [Fact]
+    public void BundledCatalog_MatchesModulesRegisteredByTheWebHost()
+    {
+        Request().Run(TextWriter.Null);
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = ConfigDirectory });
+        builder.AddWeb();
+        var installed = builder.Services
+            .Where(service => service.ServiceType == typeof(ModuleDescriptor))
+            .Select(service => Assert.IsType<ModuleDescriptor>(service.ImplementationInstance))
+            .Select(module => module.Key)
+            .Order();
+
+        Assert.Equal(installed, WebToolsModules.Catalog.Modules.Select(module => module.Key).Order());
     }
 
     [Fact]
@@ -364,9 +383,150 @@ public sealed class StartupSetupTests : IDisposable
     }
 
     [Fact]
+    public void Run_UsesProvidedModuleDescriptorsForFilesFieldsAndSwitches()
+    {
+        var module = new ModuleDescriptor("example", "Example")
+        {
+            ConfigurationFiles = ["example.json"],
+            ConfigurationFields =
+            [
+                new("example.json", "Example:Nested:Count", JsonSerializer.SerializeToElement(7),
+                    value => value.ValueKind == JsonValueKind.Number),
+                new("example.json", "Example:Nested:Directory", JsonSerializer.SerializeToElement(""),
+                    value => value.ValueKind == JsonValueKind.String)
+                {
+                    StartupDefault = (Func<string, JsonElement>)(data =>
+                        JsonSerializer.SerializeToElement(Path.Combine(data, "example")))
+                }
+            ]
+        };
+        (Request() with { Modules = new ModuleCatalog([module]) }).Run(new StringWriter());
+
+        var config = Load(Path.Combine(ConfigDirectory, "example.json"));
+        Assert.Equal(7, config.GetValue<int>("Example:Nested:Count"));
+        Assert.Equal(Path.Combine(Path.GetFullPath(DataDirectory), "example"), config["Example:Nested:Directory"]);
+        var modules = Bind<BackendConfiguration>(BackendPath, BackendConfiguration.SectionName).Modules;
+        Assert.Equal(new[] { "example" }, modules.Keys);
+        Assert.True(modules["example"]);
+        Assert.False(File.Exists(ForumPath));
+        Assert.False(File.Exists(MarkdownViewerPath));
+    }
+
+    [Fact]
+    public void Run_EmptyCatalogDoesNotGenerateOptionalModules()
+    {
+        (Request() with { Modules = ModuleCatalog.Empty }).Run(new StringWriter());
+
+        Assert.Empty(Section(BackendPath, "Backend").GetProperty("Modules").EnumerateObject());
+        Assert.False(File.Exists(ForumPath));
+        Assert.False(File.Exists(MarkdownViewerPath));
+    }
+
+    [Fact]
+    public void Run_InvalidModuleStartupDefaultFailsBeforeWriting()
+    {
+        var field = new ModuleConfigurationField("example.json", "Example:Count",
+            JsonSerializer.SerializeToElement(7), value => value.ValueKind == JsonValueKind.Number)
+        {
+            StartupDefault = (Func<string, JsonElement>)(_ => JsonSerializer.SerializeToElement("invalid"))
+        };
+        var module = new ModuleDescriptor("example", "Example")
+        {
+            ConfigurationFiles = ["example.json"],
+            ConfigurationFields = [field]
+        };
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            (Request() with { Modules = new ModuleCatalog([module]) }).Run(new StringWriter()));
+        Assert.Contains("Example:Count", error.Message);
+        Assert.False(File.Exists(SecurityPath));
+        Assert.False(File.Exists(CertificatePath));
+    }
+
+    [Fact]
+    public void Run_ModuleFileConflictingWithCoreFailsBeforeWriting()
+    {
+        var module = new ModuleDescriptor("example", "Example") { ConfigurationFiles = ["backend.json"] };
+
+        Assert.Throws<InvalidOperationException>(() =>
+            (Request() with { Modules = new ModuleCatalog([module]) }).Run(new StringWriter()));
+        Assert.False(File.Exists(SecurityPath));
+        Assert.False(File.Exists(CertificatePath));
+    }
+
+    [Fact]
+    public void Run_ConflictingNestedFieldsFailBeforeWriting()
+    {
+        var module = new ModuleDescriptor("example", "Example")
+        {
+            ConfigurationFiles = ["example.json"],
+            ConfigurationFields =
+            [
+                new("example.json", "Example:Value", JsonSerializer.SerializeToElement("text"),
+                    value => value.ValueKind == JsonValueKind.String),
+                new("example.json", "example:value:Child", JsonSerializer.SerializeToElement(true),
+                    value => value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            ]
+        };
+
+        Assert.Throws<InvalidOperationException>(() =>
+            (Request() with { Modules = new ModuleCatalog([module]) }).Run(new StringWriter()));
+        Assert.False(File.Exists(SecurityPath));
+    }
+
+    [Fact]
+    public void Run_ConflictingNestedFieldsFailBeforeWritingWhenAncestorComesLater()
+    {
+        var module = new ModuleDescriptor("example", "Example")
+        {
+            ConfigurationFiles = ["example.json"],
+            ConfigurationFields =
+            [
+                new("example.json", "Example:Value:Child", JsonSerializer.SerializeToElement(true),
+                    value => value.ValueKind is JsonValueKind.True or JsonValueKind.False),
+                new("example.json", "Example:Value", JsonSerializer.SerializeToElement("text"),
+                    value => value.ValueKind == JsonValueKind.String)
+            ]
+        };
+
+        Assert.Throws<InvalidOperationException>(() =>
+            (Request() with { Modules = new ModuleCatalog([module]) }).Run(new StringWriter()));
+        Assert.False(File.Exists(SecurityPath));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Run_ConflictingObjectFieldsFailBeforeWriting(bool parentFirst)
+    {
+        var parent = new ModuleConfigurationField("example.json", "Example:Options",
+            JsonSerializer.SerializeToElement(new { }),
+            value => value.ValueKind == JsonValueKind.Object && !value.EnumerateObject().Any());
+        var child = new ModuleConfigurationField("example.json", "Example:Options:Enabled",
+            JsonSerializer.SerializeToElement(true),
+            value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
+        Assert.True(parent.Accepts(parent.DefaultValue));
+        Assert.False(parent.Accepts(JsonSerializer.SerializeToElement(new { Enabled = true })));
+        var module = new ModuleDescriptor("example", "Example")
+        {
+            ConfigurationFiles = ["example.json"],
+            ConfigurationFields = parentFirst ? [parent, child] : [child, parent]
+        };
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            (Request() with { Modules = new ModuleCatalog([module]) }).Run(new StringWriter()));
+        Assert.Contains("Conflicting configuration fields", error.Message);
+        Assert.Contains("Example:Options", error.Message);
+        Assert.Contains("Example:Options:Enabled", error.Message);
+        Assert.False(File.Exists(SecurityPath));
+        Assert.False(File.Exists(CertificatePath));
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, "example.json")));
+    }
+
+    [Fact]
     public void Command_Create_WritesTheFrontendUrl()
     {
-        var root = new RootCommand().AddStartupCommands();
+        var root = new RootCommand().AddStartupCommands(WebToolsModules.Catalog);
 
         int exitCode = root.Parse([
             "startup", "create",
@@ -494,7 +654,7 @@ public sealed class StartupSetupTests : IDisposable
     [Fact]
     public void Command_Create_GeneratesFilesWithRandomPassword()
     {
-        var root = new RootCommand().AddStartupCommands();
+        var root = new RootCommand().AddStartupCommands(WebToolsModules.Catalog);
 
         int exitCode = root.Parse([
             "startup", "create",
@@ -515,7 +675,7 @@ public sealed class StartupSetupTests : IDisposable
     [Fact]
     public void Command_Create_SecondRunWithSkipExistingSucceeds()
     {
-        var root = new RootCommand().AddStartupCommands();
+        var root = new RootCommand().AddStartupCommands(WebToolsModules.Catalog);
         string[] arguments =
         [
             "startup", "create",

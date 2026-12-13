@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Behind.Common.Configuration;
+using Behind.Common.Modules;
 using Behind.Core.Common.Configuration;
 
 namespace Behind.Core.Tools;
@@ -23,13 +24,9 @@ public sealed record StartupSetupRequest(
     public const string CachingFileName = "caching.json";
     public const string FrontendFileName = "frontend.json";
     public const string EmailFileName = "email.json";
-    public const string ForumFileName = "forum.json";
-    public const string MarkdownViewerFileName = "markdownviewer.json";
     public const string CertificateFileName = "dataprotection.pfx";
     public const string KeysDirectoryName = "DataProtection-Keys";
     public const string DatabaseFileNameInData = "web.db";
-    public const string DocsDirectoryName = "docs";
-    public const string DocsSiteDirectoryName = "docs-site";
     public const string ConnectionStringName = "DefaultConnection";
     public const string DefaultIssuer = "Behind Backend";
     public const string DefaultAudience = "Behind Frontend";
@@ -42,6 +39,8 @@ public sealed record StartupSetupRequest(
     public const string SerilogSectionName = "Serilog";
     public const string AdminAccount = "admin";
     public const string DeveloperAccount = "developer";
+
+    public ModuleCatalog Modules { get; init; } = ModuleCatalog.Empty;
 }
 
 public enum StartupArtifactAction
@@ -110,14 +109,7 @@ public sealed record StartupBackendSection(
     SchedulerConfiguration Scheduler
 )
 {
-    public IReadOnlyDictionary<string, bool> Modules { get; init; } = new Dictionary<string, bool>
-    {
-        ["contact"] = true,
-        ["quotes"] = true,
-        ["sport"] = true,
-        ["forum"] = true,
-        ["markdownviewer"] = true
-    };
+    public IReadOnlyDictionary<string, bool> Modules { get; init; } = new Dictionary<string, bool>();
 
     public ForwardedHeadersConfiguration ForwardedHeaders { get; init; } = new();
 
@@ -203,29 +195,3 @@ public sealed record StartupOtlpLoggingSection(
     bool IncludeScopes,
     bool ParseStateValues
 );
-
-// Module configuration files: modules never become dependencies of Core, so their defaults are mirrored
-// here and StartupSetupTests binds them back to the module records.
-public sealed record StartupForumFile(StartupForumSection Forum);
-
-public sealed record StartupForumSection
-{
-    public string Moderation { get; init; } = "Post";
-
-    public bool AllowBoardOverrides { get; init; }
-
-    public bool AllowUserOverrides { get; init; }
-}
-
-public sealed record StartupMarkdownViewerFile(StartupMarkdownViewerSection MarkdownViewer);
-
-public sealed record StartupMarkdownViewerSection(
-    string SourceDirectory,
-    string OutputDirectory,
-    string Title,
-    string DefaultDocument
-)
-{
-    public const string DefaultTitle = "Documentation";
-    public const string DefaultDocumentName = "README.md";
-}

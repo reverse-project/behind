@@ -1,6 +1,6 @@
 # Behind Core Tools
 
-A Behind Core Tools egy parancssori alkalmazás, amellyel indítási és adatvédelmi konfiguráció hozható létre, TOTP titkok kezelhetők, valamint kiadási jegyzetek generálhatók. A projekt a [`src/Core/Behind.Core.Tools`](../../../../src/Core/Behind.Core.Tools) mappában található.
+A Behind Core Tools egy parancssori alkalmazás, amellyel indítási és adatvédelmi konfiguráció hozható létre, TOTP titkok kezelhetők, valamint kiadási jegyzetek generálhatók. A projekt a [`src/Core/Behind.Core.Tools`](../../../../src/Core/Behind.Core.Tools) mappában található. A modulokat tartalmazó gazdagép parancssori alkalmazása a [`src/Web/Behind.Web.Tools`](../../../../src/Web/Behind.Web.Tools); a konténerképét a `tools/publish-core-tools-container.sh` teszi közzé.
 
 ## Futtatás a repositoryból
 
@@ -16,13 +16,19 @@ A `--` választja el a `dotnet run` kapcsolóit a `behind-core` parancsnak átad
 
 ### Indítási konfiguráció
 
-Indítási konfigurációs fájlok, adatvédelmi tanúsítvány és kulcsok létrehozása:
+Indítási konfigurációs fájlok, adatvédelmi tanúsítvány és kulcsok létrehozása a modulokat tartalmazó gazdagéppel:
+
+```bash
+dotnet run --project src/Web/Behind.Web.Tools -- startup create
+```
+
+Az alapértelmezett adatkönyvtár a `data`, a konfigurációs könyvtár pedig a `.`. A gazdagép az indítási konfiguráció létrehozásához átadja a telepített modulok leíróit. Az opcionális `Backend:Modules:<kulcs>` kapcsolók és a modulkonfigurációs fájlok ezekből a leírókból és mezőikből készülnek. A modulmező szokásos alapértéke továbbra is a Beállítások alapértéke; egy opcionális indítási alapérték-előállító a generáláskor megkapja az adatkönyvtár útvonalát (a Markdown Viewer így adja meg a `docs` és `docs-site` útvonalakat). Ezek a generálási alapértékek nem változtatják meg a meglévő modulkonfigurációs értékeket. Az önálló Core Tools üres modulkatalógust használ, ezért nem generál opcionális modulkapcsolókat vagy modulkonfigurációs fájlokat:
 
 ```bash
 dotnet run --project src/Core/Behind.Core.Tools -- startup create
 ```
 
-Az alapértelmezett adatkönyvtár a `data`, a konfigurációs könyvtár pedig a `.`. A konfigurációs könyvtárba a webes kiszolgáló minden konfigurációs fájlja bekerül, az összes alapértelmezett értékkel kitöltve: `appsettings.json` (naplózás és kikapcsolt OpenTelemetry), `security.json`, `database.json`, `backend.json`, `frontend.json`, `email.json` (naplózó szolgáltató), `forum.json` és `markdownviewer.json` (dokumentumok a `<data>/docs` alatt). A `--help` megmutatja a JWT-kibocsátó és -közönség, a webhely nyilvános címe (`--frontend-url`, alapértelmezés: `http://localhost:8080/`), az e-mail-megerősítés, a tanúsítványjelszó bekérése, a meglévő fájlok felülírása és a meglévő konfigurációk `--skip-existing` kapcsolóval történő megtartásának lehetőségeit.
+A `--help` megmutatja az adat- és konfigurációs könyvtár, a JWT-kibocsátó és -közönség, a webhely nyilvános címe (`--frontend-url`, alapértelmezés: `http://localhost:8080/`), az e-mail-megerősítés, a tanúsítványjelszó bekérése, a meglévő fájlok felülírása és a meglévő konfigurációk `--skip-existing` kapcsolóval történő megtartásának lehetőségeit.
 
 A konfigurációs fájlokat és a tanúsítványt az eszköz közvetlenül írja, a meglévő fájlokat felülíró `--force` esetén is, így a fájlok bind csatolásai megmaradnak. Az írás nem atomi; kényszerített újrageneráláskor állítsa le az olvasókat, írási hiba után pedig futtassa újra a parancsot. Ha egy elvárt fájl helyén könyvtár található, tartalmának ellenőrzése után helyezze azt át.
 

@@ -1,6 +1,6 @@
 # Behind Core Tools
 
-Behind Core Tools is a command-line application for generating startup and data protection configuration, managing TOTP secrets, and rendering release notes. The project is in [`src/Core/Behind.Core.Tools`](../../../../src/Core/Behind.Core.Tools).
+Behind Core Tools is a command-line application for generating startup and data protection configuration, managing TOTP secrets, and rendering release notes. The project is in [`src/Core/Behind.Core.Tools`](../../../../src/Core/Behind.Core.Tools). The bundled host CLI is [`src/Web/Behind.Web.Tools`](../../../../src/Web/Behind.Web.Tools); its container image is published by `tools/publish-core-tools-container.sh`.
 
 ## Run from the repository
 
@@ -16,13 +16,19 @@ The `--` separates `dotnet run` options from arguments passed to `behind-core`. 
 
 ### Startup configuration
 
-Generate startup configuration files, a data protection certificate, and keys:
+Generate startup configuration files, a data protection certificate, and keys from the bundled host:
+
+```bash
+dotnet run --project src/Web/Behind.Web.Tools -- startup create
+```
+
+Defaults are `data` for the data directory and `.` for the configuration directory. The bundled host supplies its installed module descriptors to startup generation. Optional `Backend:Modules:<key>` switches and module configuration files are generated from those descriptors and their fields. A module field's regular default remains the Settings default; an optional startup-default factory can use the data-directory path to choose generated paths (Markdown Viewer supplies its `docs` and `docs-site` paths). These startup-specific defaults do not change existing module configuration values. Standalone Core Tools has an empty module catalog and therefore generates no optional module switches or module configuration files:
 
 ```bash
 dotnet run --project src/Core/Behind.Core.Tools -- startup create
 ```
 
-Defaults are `data` for the data directory and `.` for the configuration directory. The configuration directory receives every configuration file of the web host with all default values filled in: `appsettings.json` (logging and a disabled OpenTelemetry), `security.json`, `database.json`, `backend.json`, `frontend.json`, `email.json` (logger provider), `forum.json`, and `markdownviewer.json` (documents under `<data>/docs`). Use `--help` to see options for the JWT issuer and audience, the public site URL (`--frontend-url`, default `http://localhost:8080/`), email confirmation, certificate password prompting, overwriting files, and preserving existing files with `--skip-existing`.
+Use `--help` to see options for the data and configuration directories, JWT issuer and audience, public site URL (`--frontend-url`, default `http://localhost:8080/`), email confirmation, certificate password prompting, overwriting files, and preserving existing files with `--skip-existing`.
 
 Configuration and certificate files are written directly, including when `--force` overwrites existing files, so file bind mounts remain intact. Writes are not atomic; stop readers during forced regeneration and rerun if a write fails. A directory at an expected file path must be moved aside after inspecting its contents.
 

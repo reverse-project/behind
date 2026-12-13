@@ -5,7 +5,10 @@
 Modules can declare non-sensitive `ModuleConfigurationField` entries in their
 descriptor for Settings. Each entry supplies its owning file, path, default and
 validator; nested sensitive fields are rejected, and descendants cannot bypass
-the validator.
+the validator. The field's regular default is used by Settings. An optional
+startup-default factory receives the data-directory path and is used only when
+the bundled host generates startup files; Markdown Viewer uses it for its
+`docs` and `docs-site` paths.
 
 ## Shared notifications
 
@@ -235,8 +238,8 @@ Core business logic and domain implementation.
 - **Behind.Core.Tools**
   - CLI tools and utilities
   - `dataprotection create`: creates the data protection certificate (random or prompted password) and a `security.json` with the `Security:DataProtection` section
-  - `startup create`: generates `security.json` (data protection certificate and keys path, TOTP secret key, JWT signing key, developer elevation TOTP key, magic link secret), `database.json` (SQLite), `backend.json` and `frontend.json`, plus `appsettings.json`, `email.json`, `forum.json` and `markdownviewer.json`. Every section is written with all its default values (accounts, scheduler, limits, static files, magic link, OIDC, logging, OpenTelemetry, module settings), so the Settings page can edit them; `StartupSetupTests` binds each file back to the configuration records. Module files are mirrored in Core.Tools without referencing the modules. Options: `--data-directory` (default `data`), `--config-directory` (default `.`), `--issuer`, `--audience`, `--frontend-url` (default `http://localhost:8080/`), `--email-confirmation`, `--prompt`, `--force`, `--skip-existing`. Exits with a non-zero code on failure
-  - Runs as a container too (`tools/publish-core-tools-container.sh` publishes `reverse-project/behind/core-tools`); the paths written to the configuration files are absolute, so mount the data directory where the other containers see it:
+  - `startup create`: the bundled `Behind.Web.Tools` host (`src/Web/Behind.Web.Tools`) supplies installed module descriptors to Core Tools. Startup configuration, optional `Backend:Modules:<key>` switches and module files are generated from descriptor fields; no module defaults are mirrored in Core. A field's regular default remains its Settings default, while an optional startup-default factory receives the data-directory path (Markdown Viewer supplies its `docs` and `docs-site` paths). These generation defaults do not change existing module configuration values. Standalone Core Tools uses an empty catalog, so it generates no optional module switches or module files. The bundled host generates the core files (`security.json`, `database.json`, `backend.json`, `frontend.json`, and `appsettings.json`), with installed module files as declared by descriptors. Options: `--data-directory` (default `data`), `--config-directory` (default `.`), `--issuer`, `--audience`, `--frontend-url` (default `http://localhost:8080/`), `--email-confirmation`, `--prompt`, `--force`, `--skip-existing`. Exits with a non-zero code on failure
+  - `tools/publish-core-tools-container.sh` publishes the bundled host as `reverse-project/behind/core-tools`; the paths written to configuration files are absolute, so mount the data directory where the other containers see it:
 
     ```bash
     podman run --rm --user 0:0 \

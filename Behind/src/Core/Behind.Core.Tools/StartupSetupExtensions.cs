@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Behind.Common.Modules;
 using Behind.Common.Configuration;
 using Behind.Common.Logging;
 using Behind.Common.Security;
@@ -33,24 +34,47 @@ public static class StartupSetupExtensions
         public string ConfigPath(string name) =>
             Path.GetFullPath(Path.Combine(request.ConfigDirectory, name));
 
-        public IReadOnlyList<StartupArtifact> Artifacts =>
-        [
-            new(
-                request.ConfigPath(StartupSetupRequest.SecurityFileName),
-                [
-                    request.ConfigPath(StartupSetupRequest.SecurityFileName),
-                    request.DataPath(StartupSetupRequest.CertificateFileName)
-                ],
-                request.RenderSecurity),
-            request.ConfigurationArtifact(StartupSetupRequest.DatabaseFileName, request.RenderDatabase),
-            request.ConfigurationArtifact(StartupSetupRequest.BackendFileName, request.RenderBackend),
-            request.ConfigurationArtifact(StartupSetupRequest.CachingFileName, RenderCaching),
-            request.ConfigurationArtifact(StartupSetupRequest.FrontendFileName, request.RenderFrontend),
-            request.ConfigurationArtifact(StartupSetupRequest.EmailFileName, RenderEmail),
-            request.ConfigurationArtifact(StartupSetupRequest.AppSettingsFileName, RenderAppSettings),
-            request.ConfigurationArtifact(StartupSetupRequest.ForumFileName, RenderForum),
-            request.ConfigurationArtifact(StartupSetupRequest.MarkdownViewerFileName, request.RenderMarkdownViewer)
-        ];
+        public IReadOnlyList<StartupArtifact> Artifacts
+        {
+            get
+            {
+                var catalog = ModuleCatalog.Create(request.Modules.Modules).Match(
+                    errors => throw new InvalidOperationException($"Invalid modules: {string.Join("; ", errors)}"),
+                    value => value);
+                var artifacts = new List<StartupArtifact>
+                {
+                    new(
+                        request.ConfigPath(StartupSetupRequest.SecurityFileName),
+                        [
+                            request.ConfigPath(StartupSetupRequest.SecurityFileName),
+                            request.DataPath(StartupSetupRequest.CertificateFileName)
+                        ],
+                        request.RenderSecurity),
+                    request.ConfigurationArtifact(StartupSetupRequest.DatabaseFileName, request.RenderDatabase),
+                    request.ConfigurationArtifact(StartupSetupRequest.BackendFileName, () => request.RenderBackend(catalog)),
+                    request.ConfigurationArtifact(StartupSetupRequest.CachingFileName, RenderCaching),
+                    request.ConfigurationArtifact(StartupSetupRequest.FrontendFileName, request.RenderFrontend),
+                    request.ConfigurationArtifact(StartupSetupRequest.EmailFileName, RenderEmail),
+                    request.ConfigurationArtifact(StartupSetupRequest.AppSettingsFileName, RenderAppSettings)
+                };
+                foreach (var module in catalog.Modules)
+                {
+                    foreach (var file in module.ConfigurationFiles)
+                    {
+                        if (artifacts.Any(artifact => string.Equals(
+                                artifact.ConfigurationPath, request.ConfigPath(file), StringComparison.OrdinalIgnoreCase)))
+                        {
+                            throw new InvalidOperationException($"Module configuration file '{file}' conflicts with another startup artifact.");
+                        }
+
+                        var content = request.RenderModuleConfiguration(module, file);
+                        artifacts.Add(request.ConfigurationArtifact(file, () => content));
+                    }
+                }
+
+                return artifacts;
+            }
+        }
 
         public IReadOnlyList<StartupPlanStep> Plan =>
             [..request.Artifacts.Select(artifact =>
@@ -143,7 +167,7 @@ public static class StartupSetupExtensions
                 ).ToConfigurationJson(),
                 []);
 
-        private StartupRendering RenderBackend() =>
+        private StartupRendering RenderBackend(ModuleCatalog catalog) =>
             new(
                 new StartupBackendFile(new StartupBackendSection(
                         Path.GetFullPath(request.DataDirectory),
@@ -151,7 +175,12 @@ public static class StartupSetupExtensions
                         new DownloadsConfiguration(),
                         new CommentsConfiguration(),
                         new AccountsConfiguration(),
-                        new SchedulerConfiguration()))
+                        new SchedulerConfiguration())
+                    {
+                        Modules = catalog.Modules
+                            .Where(module => module.Key != ModuleAvailability.RequiredModule)
+                            .ToDictionary(module => module.Key, _ => true)
+                    })
                     .ToConfigurationJson(),
                 []);
 
@@ -170,15 +199,46 @@ public static class StartupSetupExtensions
                     .ToConfigurationJson(),
                 []);
 
-        private StartupRendering RenderMarkdownViewer() =>
-            new(
-                new StartupMarkdownViewerFile(new StartupMarkdownViewerSection(
-                        request.DataPath(StartupSetupRequest.DocsDirectoryName),
-                        request.DataPath(StartupSetupRequest.DocsSiteDirectoryName),
-                        StartupMarkdownViewerSection.DefaultTitle,
-                        StartupMarkdownViewerSection.DefaultDocumentName))
-                    .ToConfigurationJson(),
-                []);
+        private StartupRendering RenderModuleConfiguration(ModuleDescriptor module, string file)
+        {
+            var options = new JsonNodeOptions { PropertyNameCaseInsensitive = true };
+            var root = new JsonObject(options);
+            foreach (var field in module.ConfigurationFields.Where(field =>
+                         string.Equals(field.File, file, StringComparison.OrdinalIgnoreCase)))
+            {
+                var value = field.StartupDefault.Match(
+                    () => field.DefaultValue,
+                    factory => factory(Path.GetFullPath(request.DataDirectory)));
+                if (!field.Accepts(value))
+                {
+                    throw new InvalidOperationException($"Invalid startup default for '{field.Path}' in '{file}'.");
+                }
+
+                var segments = field.Path.Split(':');
+                var parent = root;
+                foreach (var segment in segments[..^1])
+                {
+                    if (!parent.ContainsKey(segment))
+                    {
+                        parent.Add(segment, new JsonObject(options));
+                    }
+
+                    parent = parent[segment] as JsonObject
+                             ?? throw new InvalidOperationException($"Conflicting configuration field '{field.Path}' in '{file}'.");
+                }
+
+                if (parent.ContainsKey(segments[^1]))
+                {
+                    throw new InvalidOperationException($"Conflicting configuration field '{field.Path}' in '{file}'.");
+                }
+
+                parent.Add(segments[^1], JsonNode.Parse(value.GetRawText()));
+            }
+
+            var content = root.ToConfigurationJson();
+            ConfigurationSchema.Validate(root);
+            return new StartupRendering(content, []);
+        }
     }
 
     private static StartupRendering RenderEmail() =>
@@ -189,9 +249,6 @@ public static class StartupSetupExtensions
             new Dictionary<string, string> { ["CachingConnection"] = string.Empty },
             new CachingConfiguration { Key = Some(new CachingKey("CachingConnection")) })
             .ToConfigurationJson(), []);
-
-    private static StartupRendering RenderForum() =>
-        new(new StartupForumFile(new StartupForumSection()).ToConfigurationJson(), []);
 
     private const string AspNetCoreInstrumentation = nameof(OpenTelemetryConfiguration.Instrumentation.AspNetCoreInstrumentation);
     private const string HttpClientInstrumentation = nameof(OpenTelemetryConfiguration.Instrumentation.HttpClientInstrumentation);

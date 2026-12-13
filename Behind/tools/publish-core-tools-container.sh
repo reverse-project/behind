@@ -2,9 +2,9 @@
 
 REPOSITORY=${1:-ghcr.io/reverse-project/behind}
 
-cd ../src/Core/Behind.Core.Tools
+cd ../src/Web/Behind.Web.Tools
 
-APP_VERSION=$(dotnet msbuild Behind.Core.Tools.csproj -getProperty:Version)
+APP_VERSION=$(dotnet msbuild Behind.Web.Tools.csproj -getProperty:Version)
 
 dotnet publish /t:PublishContainer -r linux-x64 -c Release -p:ContainerImageTags=x64
 dotnet publish /t:PublishContainer -r linux-arm64 -c Release -p:ContainerImageTags=arm64

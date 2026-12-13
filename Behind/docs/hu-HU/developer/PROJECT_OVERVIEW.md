@@ -5,7 +5,11 @@
 A modul a leírójában nem érzékeny `ModuleConfigurationField` mezőket
 deklarálhat a Beállításokhoz. Minden mező megadja a saját fájlt, útvonalat,
 alapértéket és ellenőrzőt; beágyazott érzékeny mező nem fogadható el, a
-leszármazott útvonalak nem kerülhetik meg az ellenőrzést.
+leszármazott útvonalak nem kerülhetik meg az ellenőrzést. A mező szokásos
+alapértékét a Beállítások használja. Az opcionális indítási alapérték-előállító
+megkapja az adatkönyvtár útvonalát, és csak a gazdagép indítási fájljainak
+generálásakor használatos; a Markdown Viewer így adja meg a `docs` és
+`docs-site` útvonalakat.
 
 ## Közös értesítések
 
@@ -237,8 +241,8 @@ Alapvető üzleti logika és domain-implementáció.
 - **Behind.Core.Tools**
   - CLI-eszközök és segédprogramok
   - `dataprotection create`: létrehozza az adatvédelmi tanúsítványt (véletlenszerű vagy bekért jelszóval) és egy `security.json` fájlt a `Security:DataProtection` szakasszal
-  - `startup create`: előállítja a `security.json` fájlt (adatvédelmi tanúsítvány és kulcsok elérési útja, TOTP titkos kulcs, JWT aláírókulcs, fejlesztői jogosultságemelés TOTP-kulcsa, magic link titok), a `database.json` fájlt (SQLite), a `backend.json` és a `frontend.json` fájlt, továbbá az `appsettings.json`, `email.json`, `forum.json` és `markdownviewer.json` fájlt. Minden szakasz az összes alapértelmezett értékével íródik ki (fiókok, ütemező, korlátok, statikus fájlok, magic link, OIDC, naplózás, OpenTelemetry, modulbeállítások), hogy a Beállítások oldal szerkeszthesse őket; a `StartupSetupTests` minden fájlt visszaköt a konfigurációs rekordokra. A modulfájlokat a Core.Tools a modulok hivatkozása nélkül tükrözi. Kapcsolók: `--data-directory` (alapértelmezés: `data`), `--config-directory` (alapértelmezés: `.`), `--issuer`, `--audience`, `--frontend-url` (alapértelmezés: `http://localhost:8080/`), `--email-confirmation`, `--prompt`, `--force`, `--skip-existing`. Hiba esetén nullától eltérő kilépési kóddal tér vissza
-  - Konténerként is futtatható (a `tools/publish-core-tools-container.sh` a `reverse-project/behind/core-tools` képet publikálja); a konfigurációs fájlokba írt elérési utak abszolútak, ezért az adatkönyvtárat úgy csatolja, hogy a többi konténer is lássa:
+  - `startup create`: a modulokat tartalmazó `Behind.Web.Tools` gazdagép (`src/Web/Behind.Web.Tools`) átadja a telepített modulok leíróit a Core Toolsnak. Az indítási konfiguráció, az opcionális `Backend:Modules:<kulcs>` kapcsolók és a modulok fájljai a leíró mezőiből készülnek; a Core nem tükrözi a modulok alapértékeit. A mező szokásos alapértéke a Beállítások alapértéke marad, az opcionális indítási alapérték-előállító pedig megkapja az adatkönyvtár útvonalát (a Markdown Viewer így adja meg a `docs` és `docs-site` útvonalakat). Ezek a generálási alapértékek nem változtatják meg a meglévő modulkonfigurációs értékeket. Az önálló Core Tools üres katalógust használ, így nem készít opcionális modulkapcsolókat vagy modulkonfigurációs fájlokat. A gazdagép előállítja az alapfájlokat (`security.json`, `database.json`, `backend.json`, `frontend.json`, `appsettings.json`) és a leírókban szereplő modulok fájljait. Kapcsolók: `--data-directory` (alapértelmezés: `data`), `--config-directory` (alapértelmezés: `.`), `--issuer`, `--audience`, `--frontend-url` (alapértelmezés: `http://localhost:8080/`), `--email-confirmation`, `--prompt`, `--force`, `--skip-existing`. Hiba esetén nullától eltérő kilépési kóddal tér vissza
+  - A `tools/publish-core-tools-container.sh` a modulokat tartalmazó gazdagépet teszi közzé `reverse-project/behind/core-tools` néven; a konfigurációs fájlokba írt elérési utak abszolútak, ezért az adatkönyvtárat úgy csatolja, hogy a többi konténer is lássa:
 
     ```bash
     podman run --rm --user 0:0 \

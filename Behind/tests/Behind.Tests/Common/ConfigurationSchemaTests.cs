@@ -131,7 +131,7 @@ public sealed class ConfigurationSchemaTests : IDisposable
     public void GeneratedConfigurationFiles_AllPassTheirSchema()
     {
         new StartupSetupRequest(Path.Combine(_directory, "data"), _directory, "issuer", "audience",
-            false, "password", false, false).Run(TextWriter.Null);
+            false, "password", false, false) { Modules = Behind.Web.Tools.WebToolsModules.Catalog }.Run(TextWriter.Null);
 
         foreach (var path in Directory.GetFiles(_directory, "*.json"))
         {

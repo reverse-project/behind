@@ -2,9 +2,11 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using Behind.Common;
 using Behind.Core.Common.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Primitives;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Settings;
 
@@ -147,4 +149,29 @@ public sealed class ForwardedHeadersPolicy
         }
         return resolved;
     }
+
+    internal Option<string> ResolveScheme(Option<IPAddress> peer, StringValues forwardedProto) =>
+        peer.Match<Option<string>>(
+            () => None,
+            address =>
+            {
+                var current = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+                if (!_networks.Any(network => network.Contains(current)) || forwardedProto.Count == 0)
+                {
+                    return None;
+                }
+
+                var value = forwardedProto[^1].AsSpan();
+                var comma = value.LastIndexOf(',');
+                value = value[(comma + 1)..].Trim();
+                if (value.Equals("https", StringComparison.OrdinalIgnoreCase))
+                {
+                    return "https";
+                }
+                if (value.Equals("http", StringComparison.OrdinalIgnoreCase))
+                {
+                    return "http";
+                }
+                return None;
+            });
 }

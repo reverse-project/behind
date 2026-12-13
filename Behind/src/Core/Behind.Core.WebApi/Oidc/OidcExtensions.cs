@@ -21,6 +21,7 @@ public static class OidcExtensions
 {
     internal const string FlowId = "Behind.Oidc.Flow";
     internal const string Proof = "Behind.Oidc.Proof";
+    internal const string FrontendAuthority = "Behind.Oidc.FrontendAuthority";
     internal const string ConfigurationHash = "Behind.Oidc.Configuration";
     internal const string CookieScheme = "Behind.Oidc.Unused";
     internal const string TemplateScheme = "Behind.Oidc.Template";
@@ -101,6 +102,7 @@ public static class OidcExtensions
             OnRedirectToIdentityProvider = context =>
             {
                 context.Properties.Items[ConfigurationHash] = Hash(provider);
+                context.Properties.Items[FrontendAuthority] = Frontend().Authority;
                 return Task.CompletedTask;
             },
             OnTicketReceived = context =>
@@ -121,6 +123,15 @@ public static class OidcExtensions
                     return Task.CompletedTask;
                 }
 
+                var frontend = Frontend();
+                if (!context.Properties.Items.TryGetValue(FrontendAuthority, out var frontendAuthority)
+                    || !string.Equals(frontendAuthority, frontend.Authority, StringComparison.OrdinalIgnoreCase))
+                {
+                    Reject(context.HttpContext, frontend, provider.Id, "frontend host changed");
+                    context.HandleResponse();
+                    return Task.CompletedTask;
+                }
+
                 var store = context.HttpContext.RequestServices.GetRequiredService<OidcTicketStore>();
                 string ticket;
                 try
@@ -129,13 +140,13 @@ public static class OidcExtensions
                 }
                 catch (Exception exception) when (exception is JsonException or InvalidOperationException)
                 {
-                    Reject(context.HttpContext, Frontend(), provider.Id, exception.GetType().Name);
+                    Reject(context.HttpContext, frontend, provider.Id, exception.GetType().Name);
                     context.HandleResponse();
                     return Task.CompletedTask;
                 }
                 context.Response.Headers.CacheControl = "no-store";
                 context.Response.Headers["Referrer-Policy"] = "no-referrer";
-                context.Response.Redirect(Frontend().ToFrontendLink("/signin",
+                context.Response.Redirect(frontend.ToFrontendLink("/signin",
                     [new KeyValuePair<string, string?>("oidc", ticket)]));
                 context.HandleResponse();
                 return Task.CompletedTask;

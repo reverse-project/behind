@@ -1,0 +1,15 @@
+language: en-US
+reviews:
+  profile: chill
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - "^master$"
+      - "^development/.*"
+  tools:
+    github-checks:
+      enabled: true
+chat:
+  auto_reply: true

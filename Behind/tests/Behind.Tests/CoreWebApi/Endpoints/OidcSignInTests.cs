@@ -1,5 +1,12 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using Behind.Common.Database;
+using Behind.Common.WebApi;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
+using Behind.Core.Database.Commands;
+using Behind.Core.Database.Queries;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi.Identity;
@@ -7,10 +14,15 @@ using Behind.Core.WebApi.Oidc;
 using Behind.Core.WebApi.Middleware;
 using Behind.Core.WebApi.TwoFactor;
 using Behind.Tests.Helpers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -50,6 +62,177 @@ public sealed class OidcSignInTests
         new(store, users,
             Options.Create(accounts ?? new()), access ?? Substitute.For<IAccessSettingsQueries>(),
             new FixedTimeProvider(Now), NullLogger<OidcSignInService>.Instance);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RedeemOverHttpSharesTheTransactionWithAccountResolution(bool banned)
+    {
+        using var factory = new TestDbContextFactory();
+        Guid userId;
+        await using (var database = factory.CreateContext())
+        {
+            userId = await DatabaseSeedHelper.SeedHumanUserAsync(database, "user@example.test");
+        }
+        var user = User;
+        user.Id = userId;
+        var users = Users();
+        users.FindByEmailAsync("user@example.test").Returns(user);
+        var provider = Provider with { RoleMappings = [], AutoCreateRoles = false };
+        var tickets = new OidcTicketStore(new(new() { Providers = [provider] }), new FixedTimeProvider(Now));
+        var code = tickets.Issue(Identity, "flow", "proof");
+        var bans = Substitute.For<IWallOfShameQueries>();
+        if (banned)
+        {
+            bans.FindActiveBan(userId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+                .Returns(Some(new IWallOfShameQueries.ActiveBan("blocked", None)));
+        }
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddScoped<IUnitOfWork>(_ => factory.CreateContext());
+        builder.Services.AddScoped<IOidcSignInService>(services =>
+            Service(new OidcAccountStore((AbstractCoreContext)services.GetRequiredService<IUnitOfWork>()), users));
+        builder.Services.AddSingleton(tickets);
+        builder.Services.AddSingleton<IOptions<AccountsConfiguration>>(Options.Create(new AccountsConfiguration()));
+        builder.Services.AddSingleton<IOptions<SecurityConfiguration>>(Options.Create(
+            new SecurityConfiguration(false, None, Some(new JwtSettings("issuer", "audience", new string('k', 64))), None)));
+        builder.Services.AddSingleton(Substitute.For<ISessionCommands>());
+        builder.Services.AddSingleton(bans);
+        builder.Services.AddSingleton(Substitute.For<ITwoFactorGate>());
+        builder.Services.AddSingleton<TimeProvider>(new FixedTimeProvider(Now));
+        await using var application = builder.Build();
+        application.UseMiddleware<AuthenticationTransactionMiddleware>();
+        application.MapPost("/sign/in/oidc/redeem", OidcSignInEndpoints.Redeem).RequireAuthenticationTransaction();
+        await application.StartAsync();
+        var address = application.Services.GetRequiredService<IServer>()
+            .Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        client.DefaultRequestHeaders.Add("Cookie", $"{OidcExtensions.CookieName("flow")}=proof");
+        using var response = await client.PostAsJsonAsync("/sign/in/oidc/redeem", new OidcSignInEndpoints.RedeemRequest(code));
+        Assert.Equal(banned ? HttpStatusCode.Forbidden : HttpStatusCode.OK, response.StatusCode);
+        await using var verify = factory.CreateContext();
+        Assert.Equal(banned ? (Guid?)null : userId,
+            await new OidcAccountStore(verify).FindUser("company", Identity.Issuer, Identity.Subject, default));
+        using var reservation = tickets.Reserve(code, _ => "proof");
+        if (banned)
+        {
+            Assert.NotNull(reservation);
+        }
+        else
+        {
+            Assert.Null(reservation);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ModeratedOidcSignupCommitsPendingApprovalOnlyWhenUnbanned(bool banned)
+    {
+        using var factory = new TestDbContextFactory();
+        var access = Substitute.For<IAccessSettingsQueries>();
+        access.Current(Arg.Any<CancellationToken>()).Returns(AccessSettings.Open with { ModeratedSignUp = true });
+        var provider = Provider with { RoleMappings = [], AutoCreateRoles = false };
+        var identity = Identity with { Roles = [] };
+        var tickets = new OidcTicketStore(new(new() { Providers = [provider] }), new FixedTimeProvider(Now));
+        var code = tickets.Issue(identity, "flow", "proof");
+        var sessions = Substitute.For<ISessionCommands>();
+        var bans = Substitute.For<IWallOfShameQueries>();
+        if (banned)
+        {
+            bans.FindActiveBan(Arg.Any<Guid>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+                .Returns(Some(new IWallOfShameQueries.ActiveBan("blocked", None)));
+        }
+        var administratorId = Guid.NewGuid();
+        var administratorSessionId = Guid.NewGuid();
+        var sessionQueries = Substitute.For<ISessionQueries>();
+        sessionQueries.TryFindByIdWithUserId(administratorSessionId, Arg.Any<CancellationToken>())
+            .Returns(Some<(Session, Guid)>((new ValidSession(
+                AccessToken.Create(new GuestUser(None)),
+                RefreshToken.Create(new GuestUser(None)),
+                "127.0.0.1",
+                "test-agent"), administratorId)));
+        var accessQueries = Substitute.For<IAccessQueries>();
+        accessQueries.GetUserAccess(administratorId, Arg.Any<CancellationToken>())
+            .Returns(new UserAccess([(Role)BuiltInAccess.Administrators.Role], [], []));
+        var userQueries = Substitute.For<IUserManagementQueries>();
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddScoped<IUnitOfWork>(_ => factory.CreateContext());
+        builder.Services.AddScoped<IOidcSignInService>(services =>
+        {
+            var database = (AbstractCoreContext)services.GetRequiredService<IUnitOfWork>();
+            var users = Users();
+            users.CreateAsync(Arg.Any<ApplicationUser>())
+                .Returns(call => CreatePendingOidcUser(database, call.Arg<ApplicationUser>()));
+            return Service(new OidcAccountStore(database), users, access: access);
+        });
+        builder.Services.AddSingleton(tickets);
+        builder.Services.AddSingleton<IOptions<AccountsConfiguration>>(Options.Create(new AccountsConfiguration()));
+        builder.Services.AddSingleton<IOptions<SecurityConfiguration>>(Options.Create(
+            new SecurityConfiguration(false, None, Some(new JwtSettings("issuer", "audience", new string('k', 64))), None)));
+        builder.Services.AddSingleton(sessions);
+        builder.Services.AddSingleton(bans);
+        builder.Services.AddSingleton(Substitute.For<ITwoFactorGate>());
+        builder.Services.AddSingleton<TimeProvider>(new FixedTimeProvider(Now));
+        builder.Services.AddSingleton(sessionQueries);
+        builder.Services.AddSingleton(accessQueries);
+        builder.Services.AddSingleton(userQueries);
+        builder.Services.AddSingleton(new UserManagementGate(
+            sessionQueries, accessQueries, userQueries, AccessCatalog.Core,
+            new FixedTimeProvider(Now), NullLogger<UserManagementGate>.Instance));
+        builder.Services.AddScoped<IUserApprovalCommands>(services =>
+            new UserApprovalCommands((AbstractCoreContext)services.GetRequiredService<IUnitOfWork>()));
+        await using var application = builder.Build();
+        application.UseMiddleware<AuthenticationTransactionMiddleware>();
+        application.Use(async (httpContext, next) =>
+        {
+            httpContext.User = new ClaimsPrincipal(
+                new ClaimsIdentity([new Claim("session_id", administratorSessionId.ToString())], "test"));
+            await next();
+        });
+        application.MapPost("/sign/in/oidc/redeem", OidcSignInEndpoints.Redeem).RequireAuthenticationTransaction();
+        application.MapPost("/access/pending-users/{id:guid}/approve", AccessEndpoints.Approve);
+        await application.StartAsync();
+        var address = application.Services.GetRequiredService<IServer>()
+            .Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        client.DefaultRequestHeaders.Add("Cookie", $"{OidcExtensions.CookieName("flow")}=proof");
+
+        using var response = await client.PostAsJsonAsync(
+            "/sign/in/oidc/redeem", new OidcSignInEndpoints.RedeemRequest(code));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("approvalPending", await response.Content.ReadAsStringAsync());
+        using var reservation = tickets.Reserve(code, _ => "proof");
+        Assert.Equal(banned, reservation is not null);
+        await using var verify = factory.CreateContext();
+        var pendingUsers = await new UserApprovalQueries(verify).ListPending(new Flipper(1, 10), None);
+        Assert.Equal(banned ? 0 : 1, pendingUsers.Total);
+        Assert.Empty(await verify.Sessions.ToListAsync());
+        await sessions.DidNotReceiveWithAnyArgs().CreateForUserId(default, default!, default);
+        if (banned)
+        {
+            Assert.Null(await new OidcAccountStore(verify)
+                .FindUser("company", identity.Issuer, identity.Subject, default));
+            return;
+        }
+
+        var pendingUser = Assert.Single(pendingUsers.Results.GetOrElse([]));
+        Assert.Equal("User", pendingUser.DisplayName);
+        Assert.Equal(["user@example.test"], pendingUser.Emails);
+        var userId = Assert.IsType<Guid>(await new OidcAccountStore(verify)
+            .FindUser("company", identity.Issuer, identity.Subject, default));
+        userQueries.TryFindUser(userId, DeletionState.Active, Now, Arg.Any<CancellationToken>())
+            .Returns(Some(new IUserManagementQueries.ManagedUser(
+                userId, "User", ["user@example.test"], [DomainConstants.UsersRole], None)));
+
+        using var approvalResponse = await client.PostAsync($"/access/pending-users/{userId}/approve", null);
+
+        Assert.Equal(HttpStatusCode.NoContent, approvalResponse.StatusCode);
+        await using var approved = factory.CreateContext();
+        Assert.False(await new UserApprovalQueries(approved).IsPending(userId));
+    }
 
     [Fact]
     public async Task LinksVerifiedEmailAndSynchronizesMappedAndPrefixedRoles()
@@ -289,5 +472,15 @@ public sealed class OidcSignInTests
         Assert.Empty(Assert.IsType<JsonHttpResult<OidcSignInEndpoints.ProviderResponse[]>>(
             OidcSignInEndpoints.Providers(catalog, Options.Create(new AccountsConfiguration { SignIn = false }),
                 security, context)).Value!);
+    }
+
+    private static async Task<IdentityResult> CreatePendingOidcUser(
+        AbstractCoreContext database,
+        ApplicationUser user)
+    {
+        await new UserCommands(database).CreateWithId(
+            user.Id, new HumanUser(user.DisplayName, user.Emails, None));
+        await new UserApprovalCommands(database).RequireApproval(user.Id);
+        return IdentityResult.Success;
     }
 }

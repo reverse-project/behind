@@ -45,9 +45,14 @@ public sealed class OidcAccountStore(AbstractCoreContext context) : IOidcAccount
         ValidateIdentifier(issuer, nameof(issuer));
         ValidateIdentifier(subject, nameof(subject));
 
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         await LinkInTransaction(userId, providerId, issuer, subject, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
     }
 
     public async Task<bool> CreateAndLink(
@@ -63,24 +68,35 @@ public sealed class OidcAccountStore(AbstractCoreContext context) : IOidcAccount
         ValidateIdentifier(issuer, nameof(issuer));
         ValidateIdentifier(subject, nameof(subject));
 
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
 
         try
         {
             if (!await create())
             {
-                await transaction.RollbackAsync(cancellationToken);
-                context.ChangeTracker.Clear();
+                if (transaction is not null)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    context.ChangeTracker.Clear();
+                }
                 return false;
             }
 
             await LinkInTransaction(userId, providerId, issuer, subject, cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
             return true;
         }
         catch
         {
-            context.ChangeTracker.Clear();
+            if (transaction is not null)
+            {
+                context.ChangeTracker.Clear();
+            }
             throw;
         }
     }
@@ -137,6 +153,12 @@ public sealed class OidcAccountStore(AbstractCoreContext context) : IOidcAccount
         ArgumentNullException.ThrowIfNull(mappedRoleNames);
         ArgumentNullException.ThrowIfNull(autoRoleNames);
         ValidateIdentifier(providerId, nameof(providerId));
+
+        if (context.Database.CurrentTransaction is not null)
+        {
+            await SynchronizeRolesInTransaction(userId, providerId, mappedRoleNames, autoRoleNames, cancellationToken);
+            return;
+        }
 
         for (var attempt = 1; ; attempt++)
         {

@@ -38,7 +38,12 @@ menu visibility references and permission distinctions are preserved. No survivo
 or automatic merge policy is assumed.
 
 OIDC retries remain limited to the named uniqueness and serialization/deadlock
-conflicts, with bounded attempts.
+conflicts, with bounded attempts for standalone role synchronization. During OIDC
+ticket redemption, account linking, account creation and role synchronization
+participate in the request's authentication transaction without committing it
+independently. Failed redemption rolls back these changes and releases the ticket
+reservation; conflicts propagate to the request transaction rather than retrying
+inside an already active transaction.
 
 The replaced development-only role migrations are no longer part of the migration
 history. If they were already applied, back up the database and use the previous

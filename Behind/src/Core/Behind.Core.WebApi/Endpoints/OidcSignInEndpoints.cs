@@ -8,6 +8,7 @@ using Behind.Core.WebApi.Middleware;
 using Behind.Core.WebApi.TwoFactor;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using static Behind.Common.FunctionalExtensions;
@@ -102,6 +103,12 @@ public sealed class OidcSignInEndpoints
             var result = await SignInEndpoints.StartSession(user, jwt, security.Value.EmailConfirmation,
                 sessions, bans, timeProvider.GetUtcNow(), context, logger, Some(twoFactor),
                 primaryOidcProviderId: ticket.Identity.ProviderId);
+            if (result is JsonHttpResult<SignInEndpoints.ApprovalPendingResponse>
+                && transaction is not null
+                && await bans.FindActiveBan(user.Id, timeProvider.GetUtcNow(), context.RequestAborted) == None)
+            {
+                transaction.CommitForPendingApproval();
+            }
             if (transaction is null && result is not IStatusCodeHttpResult { StatusCode: >= 400 })
             {
                 reservation.Commit();

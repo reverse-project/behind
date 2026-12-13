@@ -18,6 +18,60 @@ public sealed class OidcRoleNamesPostgresIntegrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task AccountChangesParticipateInTheCallerTransaction(bool commit)
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"]
+            ?? throw new InvalidOperationException("Postgres:Image must be configured.");
+        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<CoreContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString()).Options;
+        Guid existing;
+        Guid created;
+        await using (var context = new CoreContextPostgres(options))
+        {
+            await context.Database.MigrateAsync();
+            existing = await SeedUser(context, "existing@test.example");
+            await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var store = new Behind.Core.Database.OidcAccountStore(context);
+            await store.Link(existing, "provider", "issuer", "existing", CancellationToken.None);
+            created = Guid.NewGuid();
+            Assert.True(await store.CreateAndLink(
+                async () =>
+                {
+                    var user = new HumanUser("Created", [new Email("created@test.example")], None);
+                    context.Users.Add(user);
+                    context.Entry(user).Property<Guid>("Id").CurrentValue = created;
+                    await context.SaveChangesAsync();
+                    return true;
+                }, created, "provider", "issuer", "created", CancellationToken.None));
+            await store.SynchronizeRoles(existing, "provider", [], ["ambient-role"], CancellationToken.None);
+            Assert.Same(transaction, context.Database.CurrentTransaction);
+            if (commit)
+            {
+                await transaction.CommitAsync();
+            }
+            else
+            {
+                await transaction.RollbackAsync();
+            }
+        }
+
+        await using var verify = new CoreContextPostgres(options);
+        var verificationStore = new Behind.Core.Database.OidcAccountStore(verify);
+        Assert.Equal(commit, await verify.Users.AnyAsync(user => EF.Property<Guid>(user, "Id") == created));
+        Assert.Equal(commit, await verify.Roles.AnyAsync(role => role.Name == "ambient-role"));
+        Assert.Equal(commit ? existing : (Guid?)null,
+            await verificationStore.FindUser("provider", "issuer", "existing", CancellationToken.None));
+        Assert.Equal(commit ? created : (Guid?)null,
+            await verificationStore.FindUser("provider", "issuer", "created", CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task RoleNamesAreCaseSensitiveOnFreshAndUpgradedDatabases(bool upgrade)
     {
         using var configuration = new ConfigurationManager();

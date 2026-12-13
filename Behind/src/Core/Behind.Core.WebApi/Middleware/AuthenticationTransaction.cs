@@ -13,6 +13,9 @@ public sealed class AuthenticationTransaction(DbContext? database) : IAsyncDispo
     private readonly List<Action> rolledBack = [];
     private bool completed;
     private bool transactionEnded;
+    private bool commitPendingApproval;
+
+    internal bool CommitPendingApproval => commitPendingApproval;
 
     public async Task BeginAsync(CancellationToken cancellationToken = default)
     {
@@ -31,6 +34,8 @@ public sealed class AuthenticationTransaction(DbContext? database) : IAsyncDispo
     internal void OnCommittedAsync(Func<Task> action) => committed.Add(action);
 
     public void OnRolledBack(Action action) => rolledBack.Add(action);
+
+    internal void CommitForPendingApproval() => commitPendingApproval = true;
 
     public async Task CommitAsync(CancellationToken cancellationToken = default)
     {

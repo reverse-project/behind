@@ -1316,14 +1316,20 @@ public sealed class RemainingBranchTests : IDisposable
     private static string[] ToolsArguments(string[] arguments)
     {
         string assemblyPath = ToolsAssemblyPath();
-        string outputDirectory = ToolsProjectOutputDirectory();
+        string runtimeConfig = Path.Combine(AppContext.BaseDirectory, "Behind.Tests.runtimeconfig.json");
+        string depsFile = Path.Combine(AppContext.BaseDirectory, "Behind.Tests.deps.json");
+        if (!File.Exists(runtimeConfig) || !File.Exists(depsFile))
+        {
+            throw new InvalidOperationException("Could not locate the test runtime configuration and dependencies.");
+        }
+
         return
         [
             "exec",
             "--runtimeconfig",
-            Path.Combine(outputDirectory, "Behind.Core.Tools.runtimeconfig.json"),
+            runtimeConfig,
             "--depsfile",
-            Path.Combine(outputDirectory, "Behind.Core.Tools.deps.json"),
+            depsFile,
             assemblyPath,
             ..arguments
         ];
@@ -1338,39 +1344,5 @@ public sealed class RemainingBranchTests : IDisposable
         }
 
         return assemblyPath;
-    }
-
-    private static string ToolsProjectOutputDirectory()
-    {
-        DirectoryInfo? directory = new(AppContext.BaseDirectory);
-        while (directory is not null
-               && !File.Exists(Path.Combine(directory.FullName, "src", "Core", "Behind.Core.Tools", "Behind.Core.Tools.csproj")))
-        {
-            directory = directory.Parent;
-        }
-
-        if (directory is null)
-        {
-            throw new InvalidOperationException("Could not locate the Behind.Core.Tools project.");
-        }
-
-        string baseDirectory = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
-        string configuration = new DirectoryInfo(baseDirectory).Parent!.Name;
-        string targetFramework = new DirectoryInfo(baseDirectory).Name;
-        string outputDirectory = Path.Combine(
-            directory.FullName,
-            "src",
-            "Core",
-            "Behind.Core.Tools",
-            "bin",
-            configuration,
-            targetFramework);
-        if (!File.Exists(Path.Combine(outputDirectory, "Behind.Core.Tools.runtimeconfig.json")) ||
-            !File.Exists(Path.Combine(outputDirectory, "Behind.Core.Tools.deps.json")))
-        {
-            throw new InvalidOperationException("Could not locate the Behind.Core.Tools runtime configuration and dependencies.");
-        }
-
-        return outputDirectory;
     }
 }

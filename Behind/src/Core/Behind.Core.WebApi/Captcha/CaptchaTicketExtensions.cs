@@ -28,9 +28,11 @@ public static class CaptchaTicketExtensions
         }
 
         public bool Accepts(string answer) =>
-            CryptographicOperations.FixedTimeEquals(
-                Encoding.UTF8.GetBytes(answer.Trim().ToUpperInvariant()),
-                Encoding.UTF8.GetBytes(ticket.Answer));
+            answer.ToOption().Match(
+                () => false,
+                value => CryptographicOperations.FixedTimeEquals(
+                    Encoding.UTF8.GetBytes(value.Trim().ToUpperInvariant()),
+                    Encoding.UTF8.GetBytes(ticket.Answer)));
     }
 
     extension(CaptchaTicket)

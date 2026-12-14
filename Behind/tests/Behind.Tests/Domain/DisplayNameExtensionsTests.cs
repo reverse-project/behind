@@ -10,6 +10,6 @@ public class DisplayNameExtensionsTests
     [InlineData("  Ada Lovelace  ", "Ada Lovelace")]
     public void ToDisplayName_TrimsAndDefaultsToEmpty(string? input, string expected)
     {
-        Assert.Equal(expected, input.ToDisplayName());
+        Assert.Equal(expected, input.ToOption().ToDisplayName());
     }
 }

@@ -14,6 +14,11 @@ public sealed class EmailAddressCommandsTests : IDisposable
 
     public void Dispose() => _factory.Dispose();
 
+    private static IEmailQueries.Address AddressOf(IEmailCommands.AddressResult result) =>
+        result.Address.Match(
+            () => throw new InvalidOperationException("Expected a saved email address."),
+            address => address);
+
     private async Task<Guid> User(string email = "owner@test.com")
     {
         await using var context = _factory.CreateContext();
@@ -29,10 +34,10 @@ public sealed class EmailAddressCommandsTests : IDisposable
         await using (var context = _factory.CreateContext())
         {
             var result = await new EmailCommands(context, new FixedTimeProvider(Now))
-                .SaveAddress(userId, null, " Second@Test.com ", required);
+                .SaveAddress(userId, None, " Second@Test.com ", required);
             Assert.Equal(IEmailCommands.AddressStatus.Saved, result.Status);
-            Assert.Equal("second@test.com", result.Address!.Value);
-            Assert.Equal(required ? null : (DateTimeOffset?)Now, result.Address.ConfirmedAt);
+            Assert.Equal("second@test.com", AddressOf(result).Value);
+            Assert.Equal(required ? null : (DateTimeOffset?)Now, AddressOf(result).ConfirmedAt.ToNullable());
         }
 
         await using var read = _factory.CreateContext();
@@ -55,15 +60,15 @@ public sealed class EmailAddressCommandsTests : IDisposable
             var first = Assert.Single(await new EmailQueries(context).Addresses(userId));
             id = first.Id;
             await commands.ConfirmAddress(userId, id, first.Value);
-            await commands.SaveAddress(userId, null, "second@test.com", false);
+            await commands.SaveAddress(userId, None, "second@test.com", false);
         }
 
         await using (var context = _factory.CreateAuditedContext(AuditActor.ForUser(userId)))
         {
             var result = await new EmailCommands(context, new FixedTimeProvider(Now.AddDays(1)))
-                .SaveAddress(userId, id, "Replacement@test.com", required);
-            Assert.Equal(id, result.Address!.Id);
-            Assert.Equal(required ? null : (DateTimeOffset?)Now.AddDays(1), result.Address.ConfirmedAt);
+                .SaveAddress(userId, Some(id), "Replacement@test.com", required);
+            Assert.Equal(id, AddressOf(result).Id);
+            Assert.Equal(required ? null : (DateTimeOffset?)Now.AddDays(1), AddressOf(result).ConfirmedAt.ToNullable());
         }
 
         await using var read = _factory.CreateContext();
@@ -87,8 +92,8 @@ public sealed class EmailAddressCommandsTests : IDisposable
         var address = Assert.Single(await new EmailQueries(context).Addresses(userId));
         await commands.ConfirmAddress(userId, address.Id, address.Value);
         context.ChangeTracker.Clear();
-        var result = await commands.SaveAddress(userId, address.Id, "OWNER@Test.com", true);
-        Assert.Equal(Now, result.Address!.ConfirmedAt);
+        var result = await commands.SaveAddress(userId, Some(address.Id), "OWNER@Test.com", true);
+        Assert.Equal(Now, AddressOf(result).ConfirmedAt.ToNullable());
     }
 
     [Fact]
@@ -102,7 +107,7 @@ public sealed class EmailAddressCommandsTests : IDisposable
         foreach (var value in new[] { "OWNER@test.com", "OTHER@test.com", "legacy@test.com" })
         {
             Assert.Equal(IEmailCommands.AddressStatus.InUse,
-                (await commands.SaveAddress(userId, null, value, true)).Status);
+                (await commands.SaveAddress(userId, None, value, true)).Status);
         }
 
         Assert.Single(await new EmailQueries(context).Addresses(userId));
@@ -117,10 +122,10 @@ public sealed class EmailAddressCommandsTests : IDisposable
         var address = Assert.Single(await new EmailQueries(context).Addresses(otherId));
         var commands = new EmailCommands(context, TimeProvider.System);
         Assert.Equal(IEmailCommands.AddressStatus.NotFound,
-            (await commands.SaveAddress(userId, address.Id, "changed@test.com", true)).Status);
+            (await commands.SaveAddress(userId, Some(address.Id), "changed@test.com", true)).Status);
         Assert.Equal(IEmailCommands.AddressStatus.NotFound, await commands.RemoveAddress(userId, address.Id));
         Assert.False(await commands.ConfirmAddress(userId, address.Id, address.Value));
-        Assert.Null(Assert.Single(await new EmailQueries(context).Addresses(otherId)).ConfirmedAt);
+        Assert.True(Assert.Single(await new EmailQueries(context).Addresses(otherId)).ConfirmedAt.IsNone());
     }
 
     [Fact]
@@ -131,8 +136,9 @@ public sealed class EmailAddressCommandsTests : IDisposable
         var commands = new EmailCommands(context, TimeProvider.System);
         var first = Assert.Single(await new EmailQueries(context).Addresses(userId));
         Assert.Equal(IEmailCommands.AddressStatus.LastAddress, await commands.RemoveAddress(userId, first.Id));
-        var second = await commands.SaveAddress(userId, null, "second@test.com", true);
-        Assert.Equal(IEmailCommands.AddressStatus.Saved, await commands.RemoveAddress(userId, second.Address!.Id));
+        var second = await commands.SaveAddress(userId, None, "second@test.com", true);
+        Assert.Equal(IEmailCommands.AddressStatus.Saved,
+            await commands.RemoveAddress(userId, AddressOf(second).Id));
         Assert.Equal(IEmailCommands.AddressStatus.LastAddress, await commands.RemoveAddress(userId, first.Id));
     }
 
@@ -142,14 +148,15 @@ public sealed class EmailAddressCommandsTests : IDisposable
         var userId = await User();
         await using var context = _factory.CreateContext();
         var commands = new EmailCommands(context, new FixedTimeProvider(Now));
-        var added = (await commands.SaveAddress(userId, null, "second@test.com", true)).Address!;
-        await commands.SaveAddress(userId, added.Id, "changed@test.com", true);
+        var added = AddressOf(await commands.SaveAddress(userId, None, "second@test.com", true));
+        await commands.SaveAddress(userId, Some(added.Id), "changed@test.com", true);
         Assert.False(await commands.ConfirmAddress(userId, added.Id, added.Value));
         Assert.True(await commands.ConfirmAddress(userId, added.Id, "changed@test.com"));
         context.ChangeTracker.Clear();
         Assert.True(await new EmailCommands(context, new FixedTimeProvider(Now.AddDays(1)))
             .ConfirmAddress(userId, added.Id, "changed@test.com"));
-        Assert.Equal(Now, Assert.Single(await new EmailQueries(context).Addresses(userId), address => address.Id == added.Id).ConfirmedAt);
+        Assert.Equal(Now, Assert.Single(await new EmailQueries(context).Addresses(userId), address => address.Id == added.Id)
+            .ConfirmedAt.ToNullable());
         await commands.RemoveAddress(userId, added.Id);
         Assert.False(await commands.ConfirmAddress(userId, added.Id, "changed@test.com"));
     }

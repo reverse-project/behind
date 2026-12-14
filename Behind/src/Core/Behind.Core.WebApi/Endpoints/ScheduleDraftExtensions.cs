@@ -22,11 +22,11 @@ public static class ScheduleDraftExtensions
             IEnumerable<IScheduledAction> actions,
             CancellationToken cancellationToken)
         {
-            var cron = CronExpression.TryParse(request.Cron);
+            var cron = CronExpression.TryParse(request.Cron.ToOption());
             var action = actions.FindAction(request.Action.Trim());
             var notify = string.IsNullOrWhiteSpace(request.Notify)
                 ? Some(ScheduleNotification.Never)
-                : request.Notify.ToScheduleNotification();
+                : request.Notify.ToOption().ToScheduleNotification();
             var participants = request.ToParticipants();
 
             if (request.Name.Trim().Length is 0 or > Schedule.MaxNameLength || notify.IsNone())
@@ -71,7 +71,7 @@ public static class ScheduleDraftExtensions
         private Option<ScheduleParticipants> ToParticipants()
         {
             var items = (request.Participants ?? [])
-                .Select(participant => participant.Kind.ToScheduleParticipantKind()
+                .Select(participant => participant.Kind.ToOption().ToScheduleParticipantKind()
                     .Map(kind => new ScheduleParticipant(kind, (participant.Value ?? string.Empty).Trim())))
                 .ToList();
 

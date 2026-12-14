@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Behind.Common;
 using Behind.Common.WebApi;
 using Behind.Common.WebApi.Mcp;
 using Behind.Core.Common.Configuration;
@@ -169,19 +170,24 @@ public sealed class McpServer(
         }
         else
         {
-            var tool = AvailableModuleTools().SingleOrDefault(tool => tool.Name == name.GetString());
-            if (tool is null)
-            {
-                return Error(id, -32602, "Unknown or disabled tool.");
-            }
-            using var empty = JsonDocument.Parse("{}");
-            var bound = tool.Bind(parameters.TryGetProperty("arguments", out var supplied) ? supplied : empty.RootElement);
-            return await bound.Match(
-                () => Task.FromResult(Error(id, -32602, "Invalid module tool arguments; use the tool's input schema.")),
-                async request =>
+            var tool = AvailableModuleTools()
+                .SingleOrDefault(candidate => candidate.Name == name.GetString())
+                .ToOption();
+            return await tool.Match(
+                () => Task.FromResult(Error(id, -32602, "Unknown or disabled tool.")),
+                async selected =>
                 {
-                    using var document = JsonDocument.Parse(request.ToJsonString());
-                    return ToolResult(id, await dispatcher.Dispatch(context, document.RootElement, cancellationToken));
+                    using var empty = JsonDocument.Parse("{}");
+                    var bound = selected.Bind(parameters.TryGetProperty("arguments", out var supplied)
+                        ? supplied
+                        : empty.RootElement);
+                    return await bound.Match(
+                        () => Task.FromResult(Error(id, -32602, "Invalid module tool arguments; use the tool's input schema.")),
+                        async request =>
+                        {
+                            using var document = JsonDocument.Parse(request.ToJsonString());
+                            return ToolResult(id, await dispatcher.Dispatch(context, document.RootElement, cancellationToken));
+                        });
                 });
         }
 

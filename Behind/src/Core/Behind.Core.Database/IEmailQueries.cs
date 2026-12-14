@@ -5,7 +5,7 @@ namespace Behind.Core.Database;
 
 public interface IEmailQueries
 {
-    public sealed record Address(Guid Id, string Value, DateTimeOffset? ConfirmedAt);
+    public sealed record Address(Guid Id, string Value, Option<DateTimeOffset> ConfirmedAt);
 
     Task<IReadOnlyList<Address>> Addresses(Guid userId, CancellationToken cancellationToken = default);
 

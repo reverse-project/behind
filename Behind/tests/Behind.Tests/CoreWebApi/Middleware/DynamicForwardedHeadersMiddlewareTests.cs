@@ -25,11 +25,11 @@ public sealed class DynamicForwardedHeadersMiddlewareTests
     [InlineData("garbage")]
     public void InvalidEntryRejectsWholePolicy(string entry)
     {
-        Assert.False(ForwardedHeadersPolicy.TryCreate(new ForwardedHeadersConfiguration
+        Assert.True(ForwardedHeadersPolicy.TryCreate(new ForwardedHeadersConfiguration
         {
             Enabled = true,
             KnownForwarders = ["172.18.0.10", entry]
-        }, out _));
+        }).Match(() => true, _ => false));
     }
 
     [Theory]

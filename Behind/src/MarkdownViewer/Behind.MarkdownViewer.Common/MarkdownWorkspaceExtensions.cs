@@ -42,15 +42,17 @@ public static class MarkdownWorkspaceExtensions
         }
     }
 
-    extension(string? value)
+    extension(Option<string> value)
     {
         private Option<DirectoryInfo> ResolveDirectory(string root) =>
-            string.IsNullOrWhiteSpace(value)
+            value.Bind(path => string.IsNullOrWhiteSpace(path)
                 ? None
-                : Some(new DirectoryInfo(Path.GetFullPath(value.Trim(), root)));
+                : Some(new DirectoryInfo(Path.GetFullPath(path.Trim(), root))));
 
         private string OrElse(string fallback) =>
-            string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+            value.Match(
+                () => fallback,
+                configured => string.IsNullOrWhiteSpace(configured) ? fallback : configured.Trim());
     }
 
     private static StringComparison Comparison =>

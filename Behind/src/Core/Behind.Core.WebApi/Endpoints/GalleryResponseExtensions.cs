@@ -19,7 +19,7 @@ public static class GalleryResponseExtensions
 
     extension(Option<Guid> imageId)
     {
-        public string? ToImageUrlOrNull() => imageId.Match<string?>(() => null, id => id.ToImageUrl());
+        public Option<string> ToImageUrl() => imageId.Map(id => id.ToImageUrl());
     }
 
     extension(IGalleryQueries.GalleryListing gallery)
@@ -33,7 +33,7 @@ public static class GalleryResponseExtensions
                 gallery.Author,
                 gallery.CreatedAt.ToNullable(),
                 gallery.UpdatedAt.ToNullable(),
-                gallery.ThumbnailId.ToImageUrlOrNull(),
+                gallery.ThumbnailId.ToImageUrl().Match<string?>(() => null, url => url),
                 gallery.ItemCount) { AuthorId = gallery.AuthorId };
     }
 
@@ -48,7 +48,7 @@ public static class GalleryResponseExtensions
                 gallery.Author,
                 gallery.CreatedAt.ToNullable(),
                 gallery.UpdatedAt.ToNullable(),
-                gallery.ThumbnailId.ToImageUrlOrNull(),
+                gallery.ThumbnailId.ToImageUrl().Match<string?>(() => null, url => url),
                 gallery.ItemCount,
                 state == DeletionState.Deleted,
                 gallery.ActiveVersion.Match(() => NewsResponseExtensions.DraftStatus, _ => ArticleResponseExtensions.PublishedStatus),
@@ -80,7 +80,7 @@ public static class GalleryResponseExtensions
                 gallery.CreatedAt.ToNullable(),
                 gallery.UpdatedAt.ToNullable(),
                 gallery.ThumbnailId.ToNullable(),
-                gallery.ThumbnailId.ToImageUrlOrNull(),
+                gallery.ThumbnailId.ToImageUrl().Match<string?>(() => null, url => url),
                 gallery.ThumbnailGenerated,
                 gallery.Items.Select(item => item.ToItem()).ToList()) { AuthorId = gallery.AuthorId };
     }

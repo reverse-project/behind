@@ -13,7 +13,7 @@ public interface IPasswordResetGrants
 {
     Task<Option<PasswordResetGrant>> Issue(Guid userId, CancellationToken cancellationToken = default);
 
-    Option<TokenNonce> Verify(string? token);
+    Option<TokenNonce> Verify(Option<string> token);
 }
 
 public sealed class PasswordResetGrants(
@@ -45,7 +45,7 @@ public sealed class PasswordResetGrants(
             });
     }
 
-    public Option<TokenNonce> Verify(string? token)
+    public Option<TokenNonce> Verify(Option<string> token)
     {
         var now = timeProvider.GetUtcNow();
 

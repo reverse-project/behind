@@ -16,18 +16,18 @@ public static class MessageDraftExtensions
             var title = (request.Title ?? string.Empty).Trim();
             var content = (request.Content ?? string.Empty).SanitizeRichText();
 
-            return request.Level.ToMessageLevel()
+            return request.Level.ToOption().ToMessageLevel()
                 .Where(_ => name.Length is > 0 and <= Message.MaxNameLength)
                 .Where(_ => title.Length <= Message.MaxTitleLength)
                 .Where(_ => content.Length <= Message.MaxContentLength)
-                .Where(_ => request.StartsAt.IsValidMessageSchedule(request.EndsAt))
+                .Where(_ => request.StartsAt.ToOption().IsValidMessageSchedule(request.EndsAt.ToOption()))
                 .Map(level => new IMessageCommands.MessageDraft(
                     name,
                     title,
                     content,
                     level,
-                    request.StartsAt,
-                    request.EndsAt));
+                    request.StartsAt.ToOption(),
+                    request.EndsAt.ToOption()));
         }
     }
 }

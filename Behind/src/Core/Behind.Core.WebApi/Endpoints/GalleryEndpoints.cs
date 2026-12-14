@@ -40,8 +40,8 @@ public sealed class GalleryEndpoints
         httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
 
         var galleries = await queries.List(
-            Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
-            search.ToSearchTerm(ManagedListExtensions.MaxSearchLength),
+            Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+            search.ToOption().ToSearchTerm(ManagedListExtensions.MaxSearchLength),
             httpContext.RequestAborted);
 
         return Results.Json(new PublicGalleryListResponse(galleries.ToPageResponse(item => item.ToItem())));
@@ -65,7 +65,7 @@ public sealed class GalleryEndpoints
             async query =>
             {
                 var galleries = await queries.ListManaged(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     query.Search,
                     query.Letter,
                     query.State,

@@ -113,14 +113,14 @@ public sealed class SensitiveFieldMaskingTests
     {
         using var ctx = new SensitiveContext();
         var current = SensitiveContext.GetCurrent();
-        Assert.Same(ctx, current);
+        Assert.True(current.Match(() => false, value => ReferenceEquals(ctx, value)));
     }
 
     [Fact]
-    public void SensitiveContext_GetCurrent_ReturnsNullWhenNoContextActive()
+    public void SensitiveContext_GetCurrent_ReturnsNoneWhenNoContextActive()
     {
         var current = SensitiveContext.GetCurrent();
-        Assert.Null(current);
+        Assert.True(current.Match(() => true, _ => false));
     }
 
     [Fact]

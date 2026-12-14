@@ -4,16 +4,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Behind.Tests.Helpers;
 
-/// <summary>
-/// Helpers that insert well-formed domain entities into an in-memory test database.
-/// Every helper method returns the generated shadow "Id" so callers can reference
-/// the seeded rows in follow-up queries.
-/// </summary>
+
+
+
+
+
 public static class DatabaseSeedHelper
 {
-    // -------------------------------------------------------------------------
-    // User / Email
-    // -------------------------------------------------------------------------
+
+
+
 
     public static async Task SeedLegacyBuiltInRolesAsync(CoreContextSqlite context)
     {
@@ -46,7 +46,7 @@ public static class DatabaseSeedHelper
     public static Task EnsureBuiltInUsersAsync(CoreContextSqlite context) =>
         context.EnsureBuiltInUsersAsync();
 
-    /// <summary>Inserts a HumanUser row and one Email row for it.</summary>
+
     public static async Task<Guid> SeedHumanUserAsync(
         CoreContextSqlite context,
         string emailValue = "user@test.com")
@@ -55,14 +55,14 @@ public static class DatabaseSeedHelper
 
         await context.Users.AddAsync(user);
 
-        // Uuid7ValueGenerator.GeneratesTemporaryValues == false → ID is final immediately after Add
+
         var userId = context.Entry(user).Property<Guid>("Id").CurrentValue;
 
         await context.SaveChangesAsync();
         return userId;
     }
 
-    /// <summary>Inserts a second Email row for an existing user.</summary>
+
     public static async Task<Guid> SeedEmailAsync(
         CoreContextSqlite context,
         Guid userId,
@@ -76,9 +76,9 @@ public static class DatabaseSeedHelper
         return context.Entry(email).Property<Guid>("Id").CurrentValue;
     }
 
-    // -------------------------------------------------------------------------
-    // Grant
-    // -------------------------------------------------------------------------
+
+
+
 
     public static async Task<Guid> SeedGrantAsync(CoreContextSqlite context, string name = "read")
     {
@@ -88,9 +88,9 @@ public static class DatabaseSeedHelper
         return context.Entry(grant).Property<Guid>("Id").CurrentValue;
     }
 
-    // -------------------------------------------------------------------------
-    // Role
-    // -------------------------------------------------------------------------
+
+
+
 
     public static async Task<Guid> SeedUserRoleAsync(CoreContextSqlite context, string name = "viewer")
     {
@@ -100,9 +100,9 @@ public static class DatabaseSeedHelper
         return context.Entry(role).Property<Guid>("Id").CurrentValue;
     }
 
-    // -------------------------------------------------------------------------
-    // Join tables (shadow entities)
-    // -------------------------------------------------------------------------
+
+
+
 
     public static async Task AssignRoleToUserAsync(
         CoreContextSqlite context,
@@ -135,9 +135,9 @@ public static class DatabaseSeedHelper
         await context.SaveChangesAsync();
     }
 
-    // -------------------------------------------------------------------------
-    // AuditLogEntry
-    // -------------------------------------------------------------------------
+
+
+
 
     public static async Task<Guid> SeedAuditLogEntryAsync(
         CoreContextSqlite context,
@@ -170,14 +170,14 @@ public static class DatabaseSeedHelper
         return context.Entry(entry).Property<Guid>("Id").CurrentValue;
     }
 
-    // -------------------------------------------------------------------------
-    // WallOfShameEntry
-    // -------------------------------------------------------------------------
 
-    /// <summary>
-    /// Inserts a WallOfShameEntry. UserId and GivenById must reference existing users.
-    /// Built-in users are seeded automatically for the constant system/guest ids.
-    /// </summary>
+
+
+
+
+
+
+
     public static async Task<Guid> SeedWallOfShameEntryAsync(
         CoreContextSqlite context,
         Guid userId,
@@ -202,9 +202,9 @@ public static class DatabaseSeedHelper
         return context.Entry(entry).Property<Guid>("Id").CurrentValue;
     }
 
-    // -------------------------------------------------------------------------
-    // Session
-    // -------------------------------------------------------------------------
+
+
+
 
     public static async Task<Guid> SeedSessionAsync(
         CoreContextSqlite context,

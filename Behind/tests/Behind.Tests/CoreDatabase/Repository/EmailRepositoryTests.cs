@@ -11,9 +11,9 @@ public sealed class EmailRepositoryTests : IDisposable
 
     public void Dispose() => _factory.Dispose();
 
-    // -----------------------------------------------------------------------
-    // TryFindAsync
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task TryFindAsync_ExistingId_ReturnsSomeWithCorrectValue()
@@ -42,9 +42,9 @@ public sealed class EmailRepositoryTests : IDisposable
         Assert.True(isNone);
     }
 
-    // -----------------------------------------------------------------------
-    // AddAsync
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task AddAsync_Persists_Email()
@@ -73,9 +73,9 @@ public sealed class EmailRepositoryTests : IDisposable
         Assert.True(found);
     }
 
-    // -----------------------------------------------------------------------
-    // GetKey
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task GetKey_AfterAdd_ReturnsNonEmptyGuid()
@@ -96,9 +96,9 @@ public sealed class EmailRepositoryTests : IDisposable
         Assert.NotEqual(Guid.Empty, key);
     }
 
-    // -----------------------------------------------------------------------
-    // Delete
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task Delete_RemovesEmail_FromDatabase()

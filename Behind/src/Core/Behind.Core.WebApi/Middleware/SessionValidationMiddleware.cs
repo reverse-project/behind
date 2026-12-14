@@ -27,7 +27,7 @@ public sealed class SessionValidationMiddleware(
     {
         if (context.User.Identity?.IsAuthenticated != true)
         {
-            await InvokeWithSessionContext(context, null, null, userSettings, locales, configuration);
+            await InvokeWithSessionContext(context, None, None, userSettings, locales, configuration);
             return;
         }
 
@@ -36,17 +36,24 @@ public sealed class SessionValidationMiddleware(
         await rejection.Match(
             async () =>
             {
-                var sessionId = SessionIdOf(context)!.Value;
+                var sessionId = SessionIdOf(context).Match(
+                    () => throw new InvalidOperationException("The validated session has no session identifier."),
+                    value => value);
                 var actor = await sessionQueries.TryFindActor(sessionId, context.RequestAborted);
                 await actor.Match(
                     () => context.Reject(SessionRejection.UnknownSession),
-                    found => InvokeWithSessionContext(context, sessionId, found, userSettings, locales, configuration));
+                    found => InvokeWithSessionContext(context, Some(sessionId), Some(found), userSettings, locales, configuration));
             },
             found =>
             {
                 logger.LogWarning(
                     "Rejected request to {Path} for session {SessionId} with {StatusCode}: {Reason}",
-                    () => [context.Request.Path.Value, SessionIdOf(context), found.StatusCode, found.Reason]);
+                    () => [
+                        context.Request.Path.Value,
+                        SessionIdOf(context).Match(() => (Guid?)null, id => id),
+                        found.StatusCode,
+                        found.Reason
+                    ]);
 
                 return context.Reject(found);
             });
@@ -54,13 +61,13 @@ public sealed class SessionValidationMiddleware(
 
     private async Task InvokeWithSessionContext(
         HttpContext context,
-        Guid? sessionId,
-        ISessionQueries.SessionActor? actor,
+        Option<Guid> sessionId,
+        Option<ISessionQueries.SessionActor> actor,
         IUserSettingQueries userSettings,
         LocaleCatalog locales,
         IConfiguration configuration)
     {
-        if (actor is { IsRestrictedAdult: true }
+        if (actor.Match(() => false, found => found.IsRestrictedAdult)
             && context.GetEndpoint()?.Metadata.GetMetadata<AccountManagementMetadata>() is not null)
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -70,9 +77,12 @@ public sealed class SessionValidationMiddleware(
         var available = await locales.ListAsync(context.RequestAborted);
         var (_, locale) = ContentLocaleMiddleware.SelectLocale(context, available);
 
-        if (locale is null && actor is not null)
+        if (locale is null && !actor.IsNone())
         {
-            var settings = await userSettings.GetAll(actor.UserId, context.RequestAborted);
+            var userId = actor.Match(
+                () => throw new InvalidOperationException("The session actor is unavailable."),
+                found => found.UserId);
+            var settings = await userSettings.GetAll(userId, context.RequestAborted);
             if (settings.TryGetValue(UserSettingKeys.Locale, out var preferred))
             {
                 locale = available.FirstOrDefault(item =>
@@ -85,17 +95,23 @@ public sealed class SessionValidationMiddleware(
         var culture = CultureInfo.GetCultureInfo(locale);
         var previousCulture = CultureInfo.CurrentCulture;
         var previousUiCulture = CultureInfo.CurrentUICulture;
-        var impersonatorId = actor?.ImpersonatorId.Match(() => (Guid?)null, id => id);
-        using var scope = SessionLogContext.Begin(new SessionLogInformation(culture.Name, sessionId, actor?.UserId, impersonatorId));
+        using var scope = SessionLogContext.Begin(new SessionLogInformation(
+            culture.Name,
+            sessionId,
+            actor.Map(found => found.UserId),
+            actor.Bind(found => found.ImpersonatorId)));
         try
         {
             CultureInfo.CurrentCulture = culture;
             CultureInfo.CurrentUICulture = culture;
-            if (sessionId.HasValue)
+            if (!sessionId.IsNone())
             {
+                var validatedSessionId = sessionId.Match(
+                    () => throw new InvalidOperationException("The session identifier is unavailable."),
+                    value => value);
                 logger.LogDebug(
                     "Session {SessionId} validated for request to {Path}",
-                    () => [sessionId, context.Request.Path.Value]);
+                    () => [validatedSessionId, context.Request.Path.Value]);
             }
             else
             {
@@ -112,8 +128,7 @@ public sealed class SessionValidationMiddleware(
         }
     }
 
-    private static Guid? SessionIdOf(HttpContext context) =>
-        context.User.SessionId.Match(() => (Guid?)null, id => id);
+    private static Option<Guid> SessionIdOf(HttpContext context) => context.User.SessionId;
 
     private async Task<Option<SessionRejection>> FindRejectionAsync(
         HttpContext context,

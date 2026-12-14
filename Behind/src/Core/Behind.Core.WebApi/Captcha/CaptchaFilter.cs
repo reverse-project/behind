@@ -1,4 +1,5 @@
 using Behind.Common.Logging;
+using Behind.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
@@ -14,9 +15,11 @@ public sealed class CaptchaFilter<T>(ICaptchaService captchaService, ILogger<Cap
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
-        var request = context.Arguments.OfType<T>().FirstOrDefault();
+        var request = context.Arguments.OfType<T>().FirstOrDefault().ToOption();
 
-        if (request is not null && captchaService.Verify(request.Captcha))
+        if (request.Match(
+                () => false,
+                value => captchaService.Verify(value.Captcha.ToOption())))
         {
             return await next(context);
         }

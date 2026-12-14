@@ -25,7 +25,11 @@ public static class MarkdownLinkExtensions
 
             if (remainder.Length > 0 && links.Locales.Contains(first))
             {
-                return Some(new MarkdownLinkTarget(original, remainder, suffix, first == links.Locale ? null : first));
+                var locale = links.Locale.Match(
+                    () => Some(first),
+                    current => first == current ? None : Some(first));
+
+                return Some(new MarkdownLinkTarget(original, remainder, suffix, locale));
             }
 
             var shared = new MarkdownLinkTarget(original, MarkdownLinks.SharedPrefix + resolved, suffix);
@@ -78,12 +82,14 @@ public static class MarkdownLinkExtensions
             return segments.Count == 0 ? None : Some(string.Join('/', segments));
         }
 
-        private IEnumerable<string> BaseSegments(string? locale)
+        private IEnumerable<string> BaseSegments(Option<string> locale)
         {
             var shared = url.StartsWith(MarkdownLinks.SharedPrefix, StringComparison.Ordinal);
             var directories = (shared ? url[MarkdownLinks.SharedPrefix.Length..] : url).Split('/')[..^1];
 
-            return locale is null || shared ? directories : [locale, ..directories];
+            return locale.Match(
+                () => directories,
+                code => shared ? directories : [code, ..directories]);
         }
 
         private (string First, string Remainder) SplitFirst()

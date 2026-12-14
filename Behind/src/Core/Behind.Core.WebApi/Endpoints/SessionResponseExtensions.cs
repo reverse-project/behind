@@ -1,5 +1,6 @@
 using Behind.Common;
 using Behind.Core.Domain;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
@@ -13,10 +14,10 @@ public static class SessionResponseExtensions
 
     extension(User user)
     {
-        public SessionImpersonator? ToSessionImpersonator() =>
+        public Option<SessionImpersonator> ToSessionImpersonator() =>
             user is HumanUser human
-                ? new SessionImpersonator(human.DisplayName, human.Emails.Select(email => email.Value).ToList())
-                : null;
+                ? Some(new SessionImpersonator(human.DisplayName, human.Emails.Select(email => email.Value).ToList()))
+                : None;
     }
 
     extension(ValidSession session)
@@ -50,6 +51,8 @@ public static class SessionResponseExtensions
                     access.CalculatedGrants.Names),
                 session.ToSessionDetails(now),
                 refreshed,
-                session.Impersonator.Match<SessionImpersonator?>(() => null, impersonator => impersonator.ToSessionImpersonator()));
+                session.Impersonator
+                    .Bind(impersonator => impersonator.ToSessionImpersonator())
+                    .Match<SessionImpersonator?>(() => null, impersonator => impersonator));
     }
 }

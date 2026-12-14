@@ -114,20 +114,22 @@ public sealed class SiteCommandsTests : IDisposable
     public async Task Create_WithHideTitle_StoresItAndNewVersionsCanChangeIt()
     {
         await using (var ctx = _factory.CreateContext())
-        await using (var versions = _factory.CreateVersioningContext())
         {
-            var commands = new SiteCommands(ctx, versions, new FixedTimeProvider(Now), Substitute.For<IVfsCommands>(), Substitute.For<ICarouselCommands>());
-            var created = Saved(await commands.Create("Home", "home", "<p/>", true, hideTitle: true));
-            var next = Saved(await commands.SaveVersion(created.Key, "Home", "home", "<p/>", false));
+            await using (var versions = _factory.CreateVersioningContext())
+            {
+                var commands = new SiteCommands(ctx, versions, new FixedTimeProvider(Now), Substitute.For<IVfsCommands>(), Substitute.For<ICarouselCommands>());
+                var created = Saved(await commands.Create("Home", "home", "<p/>", true, hideTitle: true));
+                var next = Saved(await commands.SaveVersion(created.Key, "Home", "home", "<p/>", false));
 
-            await using var read = _factory.CreateContext();
-            await using var readVersions = _factory.CreateVersioningContext();
-            var queries = new SiteQueries(read, readVersions);
-            var first = await queries.FindVersion(created);
-            var second = await queries.FindVersion(next);
+                await using var read = _factory.CreateContext();
+                await using var readVersions = _factory.CreateVersioningContext();
+                var queries = new SiteQueries(read, readVersions);
+                var first = await queries.FindVersion(created);
+                var second = await queries.FindVersion(next);
 
-            Assert.True(first.Match(() => throw new InvalidOperationException(), site => site.HideTitle));
-            Assert.False(second.Match(() => throw new InvalidOperationException(), site => site.HideTitle));
+                Assert.True(first.Match(() => throw new InvalidOperationException(), site => site.HideTitle));
+                Assert.False(second.Match(() => throw new InvalidOperationException(), site => site.HideTitle));
+            }
         }
     }
 
@@ -260,15 +262,19 @@ public sealed class SiteCommandsTests : IDisposable
     {
         Guid siteId;
         await using (var ctx = _factory.CreateAuditedContext(_actor))
-        await using (var versions = _factory.CreateAuditedVersioningContext(_actor))
         {
-            siteId = Saved(await new SiteCommands(ctx, versions, new FixedTimeProvider(Now), Substitute.For<IVfsCommands>(), Substitute.For<ICarouselCommands>()).Create("About", "about", "<p/>", true)).Key;
+            await using (var versions = _factory.CreateAuditedVersioningContext(_actor))
+            {
+                siteId = Saved(await new SiteCommands(ctx, versions, new FixedTimeProvider(Now), Substitute.For<IVfsCommands>(), Substitute.For<ICarouselCommands>()).Create("About", "about", "<p/>", true)).Key;
+            }
         }
 
         await using (var ctx = _factory.CreateAuditedContext(_actor))
-        await using (var versions = _factory.CreateAuditedVersioningContext(_actor))
         {
-            await new SiteCommands(ctx, versions, new FixedTimeProvider(Now), Substitute.For<IVfsCommands>(), Substitute.For<ICarouselCommands>()).SaveVersion(siteId, "About", "about", "<p/>", true);
+            await using (var versions = _factory.CreateAuditedVersioningContext(_actor))
+            {
+                await new SiteCommands(ctx, versions, new FixedTimeProvider(Now), Substitute.For<IVfsCommands>(), Substitute.For<ICarouselCommands>()).SaveVersion(siteId, "About", "about", "<p/>", true);
+            }
         }
 
         await using var read = _factory.CreateContext();
@@ -414,11 +420,13 @@ public sealed class SiteCommandsTests : IDisposable
     {
         Guid siteId;
         await using (var ctx = _factory.CreateAuditedContext(_actor))
-        await using (var versions = _factory.CreateAuditedVersioningContext(_actor))
         {
-            var commands = new SiteCommands(ctx, versions, new FixedTimeProvider(Now), Substitute.For<IVfsCommands>(), Substitute.For<ICarouselCommands>());
-            siteId = Saved(await commands.Create("About", "about", "<p/>", true)).Key;
-            await commands.SaveVersion(siteId, "About", "about", "<p/>", false);
+            await using (var versions = _factory.CreateAuditedVersioningContext(_actor))
+            {
+                var commands = new SiteCommands(ctx, versions, new FixedTimeProvider(Now), Substitute.For<IVfsCommands>(), Substitute.For<ICarouselCommands>());
+                siteId = Saved(await commands.Create("About", "about", "<p/>", true)).Key;
+                await commands.SaveVersion(siteId, "About", "about", "<p/>", false);
+            }
         }
 
         foreach (var step in new[] { "delete", "restore", "delete", "hard" })

@@ -60,7 +60,7 @@ public sealed class SiteEndpoints
             async query =>
             {
                 var sites = await queries.List(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     query.Search,
                     query.Letter,
                     query.State,
@@ -123,7 +123,7 @@ public sealed class SiteEndpoints
         SaveSiteRequest request, HttpContext httpContext, ISiteCommands commands,
         [FromServices] AbstractCoreContext? context = null, [FromServices] LocaleCatalog? locales = null)
     {
-        if (!await request.SelectContentLocale(context, locales, httpContext.RequestAborted))
+        if (!await request.SelectContentLocale((context as IContentLocaleStore).ToOption(), locales.ToOption(), httpContext.RequestAborted))
         {
             return Results.BadRequest();
         }
@@ -136,7 +136,7 @@ public sealed class SiteEndpoints
                     draft.Content,
                     draft.Publish,
                     draft.HideTitle,
-                    draft.Sections,
+                    Some<IReadOnlyList<ISiteCommands.SiteSectionDraft>>(draft.Sections),
                     httpContext.RequestAborted)).ToResult());
     }
 
@@ -148,7 +148,7 @@ public sealed class SiteEndpoints
         ISiteCommands commands,
         [FromServices] AbstractCoreContext? context = null, [FromServices] LocaleCatalog? locales = null)
     {
-        if (!await request.SelectContentLocale(context, locales, httpContext.RequestAborted))
+        if (!await request.SelectContentLocale((context as IContentLocaleStore).ToOption(), locales.ToOption(), httpContext.RequestAborted))
         {
             return Results.BadRequest();
         }
@@ -162,7 +162,7 @@ public sealed class SiteEndpoints
                     draft.Content,
                     draft.Publish,
                     draft.HideTitle,
-                    draft.Sections,
+                    Some<IReadOnlyList<ISiteCommands.SiteSectionDraft>>(draft.Sections),
                     httpContext.RequestAborted)).ToResult());
     }
 
@@ -179,7 +179,7 @@ public sealed class SiteEndpoints
     }
 
     public static Task<IResult> GetPublic(string slug, HttpContext httpContext, ISiteQueries queries) =>
-        ServePublic(slug.ToSlug(Site.MaxSlugLength), httpContext, queries);
+        ServePublic(slug.ToOption().ToSlug(Site.MaxSlugLength), httpContext, queries);
 
     public static Task<IResult> GetIndex(
         HttpContext httpContext,

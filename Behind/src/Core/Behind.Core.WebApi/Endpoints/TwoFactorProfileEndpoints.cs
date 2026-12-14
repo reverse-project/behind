@@ -132,7 +132,7 @@ public sealed class TwoFactorProfileEndpoints
         ILogger<TwoFactorProfileEndpoints> logger) =>
         ForSession(httpContext, sessionQueries, userManager, logger, async user =>
         {
-            var ticket = tickets.Open(request.Ticket)
+            var ticket = tickets.Open(request.Ticket.ToOption())
                 .Where(opened => opened.Stage == TwoFactorStage.Profile && opened.UserId == user.Id);
 
             return await ticket.Match(

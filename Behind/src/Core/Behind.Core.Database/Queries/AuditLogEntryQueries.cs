@@ -49,7 +49,9 @@ public sealed class AuditLogEntryQueries(AbstractCoreContext context, IEnumerabl
                 context.AuditLogEntries.Where(x => x.Timestamp >= fromDate && x.Timestamp < toDate)
             );
 
-        var total = request.KnownTotal ?? await baseQuery.CountAsync(cancellationToken);
+        var total = await request.KnownTotal.Match(
+            () => baseQuery.CountAsync(cancellationToken),
+            knownTotal => Task.FromResult(knownTotal));
 
         var projectionQuery = (from audit in baseQuery
             join user in context.Users
@@ -97,14 +99,20 @@ public sealed class AuditLogEntryQueries(AbstractCoreContext context, IEnumerabl
         var populatedItems = items.Select(item =>
         {
             User user = item.UserId.HasValue
-                ? item.UserId.Value.ToUser(item.DisplayName, item.PrimaryEmails, services)
+                ? item.UserId.Value.ToUser(item.DisplayName.ToOption(), item.PrimaryEmails, services)
                 : new GuestUser(None);
 
             var behalfOf = item.BehalfOfId.HasValue
-                ? Some(item.BehalfOfId.Value.ToUser(item.BehalfOfDisplayName, item.BehalfOfEmails, services))
+                ? Some(item.BehalfOfId.Value.ToUser(item.BehalfOfDisplayName.ToOption(), item.BehalfOfEmails, services))
                 : None;
 
-            return item.Audit with { User = user, BehalfOf = behalfOf, ActorId = item.UserId, BehalfOfActorId = item.BehalfOfId };
+            return item.Audit with
+            {
+                User = user,
+                BehalfOf = behalfOf,
+                ActorId = item.UserId.ToOption(),
+                BehalfOfActorId = item.BehalfOfId.ToOption()
+            };
         });
 
         return total > 0

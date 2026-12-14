@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
@@ -16,6 +17,9 @@ namespace Behind.Tests.CoreWebApi;
 
 public sealed class WebPushTests
 {
+    private static T Value<T>(Option<T> option) =>
+        option.Match(() => throw new InvalidOperationException("Expected an option value."), value => value);
+
     [Fact]
     public void PrivateVapidKeyIsSensitiveInConfiguration()
     {
@@ -97,16 +101,14 @@ public sealed class WebPushTests
         var store = new WebPushStore(context);
         var user = Guid.NewGuid();
         var other = Guid.NewGuid();
-        var first = await store.Register(user, Guid.NewGuid(), "https://fcm.googleapis.com/a", "key", "auth", default);
-        Assert.NotNull(first);
-        Assert.Null(await store.Register(other, Guid.NewGuid(), first.Endpoint, "key", "auth", default));
-        var second = await store.Register(user, Guid.NewGuid(), first.Endpoint, "key2", "auth2", default);
-        Assert.NotNull(second);
+        var first = Value(await store.Register(user, Guid.NewGuid(), "https://fcm.googleapis.com/a", "key", "auth", default));
+        Assert.True((await store.Register(other, Guid.NewGuid(), first.Endpoint, "key", "auth", default)).IsNone());
+        var second = Value(await store.Register(user, Guid.NewGuid(), first.Endpoint, "key2", "auth2", default));
         Assert.Equal(first.Id.Version + 1, second.Id.Version);
         Assert.False(await store.Disable(first.Id.Key, user, default, first.Id.Version));
         Assert.True(await store.Disable(second.Id.Key, user, default, second.Id.Version));
         Assert.Empty(await store.ForUser(user, default));
-        Assert.Null(await store.Register(other, Guid.NewGuid(), first.Endpoint, "key", "auth", default));
+        Assert.True((await store.Register(other, Guid.NewGuid(), first.Endpoint, "key", "auth", default)).IsNone());
     }
 
     [Fact]
@@ -151,7 +153,7 @@ public sealed class WebPushTests
         var store = new WebPushStore(context);
         var delivery = new WebPushDelivery(new(Guid.NewGuid(), 1), Guid.NewGuid(), Guid.NewGuid(), "sending", 1);
         Assert.True(await store.AppendDelivery(delivery, default));
-        Assert.NotNull(await store.DeliveryVersionTime(delivery, default));
+        Assert.False((await store.DeliveryVersionTime(delivery, default)).IsNone());
     }
 
     private static string Encode(byte[] value) =>

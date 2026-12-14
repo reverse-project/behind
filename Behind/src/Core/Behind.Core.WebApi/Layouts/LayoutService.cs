@@ -1,8 +1,10 @@
 using System.Text.Json;
+using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Common.Modules;
 using Behind.Core.Common.Configuration;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Layouts;
 
@@ -42,12 +44,12 @@ public sealed class LayoutService(IOptions<BackendConfiguration> backend, Module
 
             if (configuration.Revision != current.Revision)
             {
-                return new LayoutSaveResult("conflict", null);
+                return new LayoutSaveResult(Some("conflict"), None);
             }
 
             if (!configuration.IsValid(modules))
             {
-                return new LayoutSaveResult("invalid", null);
+                return new LayoutSaveResult(Some("invalid"), None);
             }
 
             var incoming = configuration.Layouts.ToDictionary(layout => layout.Id);
@@ -55,12 +57,12 @@ public sealed class LayoutService(IOptions<BackendConfiguration> backend, Module
 
             if (!manageDeleted && hidden.Any(layout => incoming.ContainsKey(layout.Id)))
             {
-                return new LayoutSaveResult("forbidden", null);
+                return new LayoutSaveResult(Some("forbidden"), None);
             }
 
             if (current.Layouts.Any(layout => !layout.Deleted && !incoming.ContainsKey(layout.Id)))
             {
-                return new LayoutSaveResult("invalid", null);
+                return new LayoutSaveResult(Some("invalid"), None);
             }
 
             var sanitized = configuration.Sanitize();
@@ -74,12 +76,12 @@ public sealed class LayoutService(IOptions<BackendConfiguration> backend, Module
             };
             if (!saved.IsValid(modules, requireInstalledWidgets: false))
             {
-                return new LayoutSaveResult("invalid", null);
+                return new LayoutSaveResult(Some("invalid"), None);
             }
             var json = JsonSerializer.SerializeToNode(saved, JsonOptions);
             if (!JsonSchemas.IsValid("layouts-1.0.0", json))
             {
-                return new LayoutSaveResult("invalid", null);
+                return new LayoutSaveResult(Some("invalid"), None);
             }
             var path = FilePath;
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
@@ -95,7 +97,7 @@ public sealed class LayoutService(IOptions<BackendConfiguration> backend, Module
                 File.Delete(temporary);
             }
 
-            return new LayoutSaveResult(null, saved);
+            return new LayoutSaveResult(None, Some(saved));
         }
         finally
         {

@@ -252,6 +252,6 @@ public sealed class ScheduleEndpointsTests
             new DefaultHttpContext(), participants, Options(new SchedulerConfiguration { ParticipantSearchLimit = 7 }), " aud ");
 
         Assert.Equal("Auditors", Assert.Single(Assert.IsType<JsonHttpResult<ScheduleParticipantDirectoryResponse>>(result).Value!.Roles).Name);
-        await participants.Received(1).Directory("aud", 7, Arg.Any<CancellationToken>());
+        await participants.Received(1).Directory(Some("aud"), 7, Arg.Any<CancellationToken>());
     }
 }

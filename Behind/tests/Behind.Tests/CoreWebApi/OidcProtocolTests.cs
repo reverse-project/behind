@@ -103,8 +103,8 @@ public sealed class OidcProtocolTests
             Assert.StartsWith("#/signin?oidc=", callback.Headers.Location!.Fragment);
             var code = QueryHelpers.ParseQuery(callback.Headers.Location.Fragment["#/signin".Length..])["oidc"].ToString();
             var cookies = handler.CookieContainer.GetCookies(new Uri(address + "/sign/in/oidc/redeem"));
-            Assert.NotNull(application.Services.GetRequiredService<OidcTicketStore>().Redeem(code,
-                flow => cookies[OidcExtensions.CookieName(flow)]?.Value));
+            Assert.NotEqual(None, application.Services.GetRequiredService<OidcTicketStore>().Redeem(code,
+                flow => (cookies[OidcExtensions.CookieName(flow)]?.Value).ToOption()));
 
             builder.Configuration["Security:Oidc:Providers:0:ClientId"] = "second";
             ((IConfigurationRoot)builder.Configuration).Reload();
@@ -243,15 +243,18 @@ public sealed class OidcProtocolTests
                     ((IConfigurationRoot)builder.Configuration).Reload();
                 }
                 var ticket = application.Services.GetRequiredService<OidcTicketStore>().Redeem(code,
-                    flow => cookies[OidcExtensions.CookieName(flow)]?.Value);
+                    flow => (cookies[OidcExtensions.CookieName(flow)]?.Value).ToOption());
                 if (changeBeforeRedeem)
                 {
-                    Assert.Null(ticket);
+                    Assert.Equal(None, ticket);
                     return;
                 }
-                Assert.NotNull(ticket);
-                Assert.Equal("provider-subject", ticket.Identity.Subject);
-                Assert.True(ticket.Identity.EmailVerified);
+                Assert.Equal("provider-subject", ticket.Match(
+                    () => throw new InvalidOperationException("The valid OIDC ticket should be redeemed."),
+                    redeemed => redeemed.Identity.Subject));
+                Assert.True(ticket.Match(
+                    () => throw new InvalidOperationException("The valid OIDC ticket should be redeemed."),
+                    redeemed => redeemed.Identity.EmailVerified));
                 Assert.DoesNotContain(token.IdToken, fragment);
                 Assert.Contains("code_verifier=", token.TokenRequest);
                 var verifier = QueryHelpers.ParseQuery(token.TokenRequest)["code_verifier"].ToString();

@@ -138,7 +138,7 @@ Ez a dokumentum az adatbázisréteg felépítését, az Entity Framework Core mi
 A Behind az **Entity Framework Core 11.0.0-rc.3.26522.148** keretrendszert használja ORM-ként, több adatbázis-háttér támogatásával:
 
 - **SQLite 3.53.3** - Alapértelmezett a fejlesztéshez (`SQLitePCLRaw.lib.e_sqlite3` 3.53.3)
-- **PostgreSQL** - Aspire-vezénylésen keresztül, haladó telepítésekhez
+- **PostgreSQL** - Helyi és éles környezetekben támogatott
 - **Egyéb adatbázisok** - EF Core szolgáltatókon keresztül potenciálisan támogatottak
 
 ## DbContext-architektúra

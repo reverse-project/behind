@@ -9,7 +9,7 @@ public class Base64ExtensionsTests
     [InlineData("SGVsbG8")]
     public void FromBase64Text_DecodesWithAndWithoutPadding(string encoded)
     {
-        Assert.Equal(Some("Hello"), encoded.FromBase64Text());
+        Assert.Equal(Some("Hello"), encoded.ToOption().FromBase64Text());
     }
 
     [Fact]
@@ -17,8 +17,8 @@ public class Base64ExtensionsTests
     {
         byte[] bytes = [0xFB, 0xFF, 0xBE];
 
-        Assert.Equal(bytes, "-_--".FromBase64().GetOrElse([]));
-        Assert.Equal(bytes, "+/++".FromBase64().GetOrElse([]));
+        Assert.Equal(bytes, "-_--".ToOption().FromBase64().GetOrElse([]));
+        Assert.Equal(bytes, "+/++".ToOption().FromBase64().GetOrElse([]));
     }
 
     [Theory]
@@ -29,7 +29,7 @@ public class Base64ExtensionsTests
     [InlineData("A")]
     public void FromBase64_ReturnsNoneForInvalidInput(string? encoded)
     {
-        Assert.Equal(None, encoded.FromBase64());
+        Assert.Equal(None, encoded.ToOption().FromBase64());
     }
 
     [Fact]
@@ -37,6 +37,6 @@ public class Base64ExtensionsTests
     {
         var encoded = Convert.ToBase64String([0xFF, 0xFE, 0xFD]);
 
-        Assert.Equal(None, encoded.FromBase64Text());
+        Assert.Equal(None, encoded.ToOption().FromBase64Text());
     }
 }

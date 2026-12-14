@@ -85,7 +85,7 @@ public sealed class ScheduleParticipantQueriesTests : IDisposable
 
         var queries = new ScheduleParticipantQueries(context);
         var directory = await queries.Directory("audit", 1);
-        var everyone = await queries.Directory(null, 100);
+        var everyone = await queries.Directory(None, 100);
 
         Assert.Equal(["Audit Team"], directory.Roles.Select(role => role.Name));
         Assert.Single(directory.Users);

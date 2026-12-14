@@ -13,7 +13,7 @@ public static class QrCodeGeneratorEndpoints
     {
         httpContext.Response.Headers.CacheControl = "no-store";
 
-        return data
+        return data.ToOption()
             .FromBase64Text()
             .Bind(text => text.ToQrCodeSvg())
             .Match(

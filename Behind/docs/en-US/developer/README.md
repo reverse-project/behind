@@ -43,7 +43,6 @@ Comprehensive documentation for the Behind project - a modern, clean architectur
 ```
 Behind/
 ├── src/
-│   ├── Aspire/              # .NET Aspire orchestration
 │   ├── Common/              # Shared libraries
 │   │   ├── Behind.Common    # Core functional patterns and utilities
 │   │   ├── Behind.Common.Database    # Database abstractions
@@ -86,7 +85,6 @@ The Behind codebase is built on these fundamental principles:
 - **Observability**: OpenTelemetry 1.17.0 for tracing, metrics, and logging
 - **API Documentation**: OpenAPI with Scalar UI
 - **Testing**: xUnit with NSubstitute for mocking
-- **Orchestration**: .NET Aspire 13.6.5 for service orchestration
 
 ## 🚀 Getting Started
 

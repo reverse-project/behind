@@ -10,7 +10,7 @@ internal static class LogLevelJsonExtensions
     extension(JsonElement element)
     {
         public Option<LogEventLevel> ToLevel() =>
-            element.ValueKind == JsonValueKind.String && MinimumLevelConfiguration.TryParseLevel(element.GetString(), out var level)
+            element.ValueKind == JsonValueKind.String && MinimumLevelConfiguration.TryParseLevel(element.GetString().ToOption(), out var level)
                 ? Some(level)
                 : None;
     }

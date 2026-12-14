@@ -12,7 +12,7 @@ public class CarouselTests
     [InlineData("mailto:team@example.com")]
     public void IsSafeCarouselLink_AcceptsLocalAndWebLinks(string? link)
     {
-        Assert.True(link.IsSafeCarouselLink);
+        Assert.True(link.ToOption().IsSafeCarouselLink);
     }
 
     [Theory]
@@ -27,13 +27,13 @@ public class CarouselTests
     [InlineData("about")]
     public void IsSafeCarouselLink_RejectsEverythingElse(string link)
     {
-        Assert.False(link.IsSafeCarouselLink);
+        Assert.False(link.ToOption().IsSafeCarouselLink);
     }
 
     [Fact]
     public void IsSafeCarouselLink_RejectsTooLongLinks()
     {
-        Assert.False(("https://example.com/" + new string('a', CarouselSlide.MaxLinkUrlLength)).IsSafeCarouselLink);
+        Assert.False(("https://example.com/" + new string('a', CarouselSlide.MaxLinkUrlLength)).ToOption().IsSafeCarouselLink);
     }
 
     [Fact]

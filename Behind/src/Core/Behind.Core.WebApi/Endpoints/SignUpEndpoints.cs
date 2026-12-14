@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using Behind.Common;
 using Behind.Common.Logging;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Common.Configuration;
@@ -64,7 +65,7 @@ public sealed class SignUpEndpoints
 
         var user = new ApplicationUser
         {
-            DisplayName = request.DisplayName.ToDisplayName(),
+            DisplayName = request.DisplayName.ToOption().ToDisplayName(),
             Emails = [new Email(request.Email.Trim().ToLowerInvariant(), confirmationEnabled ? null : timeProvider.GetUtcNow())],
             PendingApproval = moderated
         };
@@ -171,7 +172,7 @@ public sealed class SignUpEndpoints
             var address = (await emailQueries.Addresses(user.Id, httpContext.RequestAborted))
                 .SingleOrDefault(item => string.Equals(item.Value, request.Email.Trim(), StringComparison.OrdinalIgnoreCase));
 
-            if (address is not null && address.ConfirmedAt is null)
+            if (address is not null && address.ConfirmedAt.IsNone())
             {
                 await userManager.SendAddressConfirmation(user, address, emailSender, configuration, logger);
             }

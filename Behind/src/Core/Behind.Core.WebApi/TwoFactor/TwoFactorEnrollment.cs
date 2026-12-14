@@ -99,7 +99,7 @@ public sealed class TwoFactorEnrollment(
             existing);
 
         return new PasskeyRegistrationChallenge(
-            tickets.Seal(tickets.Create(user.Id, stage, function, options.ToJson())),
+            tickets.Seal(tickets.Create(user.Id, stage, function.ToOption(), options.ToJson().ToOption())),
             options);
     }
 
@@ -140,7 +140,7 @@ public sealed class TwoFactorEnrollment(
                         await commands.AddPasskey(
                             ticket.UserId,
                             new UserPasskey(
-                                name.ToPasskeyName(),
+                                name.ToOption().ToPasskeyName(),
                                 Base64Url.EncodeToString(credential.Id),
                                 Base64Url.EncodeToString(credential.PublicKey),
                                 credential.SignCount),

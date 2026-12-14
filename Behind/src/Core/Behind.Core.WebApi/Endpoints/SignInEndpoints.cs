@@ -78,7 +78,7 @@ public sealed class SignInEndpoints
                 }
 
                 var address = ConfirmedAddress(user, request.Email);
-                if (securityConfiguration.Value.EmailConfirmation && address is null)
+                if (securityConfiguration.Value.EmailConfirmation && address.IsNone())
                 {
                     logger.LogWarning("Sign-in refused for user {UserId}: the requested email is not confirmed", () => [user.Id]);
                     return Results.Json(new EmailNotConfirmedResponse(), statusCode: StatusCodes.Status403Forbidden);
@@ -87,7 +87,7 @@ public sealed class SignInEndpoints
                 return await StartSession(
                     user, jwtSettings, securityConfiguration.Value.EmailConfirmation, sessionCommands,
                     wallOfShameQueries, timeProvider.GetUtcNow(), httpContext, logger, Some(twoFactorGate),
-                    emailSignIn: address is null ? null : EmailSignInContext.FromRequest(address, httpContext));
+                    emailSignIn: address.Map(value => EmailSignInContext.FromRequest(value, httpContext)));
             });
     }
 
@@ -130,7 +130,7 @@ public sealed class SignInEndpoints
                     {
                         logger.LogDebug("Magic link requested for an unknown email, no link issued");
                     }
-                    else if (securityConfiguration.Value.EmailConfirmation && ConfirmedAddress(user, request.Email) is null)
+                    else if (securityConfiguration.Value.EmailConfirmation && ConfirmedAddress(user, request.Email).IsNone())
                     {
                         logger.LogWarning("Magic link for user {UserId} not issued: the requested email is not confirmed", () => [user.Id]);
                     }
@@ -148,7 +148,9 @@ public sealed class SignInEndpoints
                         var magicLink = MagicLink.Create(now, settings.EffectiveLinkLifetime, request.Function);
                         await magicLinkCommands.Issue(user.Id, magicLink, httpContext.RequestAborted);
 
-                        var address = request.Function == MagicLinkFunction.SignIn ? ConfirmedAddress(user, request.Email) : null;
+                        var address = request.Function == MagicLinkFunction.SignIn
+                            ? ConfirmedAddress(user, request.Email)
+                            : None;
                         var link = MagicLinkCredential.Create(magicLink.Nonce, settings.ActualSecret, jwtSettings.SigningKey,
                                 signInAddress: address)
                             .ToLink(frontend);
@@ -200,7 +202,7 @@ public sealed class SignInEndpoints
                 {
                     var now = timeProvider.GetUtcNow();
                     var secrets = settings.ValidSecrets(now);
-                    var credential = MagicLinkCredential.TryParse(request.Token)
+                    var credential = MagicLinkCredential.TryParse(request.Token.ToOption())
                         .Where(c => c.IsSignedBy(secrets, jwtSettings.SigningKey));
 
                     var redemption = await credential.Match(
@@ -247,20 +249,20 @@ public sealed class SignInEndpoints
 
                     var function = redemption.Match(() => (MagicLinkFunction?)null, r => r.Function);
                     var address = function == MagicLinkFunction.SignIn
-                        ? credential.Match(() => null, c => c.FindSignInAddress(user.Emails, secrets, jwtSettings.SigningKey))
-                        : null;
+                        ? credential.Bind(c => c.FindSignInAddress(user.Emails, secrets, jwtSettings.SigningKey))
+                        : None;
 
                     return await StartSession(
                         user, jwtSettings, securityConfiguration.Value.EmailConfirmation, sessionCommands,
                         wallOfShameQueries, now, httpContext, logger, Some(twoFactorGate), function,
                         passwordResetGrants: passwordResetGrants,
-                        emailSignIn: address is null ? null : EmailSignInContext.FromRequest(address, httpContext));
+                        emailSignIn: address.Map(value => EmailSignInContext.FromRequest(value, httpContext)));
                 }));
     }
 
-    private static string? ConfirmedAddress(ApplicationUser user, string value) =>
+    private static Option<string> ConfirmedAddress(ApplicationUser user, string value) =>
         user.Emails.FirstOrDefault(email => string.Equals(email.Value, value.Trim(), StringComparison.OrdinalIgnoreCase)
-            && email.ConfirmedAt is not null)?.Value;
+            && email.ConfirmedAt is not null).ToOption().Map(email => email.Value);
 
     internal static Task<IResult> NotConfigured(ILogger logger, string operation)
     {
@@ -275,7 +277,8 @@ public sealed class SignInEndpoints
         MagicLinkFunction? function = null, IReadOnlyList<string>? recoveryCodes = null,
         IPasswordResetGrants? passwordResetGrants = null,
         string? primaryCredentialId = null,
-        string? primaryOidcProviderId = null, Option<Guid> familyPrimaryUserId = default, EmailSignInContext? emailSignIn = null,
+        string? primaryOidcProviderId = null, Option<Guid> familyPrimaryUserId = default,
+        Option<EmailSignInContext> emailSignIn = default,
         Option<Guid> familyManagerUserId = default)
     {
         var subaccountSwitch = familyPrimaryUserId != None;
@@ -309,9 +312,9 @@ public sealed class SignInEndpoints
                         ? gate.ChallengeOidc(user.Id, primaryOidcProviderId, httpContext.RequestAborted)
                         : primaryCredentialId is not null
                             ? gate.ChallengePasskey(user.Id, primaryCredentialId, httpContext.RequestAborted)
-                            : emailSignIn is not null
-                                ? gate.ChallengeEmail(user.Id, function, emailSignIn, httpContext.RequestAborted)
-                                : gate.Challenge(user.Id, function, httpContext.RequestAborted));
+                            : emailSignIn.Match(
+                                () => gate.Challenge(user.Id, function, httpContext.RequestAborted),
+                                signIn => gate.ChallengeEmail(user.Id, function, signIn, httpContext.RequestAborted)));
 
                 return await challenge.Match(
                     none: () => function switch
@@ -387,7 +390,7 @@ public sealed class SignInEndpoints
 
     private static async Task<IResult> StartPermittedSession(ApplicationUser user, JwtSettings jwtSettings,
         ISessionCommands sessionCommands, HttpContext httpContext, ILogger logger, MagicLinkFunction? function,
-        IReadOnlyList<string>? recoveryCodes, Option<Guid> familyPrimaryUserId, EmailSignInContext? emailSignIn,
+        IReadOnlyList<string>? recoveryCodes, Option<Guid> familyPrimaryUserId, Option<EmailSignInContext> emailSignIn,
         Option<Guid> familyManagerUserId)
     {
         var humanUser = user.ToHumanUser();
@@ -416,10 +419,11 @@ public sealed class SignInEndpoints
             Function = function,
             RecoveryCodes = recoveryCodes
         });
-        if (emailSignIn is not null && ConfirmedAddress(user, emailSignIn.Email) is { } recipient)
-        {
-            await EmailSignInNotification.AfterSessionCommit(httpContext, user.Id, emailSignIn with { Email = recipient }, logger);
-        }
+        await emailSignIn.Bind(signIn =>
+                ConfirmedAddress(user, signIn.Email).Map(recipient => signIn with { Email = recipient }))
+            .Match(
+                () => Task.CompletedTask,
+                signIn => EmailSignInNotification.AfterSessionCommit(httpContext, user.Id, signIn, logger));
 
         return result;
     }

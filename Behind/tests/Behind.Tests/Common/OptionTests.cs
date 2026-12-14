@@ -2,7 +2,7 @@ namespace Behind.Tests.Common;
 
 public class OptionTests
 {
-    // ── Construction / state ───────────────────────────────────────────────
+
 
     [Fact]
     public void Some_WrapsValue_IsSome()
@@ -45,7 +45,7 @@ public class OptionTests
         Assert.True(isNone);
     }
 
-    // ── Match ──────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Match_Some_ReturnsSomeBranchResult()
@@ -62,7 +62,7 @@ public class OptionTests
         Assert.Equal(-1, result);
     }
 
-    // ── Equality ───────────────────────────────────────────────────────────
+
 
     [Fact]
     public void SomeEquality_SameValue_AreEqual()
@@ -110,7 +110,7 @@ public class OptionTests
         Assert.True(a.Equals(None));
     }
 
-    // ── GetHashCode ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void GetHashCode_SameValue_IsConsistent()
@@ -121,11 +121,11 @@ public class OptionTests
     [Fact]
     public void GetHashCode_DifferentSomeValues_AreGenerallyDifferent()
     {
-        // Not guaranteed by contract but holds for simple ints
+
         Assert.NotEqual(Some(1).GetHashCode(), Some(999).GetHashCode());
     }
 
-    // ── ToString ───────────────────────────────────────────────────────────
+
 
     [Fact]
     public void ToString_Some_ReturnsSomeFormat()
@@ -140,7 +140,7 @@ public class OptionTests
         Assert.Equal("None", opt.ToString());
     }
 
-    // ── AsEnumerable ───────────────────────────────────────────────────────
+
 
     [Fact]
     public void AsEnumerable_Some_YieldsOneElement()
@@ -161,7 +161,7 @@ public class OptionTests
         Assert.Empty(opt.AsEnumerable());
     }
 
-    // ── Map ────────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Map_Some_TransformsValue()
@@ -179,7 +179,7 @@ public class OptionTests
         Assert.Equal(none, result);
     }
 
-    // ── Bind ───────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Bind_Some_ReturnsInnerOption()
@@ -205,7 +205,7 @@ public class OptionTests
         Assert.Equal(none, result);
     }
 
-    // ── GetOrElse ──────────────────────────────────────────────────────────
+
 
     [Fact]
     public void GetOrElse_Some_ReturnsValue()
@@ -233,7 +233,7 @@ public class OptionTests
         Assert.Equal(7, opt.GetOrElse(() => 7));
     }
 
-    // ── OrElse ─────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void OrElse_Some_ReturnsLeft()
@@ -265,7 +265,7 @@ public class OptionTests
         Assert.Equal(Some(10), result);
     }
 
-    // ── Where ──────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Where_Some_PredicatePasses_ReturnsSome()
@@ -291,7 +291,7 @@ public class OptionTests
         Assert.Equal(none, result);
     }
 
-    // ── Select (LINQ) ──────────────────────────────────────────────────────
+
 
     [Fact]
     public void Select_Some_TransformsValue()
@@ -316,7 +316,7 @@ public class OptionTests
         Assert.Equal(Some(8), result);
     }
 
-    // ── SelectMany (LINQ) ─────────────────────────────────────────────────
+
 
     [Fact]
     public void SelectMany_BothSome_ReturnsProjected()
@@ -349,7 +349,7 @@ public class OptionTests
         Assert.Equal(expected, result);
     }
 
-    // ── ForEach ────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void ForEach_Some_RunsAction()

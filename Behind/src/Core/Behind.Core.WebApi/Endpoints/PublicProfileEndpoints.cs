@@ -15,10 +15,16 @@ public sealed class PublicProfileEndpoints
 
     public sealed record DetailsRequest(DateOnly? Birthday, bool? HideEmail);
 
+    public sealed record DetailsResponse(DateOnly? Birthday, bool HideEmail, bool IsChild = false);
+
+    public sealed record BanResponse(
+        Guid Id, string Reason, DateTimeOffset? ExpiresAt, Guid GivenById, string GivenBy,
+        DateTimeOffset? CreatedAt, DateTimeOffset? RemovedAt, bool Removed, bool Active);
+
     public sealed record ModerationDetails(
         string DisplayName, DateOnly? Birthday, bool HideEmail, DateTimeOffset? UpdatedAt,
-        IReadOnlyList<IEmailQueries.Address> Emails,
-        IReadOnlyList<UserProfiles.BanRecord> Bans, IReadOnlyList<string> EffectiveGrants,
+        IReadOnlyList<ProfileEmailEndpoints.AddressResponse> Emails,
+        IReadOnlyList<BanResponse> Bans, IReadOnlyList<string> EffectiveGrants,
         IReadOnlyList<string> DirectGrants, IReadOnlyList<string> DirectRestrictions,
         bool TotpEnabled, int PasskeyCount, int RecoveryCodesRemaining);
 
@@ -36,10 +42,11 @@ public sealed class PublicProfileEndpoints
         http.Response.Headers.CacheControl = "no-store";
         var profile = await profiles.GetPublic(id, http.RequestAborted);
 
-        if (profile is null)
+        if (profile.IsNone())
         {
             return Results.NotFound();
         }
+        var publicProfile = profile.Match(() => throw new InvalidOperationException(), value => value);
 
         var canModerate = false;
         var canImpersonate = false;
@@ -76,13 +83,20 @@ public sealed class PublicProfileEndpoints
                                 ban = user.Ban.Match<BanInfo?>(() => null,
                                     active => new BanInfo(active.Reason, active.Expires.Match<DateTimeOffset?>(() => null, value => value)));
                                 var details = await profiles.GetManagementProfile(id, http.RequestAborted);
-                                if (details is not null)
+                                if (!details.IsNone())
                                 {
+                                    var management = details.Match(() => throw new InvalidOperationException(), value => value);
                                     var status = await twoFactor.GetStatus(id, http.RequestAborted);
-                                    moderation = new ModerationDetails(details.DisplayName, details.Birthday, details.HideEmail,
-                                        details.UpdatedAt,
-                                        await emails.Addresses(id, http.RequestAborted),
-                                        await profiles.GetBans(id, timeProvider.GetUtcNow(), http.RequestAborted),
+                                    moderation = new ModerationDetails(
+                                        management.DisplayName, management.Birthday.ToNullable(), management.HideEmail,
+                                        management.UpdatedAt.ToNullable(),
+                                        (await emails.Addresses(id, http.RequestAborted))
+                                            .Select(ProfileEmailEndpoints.AddressResponse.From).ToArray(),
+                                        (await profiles.GetBans(id, timeProvider.GetUtcNow(), http.RequestAborted))
+                                            .Select(ban => new BanResponse(
+                                                ban.Id, ban.Reason, ban.ExpiresAt.ToNullable(), ban.GivenById, ban.GivenBy,
+                                                ban.CreatedAt.ToNullable(), ban.RemovedAt.ToNullable(), ban.Removed, ban.Active))
+                                            .ToArray(),
                                         targetAccess.CalculatedGrants.Select(grant => grant.Name).ToList(),
                                         targetAccess.Grants.Select(grant => grant.Name).Order().ToList(),
                                         targetAccess.Restrictions.Select(restriction => restriction.Name).Order().ToList(),
@@ -98,8 +112,15 @@ public sealed class PublicProfileEndpoints
                 });
         }
 
-        return Results.Json(new ProfileResponse(profile.Id, profile.DisplayName, profile.PictureId,
-            profile.PrimaryEmail, profile.RegisteredAt, profile.LastLoginAt, profile.Roles, ban,
+        return Results.Json(new ProfileResponse(
+            publicProfile.Id,
+            publicProfile.DisplayName,
+            publicProfile.PictureId.ToNullable(),
+            publicProfile.PrimaryEmail.Match<string?>(() => null, value => value),
+            publicProfile.RegisteredAt.ToNullable(),
+            publicProfile.LastLoginAt.ToNullable(),
+            publicProfile.Roles,
+            ban,
             new ProfilePermissions(canModerate, canImpersonate, canSendPrivateMessage), moderation));
     }
 
@@ -115,7 +136,9 @@ public sealed class PublicProfileEndpoints
             async session =>
             {
                 var details = await profiles.GetDetails(session.UserId, http.RequestAborted);
-                return details is null ? Results.Unauthorized() : Results.Json(details);
+                return details.Match<IResult>(
+                    () => Results.Unauthorized(),
+                    value => Results.Json(new DetailsResponse(value.Birthday.ToNullable(), value.HideEmail, value.IsChild)));
             });
     }
 
@@ -135,7 +158,7 @@ public sealed class PublicProfileEndpoints
         return await current.Match(
             () => Task.FromResult<IResult>(Results.Unauthorized()),
             async session => await profiles.SetDetails(session.UserId,
-                    new UserProfiles.Details(details.Birthday, details.HideEmail.Value), http.RequestAborted)
+                    new UserProfiles.Details(details.Birthday.ToOption(), details.HideEmail.Value), http.RequestAborted)
                 ? Results.NoContent() : Results.Unauthorized());
     }
 }

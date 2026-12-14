@@ -180,10 +180,10 @@ public sealed class ScheduleRunnerTests : IAsyncDisposable
 
         Assert.Equal(ScheduleRunStatus.Succeeded, run.Status);
         Assert.Equal("Report created", run.Summary);
-        Assert.Equal("#/reports/42?tab=summary", run.Link);
+        Assert.Equal(Some("#/reports/42?tab=summary"), run.Link);
         Assert.Equal((ScheduleRunEmail.Sent, 1), (run.Email, run.Recipients));
         Assert.Equal(Now.ToScheduleMinute(), run.ScheduledFor);
-        Assert.NotNull(run.FinishedAt);
+        Assert.Equal(Some(Now), run.FinishedAt);
         var invocation = Assert.Single(action.Invocations);
         Assert.Equal((schedule.Id.Key, "Nightly <audit>", "r1"), (invocation.ScheduleId, invocation.ScheduleName, invocation.Parameters[FakeScheduledAction.ReportParameter]));
         await _sender.Received(1).SendEmailAsync(
@@ -209,7 +209,7 @@ public sealed class ScheduleRunnerTests : IAsyncDisposable
         }
         _actions.Add(new FakeScheduledAction((_, _) =>
             Task.FromResult(new ScheduledActionResult(true, "Completed",
-                Some(new ScheduledActionLink(link, new Dictionary<string, string?>()))))));
+                Some(new ScheduledActionLink(link, new Dictionary<string, Option<string>>()))))));
         var schedule = await ScheduleAsync(ScheduleDraft(
             notify: ScheduleNotification.Always,
             participants: [new(ScheduleParticipantKind.User, recipient.ToString())]));
@@ -220,7 +220,7 @@ public sealed class ScheduleRunnerTests : IAsyncDisposable
         Assert.Equal(notices, rows.Count);
         if (notices > 0)
         {
-            Assert.Equal("#/reports/42", Assert.Single(rows).Link);
+            Assert.Equal(Some("#/reports/42"), Assert.Single(rows).Link);
         }
     }
 
@@ -247,7 +247,7 @@ public sealed class ScheduleRunnerTests : IAsyncDisposable
         var run = await StartAndWaitAsync(schedule);
 
         Assert.Equal((ScheduleRunStatus.Failed, ScheduleRunner.FailedSummaryPrefix + "boom"), (run.Status, run.Summary));
-        Assert.Null(run.Link);
+        Assert.Equal(None, run.Link);
         Assert.Equal(ScheduleRunEmail.Sent, run.Email);
         await _sender.Received(1).SendEmailAsync("ops@example.test", Arg.Is<string>(subject => subject.EndsWith("failed")),
             Arg.Any<string>(), Arg.Any<CancellationToken>());
@@ -291,7 +291,7 @@ public sealed class ScheduleRunnerTests : IAsyncDisposable
         var run = await StartAndWaitAsync(schedule);
 
         Assert.Equal((ScheduleRunStatus.Succeeded, "Report created"), (run.Status, run.Summary));
-        Assert.Equal("#/reports/42?tab=summary", run.Link);
+        Assert.Equal(Some("#/reports/42?tab=summary"), run.Link);
         Assert.Equal((ScheduleRunEmail.Failed, 0), (run.Email, run.Recipients));
     }
 
@@ -387,7 +387,7 @@ public sealed class ScheduleRunnerTests : IAsyncDisposable
 
         var run = Assert.Single(await RunsAsync());
         Assert.Equal((ScheduleRunStatus.Failed, ScheduleRunner.InterruptedSummary), (run.Status, run.Summary));
-        Assert.Equal(Now, run.FinishedAt);
+        Assert.Equal(Some(Now), run.FinishedAt);
     }
 
     [Fact]

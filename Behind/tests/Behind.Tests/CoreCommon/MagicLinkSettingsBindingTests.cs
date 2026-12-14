@@ -14,7 +14,10 @@ public class MagicLinkSettingsBindingTests
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 
-        return configuration.GetSection("MagicLink").GetOptionAware<MagicLinkSettings>()!;
+        return configuration.GetSection("MagicLink").GetOptionAware<MagicLinkSettings>()
+            .Match(
+                () => throw new InvalidOperationException("Magic link configuration should be bound."),
+                value => value);
     }
 
     [Fact]

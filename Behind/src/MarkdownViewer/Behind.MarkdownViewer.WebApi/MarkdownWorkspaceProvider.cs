@@ -15,5 +15,5 @@ public sealed class MarkdownWorkspaceProvider(
 
     public Validation<MarkdownGeneration> Generation => options.CurrentValue.ForGeneration(environment.ContentRootPath);
 
-    public string? DefaultLocale => configuration[MarkdownViewerConfiguration.SiteDefaultLocalePath];
+    public Option<string> DefaultLocale => configuration[MarkdownViewerConfiguration.SiteDefaultLocalePath].ToOption();
 }

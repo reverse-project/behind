@@ -18,6 +18,9 @@ public sealed record MinimumLevelConfiguration(
 
     public bool IsEmpty => Default == None && Overrides.Count == 0;
 
-    public static bool TryParseLevel(string? value, out LogEventLevel level) =>
-        Enum.TryParse(value, true, out level) && Enum.IsDefined(level) && !int.TryParse(value, out _);
+    public static bool TryParseLevel(Option<string> value, out LogEventLevel level)
+    {
+        var text = value.GetOrElse(string.Empty);
+        return Enum.TryParse(text, true, out level) && Enum.IsDefined(level) && !int.TryParse(text, out _);
+    }
 }

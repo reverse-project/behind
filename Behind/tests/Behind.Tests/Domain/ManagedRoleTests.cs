@@ -24,7 +24,7 @@ public class ManagedRoleTests
     [InlineData(null)]
     public void Parse_UnknownKey_ReturnsNone(string? key)
     {
-        Assert.Equal(None, ManagedRole.Parse(key));
+        Assert.Equal(None, ManagedRole.Parse(key.ToOption()));
     }
 
     [Fact]

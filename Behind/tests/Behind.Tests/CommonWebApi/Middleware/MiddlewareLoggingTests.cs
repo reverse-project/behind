@@ -21,7 +21,9 @@ public class MiddlewareLoggingTests
 
         var entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Debug, entry.Level);
-        Assert.Equal(context.CorrelationId, entry.State["CorrelationId"]);
+        Assert.Equal(
+            context.CorrelationId.Match<string?>(() => null, value => value),
+            entry.State["CorrelationId"]);
         Assert.Equal("missing", entry.State["HeaderState"]);
     }
 

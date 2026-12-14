@@ -97,12 +97,12 @@ public sealed class LayoutBadgeTests
                 Id = "funding", Text = "<b>EU funding</b>", Image = $"/layouts/images/{Guid.NewGuid():D}",
                 Link = "https://example.org/funding", Position = "bottom-right", Width = 250
             };
-            Assert.Null((await service.Save(Configuration(badge), false, CancellationToken.None)).Error);
+            Assert.True((await service.Save(Configuration(badge), false, CancellationToken.None)).Error.IsNone());
             var loaded = await service.Read(CancellationToken.None);
             Assert.Equal(badge, Assert.Single(loaded.Layouts[0].Badges));
             Assert.Equal("core.content", Assert.Single(loaded.Layouts[0].Sections[0].Widgets).Type);
             var empty = loaded with { Layouts = [loaded.Layouts[0] with { Badges = [] }] };
-            Assert.Null((await service.Save(empty, false, CancellationToken.None)).Error);
+            Assert.True((await service.Save(empty, false, CancellationToken.None)).Error.IsNone());
             Assert.Empty((await service.Read(CancellationToken.None)).Layouts[0].Badges);
         }
         finally

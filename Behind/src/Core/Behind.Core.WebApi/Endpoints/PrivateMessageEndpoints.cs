@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Behind.Common;
 using Behind.Common.WebApi;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Database;
@@ -57,7 +58,9 @@ public static class PrivateMessageEndpoints
         WithViewer(http, identity, authorization, async viewer =>
         {
             var conversation = await store.Find(viewer.Id, id, viewer.SystemModerator, viewer.ReportModerator, http.RequestAborted);
-            return conversation is null ? Results.NotFound() : Results.Ok(conversation);
+            return conversation.Match<IResult>(
+                () => Results.NotFound(),
+                value => Results.Ok(value));
         });
 
     [IgnoreETag]
@@ -76,7 +79,9 @@ public static class PrivateMessageEndpoints
                 request.UserIds ?? [], request.RoleIds ?? [], request.BccUserIds ?? [], request.BccRoleIds ?? [],
                 request.IsGroup, request.IsSystem, viewer.SystemModerator, cancellationToken: http.RequestAborted);
             return result.Succeeded
-                ? Results.Created($"/private-messages/{result.Id}", new { id = result.Id })
+                ? result.Id.Match<IResult>(
+                    () => throw new InvalidOperationException("A created conversation must have an identifier."),
+                    id => Results.Created($"/private-messages/{id}", new { id }))
                 : Failure(result, http, logger);
         });
 
@@ -85,7 +90,7 @@ public static class PrivateMessageEndpoints
         Guid id, ReplyRequest request, HttpContext http, IModuleIdentity identity,
         IAuthorizationService authorization, PrivateMessageStore store, ILogger<PrivateMessageStore> logger) =>
         WithViewer(http, identity, authorization, async viewer =>
-            Outcome(await store.Reply(viewer.Id, id, request.Content, request.ReplyToId,
+            Outcome(await store.Reply(viewer.Id, id, request.Content, request.ReplyToId.ToOption(),
                 viewer.SystemModerator, viewer.ReportModerator, http.RequestAborted), http, logger));
 
     [IgnoreETag]
@@ -121,10 +126,11 @@ public static class PrivateMessageEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         var viewer = await identity.UserId(http);
-        if (viewer is null)
+        if (viewer.IsNone())
         {
             return Results.Unauthorized();
         }
+        var viewerId = viewer.Match(() => throw new InvalidOperationException(), value => value);
 
         if (!await authorization.HoldsGrantAsync(http.User, GrantName.Of(GrantArea.PrivateMessage, GrantAction.Read))
             && !await authorization.HoldsGrantAsync(http.User, GrantName.Of(GrantArea.Report, GrantAction.Write)))
@@ -137,7 +143,7 @@ public static class PrivateMessageEndpoints
             return Results.BadRequest(new { error = "invalidRecipientSearch" });
         }
 
-        var found = await store.Recipients(search, http.RequestAborted, reportTargets, viewer);
+        var found = await store.Recipients(search, http.RequestAborted, reportTargets, viewerId);
         var canSendRoles = await authorization.HoldsGrantAsync(http.User,
             GrantName.Of(GrantArea.PrivateMessageModeration, GrantAction.Manage));
         return Results.Ok(new
@@ -179,10 +185,11 @@ public static class PrivateMessageEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         var id = await identity.UserId(http);
-        if (id is null)
+        if (id.IsNone())
         {
             return Results.Unauthorized();
         }
+        var userId = id.Match(() => throw new InvalidOperationException(), value => value);
 
         if (!await authorization.HoldsGrantAsync(http.User, GrantName.Of(GrantArea.PrivateMessage, GrantAction.Read)))
         {
@@ -192,22 +199,28 @@ public static class PrivateMessageEndpoints
         var systemModerator = await authorization.HoldsGrantAsync(http.User,
             GrantName.Of(GrantArea.PrivateMessageModeration, GrantAction.Manage));
         var reportModerator = await authorization.HoldsGrantAsync(http.User, GrantName.Of(GrantArea.Report, GrantAction.Manage));
-        return await action(new(id.Value, systemModerator, reportModerator));
+        return await action(new(userId, systemModerator, reportModerator));
     }
 
     private static IResult Outcome(PrivateMessageStore.Result result, HttpContext http, ILogger logger) =>
-        result.Succeeded ? Results.Ok(new { id = result.Id }) : Failure(result, http, logger);
+        result.Succeeded
+            ? Results.Ok(new { id = result.Id.Match<Guid?>(() => null, id => id) })
+            : Failure(result, http, logger);
 
     private static IResult Failure(PrivateMessageStore.Result result, HttpContext http, ILogger logger)
     {
+        var error = result.Error.Match(
+            () => throw new InvalidOperationException("A failed private message operation must have an error."),
+            value => value);
+
         logger.LogWarning("Rejected private messaging {Method} {Path}: {Error}",
-            http.Request.Method, http.Request.Path.Value, result.Error);
-        return result.Error switch
+            http.Request.Method, http.Request.Path.Value, error);
+        return error switch
         {
             "not-found" => Results.NotFound(),
             "forbidden" => Results.Forbid(),
             "blocked" => Results.Json(new { error = "blocked" }, statusCode: StatusCodes.Status403Forbidden),
-            _ => Results.BadRequest(new { error = result.Error })
+            _ => Results.BadRequest(new { error })
         };
     }
 }

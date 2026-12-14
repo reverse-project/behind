@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Common.Modules;
@@ -40,19 +41,19 @@ public partial class AbstractCoreContext(DbContextOptions options, ModuleCatalog
 
     public string[] HiddenLocaleContentKeys { get; set; } = [];
 
-    public string? SelectedContentLocale { get; set; }
+    public Option<string> SelectedContentLocale { get; set; } = default;
 
     public bool ContentLocaleSpecified { get; set; }
 
-    Task<string?> IContentLocaleStore.FindContentLocale(string entityType, Guid entityId, CancellationToken cancellationToken) =>
+    Task<Option<string>> IContentLocaleStore.FindContentLocale(string entityType, Guid entityId, CancellationToken cancellationToken) =>
         this.FindContentLocale(entityType, entityId, cancellationToken);
 
     Task IContentLocaleStore.StageContentLocale(
-        string entityType, Guid entityId, string? locale, CancellationToken cancellationToken) =>
+        string entityType, Guid entityId, Option<string> locale, CancellationToken cancellationToken) =>
         this.StageContentLocale(entityType, entityId, locale, cancellationToken);
 
     IQueryable<TEntity> IContentLocaleStore.InContentLocale<TEntity>(
-        IQueryable<TEntity> source, string entityType, string? locale) =>
+        IQueryable<TEntity> source, string entityType, Option<string> locale) =>
         this.InContentLocale(source, entityType, locale);
 
     DbContext IModuleContext.Context => this;
@@ -74,14 +75,14 @@ public partial class AbstractCoreContext(DbContextOptions options, ModuleCatalog
 
     public IRepository<TAggregate, TKey> GetRepository<TAggregate, TKey>() => (IRepository<TAggregate, TKey>)this;
 
-    public Task<DateTimeOffset?> DeletedAtAsync(
+    public async Task<Option<DateTimeOffset>> DeletedAtAsync(
         string entityName, string entityKey, CancellationToken cancellationToken = default) =>
-        AuditLogEntries
+        (await AuditLogEntries
             .Where(audit => audit.EntityName == entityName && audit.EntityKey == entityKey
                             && audit.Action == new AuditLogEntry.Deleted())
             .OrderByDescending(audit => audit.Timestamp)
             .Select(audit => (DateTimeOffset?)audit.Timestamp)
-            .FirstOrDefaultAsync(cancellationToken);
+            .FirstOrDefaultAsync(cancellationToken)).ToOption();
 
     public async Task<bool> IsDeletedAsync(
         string entityName,

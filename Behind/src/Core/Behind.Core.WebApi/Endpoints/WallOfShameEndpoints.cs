@@ -23,7 +23,7 @@ public sealed class WallOfShameEndpoints
         httpContext.Response.Headers.CacheControl = "no-store";
 
         var shamed = await queries.GetActive(
-            Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+            Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
             timeProvider.GetUtcNow(),
             httpContext.RequestAborted);
 

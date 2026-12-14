@@ -12,7 +12,7 @@ public sealed record BuiltInRole(Guid Id, UserRole Role)
     public IReadOnlyList<BuiltInGrant> Grants { get; init; } = [];
 }
 
-public static class BuiltInAccess
+public static partial class BuiltInAccess
 {
     private const int RawDatabaseManageNumber = 100;
 
@@ -77,13 +77,6 @@ public static class BuiltInAccess
     public static IReadOnlyList<string> GrantNames { get; } = [..Grants.Select(grant => grant.Grant.Name)];
 
     public static bool IsKnownGrant(string name) => GrantNames.Contains(name);
-
-    extension(BuiltInGrant grant)
-    {
-        private bool IsDeveloperOnly => grant.Area == GrantArea.Configuration;
-
-        private bool IsAdministrationOnly => grant.Area is GrantArea.AuditLog or GrantArea.Impersonation or GrantArea.Site or GrantArea.News or GrantArea.Article or GrantArea.Menu or GrantArea.Gallery or GrantArea.Download or GrantArea.RouteAlias or GrantArea.Access or GrantArea.Message or GrantArea.PrivateMessageModeration or GrantArea.Schedule;
-    }
 
     private static BuiltInGrant NewGrant(int number, string area, string action) =>
         new(

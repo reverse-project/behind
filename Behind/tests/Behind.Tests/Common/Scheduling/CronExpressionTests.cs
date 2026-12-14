@@ -9,7 +9,7 @@ public sealed class CronExpressionTests
     private static readonly DateTimeOffset Monday = new(2026, 11, 16, 10, 30, 0, TimeSpan.Zero);
 
     private static CronExpression Cron(string text) =>
-        CronExpression.TryParse(text).Match(() => throw new InvalidOperationException(text), cron => cron);
+        CronExpression.TryParse(text.ToOption()).Match(() => throw new InvalidOperationException(text), cron => cron);
 
     private static DateTimeOffset NextOf(string text, DateTimeOffset after) =>
         Cron(text).Next(after).Match(() => throw new InvalidOperationException(text), next => next);
@@ -23,7 +23,7 @@ public sealed class CronExpressionTests
     [InlineData("10-50/20 * * * *")]
     public void Parse_AcceptsStandardFiveFieldExpressions(string text)
     {
-        Assert.True(CronExpression.Parse(text).IsValid);
+        Assert.True(CronExpression.Parse(text.ToOption()).IsValid);
     }
 
     [Theory]
@@ -44,8 +44,8 @@ public sealed class CronExpressionTests
     [InlineData("* * * foo *")]
     public void Parse_RejectsMalformedExpressions(string? text)
     {
-        Assert.False(CronExpression.Parse(text).IsValid);
-        Assert.True(CronExpression.TryParse(text).IsNone());
+        Assert.False(CronExpression.Parse(text.ToOption()).IsValid);
+        Assert.True(CronExpression.TryParse(text.ToOption()).IsNone());
     }
 
     [Fact]

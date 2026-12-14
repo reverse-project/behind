@@ -1,6 +1,7 @@
 using Behind.Common;
 using Behind.Core.Common.Configuration;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Oidc;
 
@@ -79,8 +80,10 @@ public sealed class OidcProviderCatalog
 
     }
 
-    public OidcProviderConfiguration? Find(string id) =>
-        IsEnabled ? Providers.SingleOrDefault(provider => string.Equals(provider.Id, id, StringComparison.Ordinal)) : null;
+    public Option<OidcProviderConfiguration> Find(string id) =>
+        IsEnabled
+            ? Providers.SingleOrDefault(provider => string.Equals(provider.Id, id, StringComparison.Ordinal)).ToOption()
+            : None;
 
     public static string Scheme(string id) => $"Behind.Oidc.{id}";
     public static string CallbackPath(string id) => $"/sign/in/oidc/callback/{id}";

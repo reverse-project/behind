@@ -85,7 +85,7 @@ public sealed class MenuEndpoints
             async query =>
             {
                 var menus = await queries.List(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     query.Search,
                     query.Letter,
                     query.State,
@@ -126,7 +126,7 @@ public sealed class MenuEndpoints
                     {
                         var listed = await items.ListOfMenu(
                             id,
-                            Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                            Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                             query.Search,
                             query.Letter,
                             query.State,

@@ -30,10 +30,11 @@ public static class WebApplicationBuilderExtensions
             var openTelemetryBuilder = builder.Services.AddOpenTelemetry();
             builder.Configuration.GetSection(OpenTelemetryConfiguration.SectionName)
                 .Get<OpenTelemetryConfiguration>(options => options.ErrorOnUnknownConfiguration = true)
+                .ToOption()
                 .ApplyIfEnabled((configuration, openTelemetry) =>
                 {
                     openTelemetry.ConfigureResource(resource => resource.AddService(configuration.ServiceName));
-                    configuration.ApplyTraces((exporter, instrumentation) =>
+                    configuration.ToOption().ApplyTraces((exporter, instrumentation) =>
                                 exporter.Apply(_ => openTelemetry.WithTracing(tracing =>
                                 {
                                     tracing.AddProcessor<CorrelationIdActivityProcessor>();
@@ -61,20 +62,21 @@ public static class WebApplicationBuilderExtensions
                                 exporter.Apply(_ =>
                                     openTelemetry.WithMetrics(metrics =>
                                         Instrumentation.AspNetCoreInstrumentation
+                                            .ToOption()
                                             .ApplyChain(
                                                 instrumentation,
                                                 () => metrics.AddAspNetCoreInstrumentation(),
-                                                Instrumentation.HttpClientInstrumentation
+                                                Instrumentation.HttpClientInstrumentation.ToOption()
                                             )
                                             .ApplyChain(
                                                 instrumentation,
                                                 () => metrics.AddHttpClientInstrumentation(),
-                                                Instrumentation.RuntimeInstrumentation
+                                                Instrumentation.RuntimeInstrumentation.ToOption()
                                             )
                                             .ApplyChain(
                                                 instrumentation,
                                                 () => metrics.AddRuntimeInstrumentation(),
-                                                Instrumentation.OtlpExporter
+                                                Instrumentation.OtlpExporter.ToOption()
                                             ).Apply(
                                                 instrumentation,
                                                 () => exporter.Endpoint.NotNull(e => metrics.AddOtlpExporter(options =>
@@ -106,15 +108,15 @@ public static class WebApplicationBuilderExtensions
                                     logging => loggingConfiguration
                                         .Apply(
                                             loggingConfiguration.IncludeFormattedMessage,
-                                            v => logging.IncludeFormattedMessage = v.IsTrue()
+                                            v => logging.IncludeFormattedMessage = v.ToOption().IsTrue()
                                         )
                                         .Apply(
                                             loggingConfiguration.IncludeScopes,
-                                            v => logging.IncludeScopes = v.IsTrue()
+                                            v => logging.IncludeScopes = v.ToOption().IsTrue()
                                         )
                                         .Apply(
                                             loggingConfiguration.ParseStateValues,
-                                            v => logging.ParseStateValues = v.IsTrue()
+                                            v => logging.ParseStateValues = v.ToOption().IsTrue()
                                         ))));
                 },
                 openTelemetryBuilder

@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Common.Modules;
 using Behind.Common.WebApi.Middleware;
@@ -17,8 +18,12 @@ public static class MarkdownViewerWebApiExtensions
         {
             builder.AddReloadableJsonFile(MarkdownViewerModuleNames.ConfigurationFile, true);
             builder.Services
-                .Configure<MarkdownViewerConfiguration>(
-                    builder.Configuration.GetSection(MarkdownViewerConfiguration.SectionName))
+                .AddReloadableOptions<MarkdownViewerConfiguration>(
+                    builder.Configuration,
+                    configuration => configuration
+                        .GetSection(MarkdownViewerConfiguration.SectionName)
+                        .GetOptionAware<MarkdownViewerConfiguration>()
+                        .GetOrElse(new MarkdownViewerConfiguration()))
                 .AddSingleton<MarkdownWorkspaceProvider>()
                 .AddModule(MarkdownViewerModule.Descriptor);
 

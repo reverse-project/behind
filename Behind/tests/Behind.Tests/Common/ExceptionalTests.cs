@@ -2,7 +2,7 @@ namespace Behind.Tests.Common;
 
 public class ExceptionalTests
 {
-    // ── Construction / state ───────────────────────────────────────────────
+
 
     [Fact]
     public void ImplicitFromValue_SuccessIsTrue()
@@ -32,10 +32,10 @@ public class ExceptionalTests
         Assert.True(ex.Exception);
     }
 
-    // ── Match ──────────────────────────────────────────────────────────────
 
-    // For Exceptional<int>, the Match success branch receives T? which for an
-    // unconstrained value type T resolves to plain T (int), not Nullable<int>.
+
+
+
 
     [Fact]
     public void Match_Success_CallsSuccessBranch()
@@ -53,7 +53,7 @@ public class ExceptionalTests
         Assert.Equal("fail", result);
     }
 
-    // ── Map ────────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Map_Success_TransformsValue()
@@ -76,13 +76,13 @@ public class ExceptionalTests
         Assert.Equal("original", msg);
     }
 
-    // ── Bind ───────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Bind_Success_ChainsFunction()
     {
         Exceptional<int> ex = 4;
-        // Bind receives T? which for int resolves to int in unconstrained generics
+
         var result = ex.Bind(v => (Exceptional<string>)v.ToString());
         Assert.True(result.Success);
         var value = result.Match(e => "err", v => v ?? "");
@@ -112,7 +112,7 @@ public class ExceptionalTests
         Assert.True(result.Exception);
     }
 
-    // ── LINQ Select ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Select_Success_TransformsValue()
@@ -129,7 +129,7 @@ public class ExceptionalTests
         Assert.True(result.Exception);
     }
 
-    // ── LINQ SelectMany ────────────────────────────────────────────────────
+
 
     [Fact]
     public void SelectMany_BothSuccess_ReturnsProjected()
@@ -162,7 +162,7 @@ public class ExceptionalTests
         Assert.True(result.Exception);
     }
 
-    // ── ToString ───────────────────────────────────────────────────────────
+
 
     [Fact]
     public void ToString_Success_ContainsSuccessAndValue()

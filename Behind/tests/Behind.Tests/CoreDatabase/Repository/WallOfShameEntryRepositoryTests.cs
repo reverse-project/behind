@@ -11,9 +11,9 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
 
     public void Dispose() => _factory.Dispose();
 
-    // -----------------------------------------------------------------------
-    // TryFindAsync — User resolution
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task TryFindAsync_SystemUserIdAsUserId_UserIsSystemUser()
@@ -87,9 +87,9 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         });
     }
 
-    // -----------------------------------------------------------------------
-    // TryFindAsync — Expires
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task TryFindAsync_WithExpiresAt_ExpiresIsSome()
@@ -137,9 +137,9 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         });
     }
 
-    // -----------------------------------------------------------------------
-    // TryFindAsync — Reason
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task TryFindAsync_PreservesReason()
@@ -158,9 +158,9 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
             Assert.Equal("flooding", entry.Reason.Value));
     }
 
-    // -----------------------------------------------------------------------
-    // TryFindAsync — not found
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task TryFindAsync_UnknownId_ReturnsNone()
@@ -172,9 +172,9 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         Assert.True(isNone);
     }
 
-    // -----------------------------------------------------------------------
-    // AddAsync
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task AddAsync_Persists_WallOfShameEntry()
@@ -204,9 +204,9 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         Assert.True(found);
     }
 
-    // -----------------------------------------------------------------------
-    // GetKey
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task GetKey_AfterAdd_ReturnsNonEmptyGuid()
@@ -224,9 +224,9 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         Assert.NotEqual(Guid.Empty, key);
     }
 
-    // -----------------------------------------------------------------------
-    // Delete
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task Delete_RemovesEntry_FromDatabase()

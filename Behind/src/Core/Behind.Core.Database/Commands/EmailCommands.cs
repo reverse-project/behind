@@ -1,19 +1,24 @@
 using System.Data;
+using Behind.Common;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database.Commands;
 
 public class EmailCommands(AbstractCoreContext context, TimeProvider timeProvider) : IEmailCommands
 {
     public async Task<IEmailCommands.AddressResult> SaveAddress(
-        Guid userId, Guid? id, string value, bool confirmationRequired, CancellationToken cancellationToken = default)
+        Guid userId, Option<Guid> id, string value, bool confirmationRequired, CancellationToken cancellationToken = default)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var emails = await EmailsOf(userId, cancellationToken);
-        var existing = emails.SingleOrDefault(item => item.Id == id);
+        var storageId = id.ToNullable();
+        var existing = storageId is { } existingId
+            ? emails.SingleOrDefault(item => item.Id == existingId)
+            : default;
 
-        if (id is not null && existing.Email is null)
+        if (storageId is not null && existing.Email is null)
         {
             return new(IEmailCommands.AddressStatus.NotFound);
         }
@@ -21,7 +26,7 @@ public class EmailCommands(AbstractCoreContext context, TimeProvider timeProvide
         var normalized = value.Trim().ToLowerInvariant();
 
         if (await context.Emails.AnyAsync(email => email.Value.ToLower() == normalized
-            && (id == null || EF.Property<Guid>(email, "Id") != id), cancellationToken))
+            && (storageId == null || EF.Property<Guid>(email, "Id") != storageId), cancellationToken))
         {
             return new(IEmailCommands.AddressStatus.InUse);
         }
@@ -30,13 +35,13 @@ public class EmailCommands(AbstractCoreContext context, TimeProvider timeProvide
             && string.Equals(current.Value, normalized, StringComparison.OrdinalIgnoreCase))
         {
             return new(IEmailCommands.AddressStatus.Saved,
-                new(existing.Id, current.Value, current.ConfirmedAt));
+                Some(new IEmailQueries.Address(existing.Id, current.Value, current.ConfirmedAt.ToOption())));
         }
 
         var saved = new Email(normalized, confirmationRequired ? null : timeProvider.GetUtcNow());
-        var key = id ?? Guid.CreateVersion7();
+        var key = storageId ?? Guid.CreateVersion7();
 
-        if (id is not null)
+        if (storageId is not null)
         {
             context.GetRepository<Email, Guid>().Update(key, saved);
         }
@@ -49,7 +54,8 @@ public class EmailCommands(AbstractCoreContext context, TimeProvider timeProvide
 
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new(IEmailCommands.AddressStatus.Saved, new(key, saved.Value, saved.ConfirmedAt));
+        return new(IEmailCommands.AddressStatus.Saved,
+            Some(new IEmailQueries.Address(key, saved.Value, saved.ConfirmedAt.ToOption())));
     }
 
     public async Task<IEmailCommands.AddressStatus> RemoveAddress(

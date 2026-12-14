@@ -66,8 +66,8 @@ public sealed class SiteQueries(AbstractCoreContext context, AbstractVersioningC
         return await Matching(search, state).LettersAsync(site => site.Title, cancellationToken);
     }
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
     private IQueryable<Site> Matching(Option<string> search, DeletionState state)
     {

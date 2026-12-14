@@ -13,10 +13,10 @@ public interface IScheduleRunQueries
         string Action,
         DateTimeOffset ScheduledFor,
         DateTimeOffset StartedAt,
-        DateTimeOffset? FinishedAt,
+        Option<DateTimeOffset> FinishedAt,
         ScheduleRunStatus Status,
         string Summary,
-        string? Link,
+        Option<string> Link,
         ScheduleRunEmail Email,
         int Recipients);
 

@@ -36,7 +36,7 @@ public class BuiltInMenusTests
     [Fact]
     public void Main_ItemsAreSafeAndHaveUniqueIds()
     {
-        Assert.All(BuiltInMenus.Main.Items, item => Assert.True(item.Url.IsSafeMenuUrl));
+        Assert.All(BuiltInMenus.Main.Items, item => Assert.True(item.Url.ToOption().IsSafeMenuUrl));
         Assert.Equal(BuiltInMenus.Main.Items.Count, BuiltInMenus.Main.Items.Select(item => item.Id).Distinct().Count());
         Assert.DoesNotContain(BuiltInMenus.Main.Id, BuiltInMenus.Main.Items.Select(item => item.Id));
     }

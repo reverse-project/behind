@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -8,13 +9,14 @@ public static class ContentLocaleQueryExtensions
 {
     extension(AbstractCoreContext context)
     {
-        public Task<string?> FindContentLocale(string entityType, Guid entityId, CancellationToken cancellationToken = default) =>
-            context.ContentLocales.LatestOf(context.ContentLocales)
+        public async Task<Option<string>> FindContentLocale(
+            string entityType, Guid entityId, CancellationToken cancellationToken = default) =>
+            (await context.ContentLocales.LatestOf(context.ContentLocales)
                 .Where(item => item.EntityType == entityType && item.EntityId == entityId)
-                .Select(item => item.Locale).SingleOrDefaultAsync(cancellationToken);
+                .Select(item => item.Locale).SingleOrDefaultAsync(cancellationToken)).ToOption();
 
         public async Task StageContentLocale(
-            string entityType, Guid entityId, string? locale, CancellationToken cancellationToken = default)
+            string entityType, Guid entityId, Option<string> locale, CancellationToken cancellationToken = default)
         {
             using var scope = context.SoftDelete.IncludeDeleted();
             var previous = await context.ContentLocales
@@ -28,28 +30,33 @@ public static class ContentLocaleQueryExtensions
                 }).FirstOrDefaultAsync(cancellationToken);
             var deleted = previous is not null && await context.IsDeletedAsync(nameof(ContentLocale),
                 previous.Key.ToString() + ":" + previous.Version, cancellationToken);
-            if (previous is not null && previous.Locale == locale && !deleted)
+            if (previous is not null && previous.Locale.ToOption() == locale && !deleted)
             {
                 return;
             }
 
             var key = previous?.Key ?? Guid.CreateVersion7();
             var version = (previous?.Version ?? 0) + 1;
-            var assignment = new ContentLocale(new(key, version), entityType, entityId, locale);
+            var assignment = new ContentLocale(
+                new(key, version),
+                entityType,
+                entityId,
+                locale.Match<string?>(() => null, value => value));
             context.ContentLocales.Add(assignment);
             context.Entry(assignment).StampVersionedKey(key, version);
         }
 
         public IQueryable<TEntity> InContentLocale<TEntity>(
-            IQueryable<TEntity> source, string entityType, string? locale) where TEntity : class
+            IQueryable<TEntity> source, string entityType, Option<string> locale) where TEntity : class
         {
             var assignments = context.ContentLocales.LatestOf(context.ContentLocales)
                 .Where(item => item.EntityType == entityType);
             var keyProperty = context.ContentKeyProperty(typeof(TEntity));
+            var localeValue = locale.Match<string?>(() => null, value => value);
             return source.IgnoreQueryFilters([ContentLocaleExtensions.FilterName])
                 .Where(row => assignments.Where(item => item.EntityId == EF.Property<Guid>(row, keyProperty))
-                    .Select(item => item.Locale).FirstOrDefault() == locale
-                    || locale != null && assignments.Where(item => item.EntityId == EF.Property<Guid>(row, keyProperty))
+                    .Select(item => item.Locale).FirstOrDefault() == localeValue
+                    || localeValue != null && assignments.Where(item => item.EntityId == EF.Property<Guid>(row, keyProperty))
                         .Select(item => item.Locale).FirstOrDefault() == null);
         }
     }

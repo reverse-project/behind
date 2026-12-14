@@ -2,7 +2,7 @@ namespace Behind.Tests.Domain;
 
 public class RoleTests
 {
-    // ── UserRole ──────────────────────────────────────────────────────────
+
 
     [Fact]
     public void UserRole_SingleArgCtor_SetsName()
@@ -52,7 +52,7 @@ public class RoleTests
         Assert.Equal(none, role.Grants);
     }
 
-    // ── SystemRole ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void SystemRole_NameEqualsSystemConstant()

@@ -1,10 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Reflection;
+using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Common.Modules;
 using Behind.Common.WebApi.Infrastructure.StaticFiles;
 using Behind.Core.Common.Configuration;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Settings;
 
@@ -85,9 +87,12 @@ public static class KnownSettings
             {
                 var path = ActualPath(root, $"Backend:Modules:{key}");
                 var value = FindNode(root, path);
-                if (value is null || value is JsonValue scalar && scalar.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
+                if (value.Match(
+                        () => true,
+                        node => node is JsonValue scalar
+                            && scalar.GetValueKind() is JsonValueKind.True or JsonValueKind.False))
                 {
-                    result.Add(new Field(path, value?.DeepClone() ?? JsonValue.Create(true)!));
+                    result.Add(new Field(path, value.Map(node => node.DeepClone()).GetOrElse(JsonValue.Create(true)!)));
                 }
             }
         }
@@ -107,14 +112,15 @@ public static class KnownSettings
             }
             var path = ActualPath(root, field.Path);
             var current = FindNode(root, path);
-            if (current is null)
-            {
-                result.Add(new Field(path, JsonNode.Parse(field.DefaultValue.GetRawText())!));
-            }
-            else if (field.Accepts(JsonSerializer.SerializeToElement(current)))
-            {
-                result.Add(new Field(path, current.DeepClone()));
-            }
+            current.Match(
+                () => result.Add(new Field(path, JsonNode.Parse(field.DefaultValue.GetRawText())!)),
+                value =>
+                {
+                    if (field.Accepts(JsonSerializer.SerializeToElement(value)))
+                    {
+                        result.Add(new Field(path, value.DeepClone()));
+                    }
+                });
         }
 
         return result;
@@ -140,33 +146,30 @@ public static class KnownSettings
             var actual = ActualPath(root, path);
             var current = FindNode(root, actual);
             var expected = JsonSerializer.SerializeToNode(fallback)!;
-            if (current is null || Matches(current, expected is JsonArray ? "array"
-                : fallback is bool ? "boolean" : "integer"))
+            if (current.Match(
+                    () => true,
+                    value => Matches(value, expected is JsonArray ? "array"
+                        : fallback is bool ? "boolean" : "integer")))
             {
-                fields.Add(new Field(actual, current?.DeepClone() ?? expected));
+                fields.Add(new Field(actual, current.Map(value => value.DeepClone()).GetOrElse(expected)));
             }
         }
     }
 
-    public static JsonNode? FindNode(JsonObject root, string path)
+    public static Option<JsonNode> FindNode(JsonObject root, string path)
     {
-        JsonNode? current = root;
+        var current = Some<JsonNode>(root);
         foreach (var segment in path.Split(':'))
         {
-            if (current is JsonArray array && int.TryParse(segment, out var index) && index >= 0 && index < array.Count)
+            current = current.Bind(node => node switch
             {
-                current = array[index];
-                continue;
-            }
-            if (current is not JsonObject obj)
-            {
-                return null;
-            }
-
-            var actual = obj.FirstOrDefault(pair => string.Equals(pair.Key, segment, StringComparison.OrdinalIgnoreCase));
-            current = actual.Value;
+                JsonArray array when int.TryParse(segment, out var index) && index >= 0 && index < array.Count =>
+                    array[index].ToOption(),
+                JsonObject obj => obj.FirstOrDefault(pair =>
+                    string.Equals(pair.Key, segment, StringComparison.OrdinalIgnoreCase)).Value.ToOption(),
+                _ => None
+            });
         }
-
         return current;
     }
 
@@ -217,14 +220,18 @@ public static class KnownSettings
             return;
         }
 
-        var kind = Kind(resolved);
-        if (kind is null || current is not null && !Matches(current, kind))
-        {
-            return;
-        }
+        Kind(resolved).Match(
+            () => { },
+            kind =>
+            {
+                if (current is not null && !Matches(current, kind))
+                {
+                    return;
+                }
 
-        var value = current?.DeepClone() ?? Default(path, schema, kind);
-        fields.Add(new Field(path, value));
+                var value = current?.DeepClone() ?? Default(path, schema, kind);
+                fields.Add(new Field(path, value));
+            });
     }
 
     private static JsonObject Resolve(JsonObject schema)
@@ -236,12 +243,12 @@ public static class KnownSettings
         return schema;
     }
 
-    private static string? Kind(JsonObject schema)
+    private static Option<string> Kind(JsonObject schema)
     {
         var types = schema["type"] is JsonArray array
             ? array.Select(item => item!.GetValue<string>())
             : schema["type"] is JsonValue value ? [value.GetValue<string>()] : [];
-        return types.FirstOrDefault(type => type != "null");
+        return types.FirstOrDefault(type => type != "null").ToOption();
     }
 
     private static bool Matches(JsonNode value, string kind) =>

@@ -19,11 +19,14 @@ public static class StaticLanguageExtensions
         public IReadOnlyList<StaticLanguage> ToLanguages() =>
         [
             ..libraries
-                .Where(library => library.Workspace.LocaleCode is not null && library.Pages.Count > 0)
-                .Select(library => new StaticLanguage(
-                    library.Workspace.LocaleCode!,
-                    library.Workspace.LocaleCode!.ToLanguageLabel(),
-                    library.Pages.Select(page => page.Path).ToHashSet(StringComparer.Ordinal)))
+                .SelectMany(library => library.Workspace.LocaleCode
+                    .AsEnumerable()
+                    .Where(_ => library.Pages.Count > 0)
+                    .Select(code => new StaticLanguage(
+                        code,
+                        code.ToLanguageLabel(),
+                        library.Pages.Select(page => page.Path).ToHashSet(StringComparer.Ordinal)))
+                )
         ];
     }
 }

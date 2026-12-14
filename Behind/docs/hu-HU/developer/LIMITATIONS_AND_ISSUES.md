@@ -27,8 +27,6 @@ Jelenleg nem ismert ilyen.
 
 ✅ **Microsoft.OpenApi (GHSA-v5pm-xwqc-g5wc)**: Tranzitív függőség, amelyet a Scalar.AspNetCore 2.14.11 húz be. Javítva a `Microsoft.OpenApi` 3.11.0 verzióra rögzítésével a `Directory.Packages.props` fájlban.
 
-✅ **MessagePack**: Tranzitív függőség, amelyet a StreamJsonRpc húz be (az Aspire.Hosting igényli). Javítva a `MessagePack` 3.1.9 verzióra rögzítésével a `Directory.Packages.props` fájlban.
-
 ## Architekturális korlátozások
 
 ### 1. Egyetlen adatbázis-kontextus
@@ -55,7 +53,7 @@ Jelenleg nem ismert ilyen.
 - Teljesítményproblémák nagy forgalmú helyzetekben
 
 **Enyhítés**:
-- Gyorsítótár hozzáadása az Aspire-on keresztül (Valkey/Redis)
+- Gyorsítótár hozzáadása Valkey/Redis használatával
 - Az EF Core lekérdezés-gyorsítótárazásának használata
 - Eredmény-gyorsítótárazás megvalósítása a repository-kban
 
@@ -85,7 +83,7 @@ Jelenleg nem ismert ilyen.
 - Gyenge teljesítmény nagy szöveges mezőknél
 
 **Enyhítés**:
-- Elasticsearch vagy hasonló hozzáadása az Aspire-on keresztül
+- Elasticsearch vagy hasonló keresési szolgáltatás hozzáadása
 - A keresés megvalósítása külön szolgáltatásban
 - A szöveges mezők indexelése a LIKE lekérdezésekhez
 

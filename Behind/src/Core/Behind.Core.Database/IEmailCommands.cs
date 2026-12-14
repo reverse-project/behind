@@ -1,12 +1,14 @@
+using Behind.Common;
+
 namespace Behind.Core.Database;
 
 public interface IEmailCommands
 {
     public enum AddressStatus { Saved, NotFound, InUse, LastAddress }
 
-    public sealed record AddressResult(AddressStatus Status, IEmailQueries.Address? Address = null);
+    public sealed record AddressResult(AddressStatus Status, Option<IEmailQueries.Address> Address = default);
 
-    Task<AddressResult> SaveAddress(Guid userId, Guid? id, string value, bool confirmationRequired,
+    Task<AddressResult> SaveAddress(Guid userId, Option<Guid> id, string value, bool confirmationRequired,
         CancellationToken cancellationToken = default);
 
     Task<AddressStatus> RemoveAddress(Guid userId, Guid id, CancellationToken cancellationToken = default);

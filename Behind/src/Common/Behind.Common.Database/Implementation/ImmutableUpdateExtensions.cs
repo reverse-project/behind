@@ -1,8 +1,10 @@
 using System.Collections;
 using System.Reflection;
+using Behind.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Common.Database.Implementation;
 
@@ -23,7 +25,6 @@ public static class ImmutableUpdateExtensions
             dbContext.Attach(modified);
             dbContext.Entry(modified).State = EntityState.Modified;
 
-            // Align navigation graphs with the immutable copy
             foreach (var navigation in entry.Navigations)
             {
                 switch (navigation)
@@ -83,7 +84,6 @@ public static class ImmutableUpdateExtensions
 
             modifiedEntry.State = EntityState.Modified;
 
-            // Align navigation graphs with the immutable copy
             foreach (var navigation in navigations)
             {
                 switch (navigation)
@@ -101,57 +101,64 @@ public static class ImmutableUpdateExtensions
         private void UpdateCollection(CollectionEntry collectionEntry,
             object modifiedEntity)
         {
-            var trackedCollection = collectionEntry.CurrentValue as IList;
-            var modifiedCollection = GetCollectionValue(modifiedEntity, collectionEntry.Metadata);
-
-            if (trackedCollection is null || modifiedCollection is null)
-            {
-                return;
-            }
-
-            var key = collectionEntry.Metadata.TargetEntityType.FindPrimaryKey();
-            if (key is null)
-            {
-                throw new InvalidOperationException("Unable to determine key properties for collection items.");
-            }
-
-            if (key.Properties.Any(x => x.IsShadowProperty()))
-            {
-                throw new InvalidOperationException("Cannot update collections with shadow key properties.");
-            }
-
-            var originalEntries = trackedCollection
-                .OfType<object>()
-                .Select(item => (item, key: item.TryGetStableKey(key)))
-                .Where(pair => pair.key is not null)
-                .ToDictionary(pair => pair.key!, pair => pair.item);
-
-            var updateMethod = GetUpdateImmutableMethod(collectionEntry.Metadata.TargetEntityType.ClrType);
-
-            foreach (var modifiedItem in modifiedCollection.OfType<object>())
-            {
-                var keyValue = modifiedItem.TryGetStableKey(key);
-                if (keyValue is not null && originalEntries.ContainsKey(keyValue))
+            var collections = (collectionEntry.CurrentValue as IList).ToOption()
+                .Bind(tracked => GetCollectionValue(modifiedEntity, collectionEntry.Metadata)
+                    .Map(modified => (Tracked: tracked, Modified: modified)));
+            collections.Match(
+                () => { },
+                values =>
                 {
-                    updateMethod.Invoke(null, [dbContext, modifiedItem]);
-                }
-                else
-                {
-                    dbContext.Entry(modifiedItem).State = EntityState.Added;
-                }
-            }
+                    var key = collectionEntry.Metadata.TargetEntityType.FindPrimaryKey();
+                    if (key is null)
+                    {
+                        throw new InvalidOperationException("Unable to determine key properties for collection items.");
+                    }
 
-            foreach (var itemToRemove in originalEntries.Values)
-            {
-                dbContext.Remove(itemToRemove);
-            }
+                    if (key.Properties.Any(x => x.IsShadowProperty()))
+                    {
+                        throw new InvalidOperationException("Cannot update collections with shadow key properties.");
+                    }
+
+                    var originalEntries = new Dictionary<CompositeKey, object>();
+                    foreach (var item in values.Tracked.OfType<object>())
+                    {
+                        item.TryGetStableKey(key).Match(
+                            () => { },
+                            stableKey => originalEntries.Add(stableKey, item));
+                    }
+
+                    var updateMethod = GetUpdateImmutableMethod(collectionEntry.Metadata.TargetEntityType.ClrType);
+
+                    foreach (var modifiedItem in values.Modified.OfType<object>())
+                    {
+                        modifiedItem.TryGetStableKey(key).Match(
+                            () => dbContext.Entry(modifiedItem).State = EntityState.Added,
+                            stableKey =>
+                            {
+                                if (originalEntries.ContainsKey(stableKey))
+                                {
+                                    updateMethod.Invoke(null, [dbContext, modifiedItem]);
+                                }
+                                else
+                                {
+                                    dbContext.Entry(modifiedItem).State = EntityState.Added;
+                                }
+                            });
+                    }
+
+                    foreach (var itemToRemove in originalEntries.Values)
+                    {
+                        dbContext.Remove(itemToRemove);
+                    }
+                });
         }
 
         private CompositeKey GetStableKey(object entity) =>
-            dbContext.TryGetStableKey(entity)
-            ?? throw new InvalidOperationException("Entity must have a valid stable key.");
+            dbContext.TryGetStableKey(entity).Match(
+                () => throw new InvalidOperationException("Entity must have a valid stable key."),
+                stableKey => stableKey);
 
-        private CompositeKey? TryGetStableKey(object entity)
+        private Option<CompositeKey> TryGetStableKey(object entity)
         {
             var key = dbContext.Model.FindEntityType(entity.GetType())?.FindPrimaryKey();
             return key is null
@@ -161,26 +168,26 @@ public static class ImmutableUpdateExtensions
 
         private void UpdateReference(ReferenceEntry referenceEntry, object modifiedEntity)
         {
-            var modifiedReference = GetNavigationValue(modifiedEntity, referenceEntry.Metadata);
-            if (modifiedReference is null)
-            {
-                return;
-            }
+            modifiedEntity.GetNavigationValue(referenceEntry.Metadata).Match(
+                () => { },
+                modifiedReference =>
+                {
+                    if (referenceEntry.TargetEntry is { Entity: { } })
+                    {
+                        var updateMethod = GetUpdateImmutableMethod(referenceEntry.Metadata.TargetEntityType.ClrType);
+                        updateMethod.Invoke(null, [dbContext, modifiedReference]);
+                        return;
+                    }
 
-            if (referenceEntry.TargetEntry is { Entity: { } })
-            {
-                var updateMethod = GetUpdateImmutableMethod(referenceEntry.Metadata.TargetEntityType.ClrType);
-                updateMethod.Invoke(null, [dbContext, modifiedReference]);
-                return;
-            }
+                    referenceEntry.CurrentValue = modifiedReference;
 
-            referenceEntry.CurrentValue = modifiedReference; // not tracked - start tracking it
+                    var key = referenceEntry.Metadata.TargetEntityType.FindPrimaryKey()
+                              ?? throw new InvalidOperationException("Unable to determine entity key for reference target.");
 
-            var key = referenceEntry.Metadata.TargetEntityType.FindPrimaryKey()
-                      ?? throw new InvalidOperationException("Unable to determine entity key for reference target.");
-
-            var stableKey = modifiedReference.TryGetStableKey(key);
-            dbContext.Entry(modifiedReference).State = stableKey is null ? EntityState.Added : EntityState.Unchanged;
+                    modifiedReference.TryGetStableKey(key).Match(
+                        () => dbContext.Entry(modifiedReference).State = EntityState.Added,
+                        _ => dbContext.Entry(modifiedReference).State = EntityState.Unchanged);
+                });
         }
     }
 
@@ -190,37 +197,40 @@ public static class ImmutableUpdateExtensions
             .MakeGenericMethod(entityType)
         ?? throw new InvalidOperationException("Unable to get UpdateImmutable method.");
 
-    private static CompositeKey? TryGetStableKey(this object entity, IKey key)
+    extension(object entity)
     {
-        var keyProperties = key.Properties;
-        var values = new object[keyProperties.Count];
-
-        for (int i = 0; i < keyProperties.Count; i++)
+        private Option<CompositeKey> TryGetStableKey(IKey key)
         {
-            var prop = keyProperties[i];
-            if (prop.IsShadowProperty())
+            var keyProperties = key.Properties;
+            var values = new object[keyProperties.Count];
+
+            for (int i = 0; i < keyProperties.Count; i++)
             {
-                throw new InvalidOperationException($"Cannot get key value for shadow property {prop.Name}.");
+                var prop = keyProperties[i];
+                if (prop.IsShadowProperty())
+                {
+                    throw new InvalidOperationException($"Cannot get key value for shadow property {prop.Name}.");
+                }
+
+                var propertyInfo = prop.PropertyInfo
+                                   ?? entity.GetType().GetProperty(prop.Name,
+                                       BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                                   ?? throw new InvalidOperationException(
+                                       $"Key property '{prop.Name}' not found on type '{entity.GetType().Name}'.");
+
+                var value = propertyInfo.GetValue(entity);
+
+                var defaultValue = prop.ClrType.IsValueType ? Activator.CreateInstance(prop.ClrType) : null;
+                if (Equals(value, defaultValue))
+                {
+                    return None;
+                }
+
+                values[i] = value!;
             }
 
-            var propertyInfo = prop.PropertyInfo
-                               ?? entity.GetType().GetProperty(prop.Name,
-                                   BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                               ?? throw new InvalidOperationException(
-                                   $"Key property '{prop.Name}' not found on type '{entity.GetType().Name}'.");
-
-            var value = propertyInfo.GetValue(entity);
-
-            var defaultValue = prop.ClrType.IsValueType ? Activator.CreateInstance(prop.ClrType) : null;
-            if (Equals(value, defaultValue))
-            {
-                return null;
-            }
-
-            values[i] = value!;
+            return Some(new CompositeKey(key, values.ToArray()));
         }
-
-        return new CompositeKey(key, values.ToArray());
     }
 
     private record CompositeKey(IKey EntityKey, object[] Values)
@@ -241,11 +251,12 @@ public static class ImmutableUpdateExtensions
 
     extension(object source)
     {
-        private IEnumerable? GetCollectionValue(INavigationBase navigation) => source.GetNavigationValue(navigation) as IEnumerable;
+        private Option<IEnumerable> GetCollectionValue(INavigationBase navigation) =>
+            source.GetNavigationValue(navigation).Bind(value => (value as IEnumerable).ToOption());
 
-        private object? GetNavigationValue(INavigationBase navigation) =>
-            navigation.PropertyInfo is { } propertyInfo ? propertyInfo.GetValue(source)
-            : navigation.FieldInfo is { } fieldInfo ? fieldInfo.GetValue(source)
-            : null;
+        private Option<object> GetNavigationValue(INavigationBase navigation) =>
+            navigation.PropertyInfo is { } propertyInfo ? propertyInfo.GetValue(source).ToOption()
+            : navigation.FieldInfo is { } fieldInfo ? fieldInfo.GetValue(source).ToOption()
+            : None;
     }
 }

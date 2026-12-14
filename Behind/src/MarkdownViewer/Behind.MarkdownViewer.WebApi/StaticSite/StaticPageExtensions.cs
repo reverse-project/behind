@@ -1,4 +1,5 @@
 using System.Net;
+using Behind.Common;
 using Behind.MarkdownViewer.Domain;
 using Behind.MarkdownViewer.WebApi.Markdown;
 
@@ -16,11 +17,11 @@ public static class StaticPageExtensions
             IReadOnlyList<StaticLanguage> languages)
         {
             var root = page.Path.RootPrefix();
-            var siteRoot = page.Locale is null ? root : "../" + root;
+            var siteRoot = page.Locale.Match(() => root, _ => "../" + root);
 
             return $$"""
                 <!DOCTYPE html>
-                <html lang="{{page.Locale ?? "en"}}">
+                <html lang="{{page.Locale.Match(() => "en", locale => locale)}}">
                 <head>
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -106,7 +107,7 @@ public static class StaticPageExtensions
     {
         private string ToLink(MarkdownPage page, string siteRoot)
         {
-            if (language.Code == page.Locale)
+            if (page.Locale.Match(() => false, locale => language.Code == locale))
             {
                 return $"""<a lang="{language.Code}" aria-current="true">{WebUtility.HtmlEncode(language.Label)}</a>""";
             }
@@ -130,9 +131,9 @@ public static class StaticPageExtensions
         }
 
         private string ToHeading(string currentPath, string root) =>
-            section.Path is null
-                ? $"<li class=\"section\">{WebUtility.HtmlEncode(section.Title)}</li>"
-                : $"<li class=\"section\"><a href=\"{root}{section.Path.ToHtmlPath().ToUrlPath()}\"{(section.Path == currentPath ? " aria-current=\"page\"" : string.Empty)}>{WebUtility.HtmlEncode(section.Title)}</a></li>";
+            section.Path.Match(
+                () => $"<li class=\"section\">{WebUtility.HtmlEncode(section.Title)}</li>",
+                path => $"<li class=\"section\"><a href=\"{root}{path.ToHtmlPath().ToUrlPath()}\"{(path == currentPath ? " aria-current=\"page\"" : string.Empty)}>{WebUtility.HtmlEncode(section.Title)}</a></li>");
     }
 
     extension(MarkdownEntry entry)

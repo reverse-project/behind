@@ -1,17 +1,20 @@
+using Behind.Common;
+
 namespace Behind.Core.Domain;
 
 public static class RouteTargetExtensions
 {
     private const string RoutePrefix = "#/";
 
-    extension(string? target)
+    extension(Option<string> target)
     {
         public bool IsValidRouteTarget =>
-            !string.IsNullOrEmpty(target)
-            && target.Length <= RouteAlias.MaxTargetLength
-            && target.Length > RoutePrefix.Length
-            && target.StartsWith(RoutePrefix, StringComparison.Ordinal)
-            && !target.Any(character => char.IsWhiteSpace(character) || char.IsControl(character))
-            && !target.Contains('\\');
+            target.Match(
+                () => false,
+                value => value.Length <= RouteAlias.MaxTargetLength
+                         && value.Length > RoutePrefix.Length
+                         && value.StartsWith(RoutePrefix, StringComparison.Ordinal)
+                         && !value.Any(character => char.IsWhiteSpace(character) || char.IsControl(character))
+                         && !value.Contains('\\'));
     }
 }

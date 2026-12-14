@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using Behind.Common;
 
 namespace Behind.Core.Domain.Converters;
 
@@ -13,7 +14,7 @@ public sealed class ScheduleParametersTypeConverter : TypeConverter
 
     public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value) =>
         value is string json
-            ? ScheduleExtensions.ParseScheduleParameters(json)
+            ? ScheduleExtensions.ParseScheduleParameters(json.ToOption())
             : base.ConvertFrom(context, culture, value);
 
     public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType) =>

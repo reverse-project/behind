@@ -31,7 +31,11 @@ public sealed class NewsCommentCommands(AbstractCoreContext context, TimeProvide
         return await AddVersion(key, 0, newsId, authorId, content, isAnonymous, cancellationToken) ? Some(key) : None;
     }
 
-    public async Task<bool> Update(Guid commentId, string content, CancellationToken cancellationToken = default, bool? isAnonymous = null)
+    public async Task<bool> Update(
+        Guid commentId,
+        string content,
+        CancellationToken cancellationToken = default,
+        Option<bool> isAnonymous = default)
     {
         var latest = (await context.ActiveComments()
                 .OfKey(commentId)
@@ -50,7 +54,7 @@ public sealed class NewsCommentCommands(AbstractCoreContext context, TimeProvide
         return await latest.Match(
             () => Task.FromResult(false),
             found => AddVersion(commentId, found.Version, found.NewsId, found.AuthorId, content,
-                isAnonymous ?? found.IsAnonymous, cancellationToken));
+                isAnonymous.Match(() => found.IsAnonymous, value => value), cancellationToken));
     }
 
     public async Task<bool> Delete(Guid commentId, CancellationToken cancellationToken = default)

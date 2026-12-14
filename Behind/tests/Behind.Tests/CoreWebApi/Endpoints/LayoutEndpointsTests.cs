@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using static Behind.Common.FunctionalExtensions;
 using Behind.Common.WebApi;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
@@ -120,7 +121,7 @@ public sealed class LayoutEndpointsTests
             .Returns(AuthorizationResult.Failed());
         var service = Substitute.For<ILayoutService>();
         service.Save(Arg.Any<LayoutConfiguration>(), false, Arg.Any<CancellationToken>())
-            .Returns(new LayoutSaveResult(error, null));
+            .Returns(new LayoutSaveResult(Some(error), None));
         var result = await LayoutEndpoints.Save(
             new LayoutConfiguration(), new DefaultHttpContext(), authorization, service,
             Options.Create(new SecurityConfiguration()), NullLogger<LayoutService>.Instance, Substitute.For<IVfsCommands>(), CancellationToken.None);
@@ -149,7 +150,7 @@ public sealed class LayoutEndpointsTests
             }]
         };
         var service = Substitute.For<ILayoutService>();
-        service.Save(configuration, false, Arg.Any<CancellationToken>()).Returns(new LayoutSaveResult(null, configuration));
+        service.Save(configuration, false, Arg.Any<CancellationToken>()).Returns(new LayoutSaveResult(None, Some(configuration)));
         var authorization = Substitute.For<IAuthorizationService>();
         authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), ManagedListExtensions.DeletedRecordsGrant)
             .Returns(AuthorizationResult.Failed());

@@ -1,4 +1,5 @@
 using Behind.Common.Database.Modules;
+using Behind.Common;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
 using Behind.Forum.Common;
@@ -10,6 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.Forum;
 
@@ -37,14 +39,14 @@ public sealed class ForumTests : IDisposable
     private async Task<IReadOnlyList<Keyed<ForumPost>>> PublicPosts(Guid board, Guid? topic = null)
     {
         await using var context = _bed.Read();
-        return (await new ForumQueries(context).Posts(new Flipper(1, 100), board, topic, false, null,
+        return (await new ForumQueries(context).Posts(new Flipper(1, 100), board, topic.ToOption(), false, None,
             DeletionState.Active, default)).Items;
     }
 
     private static IModuleUsers Users(Guid id)
     {
         var users = Substitute.For<IModuleUsers>();
-        users.Find(default!, default).ReturnsForAnyArgs(new[] { new IModuleUsers.Profile(id, "Ada", null) });
+        users.Find(default!, default).ReturnsForAnyArgs(new[] { new IModuleUsers.Profile(id, "Ada", None) });
         return users;
     }
 
@@ -60,7 +62,7 @@ public sealed class ForumTests : IDisposable
     {
         var settings = new ForumSettings { Moderation = global, AllowBoardOverrides = boards, AllowUserOverrides = users };
 
-        Assert.Equal(expected, settings.InitialState(board, user));
+        Assert.Equal(expected, settings.InitialState(board.ToOption(), user.ToOption()));
     }
 
     [Fact]
@@ -74,7 +76,8 @@ public sealed class ForumTests : IDisposable
 
         await using (var context = _bed.Write())
         {
-            var old = (await new ForumQueries(context).Post(published, default))!;
+            var old = (await new ForumQueries(context).Post(published, default))
+                .Match(() => throw new InvalidOperationException(), value => value);
             var result = await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()).Update(published, old.Entity with { State = PublicationState.Rejected });
             Assert.Equal(2, Assert.IsType<VersionedSaveResult.Saved>(result).Id.Version);
         }
@@ -108,7 +111,8 @@ public sealed class ForumTests : IDisposable
         Assert.Single(await PublicPosts(board, topic));
         await using (var context = _bed.Write())
         {
-            var old = (await new ForumQueries(context).Post(topic, default))!;
+            var old = (await new ForumQueries(context).Post(topic, default))
+                .Match(() => throw new InvalidOperationException(), value => value);
             await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()).Update(topic, old.Entity with { State = PublicationState.Rejected });
         }
 
@@ -250,7 +254,7 @@ public sealed class ForumTests : IDisposable
         var board = await Board(ModerationMode.Pre);
         await using var context = _bed.Write();
         var identity = Substitute.For<IModuleIdentity>();
-        identity.UserId(Arg.Any<HttpContext>()).Returns((Guid?)_author);
+        identity.UserId(Arg.Any<HttpContext>()).Returns(Some(_author));
         var settings = Substitute.For<IOptionsMonitor<ForumSettings>>();
         settings.CurrentValue.Returns(new ForumSettings { AllowBoardOverrides = true });
         var http = new DefaultHttpContext();
@@ -270,7 +274,7 @@ public sealed class ForumTests : IDisposable
     {
         await using var context = _bed.Write();
         var identity = Substitute.For<IModuleIdentity>();
-        identity.UserId(Arg.Any<HttpContext>()).Returns((Guid?)null);
+        identity.UserId(Arg.Any<HttpContext>()).Returns(None);
         Assert.IsType<UnauthorizedHttpResult>(await ForumEndpoints.CreatePost(
             new ForumEndpoints.PostRequest(Guid.NewGuid(), null, "Title", "Body"),
             new DefaultHttpContext(), identity, new ForumQueries(context),
@@ -284,12 +288,14 @@ public sealed class ForumTests : IDisposable
         var commands = new ForumUserModerationCommands(context, Users(_author));
         Assert.True(await commands.Ensure(_author, new ForumUserModeration(_author, ModerationMode.Pre)));
         var queries = new ForumQueries(context);
-        Assert.Equal(ModerationMode.Pre, await queries.UserMode(_author, default));
-        Assert.Equal(PublicationState.Published, new ForumSettings().InitialState(null, await queries.UserMode(_author, default)));
+        Assert.Equal(ModerationMode.Pre, (await queries.UserMode(_author, default))
+            .Match(() => throw new InvalidOperationException("Expected a user moderation override."), value => value));
+        Assert.Equal(PublicationState.Published, new ForumSettings().InitialState(None, await queries.UserMode(_author, default)));
         Assert.True(await commands.Delete(_author));
-        Assert.Null(await queries.UserMode(_author, default));
+        Assert.True((await queries.UserMode(_author, default)).IsNone());
         Assert.True(await commands.Restore(_author));
-        Assert.Equal(ModerationMode.Pre, await queries.UserMode(_author, default));
+        Assert.Equal(ModerationMode.Pre, (await queries.UserMode(_author, default))
+            .Match(() => throw new InvalidOperationException("Expected a restored user moderation override."), value => value));
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Behind.Common;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
 using Behind.Core.Domain;
@@ -13,16 +14,20 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Http;
 using OtpNet;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.TwoFactor;
 
 public sealed record EmailTwoFactorAddress(string Id, string Display);
 
-public sealed record EmailTwoFactorAddresses(IReadOnlyList<EmailTwoFactorAddress> Addresses, string? Error = null);
+public sealed record EmailTwoFactorAddresses(IReadOnlyList<EmailTwoFactorAddress> Addresses, Option<string> Error = default);
 
-public sealed record EmailTwoFactorDelivery(string? Ticket = null, string? Address = null, string? Error = null);
+public sealed record EmailTwoFactorDelivery(
+    Option<string> Ticket = default,
+    Option<string> Address = default,
+    Option<string> Error = default);
 
-public sealed record EmailTwoFactorVerification(TwoFactorTicket? Ticket = null, string? Error = null);
+public sealed record EmailTwoFactorVerification(Option<TwoFactorTicket> Ticket = default, Option<string> Error = default);
 
 public sealed record EmailTwoFactorVerificationAttempt(Guid UserId);
 
@@ -99,13 +104,18 @@ public sealed class EmailTwoFactor(
             return new(Error: Unavailable);
         }
 
-        var selected = tickets.Open(addressId).Match<TwoFactorTicket?>(() => null, found => found);
-        var selection = Read<Selection>(selected?.Ceremony);
+        var selected = tickets.Open(addressId.ToOption());
+        var selection = selected.Bind(found => Read<Selection>(found.Ceremony.ToOption()));
 
-        if (selected is null
-            || selection is null
-            || (selected with { Ceremony = selection.ParentCeremony }) != ticket
-            || !ConfirmedAddresses(user).Contains(selection.Address, StringComparer.Ordinal))
+        if (selected.IsNone() || selection.IsNone())
+        {
+            return new(Error: TwoFactorFailure.TicketInvalid);
+        }
+
+        var selectedTicket = selected.Match(() => throw new InvalidOperationException(), value => value);
+        var selectionValue = selection.Match(() => throw new InvalidOperationException(), value => value);
+        if ((selectedTicket with { Ceremony = selectionValue.ParentCeremony }) != ticket
+            || !ConfirmedAddresses(user).Contains(selectionValue.Address, StringComparer.Ordinal))
         {
             return new(Error: TwoFactorFailure.TicketInvalid);
         }
@@ -128,7 +138,7 @@ public sealed class EmailTwoFactor(
         var payload = new Delivery(
             link.Nonce.Nonce,
             Convert.ToBase64String(secret),
-            selection.Address,
+            selectionValue.Address,
             now,
             ticket.Expires,
             ticket.Ceremony);
@@ -137,7 +147,7 @@ public sealed class EmailTwoFactor(
         try
         {
             await emailSender.SendEmailAsync(
-                selection.Address,
+                selectionValue.Address,
                 "Your two-factor sign in code",
                 $"<p>Your two-factor sign in code is <strong>{WebUtility.HtmlEncode(Code(secret, now))}</strong>.</p><p>This code expires in three minutes and can only be used once.</p>");
         }
@@ -150,7 +160,7 @@ public sealed class EmailTwoFactor(
 
         return new(
             tickets.Seal(ticket with { Expires = expires, Ceremony = JsonSerializer.Serialize(payload) }),
-            Mask(selection.Address));
+            Mask(selectionValue.Address));
     }
 
     public async Task<EmailTwoFactorVerification> Verify(
@@ -159,16 +169,21 @@ public sealed class EmailTwoFactor(
         string code,
         CancellationToken cancellationToken = default)
     {
-        var payload = Read<Delivery>(ticket.Ceremony);
+        var payload = Read<Delivery>(ticket.Ceremony.ToOption());
+        if (payload.IsNone())
+        {
+            return new(Error: TwoFactorFailure.TicketInvalid);
+        }
+
+        var delivery = payload.Match(() => throw new InvalidOperationException(), value => value);
         var now = timeProvider.GetUtcNow();
 
-        if (payload is null
-            || payload.Nonce == Guid.Empty
-            || payload.IssuedAt > now
-            || now >= payload.IssuedAt.Add(Lifetime)
-            || payload.ParentExpires < ticket.Expires
+        if (delivery.Nonce == Guid.Empty
+            || delivery.IssuedAt > now
+            || now >= delivery.IssuedAt.Add(Lifetime)
+            || delivery.ParentExpires < ticket.Expires
             || !await Eligible(user, ticket, cancellationToken)
-            || !ConfirmedAddresses(user).Contains(payload.Address, StringComparer.Ordinal))
+            || !ConfirmedAddresses(user).Contains(delivery.Address, StringComparer.Ordinal))
         {
             return new(Error: TwoFactorFailure.TicketInvalid);
         }
@@ -179,20 +194,22 @@ public sealed class EmailTwoFactor(
             return new(Error: RateLimited);
         }
 
-        var secret = ReadSecret(payload.Secret);
-        if (secret is null
+        var secret = ReadSecret(delivery.Secret.ToOption());
+        if (secret.IsNone()
             || code is null
             || code.Length != 6
             || !CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(code),
-                Encoding.UTF8.GetBytes(Code(secret, payload.IssuedAt)))
+                Encoding.UTF8.GetBytes(Code(
+                    secret.Match(() => throw new InvalidOperationException(), value => value),
+                    delivery.IssuedAt)))
             || !await commands.ConsumeForFunction(
-                payload.Nonce, user.Id, MagicLinkFunction.EmailTwoFactor, now, cancellationToken))
+                delivery.Nonce, user.Id, MagicLinkFunction.EmailTwoFactor, now, cancellationToken))
         {
             return new(Error: TwoFactorFailure.InvalidCode);
         }
 
-        var parent = ticket with { Expires = payload.ParentExpires, Ceremony = payload.ParentCeremony };
+        var parent = ticket with { Expires = delivery.ParentExpires, Ceremony = delivery.ParentCeremony };
         return new(parent);
     }
 
@@ -267,41 +284,43 @@ public sealed class EmailTwoFactor(
 
     private TwoFactorTicket Parent(TwoFactorTicket ticket)
     {
-        var payload = Read<Delivery>(ticket.Ceremony);
-        return payload is not null && payload.Nonce != Guid.Empty && ticket.Expires > timeProvider.GetUtcNow()
-            ? ticket with { Expires = payload.ParentExpires, Ceremony = payload.ParentCeremony }
-            : ticket;
+        return Read<Delivery>(ticket.Ceremony.ToOption()).Match(
+            () => ticket,
+            payload => payload.Nonce != Guid.Empty && ticket.Expires > timeProvider.GetUtcNow()
+                ? ticket with { Expires = payload.ParentExpires, Ceremony = payload.ParentCeremony }
+                : ticket);
     }
 
-    private static T? Read<T>(string? value) where T : class
-    {
-        try
-        {
-            return value is null ? null : JsonSerializer.Deserialize<T>(value);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
+    private static Option<T> Read<T>(Option<string> value) where T : class =>
+        value.Match(
+            () => None,
+            text =>
+            {
+                try
+                {
+                    return JsonSerializer.Deserialize<T>(text).ToOption();
+                }
+                catch (JsonException)
+                {
+                    return None;
+                }
+            });
 
-    private static byte[]? ReadSecret(string? value)
-    {
-        if (value is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            var secret = Convert.FromBase64String(value);
-            return secret.Length == 32 ? secret : null;
-        }
-        catch (FormatException)
-        {
-            return null;
-        }
-    }
+    private static Option<byte[]> ReadSecret(Option<string> value) =>
+        value.Match(
+            () => None,
+            text =>
+            {
+                try
+                {
+                    var secret = Convert.FromBase64String(text);
+                    return secret.Length == 32 ? Some(secret) : None;
+                }
+                catch (FormatException)
+                {
+                    return None;
+                }
+            });
 
     private sealed record Selection(string Address, string? ParentCeremony);
 

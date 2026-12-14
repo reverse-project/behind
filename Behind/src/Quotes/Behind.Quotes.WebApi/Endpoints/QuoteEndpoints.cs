@@ -31,7 +31,7 @@ public static class QuoteEndpoints
         httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
 
         var quotes = await queries.List(
-            Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+            Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
             None,
             None,
             DeletionState.Active,
@@ -58,7 +58,7 @@ public static class QuoteEndpoints
             async query =>
             {
                 var quotes = await queries.List(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     query.Search,
                     query.Letter,
                     query.State,

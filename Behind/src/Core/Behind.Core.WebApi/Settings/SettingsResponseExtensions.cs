@@ -57,7 +57,9 @@ public static class SettingsResponseExtensions
                 sensitive,
                 action.Match(() => true, found => found.Editable),
                 action.Match<string?>(() => null, found => found.Name),
-                CachingSettings.OptionsFor(file, field.Path) ?? locales.OptionsFor(file, field.Path));
+                CachingSettings.OptionsFor(file, field.Path)
+                    .OrElse(() => locales.OptionsFor(file, field.Path))
+                    .Match<IReadOnlyList<SettingsOption>?>(() => null, options => options));
         }
     }
 

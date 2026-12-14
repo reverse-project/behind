@@ -21,7 +21,7 @@ public static class SiteSectionTestBedExtensions
             string slug = "landing",
             bool publish = true) =>
             await bed.WithSiteCommandsAsync(commands =>
-                commands.Create("Landing", slug, "<p/>", publish, false, sections));
+                commands.Create("Landing", slug, "<p/>", publish, false, Some(sections)));
 
         public async Task<SiteSaveResult> SaveSiteSectionsAsync(
             Guid siteId,
@@ -29,7 +29,7 @@ public static class SiteSectionTestBedExtensions
             string slug = "landing",
             bool publish = true) =>
             await bed.WithSiteCommandsAsync(commands =>
-                commands.SaveVersion(siteId, "Landing", slug, "<p/>", publish, false, sections));
+                commands.SaveVersion(siteId, "Landing", slug, "<p/>", publish, false, Some(sections)));
 
         public async Task<IReadOnlyList<ISiteQueries.SiteSectionInfo>> SectionsOfAsync(VersionedKey<Guid> site)
         {

@@ -58,7 +58,7 @@ public sealed class ScheduleEndpoints
             {
                 var now = clock.GetUtcNow();
                 var schedules = await queries.List(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     query.Search,
                     query.Letter,
                     query.State,
@@ -206,7 +206,7 @@ public sealed class ScheduleEndpoints
 
         return expression is { Length: > Schedule.MaxCronLength }
             ? Results.BadRequest()
-            : Results.Json(CronExpression.Parse(expression).ToResponse(clock.GetUtcNow(), limit));
+            : Results.Json(CronExpression.Parse(expression.ToOption()).ToResponse(clock.GetUtcNow(), limit));
     }
 
     [IgnoreETag]
@@ -218,8 +218,9 @@ public sealed class ScheduleEndpoints
     {
         httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
 
-        var term = search.ToSearchTerm(ManagedListExtensions.MaxSearchLength).GetOrElse(string.Empty);
-        var directory = await participants.Directory(term, options.CurrentValue.ParticipantLimit, httpContext.RequestAborted);
+        var term = search.ToOption().ToSearchTerm(ManagedListExtensions.MaxSearchLength).GetOrElse(string.Empty);
+        var directory = await participants.Directory(
+            term.ToOption(), options.CurrentValue.ParticipantLimit, httpContext.RequestAborted);
 
         return Results.Json(directory.ToResponse());
     }
@@ -235,7 +236,7 @@ public sealed class ScheduleEndpoints
         [FromQuery] string? status = null,
         [FromQuery] bool deleted = false)
     {
-        var statusFilter = status.ToScheduleRunStatus();
+        var statusFilter = status.ToOption().ToScheduleRunStatus();
 
         if (!string.IsNullOrWhiteSpace(status) && statusFilter.IsNone())
         {
@@ -248,7 +249,7 @@ public sealed class ScheduleEndpoints
             async state =>
             {
                 var result = await runs.List(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     scheduleId is { } key ? key : None,
                     statusFilter,
                     state,
@@ -272,5 +273,7 @@ public sealed class ScheduleEndpoints
 
     private static IResult Rejected(IEnumerable<Error> errors) =>
         Results.Conflict(new VersionedConflictResponse(
-            errors.Select(error => error.Message).OfType<string>().DefaultIfEmpty(ScheduleCommands.InvalidReason).First()));
+            errors.SelectMany(error => error.Message.AsEnumerable())
+                .DefaultIfEmpty(ScheduleCommands.InvalidReason)
+                .First()));
 }

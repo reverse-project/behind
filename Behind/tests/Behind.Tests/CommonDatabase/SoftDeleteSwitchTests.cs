@@ -20,6 +20,29 @@ public sealed class SoftDeleteSwitchTests
     }
 
     [Fact]
+    public void IncludeDeleted_WhenDisabled_DoesNotChangeTheState()
+    {
+        var softDelete = new SoftDeleteSwitch();
+
+        using (softDelete.IncludeDeleted(false))
+        {
+            Assert.False(softDelete.IncludesDeleted);
+        }
+
+        using (softDelete.IncludeDeleted())
+        {
+            using (softDelete.IncludeDeleted(false))
+            {
+                Assert.True(softDelete.IncludesDeleted);
+            }
+
+            Assert.True(softDelete.IncludesDeleted);
+        }
+
+        Assert.False(softDelete.IncludesDeleted);
+    }
+
+    [Fact]
     public void IncludeDeleted_NestedScopes_StayOnUntilOutermostIsDisposed()
     {
         var softDelete = new SoftDeleteSwitch();

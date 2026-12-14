@@ -32,7 +32,7 @@ public static class MarkdownLocaleExtensions
 
         public bool IsLocalized => workspace.Locales.Count > 0;
 
-        public string? LocaleCode => workspace.Locale.Match<string?>(() => null, code => code);
+        public Option<string> LocaleCode => workspace.Locale;
 
         public MarkdownWorkspace ForLocale(string code) =>
             workspace with
@@ -41,14 +41,16 @@ public static class MarkdownLocaleExtensions
                 Locale = Some(code)
             };
 
-        public IReadOnlyList<MarkdownWorkspace> Candidates(string? requested, string? defaultLocale)
+        public IReadOnlyList<MarkdownWorkspace> Candidates(Option<string> requested, Option<string> defaultLocale)
         {
             var locales = workspace.Locales;
 
             return locales.Count == 0
                 ? [workspace]
                 : [
-                    ..new[] { requested, defaultLocale, locales[0] }
+                    ..requested.AsEnumerable()
+                        .Concat(defaultLocale.AsEnumerable())
+                        .Append(locales[0])
                         .SelectMany(code => locales.Find(locale => string.Equals(locale, code, StringComparison.OrdinalIgnoreCase)).AsEnumerable())
                         .Distinct()
                         .Select(workspace.ForLocale)

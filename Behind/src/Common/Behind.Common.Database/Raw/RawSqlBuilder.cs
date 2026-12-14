@@ -68,12 +68,3 @@ internal sealed class RawSqlBuilder(DbContext context)
         return command;
     }
 }
-
-internal static class RawSqlEscapeExtensions
-{
-    extension(string term)
-    {
-        public string EscapeLike() =>
-            term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
-    }
-}

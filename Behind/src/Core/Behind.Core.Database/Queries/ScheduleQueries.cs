@@ -82,8 +82,8 @@ public sealed class ScheduleQueries(AbstractCoreContext context) : IScheduleQuer
             row.Notify,
             row.Participants);
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
     private IQueryable<Schedule> Matching(Option<string> search, DeletionState state)
     {

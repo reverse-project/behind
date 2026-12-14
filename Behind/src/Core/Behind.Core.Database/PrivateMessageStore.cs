@@ -22,10 +22,10 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
     public sealed record Page(IReadOnlyList<Listing> Items, int Total, int PageNumber, int PageSize, int PageCount);
     public sealed record RecipientLookup(IReadOnlyList<Participant> Users, IReadOnlyList<Participant> Roles);
     public sealed record Evidence(Guid AuthorId, string Content);
-    public sealed record Result(bool Succeeded, Guid? Id = null, string? Error = null)
+    public sealed record Result(bool Succeeded, Option<Guid> Id = default, Option<string> Error = default)
     {
-        public static Result Failure(string error) => new(false, null, error);
-        public static Result Success(Guid? id = null) => new(true, id);
+        public static Result Failure(string error) => new(false, None, Some(error));
+        public static Result Success(Option<Guid> id = default) => new(true, id, None);
     }
 
     public async Task<bool> CanReadNotification(
@@ -117,14 +117,14 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         return new Page(items, total, page, pageSize, (int)(((long)total + pageSize - 1) / pageSize));
     }
 
-    public async Task<Conversation?> Find(
+    public async Task<Option<Conversation>> Find(
         Guid viewer, Guid id, bool systemModerator = false, bool reportModerator = false,
         CancellationToken cancellationToken = default)
     {
         var snapshot = (await Load(viewer, systemModerator, reportModerator, id, cancellationToken)).SingleOrDefault();
         if (snapshot is null)
         {
-            return null;
+            return None;
         }
 
         var messages = VisibleMessages(snapshot);
@@ -138,20 +138,20 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         var roles = await Roles(roleIds, cancellationToken);
         var participants = snapshot.Recipients.Where(x => !x.IsHidden)
             .Select(x => new Participant(x.RecipientId,
-                x.IsRole ? roles.GetValueOrDefault(x.RecipientId, "Unknown") : users.GetValueOrDefault(x.RecipientId, x.RecipientId.ToUserLabel(null)),
+                x.IsRole ? roles.GetValueOrDefault(x.RecipientId, "Unknown") : users.GetValueOrDefault(x.RecipientId, x.RecipientId.ToUserLabel(None)),
                 x.IsRole))
             .Prepend(new Participant(snapshot.Conversation.SenderId,
-                users.GetValueOrDefault(snapshot.Conversation.SenderId, snapshot.Conversation.SenderId.ToUserLabel(null)), false))
+                users.GetValueOrDefault(snapshot.Conversation.SenderId, snapshot.Conversation.SenderId.ToUserLabel(None)), false))
             .DistinctBy(x => (x.Id, x.IsRole)).ToArray();
         var output = messages.OrderBy(x => x.IsInitial ? 0 : 1)
             .ThenBy(x => times.GetValueOrDefault(x.Id)?.CreatedAt).ThenBy(x => x.Id)
-            .Select(x => new Message(x.Id, x.AuthorId, users.GetValueOrDefault(x.AuthorId, x.AuthorId.ToUserLabel(null)),
+            .Select(x => new Message(x.Id, x.AuthorId, users.GetValueOrDefault(x.AuthorId, x.AuthorId.ToUserLabel(None)),
                 x.Content, x.ReplyToId, times.GetValueOrDefault(x.Id)?.CreatedAt)).ToArray();
         var canReply = CanParticipate(snapshot) && (!snapshot.Conversation.IsSystem || viewer != snapshot.Conversation.SenderId
             || messages.Any(x => x.PrivateRecipientId is not null));
-        return new Conversation(id, listing.Subject, listing.IsGroup, listing.IsSystem, listing.IsReport, listing.IsRead,
+        return Some(new Conversation(id, listing.Subject, listing.IsGroup, listing.IsSystem, listing.IsReport, listing.IsRead,
             canReply, snapshot.Conversation.SenderId == viewer || snapshot.Conversation.IsSystem && systemModerator
-            || snapshot.Conversation.IsReport && reportModerator, listing.CreatedAt, listing.UpdatedAt, participants, output);
+            || snapshot.Conversation.IsReport && reportModerator, listing.CreatedAt, listing.UpdatedAt, participants, output));
     }
 
     public async Task<Result> Create(
@@ -222,7 +222,7 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         await context.SaveChangesAsync(cancellationToken);
         await new PrivateMessageEmailStore(context).Enqueue(messageId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return Result.Success(id);
+        return Result.Success(Some(id));
     }
 
     public async Task<Result> Invite(
@@ -364,7 +364,7 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         await context.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<Evidence?> FindEvidence(
+    public async Task<Option<Evidence>> FindEvidence(
         Guid viewer, Guid messageId, bool systemModerator = false, bool reportModerator = false,
         CancellationToken cancellationToken = default)
     {
@@ -372,16 +372,16 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
             .Select(x => (Guid?)x.ConversationId).SingleOrDefaultAsync(cancellationToken);
         if (conversationId is null)
         {
-            return null;
+            return None;
         }
 
         var snapshot = (await Load(viewer, systemModerator, reportModerator, conversationId, cancellationToken)).SingleOrDefault();
         var message = snapshot is null ? null : VisibleMessages(snapshot).SingleOrDefault(x => x.Id == messageId);
-        return message is null ? null : new Evidence(message.AuthorId, message.Content);
+        return message is null ? None : Some(new Evidence(message.AuthorId, message.Content));
     }
 
     public async Task<Result> Reply(
-        Guid viewer, Guid id, string content, Guid? replyToId = null, bool systemModerator = false,
+        Guid viewer, Guid id, string content, Option<Guid> replyToId = default, bool systemModerator = false,
         bool reportModerator = false, CancellationToken cancellationToken = default)
     {
         if (!ValidContent(content))
@@ -396,25 +396,28 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
             return Result.Failure("not-found");
         }
 
-        var source = replyToId is null ? null : snapshot.Messages.SingleOrDefault(x => x.Id == replyToId);
-        if (replyToId is not null && source is null)
+        var source = replyToId.Match(
+            () => None,
+            reply => snapshot.Messages.Where(message => message.Id == reply).Head());
+        if (replyToId.Match(() => false, _ => source.IsNone()))
         {
             return Result.Failure("invalid-reply");
         }
 
         var conversation = ToPolicy(snapshot.Conversation);
         var recipients = ToPolicy(snapshot.Recipients);
-        var target = source is null ? null : ToPolicy(source);
+        var target = source.Map(ToPolicy);
         if (!PrivateMessagingVisibility.TryGetReplyRecipient(conversation, recipients, snapshot.Viewer, target, out var audience))
         {
             return Result.Failure("invalid-reply");
         }
 
-        if (!snapshot.Conversation.IsSystem && (audience is not null
+        if (!snapshot.Conversation.IsSystem && (audience.Match(() => false, _ => true)
             || snapshot.Recipients.Count == 1 && !snapshot.Recipients[0].IsRole))
         {
             var other = snapshot.Conversation.SenderId == viewer
-                ? audience ?? snapshot.Recipients.Single(x => !x.IsRole).RecipientId : snapshot.Conversation.SenderId;
+                ? audience.Match(() => snapshot.Recipients.Single(x => !x.IsRole).RecipientId, recipient => recipient)
+                : snapshot.Conversation.SenderId;
             if (await IsBlocked(viewer, other, cancellationToken))
             {
                 return Result.Failure("blocked");
@@ -422,12 +425,12 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         }
 
         var messageId = Guid.NewGuid();
-        await Add(new PrivateMessage(new(messageId, 1), id, viewer, content, replyToId, audience, false),
+        await Add(new PrivateMessage(new(messageId, 1), id, viewer, content, replyToId.ToNullable(), audience.ToNullable(), false),
             messageId, 1, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
         await new PrivateMessageEmailStore(context).Enqueue(messageId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return Result.Success(messageId);
+        return Result.Success(Some(messageId));
     }
 
     public async Task<Result> SetMailbox(
@@ -679,7 +682,7 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         context.Entry(entity).StampVersionedKey(id, version);
     }
 
-    private static bool ValidContent(string? content) =>
+    private static bool ValidContent(string content) =>
         !string.IsNullOrWhiteSpace(content) && content.Length <= 100000;
 
     private static PrivateMessagingConversation ToPolicy(ConversationRow row) =>
@@ -689,5 +692,5 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         rows.Select(x => new PrivateMessagingRecipient(x.RecipientId, x.IsRole, x.IsHidden)).ToArray();
 
     private static PrivateMessagingMessage ToPolicy(MessageRow row) =>
-        new(row.Id, row.ConversationId, row.AuthorId, row.PrivateRecipientId, row.IsInitial);
+        new(row.Id, row.ConversationId, row.AuthorId, row.PrivateRecipientId.ToOption(), row.IsInitial);
 }

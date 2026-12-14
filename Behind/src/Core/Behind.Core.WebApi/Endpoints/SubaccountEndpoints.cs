@@ -67,61 +67,59 @@ public sealed class SubaccountEndpoints
         IOptions<SecurityConfiguration> security)
     {
         var family = await FindFamily(http, sessions, db);
-        if (family is null)
+        if (family.IsNone())
         {
             return Results.Forbid();
         }
+        var current = family.Match(() => throw new InvalidOperationException(), value => value);
 
-        var canBrowseAndRelease = security.Value.Accounts.LinkUnlink && family.CanManageChildren;
-        var isDirectSignIn = family.Current.FamilyPrimaryUserId == None;
+        var canBrowseAndRelease = security.Value.Accounts.LinkUnlink && current.CanManageChildren;
+        var isDirectSignIn = current.Current.FamilyPrimaryUserId == None;
         var requireConfirmation = security.Value.EmailConfirmation;
         List<Account> accounts = [];
-        var primaryHasPin = !family.Scope.FromLinkedProfile && await PinsFor(db, family.PrimaryUserId).AnyAsync(http.RequestAborted);
-        var currentHasPin = family.IsPrimary
+        var primaryHasPin = !current.Scope.FromLinkedProfile && await PinsFor(db, current.PrimaryUserId).AnyAsync(http.RequestAborted);
+        var currentHasPin = current.IsPrimary
             ? primaryHasPin
-            : await PinsFor(db, family.Current.UserId).AnyAsync(http.RequestAborted);
-        if (!family.Scope.FromLinkedProfile || family.IsFamilyAdult)
+            : await PinsFor(db, current.Current.UserId).AnyAsync(http.RequestAborted);
+        if (!current.Scope.FromLinkedProfile || current.IsFamilyAdult)
         {
             accounts = await (from link in db.ActiveSubaccounts()
                               join user in ActiveUsers(db) on EF.Property<Guid>(link, "UserId") equals EF.Property<Guid>(user, "Id")
-                              where EF.Property<Guid>(link, "PrimaryUserId") == family.PrimaryUserId && EF.Property<Guid>(link, "UserId") != family.Current.UserId
-                                  && (!family.IsFamilyAdult || link.IsChild)
+                              where EF.Property<Guid>(link, "PrimaryUserId") == current.PrimaryUserId && EF.Property<Guid>(link, "UserId") != current.Current.UserId
+                                  && (!current.IsFamilyAdult || link.IsChild)
                               orderby user.DisplayName, EF.Property<Guid>(link, "UserId")
-                              select new Account(EF.Property<Guid>(link, "UserId"), user.DisplayName, link.IsChild, family.CanManageChildren ? user.Birthday : null,
-                                  db.UserSwitchPins.Any(pin => EF.Property<Guid>(pin, "UserId") == EF.Property<Guid>(link, "UserId")), family.CanManageChildren ? user.Emails.OrderBy(e => EF.Property<Guid>(e, "Id")).Select(e => e.Value).FirstOrDefault() : null,
-                                  canBrowseAndRelease && (family.IsPrimary || link.IsChild) && user.Emails.Any(email => email.Value.Trim() != "" && (!requireConfirmation || email.ConfirmedAt != null))))
+                              select new Account(EF.Property<Guid>(link, "UserId"), user.DisplayName, link.IsChild, current.CanManageChildren ? user.Birthday : null,
+                                  db.UserSwitchPins.Any(pin => EF.Property<Guid>(pin, "UserId") == EF.Property<Guid>(link, "UserId")), current.CanManageChildren ? user.Emails.OrderBy(e => EF.Property<Guid>(e, "Id")).Select(e => e.Value).FirstOrDefault() : null,
+                                  canBrowseAndRelease && (current.IsPrimary || link.IsChild) && user.Emails.Any(email => email.Value.Trim() != "" && (!requireConfirmation || email.ConfirmedAt != null))))
                 .ToListAsync(http.RequestAborted);
         }
-        if (!family.IsPrimary && !family.IsFamilyAdult && primaryHasPin)
+        if (!current.IsPrimary && !current.IsFamilyAdult && primaryHasPin)
         {
-            var primary = await ActiveUsers(db).Where(user => EF.Property<Guid>(user, "Id") == family.PrimaryUserId)
-                .Select(user => new Account(family.PrimaryUserId, user.DisplayName, false, null, true, null, false))
-                .SingleOrDefaultAsync(http.RequestAborted);
-            if (primary is not null)
-            {
-                accounts.Insert(0, primary);
-            }
+            var primary = (await ActiveUsers(db).Where(user => EF.Property<Guid>(user, "Id") == current.PrimaryUserId)
+                .Select(user => new Account(current.PrimaryUserId, user.DisplayName, false, null, true, null, false))
+                .SingleOrDefaultAsync(http.RequestAborted)).ToOption();
+            primary.ForEach(account => accounts.Insert(0, account));
         }
-        var switchAccounts = await (from user in family.SwitchProfiles(db)
+        var switchAccounts = await (from user in current.SwitchProfiles(db)
                                     let userId = EF.Property<Guid>(user, "Id")
                                     let hasPin = db.UserSwitchPins.Any(pin => EF.Property<Guid>(pin, "UserId") == userId)
-                                    let isChild = db.ActiveSubaccounts().Any(link => EF.Property<Guid>(link, "PrimaryUserId") == family.PrimaryUserId
+                                    let isChild = db.ActiveSubaccounts().Any(link => EF.Property<Guid>(link, "PrimaryUserId") == current.PrimaryUserId
                                         && EF.Property<Guid>(link, "UserId") == userId && link.IsChild)
-                                    where userId != family.Current.UserId && (family.IsPrimary || hasPin || family.IsFamilyAdult && isChild)
+                                    where userId != current.Current.UserId && (current.IsPrimary || hasPin || current.IsFamilyAdult && isChild)
                                     orderby user.DisplayName, userId
                                     select new Account(userId, user.DisplayName, db.ActiveSubaccounts().Any(link => EF.Property<Guid>(link, "UserId") == userId && link.IsChild),
                                         null, hasPin, null, false)).ToListAsync(http.RequestAborted);
         return Results.Ok(new
         {
             CanRespondToInvitations = security.Value.Accounts.LinkUnlink && isDirectSignIn,
-            family.IsLinked,
-            family.CanManageChildren,
+            current.IsLinked,
+            current.CanManageChildren,
             SwitchAccounts = switchAccounts,
             CanBrowseAndRelease = canBrowseAndRelease,
-            LinkUnlinkEnabled = canBrowseAndRelease && (isDirectSignIn || family.IsFamilyAdult),
-            LinkUnlinkRequiresDirectSignIn = canBrowseAndRelease && !isDirectSignIn && !family.IsFamilyAdult,
-            family.IsPrimary,
-            family.PrimaryUserId,
+            LinkUnlinkEnabled = canBrowseAndRelease && (isDirectSignIn || current.IsFamilyAdult),
+            LinkUnlinkRequiresDirectSignIn = canBrowseAndRelease && !isDirectSignIn && !current.IsFamilyAdult,
+            current.IsPrimary,
+            current.PrimaryUserId,
             PrimaryHasPin = primaryHasPin,
             CurrentHasPin = currentHasPin,
             Accounts = accounts
@@ -133,11 +131,16 @@ public sealed class SubaccountEndpoints
         AbstractCoreContext db, IRoleCommands roles, TimeProvider clock)
     {
         var family = await FindFamily(http, sessions, db);
-        if (family is not { CanManageChildren: true })
+        if (family.IsNone())
         {
             return Results.Forbid();
         }
-        if (!family.IsPrimary && (!request.IsChild || !string.IsNullOrEmpty(request.PrimaryPin)))
+        var current = family.Match(() => throw new InvalidOperationException(), value => value);
+        if (!current.CanManageChildren)
+        {
+            return Results.Forbid();
+        }
+        if (!current.IsPrimary && (!request.IsChild || !string.IsNullOrEmpty(request.PrimaryPin)))
         {
             return Results.Forbid();
         }
@@ -151,26 +154,27 @@ public sealed class SubaccountEndpoints
             return Results.Conflict();
         }
 
-        var primary = await ActiveUsers(db).SingleOrDefaultAsync(
-            user => EF.Property<Guid>(user, "Id") == family.PrimaryUserId, http.RequestAborted);
-        if (primary is null)
+        var primary = (await ActiveUsers(db).SingleOrDefaultAsync(
+            user => EF.Property<Guid>(user, "Id") == current.PrimaryUserId, http.RequestAborted)).ToOption();
+        if (primary.IsNone())
         {
             return Results.Forbid();
         }
+        var primaryUser = primary.Match(() => throw new InvalidOperationException(), value => value);
 
         if ((!string.IsNullOrEmpty(request.Pin) || !string.IsNullOrEmpty(request.PrimaryPin))
-            && !await VerifyProof(request.Proof, family, family.Current.UserId, PinProofOperation.Create, db, http))
+            && !await VerifyProof(request.Proof.ToOption(), current, current.Current.UserId, PinProofOperation.Create, db, http))
         {
             return Results.Forbid();
         }
 
         if (!string.IsNullOrEmpty(request.PrimaryPin))
         {
-            if (await PinsFor(db, family.PrimaryUserId).AnyAsync(http.RequestAborted))
+            if (await PinsFor(db, current.PrimaryUserId).AnyAsync(http.RequestAborted))
             {
                 return Results.Conflict();
             }
-            await ApplyPin(family.PrimaryUserId, request.PrimaryPin, primary, db, http.RequestAborted);
+            await ApplyPin(current.PrimaryUserId, request.PrimaryPin.ToOption(), primaryUser, db, http.RequestAborted);
         }
 
         var user = new HumanUser
@@ -179,14 +183,12 @@ public sealed class SubaccountEndpoints
             Birthday = request.Birthday,
             Emails = email is null ? [] : [new Email(email)]
         };
-        SubaccountLinkEndpoints.ClearInvitation(db, primary);
+        SubaccountLinkEndpoints.ClearInvitation(db, primaryUser);
         db.Users.Add(user);
         var userId = db.GetKey(user);
-        db.Subaccounts.Add(new Subaccount(primary, user, request.IsChild));
-        if (HashPin(request.Pin) is { } childPin)
-        {
-            db.UserSwitchPins.Add(new UserSwitchPin(user, childPin));
-        }
+        db.Subaccounts.Add(new Subaccount(primaryUser, user, request.IsChild));
+        HashPin(request.Pin.ToOption())
+            .ForEach(childPin => db.UserSwitchPins.Add(new UserSwitchPin(user, childPin)));
         try
         {
             await db.SaveChangesAsync(http.RequestAborted);
@@ -204,7 +206,12 @@ public sealed class SubaccountEndpoints
         ISessionQueries sessions, AbstractCoreContext db, TimeProvider clock)
     {
         var family = await FindFamily(http, sessions, db);
-        if (family is not { CanManageChildren: true })
+        if (family.IsNone())
+        {
+            return Results.Forbid();
+        }
+        var current = family.Match(() => throw new InvalidOperationException(), value => value);
+        if (!current.CanManageChildren)
         {
             return Results.Forbid();
         }
@@ -212,49 +219,55 @@ public sealed class SubaccountEndpoints
         {
             return Results.BadRequest();
         }
-        var target = await (from link in db.ActiveSubaccounts()
+        var target = (await (from link in db.ActiveSubaccounts()
                             join user in ActiveUsers(db) on EF.Property<Guid>(link, "UserId") equals EF.Property<Guid>(user, "Id")
-                            where EF.Property<Guid>(link, "PrimaryUserId") == family.PrimaryUserId && EF.Property<Guid>(link, "UserId") == userId
-                            select new { Link = link, User = user }).SingleOrDefaultAsync(http.RequestAborted);
-        if (target is null)
+                            where EF.Property<Guid>(link, "PrimaryUserId") == current.PrimaryUserId && EF.Property<Guid>(link, "UserId") == userId
+                            select new { Link = link, User = user }).SingleOrDefaultAsync(http.RequestAborted)).ToOption();
+        if (target.IsNone())
         {
             return Results.NotFound();
         }
-        if (!family.IsPrimary && (!target.Link.IsChild || !request.IsChild))
+        var currentTarget = target.Match(() => throw new InvalidOperationException(), value => value);
+        if (!current.IsPrimary && (!currentTarget.Link.IsChild || !request.IsChild))
         {
             return Results.Forbid();
         }
-        if (target.Link.IsChild && !request.IsChild
+        if (currentTarget.Link.IsChild && !request.IsChild
             && await db.ActiveSubaccounts().AnyAsync(link =>
                 EF.Property<Guid>(link, "UserId") == userId
-                && EF.Property<Guid>(link, "PrimaryUserId") != family.PrimaryUserId, http.RequestAborted))
+                && EF.Property<Guid>(link, "PrimaryUserId") != current.PrimaryUserId, http.RequestAborted))
         {
             return Results.Conflict();
         }
         if (request.ClearPin || !string.IsNullOrEmpty(request.Pin))
         {
-            if (!await VerifyProof(request.Proof, family, userId,
+            if (!await VerifyProof(request.Proof.ToOption(), current, userId,
                     request.ClearPin ? PinProofOperation.Remove : PinProofOperation.Change, db, http))
             {
                 return Results.Forbid();
             }
-            await ApplyPin(userId, request.Pin, target.User, db, http.RequestAborted);
+            await ApplyPin(userId, request.Pin.ToOption(), currentTarget.User, db, http.RequestAborted);
         }
-        db.Entry(target.User).Property(u => u.DisplayName).CurrentValue = request.DisplayName.Trim();
-        db.Entry(target.User).Property(u => u.Birthday).CurrentValue = request.Birthday;
-        if (target.Link.IsChild != request.IsChild)
+        db.Entry(currentTarget.User).Property(u => u.DisplayName).CurrentValue = request.DisplayName.Trim();
+        db.Entry(currentTarget.User).Property(u => u.Birthday).CurrentValue = request.Birthday;
+        if (currentTarget.Link.IsChild != request.IsChild)
         {
-            db.AppendSubaccountVersion(target.Link, isChild: request.IsChild);
+            db.AppendSubaccountVersion(currentTarget.Link, isChild: Some(request.IsChild));
         }
         return await SavePinChanges(db, http);
     }
 
-    internal static async Task<Guid?> GetPinManager(Guid targetId, HttpContext http, ISessionQueries sessions, AbstractCoreContext db)
+    internal static async Task<Option<Guid>> GetPinManager(Guid targetId, HttpContext http, ISessionQueries sessions, AbstractCoreContext db)
     {
         var family = await FindFamily(http, sessions, db);
-        return family is { CanManageChildren: true } && await ManagedUsers(db, family, targetId).AnyAsync(http.RequestAborted)
-            ? family.Current.UserId
-            : null;
+        if (family.IsNone())
+        {
+            return None;
+        }
+        var current = family.Match(() => throw new InvalidOperationException(), value => value);
+        return current.CanManageChildren && await ManagedUsers(db, current, targetId).AnyAsync(http.RequestAborted)
+            ? Some(current.Current.UserId)
+            : None;
     }
 
     private static IQueryable<HumanUser> ManagedUsers(AbstractCoreContext db, FamilySession family, Guid targetId) =>
@@ -266,7 +279,12 @@ public sealed class SubaccountEndpoints
     public static async Task<IResult> ChangePin(Guid userId, PinRequest request, HttpContext http, ISessionQueries sessions, AbstractCoreContext db)
     {
         var family = await FindFamily(http, sessions, db);
-        if (family is null || (!family.CanManageChildren && (!family.IsLinked || family.Current.UserId != userId)))
+        if (family.IsNone())
+        {
+            return Results.Forbid();
+        }
+        var current = family.Match(() => throw new InvalidOperationException(), value => value);
+        if (!current.CanManageChildren && (!current.IsLinked || current.Current.UserId != userId))
         {
             return Results.Forbid();
         }
@@ -274,49 +292,61 @@ public sealed class SubaccountEndpoints
         {
             return Results.BadRequest();
         }
-        var target = await (family.CanManageChildren
-            ? ManagedUsers(db, family, userId)
-            : ActiveUsers(db).Where(user => EF.Property<Guid>(user, "Id") == userId)).SingleOrDefaultAsync(http.RequestAborted);
-        if (target is null)
+        var target = (await (current.CanManageChildren
+            ? ManagedUsers(db, current, userId)
+            : ActiveUsers(db).Where(user => EF.Property<Guid>(user, "Id") == userId)).SingleOrDefaultAsync(http.RequestAborted)).ToOption();
+        if (target.IsNone())
         {
             return Results.NotFound();
         }
-        if (family.IsLinked && family.Current.UserId == userId && request.Proof is null && !request.ClearPin)
+        var targetUser = target.Match(() => throw new InvalidOperationException(), value => value);
+        if (current.IsLinked && current.Current.UserId == userId && request.Proof is null && !request.ClearPin)
         {
             if (await PinsFor(db, userId).AnyAsync(http.RequestAborted))
             {
                 return Results.Forbid();
             }
-            await ApplyPin(userId, request.Pin, target, db, http.RequestAborted);
+            await ApplyPin(userId, request.Pin.ToOption(), targetUser, db, http.RequestAborted);
             return await SavePinChanges(db, http);
         }
-        if (!await VerifyProof(request.Proof, family, userId,
+        if (!await VerifyProof(request.Proof.ToOption(), current, userId,
                 request.ClearPin ? PinProofOperation.Remove : PinProofOperation.Change, db, http))
         {
             return Results.Forbid();
         }
-        await ApplyPin(userId, request.Pin, target, db, http.RequestAborted);
+        await ApplyPin(userId, request.Pin.ToOption(), targetUser, db, http.RequestAborted);
         return await SavePinChanges(db, http);
     }
 
     private static async Task<bool> VerifyProof(
-        PinProof? proof, FamilySession family, Guid targetId, PinProofOperation operation,
+        Option<PinProof> proof, FamilySession family, Guid targetId, PinProofOperation operation,
         AbstractCoreContext db, HttpContext http)
     {
-        (Guid UserId, string Pin)? pinProof = proof switch
+        var pinProof = proof.Bind(value => value switch
         {
             { CurrentPin: { Length: > 0 } pin, PrimaryPin: null, Password: null, MagicToken: null }
-                when family.IsPrimary || targetId == family.Current.UserId => (targetId, pin),
+                when family.IsPrimary || targetId == family.Current.UserId => Some((UserId: targetId, Pin: pin)),
             { PrimaryPin: { Length: > 0 } pin, CurrentPin: null, Password: null, MagicToken: null }
                 when family.CanManageChildren && targetId != family.Current.UserId
-                    && operation is PinProofOperation.Change or PinProofOperation.Remove => (family.Current.UserId, pin),
-            _ => null
-        };
-        if (pinProof is { } credential)
-        {
-            var hash = await PinsFor(db, credential.UserId).SingleOrDefaultAsync(http.RequestAborted);
-            return hash is not null && PasswordHash.CreateFromExisting(hash.PinHash.ToString()).Verify(credential.Pin);
-        }
+                    && operation is PinProofOperation.Change or PinProofOperation.Remove =>
+                Some((UserId: family.Current.UserId, Pin: pin)),
+            _ => None
+        });
+
+        return await pinProof.Match(
+            () => VerifyOtherProof(proof, family, targetId, operation, db, http),
+            async credential =>
+            {
+                var hash = (await PinsFor(db, credential.UserId).SingleOrDefaultAsync(http.RequestAborted)).ToOption();
+                return hash.Map(pin => PasswordHash.CreateFromExisting(pin.PinHash.ToString()).Verify(credential.Pin))
+                    .GetOrElse(false);
+            });
+    }
+
+    private static async Task<bool> VerifyOtherProof(
+        Option<PinProof> proof, FamilySession family, Guid targetId, PinProofOperation operation,
+        AbstractCoreContext db, HttpContext http)
+    {
         var adultSelfSetup = family.IsFamilyAdult && !family.IsLinked && targetId == family.Current.UserId
             && operation == PinProofOperation.Change
             && !await PinsFor(db, targetId).AnyAsync(http.RequestAborted);
@@ -325,50 +355,70 @@ public sealed class SubaccountEndpoints
         {
             return false;
         }
-        if (proof is { Password: { Length: > 0 } password, CurrentPin: null, MagicToken: null, PrimaryPin: null })
+        var password = proof.Bind(value => value switch
         {
-            if (!http.RequestServices.GetRequiredService<IOptionsSnapshot<AccountsConfiguration>>().Value.Password)
+            { Password: { Length: > 0 } password, CurrentPin: null, MagicToken: null, PrimaryPin: null } => Some(password),
+            _ => None
+        });
+        return await password.Match(
+            () => VerifyMagicProof(proof, family, targetId, operation, http),
+            async passwordValue =>
             {
-                return false;
-            }
-            var hash = await db.Passwords.Where(record => record.IsActive && EF.Property<Guid>(record, "UserId") == family.Current.UserId)
-                .Select(record => record.Value).FirstOrDefaultAsync(http.RequestAborted);
-            return hash is not null && PasswordHash.CreateFromExisting(hash).Verify(password);
-        }
-        return proof is { MagicToken: { Length: > 0 } token, CurrentPin: null, Password: null, PrimaryPin: null }
-            && await PinMagicProof.Consume(token, family.Current.UserId, targetId, operation, http);
+                if (!http.RequestServices.GetRequiredService<IOptionsSnapshot<AccountsConfiguration>>().Value.Password)
+                {
+                    return false;
+                }
+                var hash = (await db.Passwords.Where(record => record.IsActive && EF.Property<Guid>(record, "UserId") == family.Current.UserId)
+                    .Select(record => record.Value).FirstOrDefaultAsync(http.RequestAborted)).ToOption();
+                return hash.Map(value => PasswordHash.CreateFromExisting(value).Verify(passwordValue)).GetOrElse(false);
+            });
     }
 
-    private static async Task ApplyPin(Guid userId, string? pin, HumanUser user, AbstractCoreContext db, CancellationToken cancellationToken)
+    private static Task<bool> VerifyMagicProof(
+        Option<PinProof> proof, FamilySession family, Guid targetId, PinProofOperation operation, HttpContext http)
     {
-        var credential = await PinsFor(db, userId).SingleOrDefaultAsync(cancellationToken);
-        if (HashPin(pin) is { } hash)
+        var token = proof.Bind(value => value switch
         {
-            if (credential is null)
+            { MagicToken: { Length: > 0 } token, CurrentPin: null, Password: null, PrimaryPin: null } => Some(token),
+            _ => None
+        });
+        return token.Match(
+            () => Task.FromResult(false),
+            value => PinMagicProof.Consume(value, family.Current.UserId, targetId, operation, http));
+    }
+
+    private static async Task ApplyPin(Guid userId, Option<string> pin, HumanUser user, AbstractCoreContext db, CancellationToken cancellationToken)
+    {
+        var credential = (await PinsFor(db, userId).SingleOrDefaultAsync(cancellationToken)).ToOption();
+        var hash = HashPin(pin);
+        if (hash.IsNone())
+        {
+            credential.ForEach(existing => db.UserSwitchPins.Remove(existing));
+            return;
+        }
+
+        var value = hash.Match(() => throw new InvalidOperationException(), current => current);
+        if (credential.IsNone())
+        {
+            using (db.SoftDelete.IncludeDeleted())
             {
-                using (db.SoftDelete.IncludeDeleted())
+                var deleted = (await PinsFor(db, userId).SingleOrDefaultAsync(cancellationToken)).ToOption();
+                if (deleted.IsNone())
                 {
-                    credential = await PinsFor(db, userId).SingleOrDefaultAsync(cancellationToken);
-                    if (credential is null)
-                    {
-                        db.UserSwitchPins.Add(new UserSwitchPin(user, hash));
-                    }
-                    else
-                    {
-                        db.Restores.Mark(credential);
-                        db.Entry(credential).Property(record => record.PinHash).CurrentValue = hash;
-                    }
+                    db.UserSwitchPins.Add(new UserSwitchPin(user, value));
+                }
+                else
+                {
+                    var existing = deleted.Match(() => throw new InvalidOperationException(), current => current);
+                    db.Restores.Mark(existing);
+                    db.Entry(existing).Property(record => record.PinHash).CurrentValue = value;
                 }
             }
-            else
-            {
-                db.Entry(credential).Property(record => record.PinHash).CurrentValue = hash;
-            }
+            return;
         }
-        else if (credential is not null)
-        {
-            db.UserSwitchPins.Remove(credential);
-        }
+
+        var current = credential.Match(() => throw new InvalidOperationException(), existing => existing);
+        db.Entry(current).Property(record => record.PinHash).CurrentValue = value;
     }
 
     private static async Task<IResult> SavePinChanges(AbstractCoreContext db, HttpContext http)
@@ -391,20 +441,27 @@ public sealed class SubaccountEndpoints
         TimeProvider clock, ILogger<SubaccountEndpoints> logger)
     {
         var family = await FindFamily(http, sessions, db);
-        if (family is null || family.Current.UserId == userId)
+        if (family.IsNone())
         {
             return Results.Forbid();
         }
-        if (!await family.SwitchProfiles(db).AnyAsync(user => EF.Property<Guid>(user, "Id") == userId, http.RequestAborted))
+        var current = family.Match(() => throw new InvalidOperationException(), value => value);
+        if (current.Current.UserId == userId)
+        {
+            return Results.Forbid();
+        }
+        if (!await current.SwitchProfiles(db).AnyAsync(user => EF.Property<Guid>(user, "Id") == userId, http.RequestAborted))
         {
             return Results.NotFound();
         }
-        var credential = await PinsFor(db, userId).AsNoTracking().SingleOrDefaultAsync(http.RequestAborted);
-        var isChild = await db.ActiveSubaccounts().AnyAsync(link => EF.Property<Guid>(link, "PrimaryUserId") == family.PrimaryUserId
+        var credential = (await PinsFor(db, userId).AsNoTracking().SingleOrDefaultAsync(http.RequestAborted)).ToOption();
+        var isChild = await db.ActiveSubaccounts().AnyAsync(link => EF.Property<Guid>(link, "PrimaryUserId") == current.PrimaryUserId
             && EF.Property<Guid>(link, "UserId") == userId && link.IsChild, http.RequestAborted);
-        if (credential is null
-            ? !(family.IsPrimary || family.IsFamilyAdult && isChild)
-            : string.IsNullOrEmpty(request.Pin) || !PasswordHash.CreateFromExisting(credential.PinHash.ToString()).Verify(request.Pin))
+        var canSwitch = credential.Match(
+            () => current.IsPrimary || current.IsFamilyAdult && isChild,
+            pin => !string.IsNullOrEmpty(request.Pin)
+                && PasswordHash.CreateFromExisting(pin.PinHash.ToString()).Verify(request.Pin));
+        if (!canSwitch)
         {
             return Results.Forbid();
         }
@@ -419,22 +476,22 @@ public sealed class SubaccountEndpoints
             () => Task.FromResult<IResult>(Results.InternalServerError()),
             async settings =>
             {
-                var managerId = family.Current.FamilyManagerUserId;
-                if (family.Scope.FromLinkedProfile && managerId == None && family.IsFamilyAdult)
+                var managerId = current.Current.FamilyManagerUserId;
+                if (current.Scope.FromLinkedProfile && managerId == None && current.IsFamilyAdult)
                 {
-                    managerId = family.PrimaryUserId;
+                    managerId = current.PrimaryUserId;
                 }
-                if (family.Scope.FromLinkedProfile
+                if (current.Scope.FromLinkedProfile
                     && await db.ActiveSubaccounts().AnyAsync(link => EF.Property<Guid>(link, "PrimaryUserId") == userId
-                        && EF.Property<Guid>(link, "UserId") == family.Scope.AnchorId, http.RequestAborted))
+                        && EF.Property<Guid>(link, "UserId") == current.Scope.AnchorId, http.RequestAborted))
                 {
                     managerId = userId;
                 }
                 var response = await SignInEndpoints.StartSession(user, settings, false, commands, bans, now, http,
-                    logger, None, familyPrimaryUserId: family.Scope.AnchorId, familyManagerUserId: managerId);
+                    logger, None, familyPrimaryUserId: current.Scope.AnchorId, familyManagerUserId: managerId);
                 if (response is IValueHttpResult { Value: SignInEndpoints.SignInResponse })
                 {
-                    await commands.InvalidateSession(family.Current.SessionId, family.Current.UserId, now, http.RequestAborted);
+                    await commands.InvalidateSession(current.Current.SessionId, current.Current.UserId, now, http.RequestAborted);
                 }
                 return response;
             });
@@ -446,15 +503,21 @@ public sealed class SubaccountEndpoints
     private static IQueryable<UserSwitchPin> PinsFor(AbstractCoreContext db, Guid userId) =>
         db.UserSwitchPins.Where(pin => EF.Property<Guid>(pin, "UserId") == userId);
 
-    private static PinHash? HashPin(string? pin) => string.IsNullOrEmpty(pin) ? null : new PinHash(PasswordHash.Create(pin).ToString());
+    private static Option<PinHash> HashPin(Option<string> pin) =>
+        pin.Where(value => value.Length > 0).Map(value => new PinHash(PasswordHash.Create(value).ToString()));
 
-    private static async Task<FamilySession?> FindFamily(HttpContext http, ISessionQueries sessions, AbstractCoreContext db)
+    private static async Task<Option<FamilySession>> FindFamily(HttpContext http, ISessionQueries sessions, AbstractCoreContext db)
     {
         http.Response.Headers.CacheControl = "no-store";
-        var session = (await http.FindCurrentSession(sessions)).Match<CurrentSession?>(() => null, value => value);
-        if (session is null || session.IsImpersonated)
+        var sessionOption = await http.FindCurrentSession(sessions);
+        if (sessionOption.IsNone())
         {
-            return null;
+            return None;
+        }
+        var session = sessionOption.Match(() => throw new InvalidOperationException(), value => value);
+        if (session.IsImpersonated)
+        {
+            return None;
         }
         var linked = await SubaccountSwitchScope.IsLinked(db, session.UserId, http.RequestAborted);
         var anchorId = session.FamilyPrimaryUserId.GetOrElse(session.UserId);
@@ -468,13 +531,13 @@ public sealed class SubaccountEndpoints
                 EF.Property<Guid>(link, "PrimaryUserId") == manager && EF.Property<Guid>(link, "UserId") == anchorId,
                 http.RequestAborted)))
         {
-            return null;
+            return None;
         }
         var authorizedScope = managerId is { } effectiveManager ? new SubaccountSwitchScope(effectiveManager, false) : scope;
         if (anchorId != session.UserId
             && !await authorizedScope.Profiles(db).AnyAsync(user => EF.Property<Guid>(user, "Id") == session.UserId, http.RequestAborted))
         {
-            return null;
+            return None;
         }
         var isFamilyAdult = session.FamilyPrimaryUserId != None && (
             managerId is { } familyManager && session.UserId != anchorId
@@ -493,7 +556,7 @@ public sealed class SubaccountEndpoints
                 .OrderBy(link => EF.Property<Guid>(link, "PrimaryUserId"))
                 .Select(link => (Guid?)EF.Property<Guid>(link, "PrimaryUserId")).FirstOrDefaultAsync(http.RequestAborted) ?? anchorId
             : anchorId);
-        return new(session, scope, primaryId, linked, isFamilyAdult);
+        return Some(new FamilySession(session, scope, primaryId, linked, isFamilyAdult));
     }
 
     internal sealed record FamilyManager(Guid PrimaryUserId, bool IsPrimary, Guid ActorId, Guid SessionId, bool IsSwitched);
@@ -502,10 +565,15 @@ public sealed class SubaccountEndpoints
         bool allowSwitchedPrimary)
     {
         var family = await FindFamily(http, sessions, db);
-        return family is { CanManageChildren: true }
-            && (family.IsFamilyAdult || family.Current.FamilyPrimaryUserId == None || allowSwitchedPrimary)
-            ? Some(new FamilyManager(family.PrimaryUserId, family.IsPrimary, family.Current.UserId, family.Current.SessionId,
-                family.Current.FamilyPrimaryUserId != None))
+        if (family.IsNone())
+        {
+            return None;
+        }
+        var current = family.Match(() => throw new InvalidOperationException(), value => value);
+        return current.CanManageChildren
+            && (current.IsFamilyAdult || current.Current.FamilyPrimaryUserId == None || allowSwitchedPrimary)
+            ? Some(new FamilyManager(current.PrimaryUserId, current.IsPrimary, current.Current.UserId, current.Current.SessionId,
+                current.Current.FamilyPrimaryUserId != None))
             : None;
     }
 }

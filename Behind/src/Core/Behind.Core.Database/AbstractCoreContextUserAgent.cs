@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,21 +8,29 @@ public partial class AbstractCoreContext
 {
     public DbSet<UserAgent> UserAgents => Set<UserAgent>();
 
-    private async Task<Guid> GetOrAddUserAgentKeyAsync(UserAgent userAgent, CancellationToken cancellationToken) =>
-        FindTrackedUserAgentKey(userAgent)
-        ?? await FindUserAgentKeyQuery(userAgent).FirstOrDefaultAsync(cancellationToken)
-        ?? AddUserAgent(userAgent);
+    private async Task<Guid> GetOrAddUserAgentKeyAsync(UserAgent userAgent, CancellationToken cancellationToken)
+    {
+        var tracked = FindTrackedUserAgentKey(userAgent);
+        if (tracked.IsNone())
+        {
+            return (await FindUserAgentKeyQuery(userAgent).FirstOrDefaultAsync(cancellationToken))
+                .ToOption()
+                .GetOrElse(() => AddUserAgent(userAgent));
+        }
+
+        return tracked.Match(() => throw new InvalidOperationException(), key => key);
+    }
 
     private Guid GetOrAddUserAgentKey(UserAgent userAgent) =>
-        FindTrackedUserAgentKey(userAgent)
-        ?? FindUserAgentKeyQuery(userAgent).FirstOrDefault()
-        ?? AddUserAgent(userAgent);
+        FindTrackedUserAgentKey(userAgent).GetOrElse(() =>
+            FindUserAgentKeyQuery(userAgent).FirstOrDefault().ToOption()
+                .GetOrElse(() => AddUserAgent(userAgent)));
 
-    private Guid? FindTrackedUserAgentKey(UserAgent userAgent) =>
+    private Option<Guid> FindTrackedUserAgentKey(UserAgent userAgent) =>
         UserAgents.Local
             .Where(tracked => tracked.Value == userAgent.Value)
-            .Select(tracked => (Guid?)Entry(tracked).Property<Guid>("Id").CurrentValue)
-            .FirstOrDefault();
+            .Select(tracked => Entry(tracked).Property<Guid>("Id").CurrentValue)
+            .Head();
 
     private IQueryable<Guid?> FindUserAgentKeyQuery(UserAgent userAgent)
     {

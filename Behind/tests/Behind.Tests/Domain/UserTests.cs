@@ -2,7 +2,7 @@ namespace Behind.Tests.Domain;
 
 public class UserTests
 {
-    // ── HumanUser ─────────────────────────────────────────────────────────
+
 
     [Fact]
     public void HumanUser_EmptyEmailCollection_ThrowsArgumentException()
@@ -56,7 +56,7 @@ public class UserTests
         Assert.Equal(none, user.Roles);
     }
 
-    // ── SystemUser ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void SystemUser_CanBeCreated()
@@ -74,7 +74,7 @@ public class UserTests
         Assert.True(isSome);
     }
 
-    // ── GuestUser ─────────────────────────────────────────────────────────
+
 
     [Fact]
     public void GuestUser_CanBeCreated()
@@ -91,7 +91,7 @@ public class UserTests
         Assert.Equal(none, user.Roles);
     }
 
-    // ── BannedUser ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void BannedUser_CanBeCreated()

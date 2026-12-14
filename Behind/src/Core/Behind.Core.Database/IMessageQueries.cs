@@ -11,8 +11,8 @@ public interface IMessageQueries
         string Name,
         string Title,
         MessageLevel Level,
-        DateTimeOffset? StartsAt,
-        DateTimeOffset? EndsAt);
+        Option<DateTimeOffset> StartsAt,
+        Option<DateTimeOffset> EndsAt);
 
     public sealed record MessageDetails(
         VersionedKey<Guid> Id,
@@ -20,8 +20,8 @@ public interface IMessageQueries
         string Title,
         string Content,
         MessageLevel Level,
-        DateTimeOffset? StartsAt,
-        DateTimeOffset? EndsAt);
+        Option<DateTimeOffset> StartsAt,
+        Option<DateTimeOffset> EndsAt);
 
     Task<PagedResult<MessageListing>> List(
         Flipper flipper,

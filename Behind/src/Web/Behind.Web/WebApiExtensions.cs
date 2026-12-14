@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Common.Logging;
 using Behind.Common.WebApi;
@@ -37,7 +38,7 @@ public static class WebApiExtensions
         {
             var database = builder.Configuration
                 .GetSection(DatabaseConfiguration.SectionName)
-                .GetOptionAware<DatabaseConfiguration>() ?? new DatabaseConfiguration();
+                .GetOptionAware<DatabaseConfiguration>().GetOrElse(new DatabaseConfiguration());
             database.RegisterSqlite<WebContextSqlite>(builder);
             database.RegisterPostgres<WebContextPostgres>(builder);
 

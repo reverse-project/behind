@@ -113,7 +113,10 @@ public sealed class StartupSetupTests : IDisposable
             .AddJsonFile(SecurityPath)
             .Build()
             .GetSection(SecurityConfiguration.SectionName)
-            .GetOptionAware<SecurityConfiguration>()!;
+            .GetOptionAware<SecurityConfiguration>()
+            .Match(
+                () => throw new InvalidOperationException("Generated security configuration should bind."),
+                value => value);
 
         Assert.True(security.EmailConfirmation);
         Assert.True(security.IsElevationEnabled);
@@ -297,7 +300,10 @@ public sealed class StartupSetupTests : IDisposable
         OptionTypeConverterRegistration.Register<ElevationSettings>();
         var security = Load(SecurityPath)
             .GetSection(SecurityConfiguration.SectionName)
-            .GetOptionAware<SecurityConfiguration>()!;
+            .GetOptionAware<SecurityConfiguration>()
+            .Match(
+                () => throw new InvalidOperationException("Generated security configuration should bind."),
+                value => value);
         var magicLink = security.MagicLink.Match(() => null!, link => link);
 
         Assert.False(security.ReadOnlyConfiguration);
@@ -330,7 +336,10 @@ public sealed class StartupSetupTests : IDisposable
         OptionTypeConverterRegistration.Register<CachingKey>();
         var configuration = Load(CachingPath);
         var caching = configuration.GetSection(CachingConfiguration.SectionName)
-            .GetOptionAware<CachingConfiguration>()!;
+            .GetOptionAware<CachingConfiguration>()
+            .Match(
+                () => throw new InvalidOperationException("Generated caching configuration should bind."),
+                value => value);
         Assert.IsType<Memory>(caching.Provider);
         Assert.Equal("CachingConnection", caching.Key.Match(() => string.Empty, key => key.Value));
         Assert.Equal(string.Empty, configuration.GetConnectionString("CachingConnection"));
@@ -375,11 +384,13 @@ public sealed class StartupSetupTests : IDisposable
         Assert.True(JsonNode.DeepEquals(
             JsonNode.Parse(new ForumSettings().ToConfigurationJson()),
             JsonNode.Parse(File.ReadAllText(ForumPath))!["Forum"]));
-        var markdownViewer = Bind<MarkdownViewerConfiguration>(MarkdownViewerPath, MarkdownViewerConfiguration.SectionName);
-        Assert.Equal(MarkdownViewerConfiguration.DefaultTitle, markdownViewer.Title);
-        Assert.Equal(MarkdownViewerConfiguration.DefaultDocumentName, markdownViewer.DefaultDocument);
-        Assert.Equal(Path.GetFullPath(Path.Combine(DataDirectory, "docs")), markdownViewer.SourceDirectory);
-        Assert.Equal(Path.GetFullPath(Path.Combine(DataDirectory, "docs-site")), markdownViewer.OutputDirectory);
+        var markdownViewer = Load(MarkdownViewerPath).GetSection(MarkdownViewerConfiguration.SectionName)
+            .GetOptionAware<MarkdownViewerConfiguration>()
+            .GetOrElse(new MarkdownViewerConfiguration());
+        Assert.Equal(Some(MarkdownViewerConfiguration.DefaultTitle), markdownViewer.Title);
+        Assert.Equal(Some(MarkdownViewerConfiguration.DefaultDocumentName), markdownViewer.DefaultDocument);
+        Assert.Equal(Some(Path.GetFullPath(Path.Combine(DataDirectory, "docs"))), markdownViewer.SourceDirectory);
+        Assert.Equal(Some(Path.GetFullPath(Path.Combine(DataDirectory, "docs-site"))), markdownViewer.OutputDirectory);
     }
 
     [Fact]

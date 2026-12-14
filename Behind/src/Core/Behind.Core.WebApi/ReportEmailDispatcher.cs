@@ -2,12 +2,14 @@ using System.Data;
 using System.Net;
 using System.Net.Mail;
 using System.Net.Sockets;
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi;
 
@@ -36,11 +38,12 @@ public sealed class ReportEmailDispatcher(
             .Where(delivery => delivery.Status is "pending" or "failed").ToArray();
         foreach (var delivery in pending)
         {
-            var claimed = await Claim(delivery.Id.Key, reportId, cancellationToken);
-            if (claimed is null)
+            var claim = await Claim(delivery.Id.Key, reportId, cancellationToken);
+            if (claim.IsNone())
             {
                 continue;
             }
+            var claimed = claim.Match(() => throw new InvalidOperationException(), value => value);
 
             try
             {
@@ -61,21 +64,26 @@ public sealed class ReportEmailDispatcher(
         return Status(await reports.Deliveries(reportId, cancellationToken));
     }
 
-    private async Task<ReportEmailDelivery?> Claim(Guid deliveryId, Guid reportId, CancellationToken cancellationToken)
+    private async Task<Option<ReportEmailDelivery>> Claim(Guid deliveryId, Guid reportId, CancellationToken cancellationToken)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        var delivery = (await reports.Deliveries(reportId, cancellationToken))
-            .SingleOrDefault(item => item.Id.Key == deliveryId);
-        if (delivery is null || delivery.Status is not ("pending" or "failed"))
+        var found = (await reports.Deliveries(reportId, cancellationToken))
+            .SingleOrDefault(item => item.Id.Key == deliveryId).ToOption();
+        if (found.IsNone())
         {
-            return null;
+            return None;
+        }
+        var delivery = found.Match(() => throw new InvalidOperationException(), value => value);
+        if (delivery.Status is not ("pending" or "failed"))
+        {
+            return None;
         }
 
         var claimed = delivery with { Id = new(deliveryId, delivery.Id.Version + 1), Status = "sending" };
         reports.StageDelivery(claimed);
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return claimed;
+        return Some(claimed);
     }
 
     private async Task SaveOutcome(ReportEmailDelivery delivery, string status, CancellationToken cancellationToken)

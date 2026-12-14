@@ -38,7 +38,7 @@ public sealed class OidcRoleNamesPostgresIntegrationTests
             var store = new Behind.Core.Database.OidcAccountStore(context);
             await store.Link(existing, "provider", "issuer", "existing", CancellationToken.None);
             created = Guid.NewGuid();
-            Assert.True(await store.CreateAndLink(
+            Assert.True(await store.CreateAndLinkAtomically(
                 async () =>
                 {
                     var user = new HumanUser("Created", [new Email("created@test.example")], None);
@@ -63,9 +63,9 @@ public sealed class OidcRoleNamesPostgresIntegrationTests
         var verificationStore = new Behind.Core.Database.OidcAccountStore(verify);
         Assert.Equal(commit, await verify.Users.AnyAsync(user => EF.Property<Guid>(user, "Id") == created));
         Assert.Equal(commit, await verify.Roles.AnyAsync(role => role.Name == "ambient-role"));
-        Assert.Equal(commit ? existing : (Guid?)null,
+        Assert.Equal(commit ? Some(existing) : None,
             await verificationStore.FindUser("provider", "issuer", "existing", CancellationToken.None));
-        Assert.Equal(commit ? created : (Guid?)null,
+        Assert.Equal(commit ? Some(created) : None,
             await verificationStore.FindUser("provider", "issuer", "created", CancellationToken.None));
     }
 
@@ -120,13 +120,15 @@ public sealed class OidcRoleNamesPostgresIntegrationTests
         Assert.Single(await context.Roles.Where(role => role.Name == "OIDC:READERS").ToListAsync());
         var secondUserId = await SeedUser(context, "second-role@test.example");
         await using (var first = new CoreContextPostgres(options))
-        await using (var second = new CoreContextPostgres(options))
         {
-            await Task.WhenAll(
-                new Behind.Core.Database.OidcAccountStore(first).SynchronizeRoles(
-                    userId, "concurrent", [], ["oidc:équipe"], CancellationToken.None),
-                new Behind.Core.Database.OidcAccountStore(second).SynchronizeRoles(
-                    secondUserId, "concurrent", [], ["oidc:équipe"], CancellationToken.None));
+            await using (var second = new CoreContextPostgres(options))
+            {
+                await Task.WhenAll(
+                    new Behind.Core.Database.OidcAccountStore(first).SynchronizeRoles(
+                        userId, "concurrent", [], ["oidc:équipe"], CancellationToken.None),
+                    new Behind.Core.Database.OidcAccountStore(second).SynchronizeRoles(
+                        secondUserId, "concurrent", [], ["oidc:équipe"], CancellationToken.None));
+            }
         }
 
         var concurrentRole = (await context.Roles.ToListAsync()).Single(role =>
@@ -136,13 +138,15 @@ public sealed class OidcRoleNamesPostgresIntegrationTests
             .CountAsync(row => EF.Property<Guid>(row, "RoleId") == concurrentRoleId));
         await store.SynchronizeRoles(userId, "provider-b", ["oidc:Readers"], [], CancellationToken.None);
         await using (var first = new CoreContextPostgres(options))
-        await using (var second = new CoreContextPostgres(options))
         {
-            await Task.WhenAll(
-                new Behind.Core.Database.OidcAccountStore(first).SynchronizeRoles(
-                    userId, "provider", [], [], CancellationToken.None),
-                new Behind.Core.Database.OidcAccountStore(second).SynchronizeRoles(
-                    userId, "provider-b", [], [], CancellationToken.None));
+            await using (var second = new CoreContextPostgres(options))
+            {
+                await Task.WhenAll(
+                    new Behind.Core.Database.OidcAccountStore(first).SynchronizeRoles(
+                        userId, "provider", [], [], CancellationToken.None),
+                    new Behind.Core.Database.OidcAccountStore(second).SynchronizeRoles(
+                        userId, "provider-b", [], [], CancellationToken.None));
+            }
         }
 
         Assert.Equal(2, await context.Set<Dictionary<string, object>>("UserRoles").CountAsync());

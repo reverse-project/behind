@@ -44,7 +44,8 @@ public sealed class MessageQueriesTests : IDisposable
         Assert.Equal(["banner", "outage"], Names(page));
         var listing = page.Results.GetOrElse([]).Last();
         Assert.Equal(new VersionedKey<Guid>(outage, 2), listing.Id);
-        Assert.Equal(("New", MessageLevel.Danger, Start, End), (listing.Title, listing.Level, listing.StartsAt, listing.EndsAt));
+        Assert.Equal(("New", MessageLevel.Danger, Some(Start), Some(End)),
+            (listing.Title, listing.Level, listing.StartsAt, listing.EndsAt));
     }
 
     [Fact]

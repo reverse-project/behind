@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.Json;
+using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Core.Common.Configuration;
 
@@ -47,6 +48,6 @@ public static class AccountModeSettings
         && value.GetValueKind() is JsonValueKind.True or JsonValueKind.False;
 
     public static IEnumerable<SettingsFieldResponse> Missing(JsonObject root, string file) =>
-        Paths.Where(path => root.FindValue(path) is null && CanAdd(root, file, path))
+        Paths.Where(path => root.FindValue(path).IsNone() && CanAdd(root, file, path))
             .Select(path => new SettingsFieldResponse(path, "boolean", "true", false, true, null));
 }

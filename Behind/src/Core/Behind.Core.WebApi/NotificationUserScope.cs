@@ -36,8 +36,8 @@ public sealed class NotificationUserScope : IDisposable
             if (configuration.GetSection(ContentRestrictionsConfiguration.SectionName)
                     .Get<ContentRestrictionsConfiguration>()?.Enabled == true)
             {
-                var birthday = await context.Users.Where(user => EF.Property<Guid>(user, "Id") == userId)
-                    .Select(user => user.Birthday).SingleOrDefaultAsync(cancellationToken);
+                var birthday = (await context.Users.Where(user => EF.Property<Guid>(user, "Id") == userId)
+                    .Select(user => user.Birthday).SingleOrDefaultAsync(cancellationToken)).ToOption();
                 var age = ContentAgePolicy.Age(birthday, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime));
                 var hidden = await context.ContentRestrictions.LatestOf(context.ContentRestrictions)
                     .Where(item => item.MinimumAge > 0 && item.MinimumAge > age)

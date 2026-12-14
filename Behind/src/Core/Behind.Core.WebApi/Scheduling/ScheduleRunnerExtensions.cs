@@ -19,7 +19,10 @@ public static class ScheduleRunnerExtensions
 
     extension(ScheduledActionLink link)
     {
-        public string ToHashRoute() => HashPrefix + QueryHelpers.AddQueryString(link.Route, link.Query);
+        public IReadOnlyDictionary<string, string?> ToNullableQuery() =>
+            link.Query.ToDictionary(pair => pair.Key, pair => pair.Value.Match<string?>(() => null, value => value));
+
+        public string ToHashRoute() => HashPrefix + QueryHelpers.AddQueryString(link.Route, link.ToNullableQuery());
     }
 
     extension(IScheduleRunQueries.ScheduleRunDetails run)

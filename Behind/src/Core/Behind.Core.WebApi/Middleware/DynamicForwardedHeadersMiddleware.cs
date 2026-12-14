@@ -13,12 +13,13 @@ public sealed class DynamicForwardedHeadersMiddleware(RequestDelegate next)
         var peer = context.Connection.RemoteIpAddress;
         if (context.Request.Headers.TryGetValue("X-Forwarded-For", out var chain))
         {
-            var client = current.Resolve(peer, chain);
-            if (client is not null)
-            {
-                context.Connection.RemoteIpAddress = client;
-                context.Connection.RemotePort = 0;
-            }
+            current.Resolve(peer.ToOption(), chain).Match(
+                () => { },
+                client =>
+                {
+                    context.Connection.RemoteIpAddress = client;
+                    context.Connection.RemotePort = 0;
+                });
         }
 
         if (context.Request.Headers.TryGetValue("X-Forwarded-Proto", out var forwardedProto))

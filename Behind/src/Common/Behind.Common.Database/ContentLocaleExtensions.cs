@@ -68,13 +68,13 @@ public static class ContentLocaleExtensions
         }
 
         public async Task<bool> HasContentLocaleSlugConflict(
-            Type type, Guid id, string? locale, CancellationToken cancellationToken = default)
+            Type type, Guid id, Option<string> locale, CancellationToken cancellationToken = default)
         {
             if (context is not IContentLocaleStore || context.Model.FindEntityType(type)?.FindProperty("Slug")?.ClrType != typeof(string))
             {
                 return false;
             }
-            return await Invoke<bool>(nameof(SlugConflict), type, [context, id, locale!, cancellationToken]);
+            return await Invoke<bool>(nameof(SlugConflict), type, [context, id, locale, cancellationToken]);
         }
 
         public async Task<string[]> HiddenForContentLocale(
@@ -242,7 +242,7 @@ public static class ContentLocaleExtensions
     }
 
     private static Task<bool> SlugConflict<TEntity>(
-        DbContext context, Guid id, string? locale, CancellationToken cancellationToken) where TEntity : class
+        DbContext context, Guid id, Option<string> locale, CancellationToken cancellationToken) where TEntity : class
     {
         var source = Latest<TEntity>(context);
         var rows = ((IContentLocaleStore)context).InContentLocale(source, typeof(TEntity).Name, locale);

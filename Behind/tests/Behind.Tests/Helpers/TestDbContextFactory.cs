@@ -9,10 +9,10 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Behind.Tests.Helpers;
 
-/// <summary>
-/// Creates a shared in-memory SQLite connection whose schema is initialised once.
-/// Call <see cref="CreateContext"/> for each test to get an isolated <see cref="CoreContextSqlite"/>.
-/// </summary>
+
+
+
+
 public sealed class TestDbContextFactory : IDisposable
 {
     private readonly SqliteConnection _connection;

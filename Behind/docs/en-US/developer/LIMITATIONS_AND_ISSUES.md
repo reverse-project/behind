@@ -27,8 +27,6 @@ None currently known.
 
 ✅ **Microsoft.OpenApi (GHSA-v5pm-xwqc-g5wc)**: Transitive dependency pulled in via Scalar.AspNetCore 2.14.11. Fixed by pinning `Microsoft.OpenApi` to version 3.11.0 in `Directory.Packages.props`.
 
-✅ **MessagePack**: Transitive dependency pulled in via StreamJsonRpc (required by Aspire.Hosting). Fixed by pinning `MessagePack` to version 3.1.9 in `Directory.Packages.props`.
-
 ## Architectural Limitations
 
 ### 1. Single Database Context
@@ -55,7 +53,7 @@ None currently known.
 - Performance on high-traffic scenarios
 
 **Mitigation**:
-- Add caching via Aspire (Valkey/Redis)
+- Add caching with Valkey/Redis
 - Use EF Core query caching
 - Implement result caching in repositories
 
@@ -85,7 +83,7 @@ None currently known.
 - Poor performance on large text fields
 
 **Mitigation**:
-- Add Elasticsearch or similar via Aspire
+- Add Elasticsearch or a similar search service
 - Implement search via separate service
 - Index text fields for LIKE queries
 

@@ -46,7 +46,7 @@ public sealed class RoleManagementEndpoints
     {
         httpContext.Response.Headers.CacheControl = "no-store";
 
-        var letterFilter = LetterBucketExtensions.ParseLetterBucket(letter);
+        var letterFilter = LetterBucketExtensions.ParseLetterBucket(letter.ToOption());
 
         if (!string.IsNullOrWhiteSpace(letter) && letterFilter == None)
         {
@@ -63,10 +63,10 @@ public sealed class RoleManagementEndpoints
                 }
 
                 var state = deleted ? DeletionState.Deleted : DeletionState.Active;
-                var searchTerm = search.ToSearchTerm(MaxSearchLength);
+                var searchTerm = search.ToOption().ToSearchTerm(MaxSearchLength);
 
                 var roles = await roleQueries.PageRoles(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     searchTerm,
                     letterFilter,
                     state,

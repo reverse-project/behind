@@ -42,7 +42,7 @@ public sealed class MessageEndpoints
             async query =>
             {
                 var messages = await queries.List(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     query.Search,
                     query.Letter,
                     query.State,

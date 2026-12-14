@@ -64,8 +64,8 @@ public sealed class UserManagementQueries(AbstractCoreContext context) : IUserMa
         return (await Hydrate(rows, state, now, cancellationToken)).Head();
     }
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
     private IQueryable<LabeledUser> Labeled(DeletionState state)
     {

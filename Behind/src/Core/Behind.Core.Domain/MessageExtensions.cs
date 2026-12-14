@@ -13,25 +13,30 @@ public static class MessageExtensions
         public string Key => level.ToString().ToLowerInvariant();
     }
 
-    extension(string? key)
+    extension(Option<string> key)
     {
         public Option<MessageLevel> ToMessageLevel() =>
-            key is not null && Levels.TryGetValue(key.Trim(), out var level) ? Some(level) : None;
+            key.Match(
+                () => None,
+                value => Levels.TryGetValue(value.Trim(), out var level) ? Some(level) : None);
     }
 
-    extension(DateTimeOffset? startsAt)
+    extension(Option<DateTimeOffset> startsAt)
     {
-        public bool IsValidMessageSchedule(DateTimeOffset? endsAt) =>
-            startsAt is not { } start || endsAt is not { } end || end > start;
+        public bool IsValidMessageSchedule(Option<DateTimeOffset> endsAt) =>
+            startsAt.Match(() => true, start => endsAt.Match(() => true, end => end > start));
 
-        public bool IsMessageLiveAt(DateTimeOffset? endsAt, DateTimeOffset now) =>
-            (startsAt is not { } start || start <= now) && (endsAt is not { } end || end > now);
+        public bool IsMessageLiveAt(Option<DateTimeOffset> endsAt, DateTimeOffset now) =>
+            startsAt.Match(() => true, start => start <= now)
+            && endsAt.Match(() => true, end => end > now);
     }
 
     extension(Message message)
     {
-        public bool HasValidSchedule => message.StartsAt.IsValidMessageSchedule(message.EndsAt);
+        public bool HasValidSchedule =>
+            message.StartsAt.ToOption().IsValidMessageSchedule(message.EndsAt.ToOption());
 
-        public bool IsLiveAt(DateTimeOffset now) => message.StartsAt.IsMessageLiveAt(message.EndsAt, now);
+        public bool IsLiveAt(DateTimeOffset now) =>
+            message.StartsAt.ToOption().IsMessageLiveAt(message.EndsAt.ToOption(), now);
     }
 }

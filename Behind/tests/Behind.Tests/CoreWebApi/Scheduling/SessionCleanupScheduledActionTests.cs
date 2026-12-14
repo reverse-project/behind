@@ -36,9 +36,9 @@ public sealed class SessionCleanupScheduledActionTests
         Assert.Equal(SessionCleanupScheduledAction.AgeParameter, parameter.Name);
         Assert.Equal(ScheduledActionParameterKind.Number, parameter.Kind);
         Assert.False(parameter.Required);
-        Assert.Equal("30", parameter.DefaultValue);
-        Assert.Equal(1, parameter.Minimum);
-        Assert.Equal(90, parameter.Maximum);
+        Assert.Equal(Some("30"), parameter.DefaultValue);
+        Assert.Equal(Some(1), parameter.Minimum);
+        Assert.Equal(Some(90), parameter.Maximum);
     }
 
     [Theory]
@@ -48,7 +48,7 @@ public sealed class SessionCleanupScheduledActionTests
     {
         var action = CreateAction(7);
 
-        Assert.Equal("7", Assert.Single(action.Descriptor.Parameters).DefaultValue);
+        Assert.Equal(Some("7"), Assert.Single(action.Descriptor.Parameters).DefaultValue);
         Assert.Equal(None, await action.Validate(new ClaimsPrincipal(), Parameters(days), CancellationToken.None));
 
         var result = await action.Run(Invocation(days), CancellationToken.None);

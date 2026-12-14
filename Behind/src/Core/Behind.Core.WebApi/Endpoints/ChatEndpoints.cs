@@ -8,6 +8,7 @@ using Behind.Core.WebApi.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
@@ -45,14 +46,15 @@ public static class ChatEndpoints
             return Results.BadRequest();
         }
 
-        var page = await store.List(before, limit, cancellationToken);
+        var page = await store.List(before.ToOption(), limit, cancellationToken);
 
-        if (page is null)
+        if (page.IsNone())
         {
             return Results.BadRequest();
         }
 
-        return Results.Ok(await Response(page, http, store, identity, users, authorization, timeProvider, cancellationToken));
+        var result = page.Match(() => throw new InvalidOperationException(), value => value);
+        return Results.Ok(await Response(result, http, store, identity, users, authorization, timeProvider, cancellationToken));
     }
 
     [IgnoreETag]
@@ -74,7 +76,7 @@ public static class ChatEndpoints
             return Results.NotFound();
         }
 
-        var page = await Response(new(messages, null), http, store, identity, users, authorization, timeProvider, cancellationToken);
+        var page = await Response(new(messages, None), http, store, identity, users, authorization, timeProvider, cancellationToken);
         return Results.Ok(page.Items[0]);
     }
 
@@ -83,17 +85,18 @@ public static class ChatEndpoints
         IAuthorizationService authorization, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         var viewer = await identity.UserId(http);
-        var moderator = viewer is not null && await authorization.HoldsGrantAsync(http.User, ModerationGrant);
-        var canDeleteOwn = viewer is not null && await authorization.HoldsGrantAsync(http.User, DeleteGrant);
-        var canWrite = viewer is not null && await authorization.HoldsGrantAsync(http.User, WriteGrant);
-        var parents = await store.Find(page.Items.Where(message => message.ReplyToId.HasValue)
-            .Select(message => message.ReplyToId!.Value).Distinct().ToArray(), cancellationToken);
+        var authenticatedViewer = !viewer.IsNone();
+        var moderator = authenticatedViewer && await authorization.HoldsGrantAsync(http.User, ModerationGrant);
+        var canDeleteOwn = authenticatedViewer && await authorization.HoldsGrantAsync(http.User, DeleteGrant);
+        var canWrite = authenticatedViewer && await authorization.HoldsGrantAsync(http.User, WriteGrant);
+        var parents = await store.Find(page.Items.SelectMany(message => message.ReplyToId.AsEnumerable())
+            .Distinct().ToArray(), cancellationToken);
         var profiles = (await users.Find(page.Items.Concat(parents).Where(message => !message.IsAnonymous || moderator)
             .Select(message => message.AuthorId).Distinct().ToArray(),
             cancellationToken)).ToDictionary(profile => profile.Id);
         var replies = parents.ToDictionary(parent => parent.Id, parent =>
             new Reply(parent.Id, parent.IsAnonymous && !moderator ? ""
-                : profiles.GetValueOrDefault(parent.AuthorId)?.DisplayName ?? parent.AuthorId.ToUserLabel(null),
+                : profiles.GetValueOrDefault(parent.AuthorId)?.DisplayName ?? parent.AuthorId.ToUserLabel(None),
                 parent.Text, parent.IsAnonymous && !moderator ? null : parent.AuthorId, parent.IsAnonymous));
         var now = timeProvider.GetUtcNow();
 
@@ -101,15 +104,16 @@ public static class ChatEndpoints
         {
             var hidden = message.IsAnonymous && !moderator;
             var profile = hidden ? null : profiles.GetValueOrDefault(message.AuthorId);
+            var isAuthor = viewer.Match(() => false, userId => userId == message.AuthorId);
             return new Message(
-                message.Id, message.Version, hidden ? "" : profile?.DisplayName ?? message.AuthorId.ToUserLabel(null),
-                profile?.PictureId is { } picture ? $"/profile/images/{picture}" : null,
-                message.Text, message.CreatedAt, message.UpdatedAt, message.CreatedAt + ChatMessage.EditWindow,
-                canWrite && viewer == message.AuthorId && now < message.CreatedAt + ChatMessage.EditWindow,
-                moderator || canDeleteOwn && viewer == message.AuthorId, message.ReplyToId,
-                message.ReplyToId is { } parent ? replies.GetValueOrDefault(parent) : null,
+                message.Id, message.Version, hidden ? "" : profile?.DisplayName ?? message.AuthorId.ToUserLabel(None),
+                profile?.PictureId.Match<string?>(() => null, picture => $"/profile/images/{picture}"),
+                message.Text, message.CreatedAt, message.UpdatedAt.ToNullable(), message.CreatedAt + ChatMessage.EditWindow,
+                canWrite && isAuthor && now < message.CreatedAt + ChatMessage.EditWindow,
+                moderator || canDeleteOwn && isAuthor, message.ReplyToId.ToNullable(),
+                message.ReplyToId.Match<Reply?>(() => null, parent => replies.GetValueOrDefault(parent)),
                 hidden ? null : message.AuthorId, message.IsAnonymous);
-        }).ToArray(), page.NextCursor, canWrite);
+        }).ToArray(), page.NextCursor.ToNullable(), canWrite);
     }
 
     [IgnoreETag]
@@ -119,10 +123,11 @@ public static class ChatEndpoints
     {
         var viewer = await identity.UserId(http);
 
-        if (viewer is null)
+        if (viewer.IsNone())
         {
             return Results.Unauthorized();
         }
+        var viewerId = viewer.Match(() => throw new InvalidOperationException(), value => value);
 
         if (!await authorization.HoldsGrantAsync(http.User, ReadGrant)
             || !await authorization.HoldsGrantAsync(http.User, WriteGrant))
@@ -137,9 +142,11 @@ public static class ChatEndpoints
             return Results.BadRequest();
         }
 
-        var result = await store.Add(viewer.Value, text, request.ReplyToId, cancellationToken, request.IsAnonymous);
+        var result = await store.Add(viewerId, text, request.ReplyToId.ToOption(), cancellationToken, request.IsAnonymous);
         return result.Status == IChatStore.SaveStatus.Saved
-            ? Results.Created($"/widgets/chat/{result.Id}", new { result.Id })
+            ? result.Id.Match(
+                () => throw new InvalidOperationException("A saved chat message must have an ID."),
+                id => Results.Created($"/widgets/chat/{id}", new { Id = id }))
             : Failure(result.Status);
     }
 
@@ -150,10 +157,11 @@ public static class ChatEndpoints
     {
         var viewer = await identity.UserId(http);
 
-        if (viewer is null)
+        if (viewer.IsNone())
         {
             return Results.Unauthorized();
         }
+        var viewerId = viewer.Match(() => throw new InvalidOperationException(), value => value);
 
         if (!await authorization.HoldsGrantAsync(http.User, ReadGrant)
             || !await authorization.HoldsGrantAsync(http.User, WriteGrant))
@@ -168,7 +176,7 @@ public static class ChatEndpoints
             return Results.BadRequest();
         }
 
-        var result = await store.Update(id, request.Version, viewer.Value, text, cancellationToken, request.IsAnonymous);
+        var result = await store.Update(id, request.Version, viewerId, text, cancellationToken, request.IsAnonymous.ToOption());
         return result.Status == IChatStore.SaveStatus.Saved ? Results.NoContent() : Failure(result.Status);
     }
 
@@ -179,10 +187,11 @@ public static class ChatEndpoints
     {
         var viewer = await identity.UserId(http);
 
-        if (viewer is null)
+        if (viewer.IsNone())
         {
             return Results.Unauthorized();
         }
+        var viewerId = viewer.Match(() => throw new InvalidOperationException(), value => value);
 
         if (!await authorization.HoldsGrantAsync(http.User, ReadGrant))
         {
@@ -204,7 +213,7 @@ public static class ChatEndpoints
             return Results.NotFound();
         }
 
-        if (!moderator && messages[0].AuthorId != viewer)
+        if (!moderator && messages[0].AuthorId != viewerId)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
@@ -214,7 +223,7 @@ public static class ChatEndpoints
 
     private static async Task<bool> CanRead(
         HttpContext http, IModuleIdentity identity, IAuthorizationService authorization) =>
-        await identity.UserId(http) is not null
+        !(await identity.UserId(http)).IsNone()
             ? await authorization.HoldsGrantAsync(http.User, ReadGrant)
             : http.User.Identity?.IsAuthenticated != true;
 

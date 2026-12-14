@@ -23,7 +23,7 @@ public static class LetterBucketQueryExtensions
                 .Distinct()
                 .ToListAsync(cancellationToken);
 
-            var present = firstCharacters.Select(first => first.ToLetterBucket()).ToHashSet();
+            var present = firstCharacters.Select(first => first.ToOption().ToLetterBucket()).ToHashSet();
 
             return LetterBucketExtensions.All.Where(present.Contains).ToList();
         }

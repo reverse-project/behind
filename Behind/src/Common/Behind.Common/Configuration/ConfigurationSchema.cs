@@ -47,7 +47,11 @@ public static class ConfigurationSchema
 
         if (schema["type"] is JsonValue type && type.TryGetValue<string>(out var kind) && kind == "integer")
         {
-            return value.TryNormalizeInt64(out normalized);
+            var result = value.NormalizeInt64().Match(
+                () => (Success: false, Value: (JsonNode?)null),
+                integer => (Success: true, Value: (JsonNode?)integer));
+            normalized = result.Value;
+            return result.Success;
         }
 
         if (value is JsonObject source)

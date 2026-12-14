@@ -15,7 +15,7 @@ public static class CachingExtensions
         {
             OptionTypeConverterRegistration.Register<CachingKey>();
             var configuration = builder.Configuration.GetSection(CachingConfiguration.SectionName)
-                .GetOptionAware<CachingConfiguration>() ?? new CachingConfiguration();
+                .GetOptionAware<CachingConfiguration>().GetOrElse(new CachingConfiguration());
             if (configuration.Provider is not Memory and not RedisCompatible)
             {
                 throw new InvalidOperationException("Caching:Provider must be Memory or RedisCompatible.");

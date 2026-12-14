@@ -70,7 +70,9 @@ public class TwoFactorSignInServiceTests
         _sessions.CreateForUserId(Arg.Any<Guid>(), Arg.Any<ValidSession>(), Arg.Any<CancellationToken>())
             .Returns(sessionId);
 
-        var result = await Service().Complete(_user.Id, MagicLinkFunction.SignIn, null, NewHttpContext(), Ticket(_user.Id, MagicLinkFunction.SignIn));
+        var result = await Service().Complete(
+            _user.Id, Some(MagicLinkFunction.SignIn), None, NewHttpContext(),
+            Some(Ticket(_user.Id, MagicLinkFunction.SignIn)));
 
         var json = Assert.IsType<JsonHttpResult<SignInEndpoints.SignInResponse>>(result);
         var access = new JwtSecurityTokenHandler().ReadJwtToken(json.Value!.AccessToken);
@@ -102,7 +104,8 @@ public class TwoFactorSignInServiceTests
             EmailSignIn = new EmailSignInContext("sign-in@test.com", "192.0.2.8", "original-browser")
         };
 
-        var result = await service.Complete(_user.Id, function, null, httpContext, ticket);
+        var result = await service.Complete(
+            _user.Id, function.ToOption(), None, httpContext, Some(ticket));
 
         Assert.IsType<JsonHttpResult<SignInEndpoints.SignInResponse>>(result);
         Assert.Empty(sender.ReceivedCalls());
@@ -144,7 +147,7 @@ public class TwoFactorSignInServiceTests
             Email = "user@test.com"
         };
 
-        var result = await Service().Complete(_user.Id, null, null, httpContext, ticket);
+        var result = await Service().Complete(_user.Id, None, None, httpContext, Some(ticket));
 
         Assert.IsType<JsonHttpResult<SignInEndpoints.SignInResponse>>(result);
         Assert.Empty(sender.ReceivedCalls());
@@ -158,7 +161,9 @@ public class TwoFactorSignInServiceTests
             .Returns(Task.FromResult(Some(new PasswordResetGrant("grant-token", expires))));
         var httpContext = NewHttpContext();
 
-        var result = await Service().Complete(_user.Id, MagicLinkFunction.LostPassword, ["AAAAAAAA"], httpContext, Ticket(_user.Id, MagicLinkFunction.LostPassword));
+        var result = await Service().Complete(
+            _user.Id, Some(MagicLinkFunction.LostPassword), Some<IReadOnlyList<string>>(["AAAAAAAA"]),
+            httpContext, Some(Ticket(_user.Id, MagicLinkFunction.LostPassword)));
 
         var json = Assert.IsType<JsonHttpResult<PasswordResetEndpoints.PasswordResetResponse>>(result);
         Assert.Equal(new PasswordResetEndpoints.PasswordResetResponse("grant-token", expires), json.Value! with { RecoveryCodes = null });
@@ -173,7 +178,9 @@ public class TwoFactorSignInServiceTests
         _bans.FindActiveBan(_user.Id, Now, Arg.Any<CancellationToken>())
             .Returns(Some(new IWallOfShameQueries.ActiveBan("spam", None)));
 
-        var result = await Service().Complete(_user.Id, MagicLinkFunction.LostPassword, null, NewHttpContext(), Ticket(_user.Id, MagicLinkFunction.LostPassword));
+        var result = await Service().Complete(
+            _user.Id, Some(MagicLinkFunction.LostPassword), None, NewHttpContext(),
+            Some(Ticket(_user.Id, MagicLinkFunction.LostPassword)));
 
         Assert.IsType<JsonHttpResult<SignInEndpoints.BannedResponse>>(result);
         await _grants.DidNotReceiveWithAnyArgs().Issue(default, default);
@@ -186,7 +193,9 @@ public class TwoFactorSignInServiceTests
         _sessions.CreateForUserId(Arg.Any<Guid>(), Arg.Any<ValidSession>(), Arg.Any<CancellationToken>())
             .Returns(Guid.NewGuid());
 
-        var result = await Service().Complete(_user.Id, null, ["AAAAAAAA", "BBBBBBBB"], NewHttpContext(), Ticket(_user.Id));
+        var result = await Service().Complete(
+            _user.Id, None, Some<IReadOnlyList<string>>(["AAAAAAAA", "BBBBBBBB"]),
+            NewHttpContext(), Some(Ticket(_user.Id)));
 
         Assert.Equal(
             ["AAAAAAAA", "BBBBBBBB"],
@@ -199,7 +208,8 @@ public class TwoFactorSignInServiceTests
         _sessions.CreateForUserId(Arg.Any<Guid>(), Arg.Any<ValidSession>(), Arg.Any<CancellationToken>())
             .Returns(Guid.NewGuid());
 
-        var result = await Service().Complete(_user.Id, null, [], NewHttpContext(), Ticket(_user.Id));
+        var result = await Service().Complete(
+            _user.Id, None, Some<IReadOnlyList<string>>([]), NewHttpContext(), Some(Ticket(_user.Id)));
 
         Assert.Null(Assert.IsType<JsonHttpResult<SignInEndpoints.SignInResponse>>(result).Value!.RecoveryCodes);
     }
@@ -208,7 +218,7 @@ public class TwoFactorSignInServiceTests
     public async Task Complete_UnknownUserIsUnauthorized()
     {
         var id = Guid.NewGuid();
-        var result = await Service().Complete(id, null, null, NewHttpContext(), Ticket(id));
+        var result = await Service().Complete(id, None, None, NewHttpContext(), Some(Ticket(id)));
 
         Assert.IsType<UnauthorizedHttpResult>(result);
         await _sessions.DidNotReceiveWithAnyArgs().CreateForUserId(default, default!, default);
@@ -220,7 +230,7 @@ public class TwoFactorSignInServiceTests
         _bans.FindActiveBan(_user.Id, Now, Arg.Any<CancellationToken>())
             .Returns(Some(new IWallOfShameQueries.ActiveBan("spam", None)));
 
-        var result = await Service().Complete(_user.Id, null, null, NewHttpContext(), Ticket(_user.Id));
+        var result = await Service().Complete(_user.Id, None, None, NewHttpContext(), Some(Ticket(_user.Id)));
 
         Assert.IsType<JsonHttpResult<SignInEndpoints.BannedResponse>>(result);
         await _sessions.DidNotReceiveWithAnyArgs().CreateForUserId(default, default!, default);
@@ -232,7 +242,8 @@ public class TwoFactorSignInServiceTests
         var unconfirmed = new ApplicationUser { DisplayName = "User", Emails = [new Email("user@test.com")] };
         _userManager.FindByIdAsync(unconfirmed.Id.ToString()).Returns(unconfirmed);
 
-        var result = await Service().Complete(unconfirmed.Id, null, null, NewHttpContext(), Ticket(unconfirmed.Id));
+        var result = await Service().Complete(
+            unconfirmed.Id, None, None, NewHttpContext(), Some(Ticket(unconfirmed.Id)));
 
         Assert.IsType<JsonHttpResult<SignInEndpoints.EmailNotConfirmedResponse>>(result);
         await _sessions.DidNotReceiveWithAnyArgs().CreateForUserId(default, default!, default);
@@ -241,7 +252,8 @@ public class TwoFactorSignInServiceTests
     [Fact]
     public async Task Complete_WithoutJwtSettingsIsAServerError()
     {
-        var result = await Service(None).Complete(_user.Id, null, null, NewHttpContext(), Ticket(_user.Id));
+        var result = await Service(None).Complete(
+            _user.Id, None, None, NewHttpContext(), Some(Ticket(_user.Id)));
 
         Assert.IsType<InternalServerError>(result);
         await _sessions.DidNotReceiveWithAnyArgs().CreateForUserId(default, default!, default);
@@ -255,9 +267,9 @@ public class TwoFactorSignInServiceTests
             Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(false);
 
         Assert.Equal(401, Assert.IsType<JsonHttpResult<TwoFactorFailure>>(
-            await service.Complete(_user.Id, null, null, NewHttpContext(), Ticket(_user.Id))).StatusCode);
+            await service.Complete(_user.Id, None, None, NewHttpContext(), Some(Ticket(_user.Id)))).StatusCode);
         Assert.Equal(401, Assert.IsType<JsonHttpResult<TwoFactorFailure>>(
-            await service.Complete(_user.Id, null, null, NewHttpContext())).StatusCode);
+            await service.Complete(_user.Id, None, None, NewHttpContext())).StatusCode);
         await _sessions.DidNotReceiveWithAnyArgs().CreateForUserId(default, default!, default);
     }
 }

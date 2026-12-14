@@ -167,7 +167,6 @@ dotnet build Behind.slnx
 ```
 Behind/
 ├── src/
-│   ├── Aspire/              # Service orchestration
 │   ├── Common/              # Shared libraries
 │   │   ├── Behind.Common
 │   │   ├── Behind.Common.Database
@@ -331,19 +330,7 @@ dotnet run \
 # Application runs at https://localhost:5001
 ```
 
-### Option 2: Aspire Orchestration (Recommended)
-
-```bash
-cd Behind/src/Aspire
-
-# Run Aspire dashboard and services
-dotnet run --project Behind.AppHost/Behind.AppHost.csproj
-
-# Services coordinatedAutomatically via Aspire
-# Dashboard at http://localhost:18888
-```
-
-### Option 3: Docker
+### Option 2: Docker
 
 ```bash
 # Build Docker image

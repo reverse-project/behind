@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using System.Text.Json.Nodes;
+using Behind.Common;
 using Behind.Common.Configuration;
 
 namespace Behind.Tests.Common;
@@ -131,10 +132,10 @@ public sealed class JsonConfigurationFileExtensionsTests : IDisposable
     {
         var root = await FileWith("""{ "A": { "B": "x" } }""").ReadJsonAsync();
 
-        Assert.Equal("x", root.FindValue("A:B")!.GetValue<string>());
-        Assert.Null(root.FindValue("A:Missing"));
-        Assert.Null(root.FindValue("A"));
-        Assert.Null(root.FindValue("Missing:Deeper"));
+        Assert.Equal("x", root.FindValue("A:B").Match(() => string.Empty, value => value.GetValue<string>()));
+        Assert.True(root.FindValue("A:Missing").IsNone());
+        Assert.True(root.FindValue("A").IsNone());
+        Assert.True(root.FindValue("Missing:Deeper").IsNone());
     }
 
     [Fact]

@@ -14,10 +14,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
-public static class ContentRestrictionEndpoints
+public static partial class ContentRestrictionEndpoints
 {
     public sealed record SaveRequest(
         [property: Required, MaxLength(200)] string EntityType,
@@ -40,7 +41,7 @@ public static class ContentRestrictionEndpoints
 
         httpContext.Response.Headers.CacheControl = "no-store";
         return Results.Json(await context.BrowseContentItems(
-            type, Flipper.Create(page, 20, 20, 20), search, httpContext.RequestAborted));
+            type, Flipper.Create(page.ToOption(), 20, 20, 20), search, httpContext.RequestAborted));
     }
 
     [IgnoreETag]
@@ -51,7 +52,7 @@ public static class ContentRestrictionEndpoints
         IEnumerable<IAuditLabelSource> labelSources,
         bool deleted = false)
     {
-        using var scope = deleted ? context.SoftDelete.IncludeDeleted() : null;
+        using var scope = context.SoftDelete.IncludeDeleted(deleted);
         var state = deleted ? DeletionState.Deleted : DeletionState.Active;
         var rows = await context.ContentRestrictions
             .InDeletionState(context, AbstractCoreContext.DeletionRecorded, state)
@@ -133,9 +134,9 @@ public static class ContentRestrictionEndpoints
         IEnumerable<IContentLocalePermission> permissions)
     {
         var error = await Check(entityType, id, httpContext, context, authorization, permissions);
-        if (error is not null)
+        if (!error.IsNone())
         {
-            return error;
+            return error.Match(() => throw new InvalidOperationException(), value => value);
         }
 
         var minimumAge = await context.ContentRestrictions.LatestOf(context.ContentRestrictions)
@@ -155,9 +156,9 @@ public static class ContentRestrictionEndpoints
         }
 
         var error = await Check(request.EntityType, request.EntityId, httpContext, context, authorization, permissions);
-        if (error is not null)
+        if (!error.IsNone())
         {
-            return error;
+            return error.Match(() => throw new InvalidOperationException(), value => value);
         }
 
         return await ContentAgeOptionEndpoints.ExecuteMutation(context, httpContext.RequestAborted, async () =>
@@ -187,30 +188,20 @@ public static class ContentRestrictionEndpoints
         });
     }
 
-    private static async Task<IResult?> Check(
+    private static async Task<Option<IResult>> Check(
         string entityType, Guid id, HttpContext httpContext, AbstractCoreContext context,
         IAuthorizationService authorization, IEnumerable<IContentLocalePermission> permissions)
     {
         if (id == Guid.Empty || !context.RestrictedContentTypes.Any(type => type.Name == entityType))
         {
-            return Results.BadRequest();
+            return Some<IResult>(Results.BadRequest());
         }
 
         if (!await authorization.HoldsGrantAsync(httpContext.User, "ContentRestriction.Write"))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return Some<IResult>(Results.StatusCode(StatusCodes.Status403Forbidden));
         }
 
         return await ContentLocaleEndpoints.Check(entityType, id, httpContext, context, authorization, permissions);
-    }
-
-    extension(IEndpointRouteBuilder application)
-    {
-        public void MapContentRestrictionEndpoints()
-        {
-            application.MapGet("/content-restrictions/{entityType}/{id:guid}", Get).RequireAuthorization();
-            application.MapPost("/content-restrictions", Save).RequireAuthorization()
-                .AddEndpointFilter<DataAnnotationValidationFilter<SaveRequest>>();
-        }
     }
 }

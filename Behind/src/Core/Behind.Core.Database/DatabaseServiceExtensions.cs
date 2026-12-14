@@ -50,7 +50,7 @@ public static class DatabaseServiceExtensions
             return services.AddReloadableOptions(
                 configuration,
                 source => source.GetSection(DatabaseConfiguration.SectionName) is { } section && section.Exists()
-                    ? section.GetOptionAware<DatabaseConfiguration>() ?? fallback
+                    ? section.GetOptionAware<DatabaseConfiguration>().GetOrElse(fallback)
                     : fallback);
         }
 

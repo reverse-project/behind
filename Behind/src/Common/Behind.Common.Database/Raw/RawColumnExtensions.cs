@@ -96,7 +96,7 @@ public static class RawColumnExtensions
     extension(string text)
     {
         private Option<object> ToBytes() =>
-            text.Length == 0 ? Some<object>(Array.Empty<byte>()) : text.FromBase64().Map(bytes => (object)bytes);
+            text.Length == 0 ? Some<object>(Array.Empty<byte>()) : text.ToOption().FromBase64().Map(bytes => (object)bytes);
     }
 
     private static Option<object> Parsed<T>(bool parsed, T value) where T : notnull =>

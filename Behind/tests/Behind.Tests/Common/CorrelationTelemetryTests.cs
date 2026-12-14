@@ -72,7 +72,8 @@ public class CorrelationTelemetryTests
             options.AddProcessor(new SessionLogRecordProcessor());
             options.AddProcessor(new SimpleLogRecordExportProcessor(exporter));
         }));
-        using (SessionLogContext.Begin(new SessionLogInformation("hu-HU", sessionId, userId, impersonatorId)))
+        using (SessionLogContext.Begin(new SessionLogInformation(
+                   "hu-HU", Some(sessionId), Some(userId), Some(impersonatorId))))
         {
             factory.CreateLogger("test").LogInformation("hello {Name}", "world");
         }
@@ -96,7 +97,7 @@ public class CorrelationTelemetryTests
             options.AddProcessor(new SimpleLogRecordExportProcessor(exporter));
         }));
         var logger = factory.CreateLogger("test");
-        using (SessionLogContext.Begin(new SessionLogInformation("en-US", null, null, null)))
+        using (SessionLogContext.Begin(new SessionLogInformation("en-US", None, None, None)))
         {
             logger.LogInformation("Locale {session.locale} and user {user.id}", "forged", "forged");
         }

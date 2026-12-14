@@ -1,5 +1,7 @@
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Sport.Domain;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Sport.Database;
 
@@ -14,8 +16,8 @@ public static class SportQueryExtensions
 
     extension<TValue>(IReadOnlyDictionary<Guid, TValue> rows) where TValue : class
     {
-        public TValue? Find(Guid? id) =>
-            id is { } key && rows.TryGetValue(key, out var found) ? found : default;
+        public Option<TValue> Find(Option<Guid> id) =>
+            id.Bind(key => rows.TryGetValue(key, out var found) ? Some(found) : None);
     }
 
     extension(Season season)

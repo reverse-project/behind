@@ -83,7 +83,7 @@ public sealed class TwoFactorGate(
         var status = await queries.GetStatus(userId, cancellationToken);
         var settings = accounts.Value;
         var emailAvailable = settings.EmailTwoFactor && AllowsEmail(function)
-            && (await emails.Addresses(userId, cancellationToken)).Any(email => email.ConfirmedAt is not null);
+            && (await emails.Addresses(userId, cancellationToken)).Any(email => !email.ConfirmedAt.IsNone());
 
         if ((function == MagicLinkFunction.SignIn && !settings.MagicLink)
             || (!settings.TwoFactor && (status.IsEnabled || security.Value.TwoFactorRequired)))
@@ -137,7 +137,7 @@ public sealed class TwoFactorGate(
     {
         var link = MagicLink.Create(timeProvider.GetUtcNow(), TwoFactorTickets.Lifetime, MagicLinkFunction.TwoFactorChallenge);
         await commands.Issue(userId, link, cancellationToken);
-        var ticket = tickets.Create(userId, stage, function) with
+        var ticket = tickets.Create(userId, stage, function.ToOption()) with
         {
             PrimaryCredentialId = primaryCredentialId,
             PrimaryOidcProviderId = primaryOidcProviderId,

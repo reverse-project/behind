@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.WebApi;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Common.Configuration;
@@ -19,10 +20,11 @@ public static class NotificationEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         var user = await identity.UserId(http);
-        if (user is null)
+        if (user.IsNone())
         {
             return Results.Unauthorized();
         }
+        var userId = user.Match(() => throw new InvalidOperationException(), value => value);
 
         var settings = configuration.GetSection(NotificationsConfiguration.SectionName).Get<NotificationsConfiguration>()
                        ?? new NotificationsConfiguration();
@@ -40,7 +42,7 @@ public static class NotificationEndpoints
             return Results.BadRequest();
         }
 
-        return Results.Ok(await inbox.List(http, user.Value, folder, page, size, http.RequestAborted));
+        return Results.Ok(await inbox.List(http, userId, folder, page, size, http.RequestAborted));
     }
 
     [IgnoreETag]
@@ -49,10 +51,11 @@ public static class NotificationEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         var user = await identity.UserId(http);
-        if (user is null)
+        if (user.IsNone())
         {
             return Results.Unauthorized();
         }
+        var userId = user.Match(() => throw new InvalidOperationException(), value => value);
         var settings = configuration.GetSection(NotificationsConfiguration.SectionName).Get<NotificationsConfiguration>()
                        ?? new NotificationsConfiguration();
         if (!settings.Enabled)
@@ -69,7 +72,7 @@ public static class NotificationEndpoints
             return Results.BadRequest();
         }
         var action = http.Request.Path.Value!.Split('/')[^1];
-        var result = await inbox.Change(http, user.Value, id, request.Version, action, http.RequestAborted);
+        var result = await inbox.Change(http, userId, id, request.Version, action, http.RequestAborted);
         return Results.StatusCode(result);
     }
 }

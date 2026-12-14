@@ -201,11 +201,13 @@ public static class ModuleCatalogExtensions
         ];
     }
 
-    private static IEnumerable<string> Duplicates<T, TKey>(
-        this IEnumerable<T> items,
-        Func<T, TKey> key,
-        string kind) where TKey : notnull =>
-        items.GroupBy(key).Where(group => group.Count() > 1).Select(group => $"{kind} '{group.Key}' is declared more than once");
+    extension<T>(IEnumerable<T> items)
+    {
+        private IEnumerable<string> Duplicates<TKey>(
+            Func<T, TKey> key,
+            string kind) where TKey : notnull =>
+            items.GroupBy(key).Where(group => group.Count() > 1).Select(group => $"{kind} '{group.Key}' is declared more than once");
+    }
 
     private static IEnumerable<string> Require(bool condition, string problem) =>
         condition ? [] : [problem];

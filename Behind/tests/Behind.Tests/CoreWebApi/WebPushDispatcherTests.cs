@@ -129,7 +129,8 @@ public sealed class WebPushDispatcherTests
             access.GetUserAccess(userId, Arg.Any<CancellationToken>()).Returns(UserAccess.Empty);
             var order = Substitute.For<IModuleCreationOrder>();
             order.CreatedAtAsync<Notification>(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-                .Returns(Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset?>>(new Dictionary<Guid, DateTimeOffset?>()));
+                .Returns(Task.FromResult<IReadOnlyDictionary<Guid, Option<DateTimeOffset>>>(
+                    new Dictionary<Guid, Option<DateTimeOffset>>()));
             var inbox = new NotificationInbox(notifications, order, Substitute.For<IAuthorizationService>(),
                 access, new ModuleAvailability(new ConfigurationBuilder().Build()), ModuleCatalog.Empty, [new BackgroundAccess()],
                 context, new Behind.Core.Database.Queries.UserSettingQueries(context),

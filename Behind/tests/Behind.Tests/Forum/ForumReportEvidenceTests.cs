@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Database;
 using Behind.Forum.Common;
@@ -33,15 +34,16 @@ public sealed class ForumReportEvidenceTests : IDisposable
             new ModuleAvailability(new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { ["Backend:Modules:forum"] = enabled.ToString() }).Build()));
         var evidence = await source.Find(new DefaultHttpContext(), post, default);
-        Assert.Equal(visible, evidence is not null);
-        if (evidence is not null)
+        Assert.Equal(visible, !evidence.IsNone());
+        if (!evidence.IsNone())
         {
-            Assert.Equal(author, evidence.AuthorId);
-            Assert.Equal("[b]Evidence[/b]", evidence.Content);
+            var value = evidence.Match(() => throw new InvalidOperationException(), item => item);
+            Assert.Equal(author, value.AuthorId);
+            Assert.Equal("[b]Evidence[/b]", value.Content);
         }
 
         context.HiddenContentIds = [board];
-        Assert.Null(await source.Find(new DefaultHttpContext(), post, default));
+        Assert.True((await source.Find(new DefaultHttpContext(), post, default)).IsNone());
     }
 
     [Fact]
@@ -54,6 +56,6 @@ public sealed class ForumReportEvidenceTests : IDisposable
             new ForumPost(board, null, Guid.NewGuid(), "Topic", "Evidence", PublicationState.Published))).Id.Key;
         var source = new ForumReportEvidenceSource(new ForumQueries(context), new FakeAuthorizationService("Report.Manage"),
             new ModuleAvailability(new ConfigurationBuilder().Build()));
-        Assert.Null(await source.Find(new DefaultHttpContext(), post, default));
+        Assert.True((await source.Find(new DefaultHttpContext(), post, default)).IsNone());
     }
 }

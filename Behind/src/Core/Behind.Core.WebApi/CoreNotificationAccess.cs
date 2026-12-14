@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Common.WebApi;
@@ -80,15 +81,17 @@ public sealed class CoreNotificationAccess(
             case "schedule-run":
                 var run = await context.Set<ScheduleRun>().LatestOf(context.Set<ScheduleRun>())
                     .OfKey(id).SingleOrDefaultAsync(cancellationToken);
-                if (run is null)
-                {
-                    return false;
-                }
-                var schedule = await new ScheduleQueries(context).Find(run.ScheduleId, DeletionState.Active, cancellationToken);
-                return await schedule.Match(
+                return await run.ToOption().Match(
                     () => Task.FromResult(false),
-                    async current => (await new ScheduleParticipantQueries(context).UserIds(
-                        current.Participants, cancellationToken)).Contains(userId));
+                    async currentRun =>
+                    {
+                        var schedule = await new ScheduleQueries(context).Find(
+                            currentRun.ScheduleId, DeletionState.Active, cancellationToken);
+                        return await schedule.Match(
+                            () => Task.FromResult(false),
+                            async current => (await new ScheduleParticipantQueries(context).UserIds(
+                                current.Participants, cancellationToken)).Contains(userId));
+                    });
             default:
                 return false;
         }

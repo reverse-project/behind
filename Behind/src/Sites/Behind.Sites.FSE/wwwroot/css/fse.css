@@ -869,7 +869,6 @@ button:focus-visible,
     }
 }
 
-/* Keep the caret beside its link; the dropdown menu is absolutely positioned from xxl up (navbar-expand-xxl). */
 @media (min-width: 1400px) {
     :is(#header-container, .behind-page-header) .fse-menu .menu-parent {
         flex-wrap: nowrap;

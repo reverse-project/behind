@@ -1,12 +1,13 @@
 using System.Security.Claims;
 using System.Text.Json;
+using Behind.Common;
 using Behind.Core.Common.Configuration;
 
 namespace Behind.Core.WebApi.Oidc;
 
 public sealed record OidcIdentity(
-    string ProviderId, string Issuer, string Subject, string? Email, bool EmailVerified,
-    string? DisplayName, IReadOnlyList<string> Roles)
+    string ProviderId, string Issuer, string Subject, Option<string> Email, bool EmailVerified,
+    Option<string> DisplayName, IReadOnlyList<string> Roles)
 {
     public static OidcIdentity FromPrincipal(OidcProviderConfiguration provider, ClaimsPrincipal principal)
     {
@@ -47,9 +48,9 @@ public sealed record OidcIdentity(
             }
         }
 
-        return new OidcIdentity(provider.Id, issuer, subject, principal.FindFirst("email")?.Value,
+        return new OidcIdentity(provider.Id, issuer, subject, (principal.FindFirst("email")?.Value).ToOption(),
             string.Equals(principal.FindFirst("email_verified")?.Value, "true", StringComparison.OrdinalIgnoreCase),
-            principal.FindFirst("name")?.Value, roles.ToArray());
+            (principal.FindFirst("name")?.Value).ToOption(), roles.ToArray());
     }
 
     private static void ReadRoles(JsonElement value, HashSet<string> roles)

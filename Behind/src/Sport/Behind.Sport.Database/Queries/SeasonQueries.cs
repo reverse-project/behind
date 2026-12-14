@@ -32,7 +32,7 @@ public sealed class SeasonQueries(ISportContext context) : ListingQueries<Season
             .Select(row => new SeasonListing(
                 row.Key,
                 row.Entity.DisciplineId,
-                disciplines.Find(row.Entity.DisciplineId)?.Name ?? string.Empty,
+                disciplines.Find(row.Entity.DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
                 row.Entity.Name,
                 row.Entity.StartsOn,
                 row.Entity.EndsOn,

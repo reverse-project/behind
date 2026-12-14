@@ -4,17 +4,20 @@ public static class ContentAgePolicy
 {
     public const int MaximumAge = 150;
 
-    public static int Age(DateOnly? birthday, DateOnly today)
-    {
-        if (birthday is null || birthday > today)
-        {
-            return -1;
-        }
+    public static int Age(Option<DateOnly> birthday, DateOnly today) =>
+        birthday.Match(
+            () => -1,
+            date =>
+            {
+                if (date > today)
+                {
+                    return -1;
+                }
 
-        var years = today.Year - birthday.Value.Year;
-        return birthday.Value.AddYears(years) > today ? years - 1 : years;
-    }
+                var years = today.Year - date.Year;
+                return date.AddYears(years) > today ? years - 1 : years;
+            });
 
-    public static bool Allows(int minimumAge, DateOnly? birthday, DateOnly today) =>
+    public static bool Allows(int minimumAge, Option<DateOnly> birthday, DateOnly today) =>
         minimumAge == 0 || Age(birthday, today) >= minimumAge;
 }

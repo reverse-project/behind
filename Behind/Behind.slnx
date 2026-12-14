@@ -1,7 +1,4 @@
 <Solution>
-  <Folder Name="/src/Aspire/">
-    <Project Path="src/Aspire/Behind.AppHost/Behind.AppHost.csproj" />
-  </Folder>
   <Folder Name="/src/Common/">
     <Project Path="src/Common/Behind.Common.Database/Behind.Common.Database.csproj" />
     <Project Path="src/Common/Behind.Common.WebApi/Behind.Common.WebApi.csproj" />

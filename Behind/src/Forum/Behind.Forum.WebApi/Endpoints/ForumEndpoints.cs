@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Forum.WebApi.Endpoints;
 
@@ -63,7 +64,7 @@ public static class ForumEndpoints
         [FromQuery] int? page, [FromQuery] bool deleted = false) =>
         await http.WithDeletionState(authorization, deleted, async state =>
         {
-            var boards = await queries.Boards(Paging(page), state, http.RequestAborted);
+            var boards = await queries.Boards(Paging(page.ToOption()), state, http.RequestAborted);
 
             return Results.Ok(new BoardPage(boards.Total, boards.Index, boards.PageCount,
                 boards.Items.Select(board => new BoardResponse(board.Key, board.Version,
@@ -85,7 +86,7 @@ public static class ForumEndpoints
         [FromQuery] int? page, [FromQuery] bool deleted = false) =>
         await http.WithDeletionState(authorization, deleted, async state =>
         {
-            var categories = await queries.Categories(Paging(page), state, http.RequestAborted);
+            var categories = await queries.Categories(Paging(page.ToOption()), state, http.RequestAborted);
 
             return Results.Ok(new BoardCategoryPage(
                 categories.Total, categories.Index, categories.PageCount,
@@ -103,9 +104,10 @@ public static class ForumEndpoints
         http.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
 
         return Results.Ok(await ToPage(
-            await queries.Posts(Paging(page), boardId, topicId, false, null, DeletionState.Active, http.RequestAborted),
+            await queries.Posts(Paging(page.ToOption()), boardId.ToOption(), topicId.ToOption(), false, None,
+                DeletionState.Active, http.RequestAborted),
             users, http.RequestAborted, await CanModerate(http, authorization),
-            identity is null ? null : await identity.UserId(http)));
+            identity is null ? null : (await identity.UserId(http)).ToNullable()));
     }
 
     [IgnoreETag]
@@ -117,7 +119,7 @@ public static class ForumEndpoints
         var page = await queries.LatestPosts(ordering, Math.Clamp(limit ?? 5, 1, 50), http.RequestAborted);
 
         return Results.Ok(await ToPage(page, users, http.RequestAborted, await CanModerate(http, authorization),
-            identity is null ? null : await identity.UserId(http)));
+            identity is null ? null : (await identity.UserId(http)).ToNullable()));
     }
 
     [IgnoreETag]
@@ -126,7 +128,7 @@ public static class ForumEndpoints
         [FromQuery] int? page, [FromQuery] PublicationState? state, [FromQuery] bool deleted = false) =>
         await http.WithDeletionState(authorization, deleted, async deletion =>
             Results.Ok(await ToPage(
-                await queries.Posts(Paging(page), null, null, true, state, deletion, http.RequestAborted),
+                await queries.Posts(Paging(page.ToOption()), None, None, true, state.ToOption(), deletion, http.RequestAborted),
                 users, http.RequestAborted, await CanModerate(http, authorization))));
 
     [IgnoreETag]
@@ -134,20 +136,23 @@ public static class ForumEndpoints
         PostRequest request, HttpContext http, IModuleIdentity identity,
         ForumQueries queries, IVersionedCommands<ForumPost> commands, IOptionsMonitor<ForumSettings> settings)
     {
-        if (await identity.UserId(http) is not { } userId)
+        var identityResult = await identity.UserId(http);
+        if (identityResult.IsNone())
         {
             return Results.Unauthorized();
         }
+        var userId = identityResult.Match(() => throw new InvalidOperationException(), value => value);
 
         var board = await queries.Board(request.BoardId, http.RequestAborted);
 
-        if (board is null)
+        if (board.IsNone())
         {
             return Results.NotFound();
         }
+        var currentBoard = board.Match(() => throw new InvalidOperationException(), value => value);
 
         var state = settings.CurrentValue.InitialState(
-            board.Entity.Moderation, await queries.UserMode(userId, http.RequestAborted));
+            currentBoard.Entity.Moderation.ToOption(), await queries.UserMode(userId, http.RequestAborted));
         var result = await commands.Create(
             new ForumPost(request.BoardId, request.TopicId, userId,
                 request.TopicId.HasValue ? "" : request.Title ?? "", request.Body, state, request.IsAnonymous ?? false),
@@ -165,24 +170,30 @@ public static class ForumEndpoints
         http.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
         var post = await queries.Post(id, http.RequestAborted);
 
-        if (post is null || post.Entity.State != PublicationState.Published
-            || await queries.Board(post.Entity.BoardId, http.RequestAborted) is null)
+        if (post.IsNone())
+        {
+            return Results.NotFound();
+        }
+        var currentPost = post.Match(() => throw new InvalidOperationException(), value => value);
+        if (currentPost.Entity.State != PublicationState.Published
+            || (await queries.Board(currentPost.Entity.BoardId, http.RequestAborted)).IsNone())
         {
             return Results.NotFound();
         }
 
-        if (post.Entity.TopicId is { } topicId)
+        if (currentPost.Entity.TopicId is { } topicId)
         {
             var topic = await queries.Post(topicId, http.RequestAborted);
 
-            if (topic is null || topic.Entity.State != PublicationState.Published)
+            if (topic.IsNone()
+                || topic.Match(() => throw new InvalidOperationException(), value => value).Entity.State != PublicationState.Published)
             {
                 return Results.NotFound();
             }
         }
 
-        var page = await ToPage(new ForumQueries.Page<ForumPost>(1, 1, 1, [post]), users, http.RequestAborted,
-            await CanModerate(http, authorization), identity is null ? null : await identity.UserId(http));
+        var page = await ToPage(new ForumQueries.Page<ForumPost>(1, 1, 1, [currentPost]), users, http.RequestAborted,
+            await CanModerate(http, authorization), identity is null ? null : (await identity.UserId(http)).ToNullable());
 
         return Results.Ok(page.Items[0]);
     }
@@ -192,28 +203,31 @@ public static class ForumEndpoints
         Guid id, PostRequest request, HttpContext http, ForumQueries queries,
         IVersionedCommands<ForumPost> commands, IModuleIdentity identity, IAuthorizationService authorization)
     {
-        if (await identity.UserId(http) is not { } viewer)
+        var identityResult = await identity.UserId(http);
+        if (identityResult.IsNone())
         {
             return Results.Unauthorized();
         }
+        var viewer = identityResult.Match(() => throw new InvalidOperationException(), value => value);
 
         var post = await queries.Post(id, http.RequestAborted);
 
-        if (post is null)
+        if (post.IsNone())
         {
             return Results.NotFound();
         }
+        var currentPost = post.Match(() => throw new InvalidOperationException(), value => value);
 
-        if (post.Entity.AuthorId != viewer && !await CanModerate(http, authorization))
+        if (currentPost.Entity.AuthorId != viewer && !await CanModerate(http, authorization))
         {
             return Results.Forbid();
         }
 
-        return (await commands.Update(id, post.Version, post.Entity with
+        return (await commands.Update(id, currentPost.Version, currentPost.Entity with
         {
-            Title = post.Entity.TopicId.HasValue ? "" : request.Title ?? "",
+            Title = currentPost.Entity.TopicId.HasValue ? "" : request.Title ?? "",
             Body = request.Body,
-            IsAnonymous = request.IsAnonymous ?? post.Entity.IsAnonymous
+            IsAnonymous = request.IsAnonymous ?? currentPost.Entity.IsAnonymous
         }, http.RequestAborted)).ToResult();
     }
 
@@ -222,19 +236,22 @@ public static class ForumEndpoints
         Guid id, HttpContext http, ForumQueries queries, IVersionedCommands<ForumPost> commands,
         IModuleIdentity identity, IAuthorizationService authorization)
     {
-        if (await identity.UserId(http) is not { } viewer)
+        var identityResult = await identity.UserId(http);
+        if (identityResult.IsNone())
         {
             return Results.Unauthorized();
         }
+        var viewer = identityResult.Match(() => throw new InvalidOperationException(), value => value);
 
         var post = await queries.Post(id, http.RequestAborted);
 
-        if (post is null)
+        if (post.IsNone())
         {
             return Results.NotFound();
         }
+        var currentPost = post.Match(() => throw new InvalidOperationException(), value => value);
 
-        return post.Entity.AuthorId == viewer || await CanModerate(http, authorization)
+        return currentPost.Entity.AuthorId == viewer || await CanModerate(http, authorization)
             ? (await commands.Delete(id, http.RequestAborted)).ToNoContentResult()
             : Results.Forbid();
     }
@@ -250,8 +267,12 @@ public static class ForumEndpoints
 
         var post = await queries.Post(id, http.RequestAborted);
 
-        return post is null ? Results.NotFound()
-            : (await commands.Update(id, post.Version, post.Entity with { State = request.State }, http.RequestAborted)).ToResult();
+        if (post.IsNone())
+        {
+            return Results.NotFound();
+        }
+        var currentPost = post.Match(() => throw new InvalidOperationException(), value => value);
+        return (await commands.Update(id, currentPost.Version, currentPost.Entity with { State = request.State }, http.RequestAborted)).ToResult();
     }
 
     [IgnoreETag]
@@ -307,7 +328,7 @@ public static class ForumEndpoints
         [FromQuery] int? page, [FromQuery] bool deleted = false) =>
         await http.WithDeletionState(authorization, deleted, async state =>
         {
-            var rules = await queries.UserRules(Paging(page), state, http.RequestAborted);
+            var rules = await queries.UserRules(Paging(page.ToOption()), state, http.RequestAborted);
             var profiles = await users.Find(rules.Items.Select(rule => rule.Entity.UserId).ToArray(), http.RequestAborted);
 
             return Results.Ok(new { rules.Total, rules.Index, rules.PageCount,
@@ -345,7 +366,7 @@ public static class ForumEndpoints
 
     public static IResult Settings(IOptionsMonitor<ForumSettings> settings) => Results.Ok(settings.CurrentValue);
 
-    private static Flipper Paging(int? page) => Flipper.Create(page, 20, 20, 100);
+    private static Flipper Paging(Option<int> page) => Flipper.Create(page, 20, 20, 100);
 
     private static async Task<bool> CanModerate(HttpContext http, IAuthorizationService? authorization) =>
         authorization is not null && (await authorization.HoldsGrantAsync(http.User, ForumNames.Moderate)
@@ -366,8 +387,8 @@ public static class ForumEndpoints
             var canEdit = canModerate || viewer == post.AuthorId;
 
             return new PostResponse(row.Key, row.Version, post.BoardId, post.TopicId, hidden ? null : post.AuthorId,
-                hidden ? "" : profile?.DisplayName ?? post.AuthorId.ToUserLabel(null),
-                profile?.PictureId is { } picture ? $"/profile/images/{picture}" : null,
+                hidden ? "" : profile?.DisplayName ?? post.AuthorId.ToUserLabel(None),
+                profile?.PictureId.Match<string?>(() => null, picture => $"/profile/images/{picture}"),
                 post.Title, post.Body, post.State, post.IsAnonymous, canEdit, canEdit);
         }).ToArray());
     }

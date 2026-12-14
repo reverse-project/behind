@@ -7,11 +7,11 @@ public static class Base64Extensions
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    extension(string? value)
+    extension(Option<string> value)
     {
         public Option<byte[]> FromBase64()
         {
-            var normalized = (value ?? string.Empty).Trim().Replace('-', '+').Replace('_', '/');
+            var normalized = value.GetOrElse(string.Empty).Trim().Replace('-', '+').Replace('_', '/');
             var padded = normalized.PadRight(normalized.Length + (4 - normalized.Length % 4) % 4, '=');
             var buffer = new byte[padded.Length / 4 * 3];
 

@@ -10,7 +10,7 @@ public sealed class ContentAgePolicyTests
     public void Allows_UsesInclusiveBirthdayBoundary(int year, int month, int day, int minimumAge, bool expected)
     {
         Assert.Equal(expected, ContentAgePolicy.Allows(
-            minimumAge, new DateOnly(year, month, day), new DateOnly(2026, 11, 12)));
+            minimumAge, ((DateOnly?)new DateOnly(year, month, day)).ToOption(), new DateOnly(2026, 11, 12)));
     }
 
     [Theory]
@@ -19,13 +19,13 @@ public sealed class ContentAgePolicyTests
     [InlineData(18, false)]
     public void Allows_UnknownBirthdayOnlyAllowsUnrestrictedContent(int minimumAge, bool expected)
     {
-        Assert.Equal(expected, ContentAgePolicy.Allows(minimumAge, null, new DateOnly(2026, 11, 12)));
+        Assert.Equal(expected, ContentAgePolicy.Allows(minimumAge, ((DateOnly?)null).ToOption(), new DateOnly(2026, 11, 12)));
     }
 
     [Fact]
     public void Age_LeapDayBirthdayUsesFebruary28InNonLeapYears()
     {
-        Assert.Equal(17, ContentAgePolicy.Age(new DateOnly(2008, 2, 29), new DateOnly(2026, 2, 27)));
-        Assert.Equal(18, ContentAgePolicy.Age(new DateOnly(2008, 2, 29), new DateOnly(2026, 2, 28)));
+        Assert.Equal(17, ContentAgePolicy.Age(((DateOnly?)new DateOnly(2008, 2, 29)).ToOption(), new DateOnly(2026, 2, 27)));
+        Assert.Equal(18, ContentAgePolicy.Age(((DateOnly?)new DateOnly(2008, 2, 29)).ToOption(), new DateOnly(2026, 2, 28)));
     }
 }

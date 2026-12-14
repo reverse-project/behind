@@ -23,15 +23,17 @@ public sealed record MagicLinkCredential(TokenNonce Nonce, string Random, string
         Uuid secret,
         string pepper,
         string purpose = MagicLinkPurpose,
-        string? signInAddress = null)
+        Option<string> signInAddress = default)
     {
         var random = RandomNumberGenerator.CreateUrlSafeToken();
-        if (signInAddress is not null)
-        {
-            var binding = AddressPayload(nonce, random, signInAddress)
-                .SignHmacSha256(KeyOf(secret, pepper, SignInAddressPurpose));
-            random = $"{random}{AddressSeparator}{binding}";
-        }
+        signInAddress.Match(
+            () => { },
+            address =>
+            {
+                var binding = AddressPayload(nonce, random, address)
+                    .SignHmacSha256(KeyOf(secret, pepper, SignInAddressPurpose));
+                random = $"{random}{AddressSeparator}{binding}";
+            });
 
         return new MagicLinkCredential(
             nonce,
@@ -39,27 +41,29 @@ public sealed record MagicLinkCredential(TokenNonce Nonce, string Random, string
             Payload(nonce, random).SignHmacSha256(KeyOf(secret, pepper, purpose)));
     }
 
-    public static Option<MagicLinkCredential> TryParse(string? token) =>
-        token?.Split(Separator) is [var nonce, var random, var hash]
-        && Guid.TryParseExact(nonce, NonceFormat, out var parsedNonce)
+    public static Option<MagicLinkCredential> TryParse(Option<string> token) =>
+        token.Bind(value => value.Split(Separator) is [var nonce, var random, var hash]
+                            && Guid.TryParseExact(nonce, NonceFormat, out var parsedNonce)
             ? Some(new MagicLinkCredential(parsedNonce, random, hash))
-            : None;
+            : None);
 
     public bool IsSignedBy(IEnumerable<Uuid> secrets, string pepper, string purpose = MagicLinkPurpose) =>
         secrets.Aggregate(
             false,
             (signed, secret) => Payload(Nonce, Random).VerifyHmacSha256(Hash, KeyOf(secret, pepper, purpose)) | signed);
 
-    internal string? FindSignInAddress(IEnumerable<Email> emails, IEnumerable<Uuid> secrets, string pepper)
+    internal Option<string> FindSignInAddress(IEnumerable<Email> emails, IEnumerable<Uuid> secrets, string pepper)
     {
         if (Random.Split(AddressSeparator) is not [var random, var binding])
         {
-            return null;
+            return None;
         }
 
-        return emails.FirstOrDefault(email => email.ConfirmedAt is not null
+        return emails.Where(email => email.ConfirmedAt is not null
             && secrets.Any(secret => AddressPayload(Nonce, random, email.Value)
-                .VerifyHmacSha256(binding, KeyOf(secret, pepper, SignInAddressPurpose))))?.Value;
+                .VerifyHmacSha256(binding, KeyOf(secret, pepper, SignInAddressPurpose))))
+            .Select(email => email.Value)
+            .Head();
     }
 
     private static string AddressPayload(TokenNonce nonce, string random, string address) =>

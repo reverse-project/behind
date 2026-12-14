@@ -165,24 +165,28 @@ public sealed class VfsFileLockPostgresIntegrationTests
             await setup.SaveChangesAsync();
         }
         await using (var staleDelete = new CoreContextPostgres(options))
-        await using (var transaction = await staleDelete.Database.BeginTransactionAsync(IsolationLevel.Serializable))
         {
-            Assert.True(await staleDelete.VfsFiles.OfKey(scopedKey).AnyAsync());
-            await using (var current = new CoreContextPostgres(options))
-            await using (var currentTransaction = await current.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+            await using (var transaction = await staleDelete.Database.BeginTransactionAsync(IsolationLevel.Serializable))
             {
-                await VfsFileLock.Acquire(current, scopedKey);
-                var moved = new VfsFile(VfsTypes.Sites, "scoped.txt", "text/plain", 1, newParent);
-                current.VfsFiles.Add(moved);
-                current.Entry(moved).StampVersionedKey(scopedKey, 2);
-                await current.SaveChangesAsync();
-                await currentTransaction.CommitAsync();
+                Assert.True(await staleDelete.VfsFiles.OfKey(scopedKey).AnyAsync());
+                await using (var current = new CoreContextPostgres(options))
+                {
+                    await using (var currentTransaction = await current.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+                    {
+                        await VfsFileLock.Acquire(current, scopedKey);
+                        var moved = new VfsFile(VfsTypes.Sites, "scoped.txt", "text/plain", 1, newParent);
+                        current.VfsFiles.Add(moved);
+                        current.Entry(moved).StampVersionedKey(scopedKey, 2);
+                        await current.SaveChangesAsync();
+                        await currentTransaction.CommitAsync();
+                    }
+                }
+                var commands = new VfsCommands(staleDelete, Substitute.For<IContentStore>());
+                var conflict = await Assert.ThrowsAsync<PostgresException>(() =>
+                    commands.DeleteScopedFile(VfsTypes.Sites, originalParent, scopedKey));
+                Assert.Equal("40001", conflict.SqlState);
+                await transaction.RollbackAsync();
             }
-            var commands = new VfsCommands(staleDelete, Substitute.For<IContentStore>());
-            var conflict = await Assert.ThrowsAsync<PostgresException>(() =>
-                commands.DeleteScopedFile(VfsTypes.Sites, originalParent, scopedKey));
-            Assert.Equal("40001", conflict.SqlState);
-            await transaction.RollbackAsync();
         }
         await using (var verify = new CoreContextPostgres(options))
         {

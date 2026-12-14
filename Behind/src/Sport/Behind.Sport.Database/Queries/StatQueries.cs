@@ -54,7 +54,9 @@ public sealed class StatQueries(ISportContext context) : ListingQueries<Stat, St
         var statTypes = await Lookups.StatTypes(rows.Select(row => row.Entity.StatTypeId), cancellationToken);
         var seasons = await Lookups.Seasons(rows.Select(row => row.Entity.SeasonId), cancellationToken);
         var subjects = await Lookups.SubjectNames(
-            rows.Select(row => (row.Entity.SubjectId, statTypes.Find(row.Entity.StatTypeId)?.Scope ?? StatScope.Player)),
+            rows.Select(row => (
+                row.Entity.SubjectId,
+                statTypes.Find(row.Entity.StatTypeId).Map(statType => statType.Scope).GetOrElse(StatScope.Player))),
             cancellationToken);
 
         return rows
@@ -65,11 +67,11 @@ public sealed class StatQueries(ISportContext context) : ListingQueries<Stat, St
                 return new StatListing(
                     row.Key,
                     row.Entity.SeasonId,
-                    seasons.Find(row.Entity.SeasonId)?.Name ?? string.Empty,
+                    seasons.Find(row.Entity.SeasonId).Map(season => season.Name).GetOrElse(string.Empty),
                     row.Entity.StatTypeId,
-                    statType?.Name ?? string.Empty,
-                    statType?.Abbreviation ?? string.Empty,
-                    statType?.Scope ?? StatScope.Player,
+                    statType.Map(value => value.Name).GetOrElse(string.Empty),
+                    statType.Map(value => value.Abbreviation).GetOrElse(string.Empty),
+                    statType.Map(value => value.Scope).GetOrElse(StatScope.Player),
                     row.Entity.SubjectId,
                     subjects.GetValueOrDefault(row.Entity.SubjectId)?.Name ?? string.Empty,
                     subjects.GetValueOrDefault(row.Entity.SubjectId)?.FirstName,

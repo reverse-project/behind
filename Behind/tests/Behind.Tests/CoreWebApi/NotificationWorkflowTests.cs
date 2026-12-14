@@ -62,12 +62,12 @@ public sealed class NotificationWorkflowTests
         var commands = new ScheduleRunCommands(context);
         var now = DateTimeOffset.UtcNow;
         var draft = new IScheduleRunCommands.ScheduleRunDraft(schedule.Id.Key, "Schedule", "test",
-            now, now, null, ScheduleRunStatus.Running, "", "#/notifications", ScheduleRunEmail.NotRequested, 0);
+            now, now, None, ScheduleRunStatus.Running, "", Some("#/notifications"), ScheduleRunEmail.NotRequested, 0);
         var running = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(draft));
         await commands.Notify(running.Id.Key);
         Assert.Empty(await context.Notifications.ToListAsync());
         Assert.IsType<VersionedSaveResult.Saved>(await commands.Update(running.Id.Key, running.Id.Version,
-            draft with { FinishedAt = now, Status = succeeded ? ScheduleRunStatus.Succeeded : ScheduleRunStatus.Failed }));
+            draft with { FinishedAt = Some(now), Status = succeeded ? ScheduleRunStatus.Succeeded : ScheduleRunStatus.Failed }));
         await commands.Notify(running.Id.Key);
         await commands.Notify(running.Id.Key);
         var notices = await context.Notifications.ToListAsync();
@@ -86,6 +86,19 @@ public sealed class NotificationWorkflowTests
             await context.SaveChangesAsync();
             Assert.False(await source.CanReadForUser(memberId, notice, default));
         }
+    }
+
+    [Fact]
+    public async Task ScheduleRunNoticeWithoutRunIsNotReadable()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var context = factory.CreateAuditedContext(new AuditActor(None, None));
+        var userId = Guid.NewGuid();
+        var source = new CoreNotificationAccess(context, new PrivateMessageStore(context), Substitute.For<IAccessQueries>());
+        var notice = new ModuleNotification(
+            "core", $"schedule-run:{Guid.NewGuid():D}", "notifications.schedule", "#/notifications", Some(userId), None);
+
+        Assert.False(await source.CanReadForUser(userId, notice, default));
     }
 
     [Fact]
@@ -127,7 +140,10 @@ public sealed class NotificationWorkflowTests
         Assert.Single(await notifications.Candidates(hidden));
         Assert.Empty(await notifications.Candidates(sender));
         Assert.Empty(await context.Set<PrivateMessageEmailDelivery>().ToListAsync());
-        var reply = await messages.Reply(hidden, created.Id!.Value, "hidden reply");
+        var createdId = created.Id.Match(
+            () => throw new InvalidOperationException("Expected the created conversation identifier."),
+            id => id);
+        var reply = await messages.Reply(hidden, createdId, "hidden reply");
         Assert.True(reply.Succeeded);
         Assert.Single(await notifications.Candidates(recipient));
         Assert.Single(await notifications.Candidates(sender));
@@ -137,7 +153,7 @@ public sealed class NotificationWorkflowTests
         var item = Assert.Single(await notifications.Candidates(recipient));
         var notice = new ModuleNotification(item.ModuleKey, item.EventKey, item.TitleKey, item.Link, Some(recipient), None);
         Assert.True(await source.CanReadForUser(recipient, notice, default));
-        await messages.Reply(sender, created.Id.Value, "second visible reply");
+        await messages.Reply(sender, createdId, "second visible reply");
         var recipientRows = await notifications.Candidates(recipient);
         Assert.Collection(recipientRows, _ => { }, _ => { });
         var authorization = new AllowAuthorizationService();
@@ -152,7 +168,7 @@ public sealed class NotificationWorkflowTests
         Assert.Collection(page.Items, _ => { }, _ => { });
         Assert.Equal(1, authorization.Checks);
         await access.Received(1).GetUserAccess(recipient, Arg.Any<CancellationToken>());
-        Assert.True((await messages.SetMailbox(recipient, created.Id.Value, "delete")).Succeeded);
+        Assert.True((await messages.SetMailbox(recipient, createdId, "delete")).Succeeded);
         Assert.False(await source.CanReadForUser(recipient, notice, default));
         Assert.Empty((await inbox.List(http, recipient, "inbox", 1, 20)).Items);
         Assert.DoesNotContain("private text", System.Text.Json.JsonSerializer.Serialize(await context.Notifications.ToListAsync()));

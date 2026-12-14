@@ -63,7 +63,8 @@ public sealed class PlayerQueries(ISportContext context, TimeProvider time)
             .ToDictionary(
                 group => group.Key,
                 group => group
-                    .OrderByDescending(membership => seasons.Find(membership.Entity.SeasonId)?.Recency ?? DateOnly.MinValue)
+                    .OrderByDescending(membership =>
+                        seasons.Find(membership.Entity.SeasonId).Map(season => season.Recency).GetOrElse(DateOnly.MinValue))
                     .ThenByDescending(membership => membership.Key)
                     .Select(membership => membership.Entity)
                     .ToList());
@@ -88,20 +89,21 @@ public sealed class PlayerQueries(ISportContext context, TimeProvider time)
         return new PlayerListing(
             row.Key,
             player.DisciplineId,
-            disciplines.Find(player.DisciplineId)?.Name ?? string.Empty,
+            disciplines.Find(player.DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
             player.FirstName,
             player.LastName,
             player.BirthDate,
             player.BirthDate?.AgeOn(today),
             player.Nationality,
             player.PositionId,
-            positions.Find(player.PositionId)?.Name,
+            positions.Find(player.PositionId.ToOption()).Match<string?>(() => null, position => position.Name),
             player.HeightCm,
             player.WeightKg,
             player.DominantSide,
             player.Biography,
             current?.TeamId,
-            teams.Find(current?.TeamId)?.Name,
+            teams.Find(current is null ? None : Some(current.TeamId))
+                .Match<string?>(() => null, team => team.Name),
             memberships.Select(membership => membership.PictureId).OfType<Guid>().Select(SportFileTypes.PlayerImage).FirstOrDefault(),
             state == DeletionState.Deleted);
     }

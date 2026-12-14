@@ -6,10 +6,26 @@ public sealed class SoftDeleteSwitch
 
     public bool IncludesDeleted => Volatile.Read(ref _depth) > 0;
 
-    public IDisposable IncludeDeleted()
+    public IDisposable IncludeDeleted() => IncludeDeleted(true);
+
+    public IDisposable IncludeDeleted(bool include)
     {
+        if (!include)
+        {
+            return EmptyScope.Instance;
+        }
+
         Interlocked.Increment(ref _depth);
         return new Scope(this);
+    }
+
+    private sealed class EmptyScope : IDisposable
+    {
+        public static EmptyScope Instance { get; } = new();
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class Scope(SoftDeleteSwitch owner) : IDisposable

@@ -33,8 +33,8 @@ public sealed class SessionListEndpoints
                 var sessions = await sessionQueries.GetUserSessions(
                     session.UserId,
                     timeProvider.GetUtcNow(),
-                    Flipper.Create(activePage, pageSize, DefaultPageSize, MaxPageSize),
-                    Flipper.Create(endedPage, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(activePage.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+                    Flipper.Create(endedPage.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     httpContext.RequestAborted);
 
                 return Results.Json(sessions.ToResponse(session.SessionId));

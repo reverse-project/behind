@@ -1,5 +1,7 @@
+using Behind.Common;
 using Behind.MarkdownViewer.Common;
 using Behind.MarkdownViewer.Domain;
+using static Behind.Common.FunctionalExtensions;
 using Behind.MarkdownViewer.WebApi.Markdown;
 
 namespace Behind.MarkdownViewer.WebApi.StaticSite;
@@ -14,7 +16,7 @@ public static class StaticSiteExtensions
 
     extension(MarkdownGeneration generation)
     {
-        public async Task<GeneratedSite> Generate(string? defaultLocale, CancellationToken cancellationToken)
+        public async Task<GeneratedSite> Generate(Option<string> defaultLocale, CancellationToken cancellationToken)
         {
             await Gate.WaitAsync(cancellationToken);
 
@@ -28,7 +30,7 @@ public static class StaticSiteExtensions
             }
         }
 
-        private async Task<GeneratedSite> Write(string? defaultLocale, CancellationToken cancellationToken)
+        private async Task<GeneratedSite> Write(Option<string> defaultLocale, CancellationToken cancellationToken)
         {
             var (workspace, output) = (generation.Workspace, generation.Output);
             var libraries = await Task.WhenAll(workspace.Libraries.Select(library => library.Render(cancellationToken)));
@@ -85,22 +87,22 @@ public static class StaticSiteExtensions
             var documents = await Task.WhenAll(workspace.Source.RootMarkdownFiles.Select(async file =>
                 new MarkdownSourceDocument(file.Name, await File.ReadAllTextAsync(file.FullName, cancellationToken))));
             var ordered = documents.OrderBy(document => document.Path, StringComparer.OrdinalIgnoreCase).ToList();
-            var pages = ordered.Select(document => document.Markdown.Render(document.Path, MarkdownLinks.StaticFor(null))).ToList();
+            var pages = ordered.Select(document => document.Markdown.Render(document.Path, MarkdownLinks.StaticFor(None))).ToList();
 
             return new StaticLibrary(workspace, pages, ordered.ToNavigation(string.Empty).Sections);
         }
 
-        private IEnumerable<StaticFile> ToRootFiles(string? defaultLocale)
+        private IEnumerable<StaticFile> ToRootFiles(Option<string> defaultLocale)
         {
             var locales = workspace.Locales;
-            var landing = workspace.Candidates(null, defaultLocale)[0].LocaleCode;
+            var landing = workspace.Candidates(None, defaultLocale)[0].LocaleCode;
 
-            return landing is null
-                ? [StaticFile.Text(StyleFile, StaticSiteStyle.Css)]
-                : [
+            return landing.Match<IEnumerable<StaticFile>>(
+                () => [StaticFile.Text(StyleFile, StaticSiteStyle.Css)],
+                locale => [
                     StaticFile.Text(StyleFile, StaticSiteStyle.Css),
-                    StaticFile.Text(IndexFile, locales.ToLocaleRedirectHtml(landing))
-                ];
+                    StaticFile.Text(IndexFile, locales.ToLocaleRedirectHtml(locale))
+                ]);
         }
     }
 

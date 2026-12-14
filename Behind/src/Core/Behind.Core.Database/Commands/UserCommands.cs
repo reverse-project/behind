@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -29,7 +30,7 @@ public sealed class UserCommands(AbstractCoreContext context) : IUserCommands
             async user =>
             {
                 var tracked = await context.Users.SingleAsync(value => EF.Property<Guid>(value, "Id") == userId, cancellationToken);
-                context.Entry(tracked).Property(value => value.DisplayName).CurrentValue = displayName.ToDisplayName();
+                context.Entry(tracked).Property(value => value.DisplayName).CurrentValue = displayName.ToOption().ToDisplayName();
                 await context.SaveChangesAsync(cancellationToken);
                 return true;
             });

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Behind.Common;
 using Behind.Common.Logging;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Database;
@@ -82,7 +83,7 @@ public sealed class ProfileEndpoints
             {
                 var changed = await userCommands.ChangeDisplayName(
                     session.UserId,
-                    request.DisplayName.ToDisplayName(),
+                    request.DisplayName.ToOption().ToDisplayName(),
                     httpContext.RequestAborted);
 
                 return changed ? Results.NoContent() : Results.Unauthorized();

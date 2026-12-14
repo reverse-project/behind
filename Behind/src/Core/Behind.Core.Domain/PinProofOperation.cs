@@ -1,3 +1,6 @@
+using Behind.Common;
+using static Behind.Common.FunctionalExtensions;
+
 namespace Behind.Core.Domain;
 
 public enum PinProofOperation
@@ -9,13 +12,13 @@ public enum PinProofOperation
 
 public static class PinProofOperations
 {
-    public static PinProofOperation? Parse(string? value) =>
+    public static Option<PinProofOperation> Parse(string value) =>
         value switch
         {
             "create" => PinProofOperation.Create,
             "change" => PinProofOperation.Change,
             "remove" => PinProofOperation.Remove,
-            _ => null
+            _ => None
         };
 
     public static string Value(PinProofOperation operation) =>

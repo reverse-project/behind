@@ -21,7 +21,7 @@ public class SignUpEndpointsTests
     {
         var queries = Substitute.For<IEmailQueries>();
         queries.Addresses(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(new IEmailQueries.Address[] { new(EmailId, "ada@test.com", confirmed ? Now : null) });
+            .Returns(new IEmailQueries.Address[] { new(EmailId, "ada@test.com", confirmed ? Some(Now) : None) });
         return queries;
     }
 

@@ -12,7 +12,7 @@ public static class ConfigurationJsonExtensions
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         Converters = { new OptionJsonConverterFactory() },
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { SettableMembersOnly } }
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { RemoveNonBindableProperties } }
     };
 
     extension<T>(T configuration)
@@ -21,8 +21,7 @@ public static class ConfigurationJsonExtensions
             JsonSerializer.Serialize(configuration, JsonOptions);
     }
 
-    // Computed properties of the configuration records (limits, effective values) are not configuration keys.
-    private static void SettableMembersOnly(JsonTypeInfo typeInfo)
+    private static void RemoveNonBindableProperties(JsonTypeInfo typeInfo)
     {
         if (typeInfo.Kind != JsonTypeInfoKind.Object)
         {

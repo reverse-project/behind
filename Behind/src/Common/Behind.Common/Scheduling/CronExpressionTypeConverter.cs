@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using Behind.Common;
 
 namespace Behind.Common.Scheduling;
 
@@ -13,8 +14,9 @@ public sealed class CronExpressionTypeConverter : TypeConverter
 
     public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value) =>
         value is string text
-            ? CronExpression.Parse(text).Match(
-                errors => throw new FormatException(string.Join("; ", errors.Select(error => error.Message))),
+            ? CronExpression.Parse(text.ToOption()).Match(
+                errors => throw new FormatException(string.Join(
+                    "; ", errors.Select(error => error.Message.GetOrElse(string.Empty)))),
                 expression => expression)
             : base.ConvertFrom(context, culture, value);
 

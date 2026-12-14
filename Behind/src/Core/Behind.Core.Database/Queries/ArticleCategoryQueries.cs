@@ -67,8 +67,8 @@ public sealed class ArticleCategoryQueries(AbstractCoreContext context) : IArtic
     private static IArticleCategoryQueries.ArticleCategoryListing ToListing(CategoryRow row) =>
         new(new VersionedKey<Guid>(row.Key, row.Version), row.Name, row.HeaderImageId.ToOption());
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
     private IQueryable<ArticleCategory> Matching(Option<string> search, DeletionState state)
     {

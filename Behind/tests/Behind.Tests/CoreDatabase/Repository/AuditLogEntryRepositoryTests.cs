@@ -10,9 +10,9 @@ public sealed class AuditLogEntryRepositoryTests : IDisposable
 
     public void Dispose() => _factory.Dispose();
 
-    // -----------------------------------------------------------------------
-    // TryFindAsync — User resolution
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task TryFindAsync_NoUserId_UserIsGuestUser()
@@ -57,9 +57,9 @@ public sealed class AuditLogEntryRepositoryTests : IDisposable
         });
     }
 
-    // -----------------------------------------------------------------------
-    // TryFindAsync — BehalfOf resolution
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task TryFindAsync_BehalfOfSet_BehalfOfIsSomeHumanUser()
@@ -101,9 +101,9 @@ public sealed class AuditLogEntryRepositoryTests : IDisposable
         });
     }
 
-    // -----------------------------------------------------------------------
-    // TryFindAsync — not found
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task TryFindAsync_UnknownId_ReturnsNone()
@@ -115,9 +115,9 @@ public sealed class AuditLogEntryRepositoryTests : IDisposable
         Assert.True(isNone);
     }
 
-    // -----------------------------------------------------------------------
-    // AddAsync
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task AddAsync_Persists_AuditLogEntry()
@@ -247,9 +247,9 @@ public sealed class AuditLogEntryRepositoryTests : IDisposable
         Assert.Equal("New", difference.GetProperty("newValue").GetString());
     }
     
-    // -----------------------------------------------------------------------
-    // GetKey
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task GetKey_AfterAdd_ReturnsNonEmptyGuid()
@@ -261,9 +261,9 @@ public sealed class AuditLogEntryRepositoryTests : IDisposable
         Assert.NotEqual(Guid.Empty, key);
     }
 
-    // -----------------------------------------------------------------------
-    // Delete
-    // -----------------------------------------------------------------------
+
+
+
 
     [Fact]
     public async Task Delete_RemovesEntry_FromDatabase()

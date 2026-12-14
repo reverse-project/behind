@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Contact.WebApi.Endpoints;
 
@@ -32,9 +33,10 @@ public static class ContactEndpoints
         return new(x.Key, x.Version, schema.Name, schema.Description, x.Entity.Recipient, ContactStringEnum.ToToken(x.Entity.SubjectMode), schema.Subjects, schema.Fields, deleted);
     }
 
-    private static ContactRequestResponse Managed(Keyed<ContactRequest> x, bool deleted, DateTimeOffset? createdAt, IReadOnlyDictionary<Guid, string> readers) =>
-        new(x.Key, x.Version, x.Entity.FormId, x.Entity.FormName, x.Entity.Recipient, x.Entity.Name, x.Entity.Email, x.Entity.Subject, x.Entity.Message, ContactValidation.Values(x.Entity.Fields), ContactStringEnum.ToToken(x.Entity.DeliveryStatus), x.Entity.ReadBy, deleted, createdAt,
-            x.Entity.ReadBy is { } reader ? readers.GetValueOrDefault(reader, reader.ToUserLabel(null)) : null);
+    private static ContactRequestResponse Managed(Keyed<ContactRequest> x, bool deleted, Option<DateTimeOffset> createdAt, IReadOnlyDictionary<Guid, string> readers) =>
+        new(x.Key, x.Version, x.Entity.FormId, x.Entity.FormName, x.Entity.Recipient, x.Entity.Name, x.Entity.Email, x.Entity.Subject, x.Entity.Message, ContactValidation.Values(x.Entity.Fields), ContactStringEnum.ToToken(x.Entity.DeliveryStatus), x.Entity.ReadBy, deleted,
+            createdAt.Match<DateTimeOffset?>(() => null, value => value),
+            x.Entity.ReadBy is { } reader ? readers.GetValueOrDefault(reader, reader.ToUserLabel(None)) : null);
 
     private static async Task<IReadOnlyDictionary<Guid, string>> Readers(IReadOnlyCollection<Keyed<ContactRequest>> rows, IModuleUsers users, CancellationToken cancellationToken)
     {
@@ -99,7 +101,7 @@ public static class ContactEndpoints
     public static Task<IResult> ManageForms(HttpContext http, IContactContext context, IAuthorizationService auth, bool deleted = false) =>
         http.WithDeletionState(auth, deleted, async state =>
         {
-            using var scope = deleted ? context.SoftDelete.IncludeDeleted() : null;
+            using var scope = context.SoftDelete.IncludeDeleted(deleted);
             var rows = await context.InDeletionState(context.ContactForms, state).LatestOf(context.ContactForms).ToKeyedAsync(http.RequestAborted);
             return Results.Ok(rows.Select(x => Managed(x, deleted)).OrderBy(x => x.Name));
         });
@@ -108,7 +110,7 @@ public static class ContactEndpoints
     public static Task<IResult> ManageForm(Guid id, HttpContext http, IContactContext context, IAuthorizationService auth, bool deleted = false) =>
         http.WithDeletionState(auth, deleted, async state =>
         {
-            using var scope = deleted ? context.SoftDelete.IncludeDeleted() : null;
+            using var scope = context.SoftDelete.IncludeDeleted(deleted);
             var row = (await context.InDeletionState(context.ContactForms, state).LatestOf(context.ContactForms).OfKey(id).ToKeyedAsync(http.RequestAborted)).FirstOrDefault();
             return row is null ? Results.NotFound() : Results.Ok(Managed(row, deleted));
         });
@@ -150,8 +152,8 @@ public static class ContactEndpoints
         bool deleted = false, int? page = null, int? pageSize = null, string? search = null, bool unreadOnly = false) =>
         http.WithManagedList(auth, search, null, deleted, async filter =>
         {
-            using var scope = deleted ? context.SoftDelete.IncludeDeleted() : null;
-            var flipper = Flipper.Create(page, pageSize, ManagedListExtensions.DefaultPageSize, ManagedListExtensions.MaxPageSize);
+            using var scope = context.SoftDelete.IncludeDeleted(deleted);
+            var flipper = Flipper.Create(page.ToOption(), pageSize.ToOption(), ManagedListExtensions.DefaultPageSize, ManagedListExtensions.MaxPageSize);
             if ((long)(flipper.Index - 1) * flipper.Size > int.MaxValue)
             {
                 return Results.BadRequest();
@@ -172,14 +174,15 @@ public static class ContactEndpoints
             var rows = await flipper.Apply(order.NewestFirst(query)).ToKeyedAsync(http.RequestAborted);
             var times = await order.CreatedAtAsync<ContactRequest>(rows.Select(row => row.Key).ToArray(), http.RequestAborted);
             var readers = await Readers(rows, users, http.RequestAborted);
-            return Results.Ok(flipper.ToPage(total, rows).ToPageResponse(row => Managed(row, deleted, times[row.Key], readers)));
+            return Results.Ok(flipper.ToPage(total, rows).ToPageResponse(row =>
+                Managed(row, deleted, times[row.Key], readers)));
         });
 
     [IgnoreETag]
     public static Task<IResult> ManageRequest(Guid id, HttpContext http, IContactContext context, IAuthorizationService auth, IModuleCreationOrder order, IModuleUsers users, bool deleted = false) =>
         http.WithDeletionState(auth, deleted, async state =>
         {
-            using var scope = deleted ? context.SoftDelete.IncludeDeleted() : null;
+            using var scope = context.SoftDelete.IncludeDeleted(deleted);
             var row = (await context.InDeletionState(context.ContactRequests, state).LatestOf(context.ContactRequests).OfKey(id).ToKeyedAsync(http.RequestAborted)).FirstOrDefault();
             if (row is null)
             {
@@ -194,11 +197,12 @@ public static class ContactEndpoints
     public static async Task<IResult> Read(Guid id, SetReadRequest request, HttpContext http, IContactContext context, ContactRequestCommands commands, IModuleIdentity identity)
     {
         var user = await identity.UserId(http);
-        if (user is null)
+        if (user.IsNone())
         {
             return Results.Unauthorized();
         }
-        var result = await Change(id, context, commands, row => row with { ReadBy = request.Read ? user : null });
+        var userId = user.Match(() => throw new InvalidOperationException(), value => value);
+        var result = await Change(id, context, commands, row => row with { ReadBy = request.Read ? userId : null });
         return result switch
         {
             MutationResult.Changed => Results.NoContent(),
@@ -211,11 +215,12 @@ public static class ContactEndpoints
     public static async Task<IResult> Retry(Guid id, IContactContext context, ContactRequestCommands commands, IModuleEmailSender sender, ILoggerFactory logs)
     {
         var row = await Current(id, context, CancellationToken.None);
-        if (row is null)
+        if (row.IsNone())
         {
             return Results.NotFound();
         }
-        if (row.Entity.DeliveryStatus != ContactDeliveryStatus.Failed)
+        var current = row.Match(() => throw new InvalidOperationException(), value => value);
+        if (current.Entity.DeliveryStatus != ContactDeliveryStatus.Failed)
         {
             return Results.Conflict();
         }
@@ -229,8 +234,9 @@ public static class ContactEndpoints
         };
     }
 
-    private static async Task<Keyed<ContactRequest>?> Current(Guid id, IContactContext context, CancellationToken token) =>
-        (await context.InDeletionState(context.ContactRequests, DeletionState.Active).LatestOf(context.ContactRequests).OfKey(id).ToKeyedAsync(token)).FirstOrDefault();
+    private static async Task<Option<Keyed<ContactRequest>>> Current(Guid id, IContactContext context, CancellationToken token) =>
+        (await context.InDeletionState(context.ContactRequests, DeletionState.Active).LatestOf(context.ContactRequests)
+            .OfKey(id).ToKeyedAsync(token)).FirstOrDefault().ToOption();
 
     private enum MutationResult { Changed, Missing, Conflict }
     private enum DeliveryResult { Sent, Failed, Uncertain, Missing, Conflict }
@@ -239,16 +245,17 @@ public static class ContactEndpoints
     {
         await using var transaction = await context.Context.Database.BeginTransactionAsync(IsolationLevel.Serializable, CancellationToken.None);
         var current = await Current(id, context, CancellationToken.None);
-        if (current is null)
+        if (current.IsNone())
         {
             return MutationResult.Missing;
         }
-        var next = update(current.Entity);
+        var row = current.Match(() => throw new InvalidOperationException(), value => value);
+        var next = update(row.Entity);
         if (next is null)
         {
             return MutationResult.Conflict;
         }
-        await commands.SaveExpected(id, current.Version, next, CancellationToken.None);
+        await commands.SaveExpected(id, row.Version, next, CancellationToken.None);
         await transaction.CommitAsync(CancellationToken.None);
         return MutationResult.Changed;
     }
@@ -256,7 +263,7 @@ public static class ContactEndpoints
     public static async Task<IResult> DeleteRequest(Guid id, IContactContext context, ContactRequestCommands commands, int operation)
     {
         await using var transaction = await context.Context.Database.BeginTransactionAsync(IsolationLevel.Serializable, CancellationToken.None);
-        using var scope = operation == 0 ? null : context.SoftDelete.IncludeDeleted();
+        using var scope = context.SoftDelete.IncludeDeleted(operation != 0);
         var state = operation == 0 ? DeletionState.Active : DeletionState.Deleted;
         var rows = await context.InDeletionState(context.ContactRequests, state).LatestOf(context.ContactRequests).OfKey(id).ToKeyedAsync(CancellationToken.None);
         if (rows.Count == 0)
@@ -283,18 +290,19 @@ public static class ContactEndpoints
     private static async Task<DeliveryResult> Deliver(Guid id, IContactContext context, ContactRequestCommands commands, IModuleEmailSender sender, ILogger logger)
     {
         var row = await Current(id, context, CancellationToken.None);
-        if (row is null)
+        if (row.IsNone())
         {
             return DeliveryResult.Missing;
         }
-        var fields = ContactValidation.Values(row.Entity.Fields);
+        var record = row.Match(() => throw new InvalidOperationException(), value => value);
+        var fields = ContactValidation.Values(record.Entity.Fields);
         var claimed = await Change(id, context, commands, current => current.DeliveryStatus == ContactDeliveryStatus.Failed ? current with { DeliveryStatus = ContactDeliveryStatus.Sending } : null);
         if (claimed != MutationResult.Changed)
         {
             return claimed == MutationResult.Missing ? DeliveryResult.Missing : DeliveryResult.Conflict;
         }
         var body = new StringBuilder();
-        foreach (var pair in new[] { ("Name", row.Entity.Name), ("Email", row.Entity.Email), ("Subject", row.Entity.Subject), ("Message", row.Entity.Message) }.Concat(fields.Select(x => (x.Label, x.Value))))
+        foreach (var pair in new[] { ("Name", record.Entity.Name), ("Email", record.Entity.Email), ("Subject", record.Entity.Subject), ("Message", record.Entity.Message) }.Concat(fields.Select(x => (x.Label, x.Value))))
         {
             body.Append("<p><strong>").Append(WebUtility.HtmlEncode(pair.Item1)).Append(":</strong> ").Append(WebUtility.HtmlEncode(pair.Item2)).Append("</p>");
         }
@@ -302,7 +310,7 @@ public static class ContactEndpoints
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
-            await sender.SendEmailAsync(row.Entity.Recipient, row.Entity.Subject, body.ToString(), timeout.Token).WaitAsync(timeout.Token);
+            await sender.SendEmailAsync(record.Entity.Recipient, record.Entity.Subject, body.ToString(), timeout.Token).WaitAsync(timeout.Token);
             success = true;
         }
         catch (OperationCanceledException exception) when (timeout.IsCancellationRequested)

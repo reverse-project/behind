@@ -33,9 +33,9 @@ public sealed class CronExpression : IEquatable<CronExpression>
 
     public CronField DayOfWeek { get; }
 
-    public static Validation<CronExpression> Parse(string? text)
+    public static Validation<CronExpression> Parse(Option<string> text)
     {
-        var normalized = string.Join(' ', (text ?? string.Empty)
+        var normalized = string.Join(' ', text.GetOrElse(string.Empty)
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         var parts = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
@@ -58,7 +58,7 @@ public sealed class CronExpression : IEquatable<CronExpression>
                 fields.Select(field => field.Match(_ => throw new InvalidOperationException(), value => value)).ToList()));
     }
 
-    public static Option<CronExpression> TryParse(string? text) =>
+    public static Option<CronExpression> TryParse(Option<string> text) =>
         Parse(text).Match(_ => None, expression => Some(expression));
 
     public bool Matches(DateTimeOffset moment)

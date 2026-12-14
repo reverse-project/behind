@@ -68,10 +68,10 @@ public sealed class ContentRestrictionModuleTests : IDisposable
         var queries = new ForumQueries(context);
         Assert.Equal(expected, (await queries.Boards(new Flipper(1, 10), DeletionState.Active, default)).Total);
         Assert.Equal(expected, (await queries.Posts(
-            new Flipper(1, 10), board, null, false, null, DeletionState.Active, default)).Total);
+            new Flipper(1, 10), board, None, false, None, DeletionState.Active, default)).Total);
         Assert.Equal(expected, (await queries.Posts(
-            new Flipper(1, 10), board, topic, false, null, DeletionState.Active, default)).Total);
-        Assert.Equal(!enabled, await queries.Post(reply, default) is not null);
+            new Flipper(1, 10), board, topic, false, None, DeletionState.Active, default)).Total);
+        Assert.Equal(enabled, (await queries.Post(reply, default)).IsNone());
         Assert.Equal(enabled ? 0 : 2, (await queries.LatestPosts(
             new ModuleCreationOrder(context), 10, default)).Total);
         Assert.Equal(expected, await context.ForumBoardCategories.CountAsync());

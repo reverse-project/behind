@@ -1,4 +1,6 @@
+using static Behind.Common.FunctionalExtensions;
 using Behind.Common.Database.Modules;
+using Behind.Common;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
 using Behind.Forum.Common;
@@ -37,7 +39,7 @@ public sealed class AnonymousForumTests : IDisposable
             new[] { new IModuleUsers.Profile(_author, "Real author", Guid.NewGuid()) });
         var http = new DefaultHttpContext();
         var identity = Substitute.For<IModuleIdentity>();
-        identity.UserId(http).Returns(owner ? _author : grant.Length > 0 ? Guid.NewGuid() : null);
+        identity.UserId(http).Returns(owner ? Some(_author) : grant.Length > 0 ? Some(Guid.NewGuid()) : None);
         var authorization = new FakeAuthorizationService(grant);
         var queries = new ForumQueries(context);
         var topics = Assert.IsType<Ok<ForumEndpoints.PostPage>>(await ForumEndpoints.Posts(
@@ -79,11 +81,12 @@ public sealed class AnonymousForumTests : IDisposable
         Assert.IsType<UnauthorizedHttpResult>(await ForumEndpoints.CreatePost(
             request, http, identity, queries, commands, settings));
         Assert.Empty(await context.ForumPosts.ToListAsync());
-        identity.UserId(http).Returns(_author);
+        identity.UserId(http).Returns(Some(_author));
 
         var result = Assert.IsType<Created<ForumEndpoints.PostSavedResponse>>(await ForumEndpoints.CreatePost(
             request, http, identity, queries, commands, settings));
-        var stored = (await queries.Post(result.Value!.Id, default))!.Entity;
+        var stored = (await queries.Post(result.Value!.Id, default))
+            .Match(() => throw new InvalidOperationException(), value => value).Entity;
         Assert.True(stored.IsAnonymous);
         Assert.Equal(_author, stored.AuthorId);
     }
@@ -105,21 +108,22 @@ public sealed class AnonymousForumTests : IDisposable
         var queries = new ForumQueries(context);
         var authorization = new FakeAuthorizationService();
         var request = new ForumEndpoints.PostRequest(board, null, "Edited", "Public");
-        identity.UserId(http).Returns(Guid.NewGuid());
+        identity.UserId(http).Returns(Some(Guid.NewGuid()));
         Assert.IsType<ForbidHttpResult>(await ForumEndpoints.UpdatePost(
             id, request, http, queries, commands, identity, authorization));
         Assert.IsType<ForbidHttpResult>(await ForumEndpoints.DeletePost(
             id, http, queries, commands, identity, authorization));
-        identity.UserId(http).Returns(_author);
+        identity.UserId(http).Returns(Some(_author));
         Assert.IsType<JsonHttpResult<VersionedSavedResponse>>(await ForumEndpoints.UpdatePost(
             id, request, http, queries, commands, identity, authorization));
-        var updated = (await queries.Post(id, default))!;
+        var updated = (await queries.Post(id, default))
+            .Match(() => throw new InvalidOperationException(), value => value);
         Assert.True(updated.Entity.IsAnonymous);
         Assert.Equal(_author, updated.Entity.AuthorId);
         Assert.Equal(2, updated.Version);
         var users = Substitute.For<IModuleUsers>();
         users.Find(default!, default).ReturnsForAnyArgs(
-            new[] { new IModuleUsers.Profile(_author, "Real author", null) });
+            new[] { new IModuleUsers.Profile(_author, "Real author", None) });
         var hidden = Assert.IsType<Ok<ForumEndpoints.PostResponse>>(await ForumEndpoints.GetPost(
             id, http, queries, users, authorization, identity)).Value!;
         Assert.Null(hidden.AuthorId);
@@ -133,7 +137,7 @@ public sealed class AnonymousForumTests : IDisposable
             .Where(post => EF.Property<long>(post, VersionedColumns.Version) == 1).SingleAsync()).IsAnonymous);
         Assert.IsType<NoContent>(await ForumEndpoints.DeletePost(
             id, http, queries, commands, identity, authorization));
-        Assert.Null(await queries.Post(id, default));
+        Assert.True((await queries.Post(id, default)).IsNone());
     }
 
     private static async Task<Guid> Board(IForumContext context) =>

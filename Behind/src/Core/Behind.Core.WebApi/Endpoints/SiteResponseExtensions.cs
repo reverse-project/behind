@@ -29,7 +29,7 @@ public static class SiteResponseExtensions
 
     extension(SitesConfiguration configuration)
     {
-        public Option<string> IndexSlugOption => configuration.IndexSlug.ToSlug(Site.MaxSlugLength);
+        public Option<string> IndexSlugOption => configuration.IndexSlug.ToOption().ToSlug(Site.MaxSlugLength);
 
         public SiteSettingsResponse ToResponse() =>
             new(configuration.IndexSlugOption.Match<string?>(() => null, slug => slug), configuration.ImageLimit, Site.MaxSections);

@@ -17,6 +17,8 @@ public sealed record ManagedRole(string Key, BuiltInRole Role, string RequiredGr
 
     public static readonly IReadOnlyList<ManagedRole> All = [Administrator, Developer];
 
-    public static Option<ManagedRole> Parse(string? key) =>
-        All.Find(role => string.Equals(role.Key, key, StringComparison.OrdinalIgnoreCase));
+    public static Option<ManagedRole> Parse(Option<string> key) =>
+        key.Match(
+            () => None,
+            value => All.Find(role => string.Equals(role.Key, value, StringComparison.OrdinalIgnoreCase)));
 }

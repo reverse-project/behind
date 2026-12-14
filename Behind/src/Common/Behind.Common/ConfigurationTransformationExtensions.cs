@@ -4,24 +4,27 @@ using System.Text.Json.Nodes;
 
 public static class ConfigurationTransformationExtensions
 {
-    public static JsonNode? MaskSensitiveConfigurationValues(this JsonNode? node, string sectionName)
+    extension(JsonNode? node)
     {
-        if (node is not JsonObject root)
+        public JsonNode? MaskSensitiveConfigurationValues(string sectionName)
         {
-            return node;
-        }
-
-        if (root[sectionName] is JsonObject sensitiveSection)
-        {
-            foreach (var key in sensitiveSection.AsEnumerable().Select(kvp => kvp.Key).ToList())
+            if (node is not JsonObject root)
             {
-                if (sensitiveSection[key] is JsonValue stringValue && stringValue.GetValue<string>() is string value)
+                return node;
+            }
+
+            if (root[sectionName] is JsonObject sensitiveSection)
+            {
+                foreach (var key in sensitiveSection.AsEnumerable().Select(kvp => kvp.Key).ToList())
                 {
-                    sensitiveSection[key] = value.MaskSensitiveValue();
+                    if (sensitiveSection[key] is JsonValue stringValue && stringValue.GetValue<string>() is string value)
+                    {
+                        sensitiveSection[key] = value.MaskSensitiveValue();
+                    }
                 }
             }
-        }
 
-        return node;
+            return node;
+        }
     }
 }

@@ -6,7 +6,7 @@ public sealed class UserResolutionExtensionsTests
 {
     [Fact]
     public void ToUser_SystemUserId_ReturnsSystemUser() =>
-        Assert.IsType<SystemUser>(DomainConstants.SystemUserId.ToUser(null, []));
+        Assert.IsType<SystemUser>(DomainConstants.SystemUserId.ToUser(None, []));
 
     [Fact]
     public void ToUser_WithDisplayNameAndEmails_ReturnsHumanUser()
@@ -22,7 +22,7 @@ public sealed class UserResolutionExtensionsTests
     {
         var id = Guid.NewGuid();
 
-        Assert.Equal(new UnknownUser(id), id.ToUser(null, []));
+        Assert.Equal(new UnknownUser(id), id.ToUser(None, []));
     }
 
     [Fact]

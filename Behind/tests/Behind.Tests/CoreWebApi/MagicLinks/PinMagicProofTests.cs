@@ -81,6 +81,9 @@ public sealed class PinMagicProofTests
     [InlineData(true)]
     public async Task EmailedProofIsOneTimeScopedAndExpires(bool expire)
     {
+        Assert.Equal(Some(PinProofOperation.Create), PinProofOperations.Parse("create"));
+        Assert.Equal(None, PinProofOperations.Parse("unknown"));
+
         using var factory = new TestDbContextFactory();
         await using var db = factory.CreateContext();
         var now = DateTimeOffset.UtcNow;

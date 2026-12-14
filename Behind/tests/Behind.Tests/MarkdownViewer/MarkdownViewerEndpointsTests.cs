@@ -97,7 +97,7 @@ public sealed class MarkdownViewerEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task List_WithoutASourceDirectory_ReportsThatItIsNotConfigured()
     {
-        _configuration = _configuration with { SourceDirectory = null };
+        _configuration = _configuration with { SourceDirectory = None };
 
         var response = await _client.GetFromJsonAsync<JsonNode>("/markdownviewer/documents");
 
@@ -110,7 +110,7 @@ public sealed class MarkdownViewerEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task List_WithAMissingSourceDirectory_ReportsThatItIsMissing()
     {
-        _configuration = _configuration with { SourceDirectory = Path.Combine(_bed.Root, "missing") };
+        _configuration = _configuration with { SourceDirectory = Some(Path.Combine(_bed.Root, "missing")) };
 
         var response = await _client.GetFromJsonAsync<JsonNode>("/markdownviewer/documents");
 
@@ -123,7 +123,7 @@ public sealed class MarkdownViewerEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task List_FollowsTheConfigurationChanges()
     {
-        _configuration = _configuration with { Title = "Other" };
+        _configuration = _configuration with { Title = Some("Other") };
 
         var response = await _client.GetFromJsonAsync<JsonNode>("/markdownviewer/documents");
 
@@ -168,7 +168,7 @@ public sealed class MarkdownViewerEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task Page_WithoutASourceDirectory_IsNotFound()
     {
-        _configuration = _configuration with { SourceDirectory = null };
+        _configuration = _configuration with { SourceDirectory = None };
 
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/markdownviewer/documents/README.md")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/markdownviewer/files/img/logo.png")).StatusCode);
@@ -209,10 +209,15 @@ public sealed class MarkdownViewerEndpointsTests : IAsyncLifetime
         Assert.True(_bed.OutputExists("README.html"));
     }
 
-    [Theory]
-    [InlineData(null, "output-not-configured")]
-    [InlineData("docs", "output-overlaps-source")]
-    public async Task Generate_WithAnInvalidOutput_ReportsTheProblem(string? output, string error)
+    [Fact]
+    public Task Generate_WithoutAnOutputDirectory_ReportsTheProblem() =>
+        AssertInvalidOutput(None, "output-not-configured");
+
+    [Fact]
+    public Task Generate_WithAnOutputOverlappingTheSource_ReportsTheProblem() =>
+        AssertInvalidOutput(Some("docs"), "output-overlaps-source");
+
+    private async Task AssertInvalidOutput(Option<string> output, string error)
     {
         _configuration = _configuration with { OutputDirectory = output };
 
@@ -226,7 +231,7 @@ public sealed class MarkdownViewerEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task Generate_WithoutASourceDirectory_ReportsTheProblem()
     {
-        _configuration = _configuration with { SourceDirectory = null };
+        _configuration = _configuration with { SourceDirectory = None };
 
         var response = await _client.PostAsync("/generate-test", null);
         var body = await response.Content.ReadFromJsonAsync<JsonNode>();

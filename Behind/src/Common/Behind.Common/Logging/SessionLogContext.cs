@@ -1,12 +1,18 @@
+using Behind.Common;
+
 namespace Behind.Common.Logging;
 
-public sealed record SessionLogInformation(string Locale, Guid? SessionId, Guid? UserId, Guid? ImpersonatorId);
+public sealed record SessionLogInformation(
+    string Locale,
+    Option<Guid> SessionId,
+    Option<Guid> UserId,
+    Option<Guid> ImpersonatorId);
 
 public static class SessionLogContext
 {
-    private static readonly AsyncLocal<SessionLogInformation?> Ambient = new();
+    private static readonly AsyncLocal<Option<SessionLogInformation>> Ambient = new();
 
-    public static SessionLogInformation? Current => Ambient.Value;
+    public static Option<SessionLogInformation> Current => Ambient.Value;
 
     public static IDisposable Begin(SessionLogInformation information)
     {
@@ -15,7 +21,7 @@ public static class SessionLogContext
         return scope;
     }
 
-    private sealed record Scope(SessionLogInformation? Previous) : IDisposable
+    private sealed record Scope(Option<SessionLogInformation> Previous) : IDisposable
     {
         public void Dispose() => Ambient.Value = Previous;
     }

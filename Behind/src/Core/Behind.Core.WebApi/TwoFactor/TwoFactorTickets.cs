@@ -11,12 +11,12 @@ public interface ITwoFactorTickets
     TwoFactorTicket Create(
         Guid userId,
         TwoFactorStage stage,
-        MagicLinkFunction? function = null,
-        string? ceremony = null);
+        Option<MagicLinkFunction> function = default,
+        Option<string> ceremony = default);
 
     string Seal(TwoFactorTicket ticket);
 
-    Option<TwoFactorTicket> Open(string? token);
+    Option<TwoFactorTicket> Open(Option<string> token);
 }
 
 public sealed class TwoFactorTickets(IDataProtectionProvider provider, TimeProvider timeProvider) : ITwoFactorTickets
@@ -30,17 +30,21 @@ public sealed class TwoFactorTickets(IDataProtectionProvider provider, TimeProvi
     public TwoFactorTicket Create(
         Guid userId,
         TwoFactorStage stage,
-        MagicLinkFunction? function = null,
-        string? ceremony = null) =>
-        new(userId, stage, timeProvider.GetUtcNow().Add(Lifetime), function, ceremony);
+        Option<MagicLinkFunction> function = default,
+        Option<string> ceremony = default) =>
+        new(
+            userId,
+            stage,
+            timeProvider.GetUtcNow().Add(Lifetime),
+            function.Match<MagicLinkFunction?>(() => null, value => value),
+            ceremony.Match<string?>(() => null, value => value));
 
     public string Seal(TwoFactorTicket ticket) => _protector.Protect(JsonSerializer.Serialize(ticket));
 
-    public Option<TwoFactorTicket> Open(string? token) =>
-        string.IsNullOrWhiteSpace(token)
-            ? None
-            : Try(() => JsonSerializer.Deserialize<TwoFactorTicket>(_protector.Unprotect(token)))
+    public Option<TwoFactorTicket> Open(Option<string> token) =>
+        token.Where(value => !string.IsNullOrWhiteSpace(value))
+            .Bind(value => Try(() => JsonSerializer.Deserialize<TwoFactorTicket>(_protector.Unprotect(value)))
                 .Run()
                 .Match<Option<TwoFactorTicket>>(_ => None, ticket => ticket.ToOption())
-                .Where(ticket => ticket.Expires > timeProvider.GetUtcNow());
+                .Where(ticket => ticket.Expires > timeProvider.GetUtcNow()));
 }

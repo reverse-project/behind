@@ -35,7 +35,7 @@ public static class MarkdownViewerEndpoints
                 [..errors.Select(error => error.ToString())]))),
             async workspace =>
             {
-                var preferred = workspace.Candidates(locale, provider.DefaultLocale)[0];
+                var preferred = workspace.Candidates(locale.ToOption(), provider.DefaultLocale)[0];
                 var navigation = await preferred.ListNavigation(httpContext.RequestAborted);
 
                 return Json(new MarkdownDocumentsResponse(
@@ -43,10 +43,10 @@ public static class MarkdownViewerEndpoints
                     workspace.Title,
                     preferred.DefaultDocument,
                     workspace.Locales,
-                    preferred.LocaleCode,
-                    navigation.Home,
+                    preferred.LocaleCode.Match<string?>(() => null, code => code),
+                    navigation.Home.Match<string?>(() => null, path => path),
                     navigation.Entries,
-                    navigation.Sections,
+                    navigation.Sections.Select(MarkdownSectionResponse.From).ToArray(),
                     []));
             });
 
@@ -58,10 +58,10 @@ public static class MarkdownViewerEndpoints
         [FromQuery] string? locale = null) =>
         provider.Viewing.Match(
             _ => Task.FromResult(Results.NotFound()),
-            async workspace => (await workspace.ReadAnyPage(path, locale, provider.DefaultLocale, httpContext.RequestAborted))
+            async workspace => (await workspace.ReadAnyPage(path, locale.ToOption(), provider.DefaultLocale, httpContext.RequestAborted))
                 .Match(
                     () => Results.NotFound(),
-                    page => Json(page)));
+                    page => Json(MarkdownPageResponse.From(page))));
 
     [IgnoreETag]
     public static Task<IResult> Asset(
@@ -71,7 +71,7 @@ public static class MarkdownViewerEndpoints
         [FromQuery] string? locale = null) =>
         provider.Viewing.Match(
             _ => Task.FromResult(Results.NotFound()),
-            async workspace => await workspace.Candidates(locale, provider.DefaultLocale).FindAsset(path).Match(
+            async workspace => await workspace.Candidates(locale.ToOption(), provider.DefaultLocale).FindAsset(path).Match(
                 () => Task.FromResult(Results.NotFound()),
                 file => file.AssetContentType.Match(
                     () => Task.FromResult(Results.NotFound()),

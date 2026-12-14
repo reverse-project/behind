@@ -727,6 +727,77 @@ public sealed class ImmutableUpdateExtensionsTests
         Assert.Equal("replacement", stored.Reference?.Value);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateImmutable_UpdatesDistinctReferenceWithTrackedKey(bool byKey)
+    {
+        using var database = new TestDatabase();
+        using var context = database.CreateContext();
+        var root = new RootEntity { Name = "before", Reference = new ReferenceEntity { Value = "before" } };
+        context.Add(root);
+        await context.SaveChangesAsync();
+        var rootId = root.Id;
+        var referenceId = root.Reference!.Id;
+        context.ChangeTracker.Clear();
+        await context.Roots.Include(entity => entity.Reference).SingleAsync();
+
+        var replacement = new RootEntity
+        {
+            Id = rootId,
+            Name = "after",
+            ReferenceId = referenceId,
+            Reference = new ReferenceEntity { Id = referenceId, Value = "after" }
+        };
+        if (byKey)
+        {
+            context.UpdateImmutable([rootId], replacement);
+        }
+        else
+        {
+            context.UpdateImmutable(replacement);
+        }
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var stored = await context.Roots.Include(entity => entity.Reference).SingleAsync();
+        Assert.Equal(referenceId, stored.ReferenceId);
+        Assert.Equal("after", stored.Reference?.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateImmutable_ReplacesLoadedReferenceByForeignKey(bool byKey)
+    {
+        using var database = new TestDatabase();
+        using var context = database.CreateContext();
+        var root = new RootEntity { Name = "before", Reference = new ReferenceEntity { Value = "first" } };
+        var other = new ReferenceEntity { Value = "second" };
+        context.AddRange(root, other);
+        await context.SaveChangesAsync();
+        var rootId = root.Id;
+        var otherId = other.Id;
+        context.ChangeTracker.Clear();
+        await context.Roots.Include(entity => entity.Reference).SingleAsync();
+
+        var replacement = new RootEntity { Id = rootId, Name = "after", ReferenceId = otherId };
+        if (byKey)
+        {
+            context.UpdateImmutable([rootId], replacement);
+        }
+        else
+        {
+            context.UpdateImmutable(replacement);
+        }
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var stored = await context.Roots.Include(entity => entity.Reference).SingleAsync();
+        Assert.Equal(otherId, stored.ReferenceId);
+        Assert.Equal("second", stored.Reference?.Value);
+    }
+
     [Fact]
     public async Task UpdateImmutable_RemovesReferenceWhenModifiedNavigationIsNull()
     {

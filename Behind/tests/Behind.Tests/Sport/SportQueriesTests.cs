@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Behind.Common.Database.Modules;
 using Behind.Sport.Database;
 using Behind.Sport.Database.Queries;
 using Behind.Sport.Domain;
@@ -7,6 +8,40 @@ namespace Behind.Tests.Sport;
 
 public sealed class SportQueriesTests : IDisposable
 {
+    [Fact]
+    public async Task PlayerWithoutBirthDateOrMembershipHasNoAgeOrTeam()
+    {
+        var discipline = await _bed.CreateDisciplineAsync();
+        await _bed.CreateAsync(new PlayerDraft(discipline, "New", "Player",
+            null, null, null, null, null, null, null));
+
+        var player = Assert.Single(await _bed.ListAsync<PlayerListing>());
+        Assert.Null(player.BirthDate);
+        Assert.Null(player.Age);
+        Assert.Null(player.TeamId);
+        Assert.Null(player.TeamName);
+        Assert.Null(player.PositionName);
+    }
+
+    [Fact]
+    public async Task PlayerListingUsesNewestSeasonAndFirstAvailablePicture()
+    {
+        var discipline = await _bed.CreateDisciplineAsync();
+        var playerId = await _bed.CreatePlayerAsync(discipline);
+        var team = await _bed.CreateTeamAsync(discipline);
+        var older = await _bed.CreateSeasonAsync(discipline, "Older", new DateOnly(2024, 1, 1));
+        var newer = await _bed.CreateSeasonAsync(discipline, "Newer", new DateOnly(2025, 1, 1));
+        var picture = await _bed.Files.Add(new IModuleFiles.Upload(SportFileTypes.Players, "player.png", "image/png", [1]));
+        await _bed.CreateMembershipAsync(playerId, older, team, picture: picture);
+        await _bed.CreateMembershipAsync(playerId, newer, team);
+
+        var player = Assert.Single(await _bed.ListAsync<PlayerListing>());
+        Assert.Equal(25, player.Age);
+        Assert.Equal(team, player.TeamId);
+        Assert.Equal("Rovers", player.TeamName);
+        Assert.Equal(SportFileTypes.PlayerImage(picture), player.PictureUrl);
+    }
+
     private readonly SportTestBed _bed = new();
 
     public void Dispose() => _bed.Dispose();
@@ -258,6 +293,49 @@ public sealed class SportQueriesTests : IDisposable
         var saves = (await _bed.ListAsync<StatTypeListing>(filter: SportFilter.Empty with { Discipline = world.Hockey })).Single().Id;
 
         Assert.True((await _bed.WithDetailsAsync(queries => queries.Leaderboard(world.Season, saves, 10))).IsNone());
+    }
+
+    [Theory]
+    [InlineData(2000, 2, 29, 2026, 2, 28, 26)]
+    [InlineData(2000, 3, 1, 2026, 2, 28, 25)]
+    [InlineData(1999, 12, 31, 2026, 1, 1, 26)]
+    [InlineData(2026, 12, 31, 2026, 1, 1, -1)]
+    [InlineData(2027, 1, 1, 2026, 12, 31, -1)]
+    public void SeasonAgeAndRecencyCoverLeapAndBoundaryBranches(
+        int birthYear, int birthMonth, int birthDay,
+        int todayYear, int todayMonth, int todayDay, int expectedAge)
+    {
+        var birth = new DateOnly(birthYear, birthMonth, birthDay);
+        var today = new DateOnly(todayYear, todayMonth, todayDay);
+
+        Assert.Equal(expectedAge, birth.AgeOn(today));
+    }
+
+    [Fact]
+    public void SeasonRecencyPrefersStartThenEndThenMinimum()
+    {
+        var discipline = Guid.NewGuid();
+        var start = new Season(discipline, "start", new DateOnly(2026, 1, 2), new DateOnly(2026, 12, 1));
+        var end = new Season(discipline, "end", null, new DateOnly(2025, 12, 1));
+        var none = new Season(discipline, "none", null, null);
+
+        Assert.Equal(new DateOnly(2026, 1, 2), start.Recency);
+        Assert.Equal(new DateOnly(2025, 12, 1), end.Recency);
+        Assert.Equal(DateOnly.MinValue, none.Recency);
+    }
+
+    [Fact]
+    public void DictionaryFindCoversPresentMissingAndNoId()
+    {
+        var id = Guid.NewGuid();
+        var rows = new Dictionary<Guid, Season>
+        {
+            [id] = new(Guid.NewGuid(), "season", null, null)
+        };
+
+        Assert.True(rows.Find(Some(id)).Match(() => false, _ => true));
+        Assert.True(rows.Find(Some(Guid.NewGuid())).Match(() => true, _ => false));
+        Assert.True(rows.Find((Option<Guid>)None).Match(() => true, _ => false));
     }
 
     [Fact]

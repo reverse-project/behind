@@ -1,6 +1,7 @@
 using Behind.Core.Database;
 using Behind.Core.Database.Commands;
 using Behind.Core.Database.Queries;
+using Behind.Common.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace Behind.Tests.CoreDatabase;
@@ -246,6 +247,53 @@ public sealed class VfsStoreTests : IDisposable
         await using var read = _bed.Read();
         Assert.Equal(None, await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Galleries, id, parent)));
         Assert.Equal(0, await read.VfsFiles.CountAsync());
+    }
+
+    [Fact]
+    public async Task Reconcile_RemovesRecognizedOrphansAndCountsMalformedKeysWithoutDeletingThem()
+    {
+        var id = Guid.NewGuid();
+        var temporaryId = Guid.NewGuid();
+        var keys = new[]
+        {
+            "",
+            "/file",
+            $"Sites//{id:D}",
+            $"Sites/{Guid.NewGuid():D}/not-a-file",
+            $"Sites/{Guid.NewGuid():D}/{id:D}/extra",
+            $"Sites/{Guid.Empty:D}",
+            $"Sites/{id:D}.not-a-guid.tmp",
+            $"Sites/{id:D}.{temporaryId:N}.tmp.extra",
+            "unrecognized"
+        };
+        var orphan = $"Sites/{id:D}";
+        var temporary = $"Sites/{id:D}.{temporaryId:N}.tmp";
+        var store = Substitute.For<IContentStore>();
+        store.Keys(Arg.Any<CancellationToken>()).Returns(keys.Append(orphan).Append(temporary));
+        store.Delete(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
+        await using var context = _bed.Read();
+        var result = await new VfsReconciler(context, store).Run();
+
+        Assert.Equal(keys.Length + 2, result.Examined);
+        Assert.Equal(2, result.Removed);
+        Assert.Equal(keys.Length, result.Unrecognized);
+        await store.Received(1).Delete(orphan, Arg.Any<CancellationToken>());
+        await store.Received(1).Delete(temporary, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Reconcile_RejectsAnExistingCallerTransaction()
+    {
+        var store = Substitute.For<IContentStore>();
+        await using var context = _bed.Read();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new VfsReconciler(context, store).Run());
+
+        Assert.Equal("VFS reconciliation requires its own transactions.", error.Message);
+        store.DidNotReceive().Keys(Arg.Any<CancellationToken>());
     }
 
     private async Task AttachAsync(Guid parent, params Guid[] keys) =>

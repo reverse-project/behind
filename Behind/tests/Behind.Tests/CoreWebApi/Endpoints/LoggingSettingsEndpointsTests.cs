@@ -191,6 +191,135 @@ public sealed class LoggingSettingsEndpointsTests : IDisposable
     }
 
     [Fact]
+    public void SerilogSettingsRecognizesOnlyAppSettingsCollectionsAndArrayFields()
+    {
+        Assert.True(SerilogSettings.IsCollection("APPSETTINGS.JSON", "serilog:writeto"));
+        Assert.False(SerilogSettings.IsCollection("backend.json", "Serilog:WriteTo"));
+        Assert.False(SerilogSettings.IsCollection("appsettings.json", "Serilog:MinimumLevel"));
+        Assert.Contains(SerilogSettings.Fields(new JsonObject()), field => field.Path == "Serilog:WriteTo");
+        Assert.Empty(SerilogSettings.Fields(JsonNode.Parse("""{"Serilog":"invalid"}""")!.AsObject()));
+
+        var fields = SerilogSettings.Fields(JsonNode.Parse(
+            """{"Serilog":{"Using":["Sink"],"WriteTo":"invalid","AuditTo":[]}}""")!.AsObject()).ToArray();
+        Assert.Contains(fields, field => field.Path == "Serilog:Using");
+        Assert.Contains(fields, field => field.Path == "Serilog:AuditTo");
+        Assert.DoesNotContain(fields, field => field.Path == "Serilog:WriteTo");
+    }
+
+    [Fact]
+    public void SerilogMaskTransformsSensitiveScalarsAndPreservesOrdinaryValues()
+    {
+        var original = JsonNode.Parse(
+            """{"Serilog":{"WriteTo":[{"Name":"Console","Args":{"apiKey":"secret-value"}}]},"Label":"ordinary"}""")!;
+
+        var masked = SerilogSettings.Mask(original);
+
+        Assert.Equal("se........ue", (string?)masked["Serilog"]!["WriteTo"]![0]!["Args"]!["apiKey"]);
+        Assert.Equal("Console", (string?)masked["Serilog"]!["WriteTo"]![0]!["Name"]);
+        Assert.Equal("ordinary", (string?)masked["Label"]);
+        Assert.Equal("secret-value", (string?)original["Serilog"]!["WriteTo"]![0]!["Args"]!["apiKey"]);
+    }
+
+    [Theory]
+    [InlineData("{}", "Serilog:WriteTo")]
+    [InlineData("[null]", "Serilog:WriteTo")]
+    [InlineData("[true]", "Serilog:WriteTo")]
+    [InlineData("[\" \"]", "Serilog:WriteTo")]
+    [InlineData("[{}]", "Serilog:WriteTo")]
+    [InlineData("[{\"name\":null}]", "Serilog:WriteTo")]
+    [InlineData("[{\"Name\":\"A\",\"args\":{\"token\":\"a\",\"TOKEN\":\"b\"}}]", "Serilog:WriteTo")]
+    [InlineData("[{}]", "Serilog:Using")]
+    [InlineData("[\" \"]", "Serilog:Using")]
+    public void SerilogMergeRejectsMalformedCollections(string json, string path)
+    {
+        Assert.Equal(None, SerilogSettings.Merge(new JsonArray(), JsonDocument.Parse(json).RootElement, path));
+    }
+
+    [Fact]
+    public void SerilogMergeSupportsStringsAndPreservesUniqueMasksAcrossReordering()
+    {
+        var existing = JsonNode.Parse(
+            """[{"Name":"First","Args":{"apiKey":"first-secret"}},{"Name":"Second","Args":{"apiKey":"second-secret"}}]""")!;
+        var incoming = JsonDocument.Parse(
+            """[{"Name":"Second","Args":{"apiKey":"se.........et"}},{"Name":"First","Args":{"apiKey":"fi........et"}},"Console"]""").RootElement;
+        var merged = SerilogSettings.Merge(existing, incoming).Match(() => throw new InvalidOperationException(), value => value);
+        Assert.Equal("second-secret", (string?)merged[0]!["Args"]!["apiKey"]);
+        Assert.Equal("first-secret", (string?)merged[1]!["Args"]!["apiKey"]);
+        Assert.Equal("Console", (string?)merged[2]);
+        Assert.NotEqual(None, SerilogSettings.Merge(new JsonArray(), JsonDocument.Parse("""["One","Two"]""").RootElement, "serilog:using"));
+    }
+
+    [Fact]
+    public void SerilogMergeRejectsStaleAndAmbiguousMasksButAcceptsNewSecrets()
+    {
+        var existing = JsonNode.Parse(
+            """[{"Name":"A","Args":{"Password":"ab1234yz"}},{"Name":"B","Args":{"Password":"ab5678yz"}}]""")!;
+        Assert.Equal(None, SerilogSettings.Merge(existing, JsonDocument.Parse("""[{"Name":"A","Args":{"Password":"ab....yz"}}]""").RootElement));
+        Assert.Equal(None, SerilogSettings.Merge(existing, JsonDocument.Parse("""[{"Name":"A","Args":{"Password":"zz....zz"}}]""").RootElement));
+        var changed = SerilogSettings.Merge(existing, JsonDocument.Parse("""[{"Name":"A","Args":{"Password":"new-secret"}}]""").RootElement)
+            .Match(() => throw new InvalidOperationException(), value => value);
+        Assert.Equal("new-secret", (string?)changed[0]!["Args"]!["Password"]);
+    }
+
+    [Fact]
+    public void SerilogFieldsAndMasksAreIndependentClones()
+    {
+        var root = JsonNode.Parse("""{"serilog":{"using":["Sink"],"writeTo":[{"Name":"A","Args":{"token":12345678,"Password":null}}]}}""")!.AsObject();
+        var fields = SerilogSettings.Fields(root).ToArray();
+        fields.Single(field => field.Path == "serilog:using").Value.AsArray().Add("Other");
+        Assert.Single(root["serilog"]!["using"]!.AsArray());
+        var masked = SerilogSettings.Mask(root);
+        Assert.Equal("12....78", (string?)masked["serilog"]!["writeTo"]![0]!["Args"]!["token"]);
+        Assert.Null(masked["serilog"]!["writeTo"]![0]!["Args"]!["Password"]);
+        Assert.Equal(12345678, (int?)root["serilog"]!["writeTo"]![0]!["Args"]!["token"]);
+    }
+
+    [Theory]
+    [InlineData("....")]
+    [InlineData("a..z")]
+    [InlineData("ab...yz")]
+    public void SerilogMergeRejectsUnmatchedMaskShapes(string mask)
+    {
+        var existing = JsonNode.Parse("""[{"Name":"A","Args":{"Password":"current-secret"}}]""")!;
+        var incoming = JsonSerializer.SerializeToElement(new[] { new { Name = "A", Args = new { Password = mask } } });
+        Assert.Equal(None, SerilogSettings.Merge(existing, incoming));
+    }
+
+    [Fact]
+    public void SerilogMergePreservesIdenticalSecretsWithoutTreatingThemAsAmbiguous()
+    {
+        var existing = JsonNode.Parse(
+            """[{"Name":"A","Args":{"Password":"same-secret"}},{"Name":"B","Args":{"Password":"same-secret"}}]""")!;
+        var incoming = JsonDocument.Parse("""[{"Name":"B","Args":{"Password":"sa.......et"}}]""").RootElement;
+        var merged = SerilogSettings.Merge(existing, incoming).Match(() => throw new InvalidOperationException(), value => value);
+        Assert.Equal("same-secret", (string?)merged[0]!["Args"]!["Password"]);
+    }
+
+    [Fact]
+    public void SerilogMergeRejectsBlankSecretWhenIdentityOrPathChanged()
+    {
+        var existing = JsonNode.Parse("""[{"Name":"A","Args":{"Password":"secret"}}]""")!;
+        Assert.Equal(None, SerilogSettings.Merge(existing,
+            JsonDocument.Parse("""[{"Name":"B","Args":{"Password":""}}]""").RootElement));
+        Assert.Equal(None, SerilogSettings.Merge(existing,
+            JsonDocument.Parse("""[{"Name":"A","Other":{"Password":""}}]""").RootElement));
+    }
+
+    [Fact]
+    public void SerilogMergeRejectsDuplicatesInsideNestedArrayObjects()
+    {
+        var existing = JsonNode.Parse("""[{"Name":"A","Args":{"Items":[{"Key":"value"}]}}]""")!;
+        using var valid = JsonDocument.Parse("""[{"Name":"A","Args":{"Items":[{"Key":"new"}]}}]""");
+        using var invalid = JsonDocument.Parse("""[{"Name":"A","Args":{"Items":[{"Key":"new","key":"duplicate"}]}}]""");
+
+        var merged = SerilogSettings.Merge(existing, valid.RootElement)
+            .Match(() => throw new InvalidOperationException(), value => value);
+        Assert.Equal("new", (string?)merged[0]!["Args"]!["Items"]![0]!["Key"]);
+        Assert.Equal(None, SerilogSettings.Merge(existing, invalid.RootElement));
+        Assert.Equal("value", (string?)existing[0]!["Args"]!["Items"]![0]!["Key"]);
+    }
+
+    [Fact]
     public async Task Update_DuplicateSerilogArgumentNamesAreRejectedWithoutWriting()
     {
         var before = File.ReadAllText(PathOf("appsettings.json"));

@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Behind.Tests.Common.Modules;
 
 public class ModuleCatalogTests
@@ -193,6 +195,50 @@ public class ModuleCatalogTests
             Module("two") with { ConfigurationFiles = ["shared.json"] });
 
         Assert.Contains(problems, problem => problem.Contains("Configuration file 'shared.json' is declared more than once"));
+    }
+
+    [Fact]
+    public void Create_RejectsConfigurationFieldsWithInvalidFilesPathsOrDefaults()
+    {
+        JsonElement textDefault = JsonSerializer.SerializeToElement("value");
+        var fields = new[]
+        {
+            new ModuleConfigurationField("other.json", "Settings:Missing", textDefault, _ => true),
+            new ModuleConfigurationField("settings.json", "", textDefault, _ => true),
+            new ModuleConfigurationField("settings.json", "Settings::Missing", textDefault, _ => true),
+            new ModuleConfigurationField("settings.json", "Settings:Undefined", default, _ => true),
+            new ModuleConfigurationField("settings.json", "Settings:Null", JsonSerializer.SerializeToElement<string?>(null), _ => true),
+            new ModuleConfigurationField("settings.json", "Settings:NoValidator", textDefault, null!),
+            new ModuleConfigurationField("settings.json", "Settings:WrongType", textDefault,
+                value => value.ValueKind == JsonValueKind.Number)
+        };
+        var module = Module() with
+        {
+            ConfigurationFiles = ["settings.json"],
+            ConfigurationFields = fields
+        };
+
+        var problems = Problems(module);
+
+        Assert.Equal(fields.Length, problems.Count(problem => problem.Contains("Configuration field")));
+    }
+
+    [Fact]
+    public void ConfigurationField_RejectsSensitivePathsAndNestedSensitiveValues()
+    {
+        var field = new ModuleConfigurationField(
+            "settings.json",
+            "Settings:Name",
+            JsonSerializer.SerializeToElement("default"),
+            _ => true);
+
+        Assert.True(field.Accepts(field.DefaultValue));
+        Assert.False(field.Accepts(JsonSerializer.SerializeToElement(new { ApiKey = "secret" })));
+        Assert.False(field.Accepts(JsonSerializer.SerializeToElement(
+            new[] { new { Password = "secret" } })));
+
+        var sensitivePath = field with { Path = "Settings:ApiKey" };
+        Assert.False(sensitivePath.Accepts(sensitivePath.DefaultValue));
     }
 
     [Fact]

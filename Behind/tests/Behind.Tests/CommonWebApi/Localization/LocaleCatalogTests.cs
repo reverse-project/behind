@@ -90,6 +90,36 @@ public class LocaleCatalogTests
         Assert.Empty(await Catalog(directory).ListAsync());
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("""{"name":42,"flag":false}""")]
+    [InlineData("""{"name":"","flag":"  "}""")]
+    public async Task ToLocaleAsync_NonObjectOrInvalidMetadataFallsBackToCode(string json)
+    {
+        var file = Substitute.For<IFileInfo>();
+        file.Name.Returns("en-US.JSON");
+        file.CreateReadStream().Returns(_ => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json)));
+
+        var locale = await file.ToLocaleAsync();
+
+        Assert.Equal(Some(new LocaleInfo("en-US", "en-US")), locale);
+    }
+
+    [Theory]
+    [InlineData("en-US.txt", false)]
+    [InlineData("EN-US.json", false)]
+    [InlineData("en-US.json", true)]
+    public async Task ToLocaleAsync_UnsupportedNamesAndDirectoriesAreSkipped(string name, bool isDirectory)
+    {
+        var file = Substitute.For<IFileInfo>();
+        file.Name.Returns(name);
+        file.IsDirectory.Returns(isDirectory);
+
+        Assert.Equal(None, await file.ToLocaleAsync());
+        file.DidNotReceive().CreateReadStream();
+    }
+
     [Fact]
     public async Task ListAsync_WebRootOverridesAndExtendsTheEmbeddedLocales()
     {

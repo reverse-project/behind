@@ -220,4 +220,99 @@ public sealed class OidcSettingsEndpointsTests : IDisposable
         Assert.False(written["Backend"]!["Accounts"]!["Oidc"]!.GetValue<bool>());
         Assert.True(written["Backend"]!["Accounts"]!["Password"]!.GetValue<bool>());
     }
+
+    [Theory]
+    [InlineData("security.json", "Security:Oidc", true)]
+    [InlineData("SECURITY.JSON", "security:oidc:providers:0", true)]
+    [InlineData("security.json", "Security:OidcOther", false)]
+    [InlineData("other.json", "Security:Oidc", false)]
+    public void OidcPathDetectionRequiresFileAndSectionBoundary(string file, string path, bool expected) =>
+        Assert.Equal(expected, OidcSettingsExtensions.IsOidcPath(file, path));
+
+    [Theory]
+    [InlineData("{}", "Security:Oidc")]
+    [InlineData("""{"security":{"oIdC":{}}}""", "security:oIdC")]
+    [InlineData("""{"security":"bad"}""", "security:Oidc")]
+    public void OidcSettingsPathPreservesAvailableCasing(string json, string expected) =>
+        Assert.Equal(expected, JsonNode.Parse(json)!.AsObject().OidcSettingsPath());
+
+    [Fact]
+    public void OidcConversionHidesSecretsAndApplyUsesExactProviderIds()
+    {
+        var stored = new OidcConfiguration
+        {
+            TicketLifetime = TimeSpan.FromMinutes(3),
+            Providers = [new OidcProviderConfiguration { Id = "company", ClientSecret = "stored", AutoCreateRoles = true, AutoCreateRolePrefix = "app-" }]
+        };
+        var response = stored.ToOidcSettings();
+        Assert.Equal(TimeSpan.FromMinutes(3), response.TicketLifetime);
+        Assert.True(response.Providers[0].HasClientSecret);
+        Assert.Empty(response.Providers[0].ClientSecret);
+        Assert.True(response.Providers[0].AutoCreateRoles);
+        Assert.Equal("app-", response.Providers[0].AutoCreateRolePrefix);
+
+        var applied = (response with { Providers = [Provider(), Provider("COMPANY"), Provider("new") with { ClientSecret = "replacement" }] }).ApplyOidcSettings(stored);
+        Assert.Equal("stored", applied.Providers[0].ClientSecret);
+        Assert.Empty(applied.Providers[1].ClientSecret);
+        Assert.Equal("replacement", applied.Providers[2].ClientSecret);
+        Assert.False(new OidcConfiguration { Providers = [new()] }.ToOidcSettings().Providers[0].HasClientSecret);
+    }
+
+    [Fact]
+    public void OidcApplyRejectsMalformedProviderCollections()
+    {
+        var requests = new OidcSettings[]
+        {
+            new() { Providers = null! },
+            new() { Providers = [null!] },
+            new() { Providers = [Provider() with { Scopes = null! }] },
+            new() { Providers = [Provider() with { RoleMappings = null! }] },
+            new() { Providers = [Provider() with { ClientSecret = null! }] },
+            new() { Providers = [Provider() with { ClearClientSecret = true, ClientSecret = "conflict" }] }
+        };
+        Assert.All(requests, request => Assert.Throws<ArgumentException>(() => request.ApplyOidcSettings(new OidcConfiguration())));
+    }
+
+    [Fact]
+    public void OidcMergeHandlesMalformedSectionsAndDoesNotMutateOriginal()
+    {
+        var configuration = new OidcConfiguration { Providers = [new() { Id = "new", ClientSecret = "secret" }] };
+        var malformed = JsonNode.Parse("""{"Security":{"Oidc":{"Providers":"bad","extra":42}}}""")!.AsObject();
+        var merged = malformed.MergeOidcSettings(configuration);
+        Assert.Equal(42, (int?)merged["extra"]);
+        Assert.Equal("new", (string?)merged["Providers"]![0]!["Id"]);
+        Assert.Equal("bad", (string?)malformed["Security"]!["Oidc"]!["Providers"]);
+        var empty = JsonNode.Parse("""{"Security":"bad"}""")!.AsObject().MergeOidcSettings(configuration);
+        Assert.Equal("secret", (string?)empty["Providers"]![0]!["ClientSecret"]);
+    }
+
+    [Fact]
+    public void OidcMergePreservesProviderExtrasAndAvailableCasing()
+    {
+        var root = JsonNode.Parse(
+            """
+            {"security":{"oIdC":{"extra":"keep","providers":[
+              {"id":"company","custom":"provider-extra","clientSecret":"old"}
+            ]}}}
+            """)!.AsObject();
+        var configuration = new OidcConfiguration
+        {
+            TicketLifetime = TimeSpan.FromMinutes(7),
+            Providers =
+            [
+                new OidcProviderConfiguration
+                {
+                    Id = "company", DisplayName = "Company", Authority = "https://company.example.test",
+                    ClientId = "behind", ClientSecret = "kept"
+                }
+            ]
+        };
+
+        var merged = root.MergeOidcSettings(configuration);
+        Assert.Equal("keep", (string?)merged["extra"]);
+        Assert.Equal("provider-extra", (string?)merged["providers"]![0]!["custom"]);
+        Assert.Equal("kept", (string?)merged["providers"]![0]!["clientSecret"]);
+        Assert.Equal("company", (string?)merged["providers"]![0]!["id"]);
+        Assert.Equal("keep", (string?)root["security"]!["oIdC"]!["extra"]);
+    }
 }

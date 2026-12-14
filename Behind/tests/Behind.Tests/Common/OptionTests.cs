@@ -1,3 +1,8 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Text.Json;
+using Behind.Common.Converters;
+
 namespace Behind.Tests.Common;
 
 public class OptionTests
@@ -366,5 +371,294 @@ public class OptionTests
         Option<int> opt = None;
         opt.ForEach(x => captured = x);
         Assert.Equal(0, captured);
+    }
+
+    [Fact]
+    public void Apply_CombinesSomeAndNoneFunctionsAndArguments()
+    {
+        Option<Func<int, int>> function = Some((int value) => value * 2);
+        Option<Func<int, int>> noFunction = None;
+
+        Assert.Equal(Some(10), function.Apply(Some(5)));
+        Assert.Equal(None, function.Apply((Option<int>)None));
+        Assert.Equal(None, noFunction.Apply(Some(5)));
+        Assert.Equal(None, noFunction.Apply((Option<int>)None));
+    }
+
+    [Fact]
+    public void CurriedApply_CombinesTwoAndThreeArguments()
+    {
+        Option<Func<int, int, int>> sum = Some((int left, int right) => left + right);
+        Option<Func<int, int, int>> missing = None;
+
+        Assert.Equal(Some(7), sum.Apply(Some(3)).Apply(Some(4)));
+        Assert.Equal(None, missing.Apply(Some(3)));
+    }
+
+    [Fact]
+    public void IsSomeAndValueUnsafe_HandleBothStates()
+    {
+        Assert.True(Some(5).Match(() => false, _ => true));
+        Assert.False(((Option<int>)None).Match(() => false, _ => true));
+        Assert.Equal(5, Some(5).Match(() => 0, value => value));
+    }
+
+    [Fact]
+    public void OptionExtensions_ApplyMapAndTraverse_CoverAdditionalArityAndEnumerableBranches()
+    {
+        var add = Some((int left, int right) => left + right);
+        Assert.Equal(Some(9), add.Apply(Some(4)).Apply(Some(5)));
+
+        var ternary = Some((int a, int b, int c) => a + b + c);
+        Assert.Equal(12, ternary.Apply(Some(3)).Apply(Some(4)).Apply(Some(5)).GetOrElse(0));
+
+        Assert.Equal(Some(6), ((Option<int>)Some(2)).Map((int left, int right) => left + right)
+            .Apply(Some(4)));
+        Assert.Equal([Some(1), Some(2)], ((Option<int>)Some(7)).Traverse(value => new[] { value - 6, value - 5 }));
+        Assert.True(((Option<int>)None).Traverse(_ => new[] { 1, 2 }).Single().IsNone());
+
+        var fallbackCalls = 0;
+        Assert.Equal(1, ((Option<int>)None).GetOrElse(() => ++fallbackCalls));
+        Assert.Equal(1, fallbackCalls);
+    }
+
+    [Fact]
+    public void OptionExtensions_ActionMatchAndValidation_CoverAdditionalBranches()
+    {
+        var captured = 0;
+        ((Option<int>)Some(8)).Match(() => captured = -1, value => captured = value);
+        Assert.Equal(8, captured);
+        ((Option<int>)None).Match(() => captured = -1, value => captured = value);
+        Assert.Equal(-1, captured);
+
+        Assert.True(((Option<int>)Some(3)).ToValidation(() => Error("missing")).IsValid);
+        Assert.False(((Option<int>)None).ToValidation(() => Error("missing")).IsValid);
+
+        var actions = 0;
+        ((Option<int>)Some(1)).ForEach(_ => actions++);
+        Assert.Equal(1, actions);
+    }
+
+    [Fact]
+    public async Task OptionExtensions_GetOrElseTask_UsesValueOrFallback()
+    {
+        var fallbackCalls = 0;
+        var present = await ((Option<int>)Some(4)).GetOrElse(() =>
+        {
+            fallbackCalls++;
+            return Task.FromResult(10);
+        });
+        var missing = await ((Option<int>)None).GetOrElse(() =>
+        {
+            fallbackCalls++;
+            return Task.FromResult(11);
+        });
+
+        Assert.Equal(4, present);
+        Assert.Equal(11, missing);
+        Assert.Equal(1, fallbackCalls);
+    }
+
+    [Fact]
+    public void OptionTypeConverter_ConvertsValuesNoneAndFailures()
+    {
+        var converter = new OptionTypeConverter(typeof(Option<int>));
+
+        Assert.True(converter.CanConvertFrom(null, typeof(string)));
+        Assert.False(converter.CanConvertFrom(null, typeof(int)));
+        Assert.Throws<ArgumentException>(() => new OptionTypeConverter(typeof(int)));
+
+        var value = Assert.IsAssignableFrom<Option<int>>(converter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, "42"));
+        Assert.Equal(42, value.GetOrElse(0));
+        Assert.True(Assert.IsAssignableFrom<Option<int>>(converter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, " ")).IsNone());
+
+        Assert.ThrowsAny<Exception>(() => converter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, "not-an-int"));
+        var exception = Record.Exception(() =>
+            converter.ConvertFrom(null, CultureInfo.InvariantCulture, 42));
+        Assert.IsAssignableFrom<NotSupportedException>(exception);
+    }
+
+    [Fact]
+    public void OptionJsonConverter_HandlesNullBlankStringAndValueRoundTrips()
+    {
+        var factory = new OptionJsonConverterFactory();
+        Assert.True(factory.CanConvert(typeof(Option<int>)));
+        Assert.False(factory.CanConvert(typeof(int)));
+
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(factory);
+
+        Assert.True(JsonSerializer.Deserialize<Option<int>>("null", options).IsNone());
+        Assert.True(JsonSerializer.Deserialize<Option<int>>("\"  \"", options).IsNone());
+        Assert.Equal(Some(42), JsonSerializer.Deserialize<Option<int>>("\"42\"", options));
+        Assert.Equal(Some(42), JsonSerializer.Deserialize<Option<int>>("42", options));
+        Assert.Equal("null", JsonSerializer.Serialize((Option<int>)None, options));
+        Assert.Equal("42", JsonSerializer.Serialize(Some(42), options));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Option<Guid>>("\"not-a-guid\"", options));
+    }
+
+    [Fact]
+    public void OptionConverters_RespectTypeConverterCultureAndJsonInvariantCulture()
+    {
+        var converter = new OptionTypeConverter(typeof(Option<decimal>));
+        var value = Assert.IsAssignableFrom<Option<decimal>>(
+            converter.ConvertFrom(null, CultureInfo.GetCultureInfo("fr-FR"), "1,5"));
+        Assert.Equal(Some(1.5m), value);
+
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(new OptionJsonConverterFactory());
+        Assert.Equal(Some(1.5m), JsonSerializer.Deserialize<Option<decimal>>("\"1.5\"", options));
+        Assert.Equal(Some(1.5m), JsonSerializer.Deserialize<Option<decimal>>("1.5", options));
+        Assert.Equal("1.5", JsonSerializer.Serialize(value, options));
+    }
+
+    [Fact]
+    public void OptionExtensions_BindEnumerableAndTraverseCoverEmptyBranches()
+    {
+        Option<int> none = None;
+        var calls = 0;
+
+        Assert.Equal([2, 4], ((Option<int>)Some(2)).Bind(value => new[] { value, value * 2 }));
+        Assert.Empty(none.AsEnumerable());
+        Assert.Equal(0, calls);
+        Assert.Equal([Some(2), Some(4)], Some(2).Traverse(value => new[] { value, value * 2 }));
+        Assert.Empty(Some(2).Traverse(_ => Array.Empty<int>()));
+    }
+
+    [Fact]
+    public void Option_ImplicitNullEqualityAndObjectEqualityCoverNoneCases()
+    {
+        Option<string> fromNull = (string?)null!;
+        Option<string> none = None;
+
+        Assert.Equal(none, fromNull);
+        Assert.True(fromNull.Equals(None));
+        Assert.False(fromNull.Equals((object?)"not an option"));
+        Assert.False(Some("value").Equals(None));
+        Assert.Equal(none.GetHashCode(), fromNull.GetHashCode());
+        Assert.Throws<ArgumentNullException>(() => Some<string>(null!));
+    }
+
+    [Fact]
+    public void OptionExtensions_WhereAndFallbackAvoidUnneededCallbacks()
+    {
+        var predicateCalls = 0;
+        var fallbackCalls = 0;
+        Option<int> none = None;
+
+        Assert.True(none.Where(_ =>
+        {
+            predicateCalls++;
+            return true;
+        }).IsNone());
+        Assert.Equal(0, predicateCalls);
+        Assert.Equal(8, Some(8).GetOrElse(() =>
+        {
+            fallbackCalls++;
+            return 0;
+        }));
+        Assert.Equal(0, fallbackCalls);
+        Assert.True(Some(8).OrElse(() =>
+        {
+            fallbackCalls++;
+            return Some(9);
+        }) == Some(8));
+        Assert.Equal(0, fallbackCalls);
+    }
+
+    [Fact]
+    public void OptionApply_CoversFourThroughNineArgumentFunctions()
+    {
+        var four = Some((int a, int b, int c, int d) => a + b + c + d);
+        var five = Some((int a, int b, int c, int d, int e) => a + b + c + d + e);
+        var six = Some((int a, int b, int c, int d, int e, int f) => a + b + c + d + e + f);
+        var seven = Some((int a, int b, int c, int d, int e, int f, int g) => a + b + c + d + e + f + g);
+        var eight = Some((int a, int b, int c, int d, int e, int f, int g, int h) => a + b + c + d + e + f + g + h);
+        var nine = Some((int a, int b, int c, int d, int e, int f, int g, int h, int i) => a + b + c + d + e + f + g + h + i);
+
+        Assert.Equal(Some(10), four.Apply(Some(1)).Apply(Some(2)).Apply(Some(3)).Apply(Some(4)));
+        Assert.Equal(Some(15), five.Apply(Some(1)).Apply(Some(2)).Apply(Some(3)).Apply(Some(4)).Apply(Some(5)));
+        Assert.Equal(Some(21), six.Apply(Some(1)).Apply(Some(2)).Apply(Some(3)).Apply(Some(4)).Apply(Some(5)).Apply(Some(6)));
+        Assert.Equal(Some(28), seven.Apply(Some(1)).Apply(Some(2)).Apply(Some(3)).Apply(Some(4)).Apply(Some(5)).Apply(Some(6)).Apply(Some(7)));
+        Assert.Equal(Some(36), eight.Apply(Some(1)).Apply(Some(2)).Apply(Some(3)).Apply(Some(4)).Apply(Some(5)).Apply(Some(6)).Apply(Some(7)).Apply(Some(8)));
+        Assert.Equal(Some(45), nine.Apply(Some(1)).Apply(Some(2)).Apply(Some(3)).Apply(Some(4)).Apply(Some(5)).Apply(Some(6)).Apply(Some(7)).Apply(Some(8)).Apply(Some(9)));
+
+        Assert.True(four.Apply((Option<int>)None).IsNone());
+        Assert.True(five.Apply(Some(1)).Apply((Option<int>)None).IsNone());
+        Assert.True(nine.Apply(Some(1)).Apply(Some(2)).Apply(Some(3)).Apply(Some(4))
+            .Apply(Some(5)).Apply(Some(6)).Apply(Some(7)).Apply(Some(8)).Apply((Option<int>)None).IsNone());
+    }
+
+    [Fact]
+    public void DefaultOption_IsNoneButDefaultValueCanBeSome()
+    {
+        Option<int> empty = default;
+        Option<int> zero = 0;
+
+        Assert.True(empty.IsNone());
+        Assert.Equal(Some(0), zero);
+        Assert.NotEqual(empty, zero);
+    }
+
+    [Fact]
+    public void BindEnumerable_NoneSkipsBinderAndSomeCanReturnEmpty()
+    {
+        Option<int> none = None;
+        var calls = 0;
+
+        Assert.Empty(none.Bind(value =>
+        {
+            calls++;
+            return (IEnumerable<int>)[value];
+        }));
+        Assert.Equal(0, calls);
+        Assert.Empty(Some(1).Bind(_ => (IEnumerable<int>)Array.Empty<int>()));
+    }
+
+    [Fact]
+    public void Apply_NoneDoesNotInvokeFunction()
+    {
+        var calls = 0;
+        Option<Func<int, int>> function = Some<Func<int, int>>(value =>
+        {
+            calls++;
+            return value * 2;
+        });
+
+        Assert.True(function.Apply((Option<int>)None).IsNone());
+        Assert.Equal(0, calls);
+        Assert.Equal(Some(8), function.Apply(Some(4)));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task MapAsync_HandlesBothOptionAndTaskInputs()
+    {
+        var calls = 0;
+        Task<int> Map(int value)
+        {
+            calls++;
+            return Task.FromResult(value * 2);
+        }
+
+        Option<int> none = None;
+        Assert.True((await none.MapAsync(Map)).IsNone());
+        Assert.True((await Task.FromResult(none).MapAsync(Map)).IsNone());
+        Assert.Equal(0, calls);
+        Assert.Equal(Some(6), await Some(3).MapAsync(Map));
+        Assert.Equal(Some(8), await Task.FromResult(Some(4)).MapAsync(Map));
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task MapAsync_PropagatesMapperFailure()
+    {
+        var failure = new InvalidOperationException("mapper");
+        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Some(3).MapAsync(_ => Task.FromException<int>(failure)));
+        Assert.Same(failure, actual);
     }
 }

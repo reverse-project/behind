@@ -66,6 +66,32 @@ public class MinimumLevelConfigurationTests
     }
 
     [Fact]
+    public void Read_MissingDefaultAndOverrides_IsEmpty()
+    {
+        Assert.True(JsonSerializer.Deserialize<MinimumLevelConfiguration>("{}")!.IsEmpty);
+    }
+
+    [Fact]
+    public void Read_MalformedJsonThrows()
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<MinimumLevelConfiguration>("{"));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("\"Debug\"")]
+    [InlineData("5")]
+    public void Read_InvalidOverrideContainerPreservesValidDefault(string overrides)
+    {
+        var configuration = JsonSerializer.Deserialize<MinimumLevelConfiguration>(
+            $$"""{"Default":"Warning","Override":{{overrides}}}""")!;
+
+        Assert.Equal(Some(LogEventLevel.Warning), configuration.Default);
+        Assert.Empty(configuration.Overrides);
+    }
+
+    [Fact]
     public void Write_ProducesTheSerilogShapeAndOmitsWhatIsEmpty()
     {
         var full = new MinimumLevelConfiguration(

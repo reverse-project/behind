@@ -238,7 +238,7 @@ dotnet test tests/Behind.Tests/Behind.Tests.csproj \
 dotnet test tests/Behind.Tests/Behind.Tests.csproj
 ```
 
-A lefedettséget alapértelmezés szerint a `coverlet.msbuild` gyűjti, a generált kódot (EF Core migrációk, az `obj/` alatti Roslyn source generator kimenet, valamint a `[GeneratedCode]`/`[CompilerGenerated]` attribútumú típusok) pedig automatikusan kizárja. A lefedettség beállításait lásd a [Behind.Tests.csproj](../../../tests/Behind.Tests/Behind.Tests.csproj) fájlban.
+A lefedettséget alapértelmezés szerint a `coverlet.msbuild` gyűjti, a generált kódot (EF Core migrációk, az `obj/` alatti Roslyn source generator kimenet, valamint a `[GeneratedCode]`/`[CompilerGenerated]` attribútumú típusok) pedig automatikusan kizárja. A tesztprojekt legalább 95% összesített ág lefedettséget követel meg. A lefedettség beállításait lásd a [Behind.Tests.csproj](../../../tests/Behind.Tests/Behind.Tests.csproj) fájlban.
 
 **Megjegyzés:** Ha a Test Explorer lefedettségi nézete elavult generált fájlokat mutat, zárja be és nyissa meg újra a VS Code-ot, vagy futtassa a `dotnet clean` parancsot a build gyorsítótár törléséhez.
 

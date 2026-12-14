@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json;
 using Behind.Common.Configuration;
+using Behind.Common.Converters;
 
 namespace Behind.Tests.Common;
 
@@ -51,5 +53,22 @@ public sealed class CachingProviderTests
         Assert.IsType<Memory>(new CachingConfiguration().Provider);
         Assert.IsType<Memory>(JsonSerializer.Deserialize<CachingConfiguration>("{}")!.Provider);
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<CachingProvider>("42"));
+    }
+
+    [Fact]
+    public void CachingConverter_ChecksCapabilitiesAndConvertBranches()
+    {
+        var converter = new CachingProviderTypeConverter();
+
+        Assert.True(converter.CanConvertFrom(null, typeof(string)));
+        Assert.True(converter.CanConvertTo(null, typeof(string)));
+        Assert.False(converter.CanConvertFrom(null, typeof(int)));
+        Assert.IsType<Memory>(converter.ConvertFrom(null, CultureInfo.InvariantCulture, "MEMORY"));
+        Assert.IsType<RedisCompatible>(converter.ConvertFrom(null, CultureInfo.InvariantCulture, "rediscompatible"));
+        Assert.Equal("Memory", converter.ConvertTo(null, CultureInfo.InvariantCulture, new Memory(), typeof(string)));
+        Assert.Throws<FormatException>(() => converter.ConvertFrom(null, CultureInfo.InvariantCulture, ""));
+        var exception = Record.Exception(() =>
+            converter.ConvertFrom(null, CultureInfo.InvariantCulture, 123));
+        Assert.IsAssignableFrom<NotSupportedException>(exception);
     }
 }

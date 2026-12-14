@@ -8,6 +8,34 @@ public class ImageThumbnailExtensionsTests
         option.Match<ImageThumbnail>(() => throw new InvalidOperationException(), thumbnail => thumbnail);
 
     [Fact]
+    public void ToMosaic_DoesNotReplaceInvalidFirstFourInputsWithLaterImages()
+    {
+        IReadOnlyList<byte[]> images = [[], [], [], [], TestImages.Png(10, 10)];
+
+        Assert.Equal(None, images.ToMosaic(10));
+    }
+
+    [Fact]
+    public void ToMosaic_SkipsImagesExceedingDecodeBudgetEvenWhenOutputFits()
+    {
+        IReadOnlyList<byte[]> images = [TestImages.Png(100, 100), TestImages.Png(10, 10, SKColors.Blue)];
+
+        var thumbnail = Found(images.ToMosaic(10, 100));
+
+        Assert.Equal((10, 10), TestImages.SizeOf(thumbnail.Content));
+        var pixel = TestImages.PixelOf(thumbnail.Content, 5, 5);
+        Assert.True(pixel.Blue > 200 && pixel.Red < 60);
+    }
+
+    [Fact]
+    public void ToThumbnail_AcceptsExactDecodeBudgetWithoutUpscaling()
+    {
+        var thumbnail = Found(TestImages.Png(10, 5).ToThumbnail(100, 50));
+
+        Assert.Equal((10, 5), TestImages.SizeOf(thumbnail.Content));
+    }
+
+    [Fact]
     public void ToThumbnail_RejectsImagesExceedingTheDecodeBudget()
     {
         Assert.Equal(None, TestImages.Png(1000, 1000).ToThumbnail(100, 10_000));
@@ -70,6 +98,14 @@ public class ImageThumbnailExtensionsTests
     {
         Assert.Equal(None, "not an image"u8.ToArray().ToThumbnail(100));
         Assert.Equal(None, Array.Empty<byte>().ToThumbnail(100));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void ToThumbnail_RejectsNonPositivePixelBudgets(long maxPixels)
+    {
+        Assert.Equal(None, TestImages.Png(10, 10).ToThumbnail(10, maxPixels));
     }
 
     [Fact]
@@ -136,15 +172,48 @@ public class ImageThumbnailExtensionsTests
     }
 
     [Theory]
+    [InlineData(-1, 100_000)]
+    [InlineData(10, 99)]
+    [InlineData(10, 0)]
+    public void ToMosaic_RejectsInvalidSidesAndPixelBudgets(int side, long maxPixels)
+    {
+        IReadOnlyList<byte[]> images = [TestImages.Png(10, 10)];
+
+        Assert.Equal(None, images.ToMosaic(side, maxPixels));
+    }
+
+    [Theory]
     [InlineData(1, 100, 50)]
+    [InlineData(2, 100, 50)]
     [InlineData(3, 100, 50)]
+    [InlineData(4, 100, 50)]
+    [InlineData(5, 50, 100)]
     [InlineData(6, 50, 100)]
+    [InlineData(7, 50, 100)]
     [InlineData(8, 50, 100)]
     public void ToThumbnail_AppliesTheExifOrientation(ushort orientation, int width, int height)
     {
         var found = Found(TestImages.SplitJpeg(100, 50, orientation).ToThumbnail(400));
 
         Assert.Equal((width, height), TestImages.SizeOf(found.Content));
+    }
+
+    [Theory]
+    [InlineData(1, 25, 25)]
+    [InlineData(2, 75, 25)]
+    [InlineData(3, 75, 25)]
+    [InlineData(4, 25, 25)]
+    [InlineData(5, 25, 25)]
+    [InlineData(6, 25, 25)]
+    [InlineData(7, 25, 75)]
+    [InlineData(8, 25, 75)]
+    public void ToThumbnail_TransformsImagePixelsForEachExifOrientation(ushort orientation, int x, int y)
+    {
+        var found = Found(TestImages.SplitJpeg(100, 50, orientation).ToThumbnail(400));
+
+        var red = TestImages.PixelOf(found.Content, x, y);
+
+        Assert.True(red.Red > 200 && red.Blue < 80);
     }
 
     [Fact]

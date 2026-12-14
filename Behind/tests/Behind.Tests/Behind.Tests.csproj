@@ -13,6 +13,9 @@
     <CollectCoverage>true</CollectCoverage>
     <CoverletOutputFormat>cobertura</CoverletOutputFormat>
     <CoverletOutput>$(MSBuildProjectDirectory)/coverage.cobertura.xml</CoverletOutput>
+    <Threshold>95</Threshold>
+    <ThresholdType>branch</ThresholdType>
+    <ThresholdStat>total</ThresholdStat>
     <ExcludeByFile>**/obj/**/*.cs;**/*.Designer.cs;**/*.g.cs;**/*.generated.cs</ExcludeByFile>
     <ExcludeByAttribute>GeneratedCodeAttribute,CompilerGeneratedAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
     <ExcludeByLine>^\s*namespace;^\s*using;</ExcludeByLine>

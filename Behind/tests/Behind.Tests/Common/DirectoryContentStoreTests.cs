@@ -15,6 +15,30 @@ public sealed class DirectoryContentStoreTests : IDisposable
 
     private static byte[]? Bytes(Option<byte[]> content) => content.Match<byte[]?>(() => null, bytes => bytes);
 
+    [Fact]
+    public async Task BoundedRead_ExactLimitAcrossMultipleBuffersPreservesAllBytes()
+    {
+        var content = Enumerable.Range(0, 163_841).Select(index => (byte)(index % 251)).ToArray();
+        await Store.Write("large", content);
+
+        Assert.Equal(content, Bytes(await Store.Read("large", content.Length)));
+        await Assert.ThrowsAsync<ContentSizeLimitExceededException>(() => Store.Read("large", content.Length - 1));
+    }
+
+    [Fact]
+    public async Task Keys_CancellationBetweenItemsStopsEnumeration()
+    {
+        await Store.Write("first", [1]);
+        await Store.Write("second", [2]);
+        using var cancellation = new CancellationTokenSource();
+        using var keys = Store.Keys(cancellation.Token).GetEnumerator();
+        Assert.True(keys.MoveNext());
+        cancellation.Cancel();
+
+        Assert.ThrowsAny<OperationCanceledException>(() => keys.MoveNext());
+        Assert.Equal(new[] { "first", "second" }, Store.Keys().Order());
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root))
@@ -212,6 +236,28 @@ public sealed class DirectoryContentStoreTests : IDisposable
         Assert.Single(Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WriteOrCopy_DirectoryDestinationFailsAndCleansUpTemporaryFile(bool copy)
+    {
+        await Store.Write("source", [1, 2]);
+        Directory.CreateDirectory(Path.Combine(_root, "destination"));
+
+        if (copy)
+        {
+            await Assert.ThrowsAnyAsync<IOException>(() => Store.Copy("source", "destination"));
+        }
+        else
+        {
+            await Assert.ThrowsAnyAsync<IOException>(() => Store.Write("destination", [3]));
+        }
+
+        Assert.True(Directory.Exists(Path.Combine(_root, "destination")));
+        Assert.Equal(new byte[] { 1, 2 }, Bytes(await Store.Read("source")));
+        Assert.Equal(new[] { "source" }, Store.Keys());
+    }
+
     [Fact]
     public async Task Keys_EnumeratesNestedFilesAndHonorsCancellation()
     {
@@ -221,6 +267,16 @@ public sealed class DirectoryContentStoreTests : IDisposable
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         Assert.ThrowsAny<OperationCanceledException>(() => Store.Keys(cancelled.Token).ToArray());
+    }
+
+    [Fact]
+    public void Keys_CreatesMissingRootAndReturnsNoKeys()
+    {
+        Assert.False(Directory.Exists(_root));
+
+        Assert.Empty(Store.Keys());
+
+        Assert.True(Directory.Exists(_root));
     }
 
     [Fact]
@@ -240,6 +296,40 @@ public sealed class DirectoryContentStoreTests : IDisposable
         await Store.Move("missing", "somewhere/else");
 
         Assert.Equal(None, await Store.Read("somewhere/else"));
+    }
+
+    [Fact]
+    public async Task Move_MissingSourceDoesNotReplaceExistingDestination()
+    {
+        await Store.Write("destination", [3]);
+
+        await Store.Move("missing/source", "destination");
+
+        Assert.Equal(new byte[] { 3 }, Bytes(await Store.Read("destination")));
+    }
+
+    [Fact]
+    public async Task Move_ExistingDestinationIsReplaced()
+    {
+        await Store.Write("source", [1]);
+        await Store.Write("destination", [2]);
+
+        await Store.Move("source", "destination");
+
+        Assert.Equal(None, await Store.Read("source"));
+        Assert.Equal(new byte[] { 1 }, Bytes(await Store.Read("destination")));
+    }
+
+    [Fact]
+    public async Task Move_DirectoryDestinationFailsWithoutRemovingSource()
+    {
+        await Store.Write("source", [1]);
+        Directory.CreateDirectory(Path.Combine(_root, "destination"));
+
+        await Assert.ThrowsAnyAsync<IOException>(() => Store.Move("source", "destination"));
+
+        Assert.Equal(new byte[] { 1 }, Bytes(await Store.Read("source")));
+        Assert.True(Directory.Exists(Path.Combine(_root, "destination")));
     }
 
     [Fact]
@@ -273,7 +363,10 @@ public sealed class DirectoryContentStoreTests : IDisposable
     {
         await Assert.ThrowsAsync<ArgumentException>(() => Store.Write(key, [1]));
         await Assert.ThrowsAsync<ArgumentException>(() => Store.Read(key));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.Read(key, 1));
         await Assert.ThrowsAsync<ArgumentException>(() => Store.Delete(key));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.Copy("source", key));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.Copy(key, "target"));
     }
 
     [Theory]
@@ -288,6 +381,76 @@ public sealed class DirectoryContentStoreTests : IDisposable
     public async Task Write_NullContent_Throws()
     {
         await Assert.ThrowsAsync<ArgumentNullException>(() => Store.Write("a/file", null!));
+    }
+
+    [Fact]
+    public async Task Operations_NullKeys_Throw()
+    {
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.Write(null!, [1]));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.Read(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.Read(null!, 1));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.Delete(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.Move(null!, "target"));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.Move("source", null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.Copy(null!, "target"));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.Copy("source", null!));
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("nested/..")]
+    public async Task Operations_RejectKeysResolvingToRoot(string key)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.Read(key));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.Read(key, 0));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.Write(key, []));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.Delete(key));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.Copy(key, "target"));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.Move("source", key));
+    }
+
+    [Fact]
+    public async Task BoundedRead_ValidatesLimitBeforeKeyAndCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Store.Read(null!, -1, cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.Read(null!, 0, cancellation.Token));
+    }
+
+    [Fact]
+    public async Task BoundedRead_NullKeyIsRejectedAfterValidLimit()
+    {
+        await Assert.ThrowsAsync<ArgumentNullException>(() => Store.Read(null!, 0));
+    }
+
+    [Fact]
+    public async Task BoundedRead_MissingFileAndDirectory_ReturnNone()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "existing"));
+
+        Assert.Equal(None, await Store.Read("existing/missing", 10));
+        Assert.Equal(None, await Store.Read("missing/file", 10));
+    }
+
+    [Fact]
+    public async Task BoundedRead_MaximumIntegerLimitDoesNotOverflowAndInvalidLimitsAreRejected()
+    {
+        await Store.Write("file", [1, 2]);
+
+        Assert.Equal(new byte[] { 1, 2 }, Bytes(await Store.Read("file", int.MaxValue)));
+        Assert.Equal(None, await Store.Read("missing/file", int.MaxValue));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Store.Read("file", -1));
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.Read("missing/file", 0, cancellation.Token));
+    }
+
+    [Fact]
+    public void Constructor_NullRoot_Throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => new DirectoryContentStore(null!));
     }
 
     [Theory]

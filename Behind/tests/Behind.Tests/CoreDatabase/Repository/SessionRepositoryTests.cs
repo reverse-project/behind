@@ -110,6 +110,33 @@ public sealed class SessionRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task TryFindAsync_OrphanedUserReferencesResolveToUnknownUsers()
+    {
+        var missingUser = Guid.NewGuid();
+        var missingActor = Guid.NewGuid();
+        Guid validId;
+        Guid invalidId;
+        await using (var seed = _factory.CreateContext())
+        {
+            await seed.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF");
+            validId = await DatabaseSeedHelper.SeedSessionAsync(seed, NewSession(), missingUser);
+            invalidId = await DatabaseSeedHelper.SeedSessionAsync(
+                seed, NewSession(), DomainConstants.GuestUserId, invalidatedById: missingActor);
+            await seed.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = ON");
+        }
+
+        var valid = Assert.IsType<ValidSession>(await FindAsync(validId));
+        Assert.Equal(missingUser, Assert.IsType<UnknownUser>(valid.User).Id);
+        Assert.Equal(valid.User, valid.AccessToken.User);
+        Assert.Equal(valid.User, valid.RefreshToken.User);
+
+        var invalid = Assert.IsType<InvalidSession>(await FindAsync(invalidId));
+        Assert.Equal(missingActor, Assert.IsType<UnknownUser>(invalid.InvalidatedBy.Match(
+            () => throw new InvalidOperationException(), user => user)).Id);
+        Assert.Equal(None, invalid.InvalidatedAt);
+    }
+
+    [Fact]
     public async Task TryFindAsync_HumanUserId_UserIsHumanUserWithEmail()
     {
         Guid userId;

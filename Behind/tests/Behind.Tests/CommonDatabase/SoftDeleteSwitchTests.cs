@@ -70,6 +70,22 @@ public sealed class SoftDeleteSwitchTests
     }
 
     [Fact]
+    public void DisabledScope_DisposedAfterEnabledScope_DoesNotChangeState()
+    {
+        var softDelete = new SoftDeleteSwitch();
+        var disabled = softDelete.IncludeDeleted(false);
+        var enabled = softDelete.IncludeDeleted();
+
+        enabled.Dispose();
+        disabled.Dispose();
+        disabled.Dispose();
+
+        Assert.False(softDelete.IncludesDeleted);
+        using var next = softDelete.IncludeDeleted();
+        Assert.True(softDelete.IncludesDeleted);
+    }
+
+    [Fact]
     public async Task IncludeDeleted_ConcurrentScopes_BalanceOut()
     {
         var softDelete = new SoftDeleteSwitch();

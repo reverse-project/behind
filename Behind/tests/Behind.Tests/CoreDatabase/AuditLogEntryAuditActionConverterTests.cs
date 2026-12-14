@@ -172,6 +172,49 @@ public sealed class AuditLogEntryAuditActionConverterTests
             AuditLogEntryAuditActionJsonConverter.FromStorageValue("Moved"));
     }
 
+    [Theory]
+    [InlineData("created")]
+    [InlineData(" Created")]
+    [InlineData("Created ")]
+    [InlineData("[]")]
+    public void FromStorageValue_UnsupportedPlainNamesAreNotNormalized(string value)
+    {
+        Assert.Throws<JsonException>(() => AuditLogEntryAuditActionJsonConverter.FromStorageValue(value));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{"value":"Unknown"}""")]
+    [InlineData("""{"value":null}""")]
+    [InlineData("""{"value":42}""")]
+    [InlineData("""{"value":[]}""")]
+    [InlineData("""{"value":""}""")]
+    [InlineData("""{"value":"created"}""")]
+    [InlineData("""{"value":false}""")]
+    public void FromStorageValue_JsonNullOrUnknownDiscriminator_ThrowsJsonException(string value)
+    {
+        Assert.Throws<JsonException>(() => AuditLogEntryAuditActionJsonConverter.FromStorageValue(value));
+    }
+
+    [Fact]
+    public void FromStorageValue_MalformedJson_ThrowsJsonException()
+    {
+        Assert.Throws<JsonException>(() => AuditLogEntryAuditActionJsonConverter.FromStorageValue("{"));
+    }
+
+    [Fact]
+    public void FromStorageValue_MissingDiscriminator_ThrowsNotSupportedException()
+    {
+        Assert.Throws<NotSupportedException>(() =>
+            AuditLogEntryAuditActionJsonConverter.FromStorageValue("""{"differences":[]}"""));
+    }
+
+    [Fact]
+    public void FromStorageValue_NullText_ThrowsJsonException()
+    {
+        Assert.Throws<JsonException>(() => AuditLogEntryAuditActionJsonConverter.FromStorageValue(null!));
+    }
+
     [Fact]
     public void FromStorageValue_EmptyText_ThrowsJsonException()
     {
@@ -203,6 +246,79 @@ public sealed class AuditLogEntryAuditActionConverterTests
         Assert.Equal(originalDifference.PropertyName, resultDifference.PropertyName);
         Assert.Equal(originalDifference.OldValue?.ToString(), resultDifference.OldValue?.ToString());
         Assert.Equal(originalDifference.NewValue?.ToString(), resultDifference.NewValue?.ToString());
+    }
+
+    [Fact]
+    public void JsonConverter_RoundTripsSimpleAndPayloadActions()
+    {
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(new AuditLogEntryAuditActionJsonConverter());
+        AuditLogEntry.AuditAction simple = new AuditLogEntry.Restored();
+        var simpleJson = JsonSerializer.Serialize(simple, options);
+        Assert.Equal($"\"{nameof(AuditLogEntry.Restored)}\"", simpleJson);
+        Assert.IsType<AuditLogEntry.Restored>(
+            JsonSerializer.Deserialize<AuditLogEntry.AuditAction>(simpleJson, options));
+
+        AuditLogEntry.AuditAction payload = new AuditLogEntry.Updated([
+            new PropertyDifference("Name", "Old", "New")
+        ]);
+        var payloadJson = JsonSerializer.Serialize(payload, options);
+        var restored = Assert.IsType<AuditLogEntry.Updated>(
+            JsonSerializer.Deserialize<AuditLogEntry.AuditAction>(payloadJson, options));
+        var difference = Assert.Single(restored.Differences);
+        Assert.Equal("Name", difference.PropertyName);
+        Assert.Equal("Old", difference.OldValue?.ToString());
+        Assert.Equal("New", difference.NewValue?.ToString());
+    }
+
+    [Theory]
+    [InlineData("42")]
+    [InlineData("\"Unknown\"")]
+    [InlineData("""{"value":"Unknown"}""")]
+    [InlineData("""{"value":null}""")]
+    [InlineData("""{"value":42}""")]
+    [InlineData("""{"value":[]}""")]
+    [InlineData("\"Updated\"")]
+    [InlineData("\" \"")]
+    [InlineData("""{"value":""}""")]
+    [InlineData("""{"value":"created"}""")]
+    [InlineData("""{"value":false}""")]
+    public void JsonConverter_RejectsNonStringAndUnknownActions(string json)
+    {
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(new AuditLogEntryAuditActionJsonConverter());
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<AuditLogEntry.AuditAction>(json, options));
+    }
+
+    [Fact]
+    public void JsonConverter_AllowsNullActions()
+    {
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(new AuditLogEntryAuditActionJsonConverter());
+
+        Assert.Null(JsonSerializer.Deserialize<AuditLogEntry.AuditAction>("null", options));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("true")]
+    public void JsonConverter_RejectsUnsupportedJsonTokens(string json)
+    {
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(new AuditLogEntryAuditActionJsonConverter());
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<AuditLogEntry.AuditAction>(json, options));
+    }
+
+    [Fact]
+    public void JsonConverter_DirectReadNull_ReturnsNull()
+    {
+        var reader = new Utf8JsonReader("null"u8);
+        Assert.True(reader.Read());
+        var converter = new AuditLogEntryAuditActionJsonConverter();
+
+        Assert.Null(converter.Read(ref reader, typeof(AuditLogEntry.AuditAction), new JsonSerializerOptions()));
     }
 
     [Fact]
@@ -274,5 +390,52 @@ public sealed class AuditLogEntryAuditActionConverterTests
 
         Assert.NotNull(value);
         Assert.StartsWith("{", value.TrimStart());
+    }
+
+    [Fact]
+    public void TypeConverter_RejectsUnsupportedSourceAndDestination()
+    {
+        var converter = new AuditLogEntryAuditActionTypeConverter();
+
+        Assert.False(converter.CanConvertFrom(typeof(int)));
+        Assert.False(converter.CanConvertTo(typeof(int)));
+        Assert.Throws<NotSupportedException>(() => converter.ConvertFrom(42));
+        Assert.Throws<NotSupportedException>(() => converter.ConvertTo(new AuditLogEntry.Created(), typeof(int)));
+    }
+
+    [Fact]
+    public void TypeConverter_NullDestinationIsRejected()
+    {
+        var converter = new AuditLogEntryAuditActionTypeConverter();
+
+        Assert.False(converter.CanConvertTo(null));
+        Assert.Throws<ArgumentNullException>(() => converter.ConvertTo(null, null, new AuditLogEntry.Created(), null!));
+    }
+
+    [Fact]
+    public void TypeConverter_UnknownAndMalformedStringsAreRejected()
+    {
+        var converter = new AuditLogEntryAuditActionTypeConverter();
+
+        Assert.Throws<JsonException>(() => converter.ConvertFromInvariantString("Unknown"));
+        Assert.Throws<JsonException>(() => converter.ConvertFromInvariantString("{"));
+    }
+
+    [Theory]
+    [InlineData("""{"value":"Updated","differences":""}""")]
+    [InlineData("""{"value":"Updated","differences":{}}""")]
+    [InlineData("""{"value":"Created"} trailing""")]
+    [InlineData("{\"value\":\"Created\"")]
+    public void FromStorageValue_RejectsMalformedPayloads(string value)
+    {
+        Assert.Throws<JsonException>(() => AuditLogEntryAuditActionJsonConverter.FromStorageValue(value));
+    }
+
+    [Fact]
+    public void TypeConverter_NonActionValueForStringUsesBaseBehavior()
+    {
+        var converter = new AuditLogEntryAuditActionTypeConverter();
+
+        Assert.Equal("42", converter.ConvertTo(42, typeof(string)));
     }
 }

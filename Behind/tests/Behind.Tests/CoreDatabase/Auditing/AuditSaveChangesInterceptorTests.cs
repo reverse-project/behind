@@ -208,6 +208,135 @@ public sealed class AuditSaveChangesInterceptorTests : IDisposable
     }
 
     [Fact]
+    public async Task EntryAuditExtensionsPrioritizeRestoreAndRecognizeHardDeletionMarks()
+    {
+        await using var context = Audited();
+        var grant = new Grant("marked-audit");
+        context.Grants.Add(grant);
+        await context.SaveChangesAsync();
+
+        context.Restores.Mark(grant);
+        var restored = await context.Entry(grant).ToAuditActionAsync();
+        Assert.IsType<AuditLogEntry.Restored>(restored.Match<AuditLogEntry.AuditAction>(
+            () => throw new InvalidOperationException("Expected a restore action."), value => value));
+
+        context.Restores.Clear();
+        context.HardDeletes.Mark(grant);
+        context.Remove(grant);
+        var hardDeleted = await context.Entry(grant).ToAuditActionAsync();
+        Assert.IsType<AuditLogEntry.HardDeleted>(hardDeleted.Match<AuditLogEntry.AuditAction>(
+            () => throw new InvalidOperationException("Expected a hard-delete action."), value => value));
+    }
+
+    [Fact]
+    public async Task EntryAuditExtensionsCoverAddedDeletedAndUnstoredModifiedBranches()
+    {
+        await using var context = Audited();
+        var added = new Grant("entry-added");
+        context.Grants.Add(added);
+
+        var addedAction = await context.Entry(added).ToAuditActionAsync();
+        Assert.IsType<AuditLogEntry.Created>(addedAction.Match<AuditLogEntry.AuditAction>(
+            () => throw new InvalidOperationException("Expected a created action."), value => value));
+
+        var missing = new Grant("entry-missing");
+        context.Grants.Add(missing);
+        context.Entry(missing).State = EntityState.Modified;
+        var unstored = await context.Entry(missing).ToAuditActionAsync();
+        Assert.IsType<AuditLogEntry.Updated>(unstored.Match<AuditLogEntry.AuditAction>(
+            () => throw new InvalidOperationException("Expected an updated action."), value => value));
+
+        context.Entry(missing).State = EntityState.Deleted;
+        var deleted = await context.Entry(missing).ToAuditActionAsync();
+        Assert.IsType<AuditLogEntry.Deleted>(deleted.Match<AuditLogEntry.AuditAction>(
+            () => throw new InvalidOperationException("Expected a deleted action."), value => value));
+    }
+
+    [Fact]
+    public async Task EntryAuditExtensionsExposeEntityIdentityAndTrackImpersonationActions()
+    {
+        var persistedSessionId = await SeedSessionAsync();
+        await using var context = Audited();
+        var grant = new Grant("identity-audit");
+        context.Grants.Add(grant);
+        var grantEntry = context.Entry(grant);
+        Assert.Equal(nameof(Grant), grantEntry.AuditEntityName);
+        Assert.Equal(grantEntry.Property<Guid>("Id").CurrentValue.ToString(), grantEntry.AuditEntityKey);
+
+        var session = NewSession();
+        context.Sessions.Add(session);
+        var sessionEntry = context.Entry(session);
+        sessionEntry.Property("UserId").CurrentValue = _actorId;
+        sessionEntry.Property("ImpersonatorId").CurrentValue = _actorId;
+        Assert.Equal(_actorId, sessionEntry.SessionUserId);
+        var started = await sessionEntry.ToAuditActionAsync();
+        Assert.IsType<AuditLogEntry.ImpersonationStarted>(started.Match<AuditLogEntry.AuditAction>(
+            () => throw new InvalidOperationException("Expected an impersonation-started action."), value => value));
+
+        var persistedSession = await context.Sessions.SingleAsync(s => EF.Property<Guid>(s, "Id") == persistedSessionId);
+        var invalidationEntry = context.Entry(persistedSession);
+        invalidationEntry.Property("ImpersonatorId").CurrentValue = _actorId;
+        var invalidatedBy = invalidationEntry.Property("InvalidatedById");
+        invalidatedBy.CurrentValue = _actorId;
+        Assert.True(invalidatedBy.IsModified);
+        Assert.Null(invalidatedBy.OriginalValue);
+        var ended = await invalidationEntry.ToAuditActionAsync();
+        Assert.IsType<AuditLogEntry.ImpersonationEnded>(ended.Match<AuditLogEntry.AuditAction>(
+            () => throw new InvalidOperationException("Expected an impersonation-ended action."), value => value));
+
+        var unchanged = await context.Entry(new Grant("unchanged-audit")).ToAuditActionAsync();
+        Assert.True(unchanged.Match(() => true, _ => false));
+    }
+
+    [Fact]
+    public async Task ImpersonationStartUsesSessionUserAsBehalfOfButOrdinarySessionDoesNot()
+    {
+        await using var context = Audited();
+        var target = DomainConstants.SystemUserId;
+        var impersonated = NewSession();
+        var ordinary = NewSession();
+        context.Sessions.AddRange(impersonated, ordinary);
+        context.Entry(impersonated).Property("UserId").CurrentValue = target;
+        context.Entry(impersonated).Property("ImpersonatorId").CurrentValue = _actorId;
+        context.Entry(ordinary).Property("UserId").CurrentValue = target;
+
+        await context.AddAuditEntriesAsync(AuditActor.ForUser(_actorId), DateTimeOffset.UtcNow);
+
+        var audits = context.ChangeTracker.Entries<AuditLogEntry>().ToList();
+        var started = Assert.Single(audits, e => e.Entity.Action is AuditLogEntry.ImpersonationStarted);
+        Assert.Equal(target, started.Property<Guid?>("BehalfOfId").CurrentValue);
+        Assert.Equal(_actorId, started.Property<Guid?>("UserId").CurrentValue);
+        var created = Assert.Single(audits, e => e.Entity.Action is AuditLogEntry.Created);
+        Assert.Null(created.Property<Guid?>("BehalfOfId").CurrentValue);
+        Assert.Equal(_actorId, created.Property<Guid?>("UserId").CurrentValue);
+    }
+
+    [Fact]
+    public async Task ImpersonationOnlyEndsOnFirstInvalidation()
+    {
+        var sessionId = await SeedSessionAsync();
+        await using var context = Audited();
+        var session = await context.Sessions.SingleAsync(s => EF.Property<Guid>(s, "Id") == sessionId);
+        var entry = context.Entry(session);
+        entry.Property("ImpersonatorId").CurrentValue = _actorId;
+        var ordinaryUpdate = await entry.ToAuditActionAsync();
+        Assert.IsType<AuditLogEntry.Updated>(ordinaryUpdate.Match<AuditLogEntry.AuditAction>(
+            () => throw new InvalidOperationException(), value => value));
+
+        var invalidatedAt = entry.Property<DateTimeOffset?>("InvalidatedAt");
+        invalidatedAt.CurrentValue = DateTimeOffset.UtcNow;
+        var ended = await entry.ToAuditActionAsync();
+        Assert.IsType<AuditLogEntry.ImpersonationEnded>(ended.Match<AuditLogEntry.AuditAction>(
+            () => throw new InvalidOperationException(), value => value));
+
+        invalidatedAt.OriginalValue = invalidatedAt.CurrentValue;
+        invalidatedAt.CurrentValue = invalidatedAt.CurrentValue!.Value.AddMinutes(1);
+        var subsequentUpdate = await entry.ToAuditActionAsync();
+        Assert.IsType<AuditLogEntry.Updated>(subsequentUpdate.Match<AuditLogEntry.AuditAction>(
+            () => throw new InvalidOperationException(), value => value));
+    }
+
+    [Fact]
     public async Task Update_Password_MasksSensitiveValues()
     {
         Guid passwordId;

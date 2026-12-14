@@ -114,4 +114,59 @@ public sealed class CachingSettingsEndpointsTests : IDisposable
         Assert.Equal(string.Empty, file.Fields.Single(field => field.Path == "Caching:Key").Value);
         Assert.IsType<NoContent>(await Save("Caching:Key", "Valkey"));
     }
+
+    [Fact]
+    public void CachingSettingsValidateOnlySupportedPathsAndValues()
+    {
+        Assert.True(CachingSettings.IsValid("caching.json", "Caching:Provider",
+            JsonSerializer.SerializeToElement("Memory")));
+        Assert.True(CachingSettings.IsValid("CACHING.JSON", "caching:provider",
+            JsonSerializer.SerializeToElement("rediscompatible")));
+        Assert.False(CachingSettings.IsValid("caching.json", "Caching:Provider",
+            JsonSerializer.SerializeToElement("Unknown")));
+        Assert.False(CachingSettings.IsValid("caching.json", "Caching:Key",
+            JsonSerializer.SerializeToElement(42)));
+        Assert.True(CachingSettings.IsValid("caching.json", "ConnectionStrings",
+            JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["Valkey"] = "localhost" })));
+        Assert.True(CachingSettings.IsValid("other.json", "Anything", JsonSerializer.SerializeToElement(42)));
+    }
+
+    [Fact]
+    public void CachingSettingsValidateConnectionStringLeavesAndExposeProviderOptions()
+    {
+        Assert.True(CachingSettings.IsValid("caching.json", "ConnectionStrings:Valkey",
+            JsonSerializer.SerializeToElement("localhost")));
+        Assert.False(CachingSettings.IsValid("caching.json", "ConnectionStrings:Valkey",
+            JsonSerializer.SerializeToElement(true)));
+        Assert.False(CachingSettings.IsValid("caching.json", "ConnectionStrings",
+            JsonSerializer.SerializeToElement("not-an-object")));
+        Assert.True(CachingSettings.IsValid("other.json", "Caching:Provider",
+            JsonSerializer.SerializeToElement("Memory")));
+
+        var options = CachingSettings.OptionsFor("CACHING.JSON", "caching:provider").GetOrElse([]);
+        Assert.Equal(["Memory", "RedisCompatible"], options.Select(option => option.Value));
+        Assert.Equal(None, CachingSettings.OptionsFor("appsettings.json", "Caching:Provider"));
+        Assert.Equal(None, CachingSettings.OptionsFor("caching.json", "Caching:Key"));
+    }
+
+    [Fact]
+    public void CachingSettingsMissingAndDefaultValuesRespectFileAndSectionShape()
+    {
+        var root = JsonNode.Parse("""{"Caching":{}}""")!.AsObject();
+        var missing = CachingSettings.Missing(root, "caching.json").ToArray();
+        Assert.Equal(2, missing.Length);
+        Assert.All(missing, field => Assert.True(field.Editable));
+        Assert.Equal("Memory", missing.Single(field => field.Path == CachingSettings.ProviderPath).Value);
+        Assert.Equal(string.Empty, missing.Single(field => field.Path == CachingSettings.KeyPath).Value);
+        Assert.Equal(None, CachingSettings.DefaultValue(root, "appsettings.json", CachingSettings.ProviderPath));
+
+        root["Caching"]!["Provider"] = "Memory";
+        Assert.Single(CachingSettings.Missing(root, "caching.json"));
+        Assert.Empty(CachingSettings.Missing(new JsonObject(), "appsettings.json"));
+        Assert.Equal(None, CachingSettings.DefaultValue(
+            JsonNode.Parse("""{"Caching":"invalid"}""")!.AsObject(),
+            "caching.json",
+            CachingSettings.ProviderPath));
+        Assert.Equal(None, CachingSettings.DefaultValue(root, "caching.json", "Caching:Unknown"));
+    }
 }

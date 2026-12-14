@@ -42,8 +42,14 @@ public class OpenTelemetryConfigurationTests
         var converter = TypeDescriptor.GetConverter(typeof(Instrumentation));
 
         Assert.True(converter.CanConvertFrom(typeof(string)));
+        Assert.True(converter.CanConvertTo(typeof(string)));
         Assert.False(converter.CanConvertFrom(typeof(int)));
+        Assert.False(converter.CanConvertTo(typeof(int)));
         Assert.Throws<NotSupportedException>(() => converter.ConvertFrom(42));
+        Assert.Throws<NotSupportedException>(() =>
+            converter.ConvertTo(null, null, Instrumentation.AspNetCoreInstrumentation, typeof(int)));
+        Assert.Throws<FormatException>(() =>
+            converter.ConvertTo(null, null, new UnsupportedInstrumentation(), typeof(string)));
     }
 
     [Theory]
@@ -63,6 +69,39 @@ public class OpenTelemetryConfigurationTests
     public void InstrumentationJsonConverter_RejectsUnknownNames()
     {
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Instrumentation>("\"UnknownInstrumentation\""));
+    }
+
+    [Theory]
+    [InlineData("AspNetCoreInstrumentation")]
+    [InlineData("HttpClientInstrumentation")]
+    [InlineData("RuntimeInstrumentation")]
+    [InlineData("OtlpExporter")]
+    public void InstrumentationTypeConverter_RoundTripsKnownNames(string name)
+    {
+        var converter = TypeDescriptor.GetConverter(typeof(Instrumentation));
+        var value = Assert.IsAssignableFrom<Instrumentation>(converter.ConvertFromInvariantString(name));
+
+        Assert.Equal(name, converter.ConvertToInvariantString(value));
+    }
+
+    [Theory]
+    [InlineData("42")]
+    [InlineData("{}")]
+    public void InstrumentationJsonConverter_RejectsNonStringValues(string json)
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Instrumentation>(json));
+    }
+
+    [Fact]
+    public void InstrumentationJsonConverter_AllowsNullValue()
+    {
+        Assert.Null(JsonSerializer.Deserialize<Instrumentation>("null"));
+    }
+
+    [Fact]
+    public void InstrumentationJsonConverter_RejectsUnsupportedWriteValue()
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Serialize<Instrumentation>(new UnsupportedInstrumentation()));
     }
 
     [Fact]
@@ -193,4 +232,6 @@ public class OpenTelemetryConfigurationTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
         }
     }
+
+    private sealed record UnsupportedInstrumentation : Instrumentation;
 }

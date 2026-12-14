@@ -1,10 +1,13 @@
+using System.IdentityModel.Tokens.Jwt;
 using Behind.Core.Database;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Database.Commands;
 using Behind.Core.Database.Queries;
 using Behind.Core.Database.Sqlite;
+using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.Identity;
 using Behind.Tests.Helpers;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Behind.Tests.CoreWebApi.Identity;
@@ -22,13 +25,13 @@ public sealed class IdentityStoreAuditTests : IDisposable
 
     public void Dispose() => _factory.Dispose();
 
-    private static IdentityStore StoreFor(CoreContextSqlite context) =>
+    private static IdentityStore StoreFor(CoreContextSqlite context, IPasswordQueries? passwords = null) =>
         new(
             context,
             new UserQueries(context),
             new EmailQueries(context),
             new EmailCommands(context, TimeProvider.System),
-            new PasswordQueries(context),
+            passwords ?? new PasswordQueries(context),
             new RoleQueries(context),
             new PasswordCommands(context),
             new UserCommands(context),
@@ -67,6 +70,27 @@ public sealed class IdentityStoreAuditTests : IDisposable
         Assert.IsType<AuditLogEntry.Created>(Assert.Single(actions));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreateAsync_UsesAnOwnedTransactionOnlyWhenNoneIsAlreadyPresent(bool ambientTransaction)
+    {
+        var user = NewUser($"store-transaction-{ambientTransaction}@test.com");
+        await using var context = Audited();
+        await using var existing = ambientTransaction
+            ? await context.Database.BeginTransactionAsync()
+            : null;
+
+        Assert.True((await StoreFor(context).CreateAsync(user, CancellationToken.None)).Succeeded);
+
+        Assert.Equal(ambientTransaction, context.Database.CurrentTransaction is not null);
+        if (existing is not null)
+        {
+            Assert.Same(existing, context.Database.CurrentTransaction);
+            await existing.RollbackAsync();
+        }
+    }
+
     [Fact]
     public async Task CreateAsync_UserWaitingForApproval_IsStoredAsPendingAndFoundAsPending()
     {
@@ -98,6 +122,103 @@ public sealed class IdentityStoreAuditTests : IDisposable
         await using var read = _factory.CreateContext();
         Assert.False(await new UserApprovalQueries(read).IsPending(user.Id));
         Assert.False((await StoreFor(read).FindByEmailAsync("store-approved@test.com", CancellationToken.None))!.PendingApproval);
+    }
+
+    [Fact]
+    public async Task FindUserByIdNameAndEmail_ReturnNullForMissingUsers()
+    {
+        await using var context = _factory.CreateContext();
+        var store = StoreFor(context);
+
+        Assert.Null(await store.FindByIdAsync(Guid.NewGuid().ToString(), CancellationToken.None));
+        Assert.Null(await store.FindByNameAsync("missing@test.com", CancellationToken.None));
+        Assert.Null(await store.FindByEmailAsync("missing@test.com", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task IdentityStoreEmailMethods_HandleEmptyAndValidEmailCollections()
+    {
+        await using var context = _factory.CreateContext();
+        var store = StoreFor(context);
+        var empty = new ApplicationUser();
+        var valid = new ApplicationUser { Emails = [new Email("email@test.com")] };
+
+        Assert.Null(await store.GetUserNameAsync(empty, CancellationToken.None));
+        Assert.Null(await store.GetNormalizedUserNameAsync(empty, CancellationToken.None));
+        Assert.Null(await store.GetEmailAsync(empty, CancellationToken.None));
+        Assert.Null(await store.GetNormalizedEmailAsync(empty, CancellationToken.None));
+        Assert.Equal("email@test.com", await store.GetUserNameAsync(valid, CancellationToken.None));
+        Assert.Equal("EMAIL@TEST.COM", await store.GetNormalizedUserNameAsync(valid, CancellationToken.None));
+        Assert.Equal("email@test.com", await store.GetEmailAsync(valid, CancellationToken.None));
+        Assert.Equal("EMAIL@TEST.COM", await store.GetNormalizedEmailAsync(valid, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task SetEmailAndConfirmation_HandleNullAndValidValues()
+    {
+        var user = NewUser("store-email-set@test.com");
+        await using var context = Audited();
+        var store = StoreFor(context);
+        Assert.True((await store.CreateAsync(user, CancellationToken.None)).Succeeded);
+
+        await store.SetEmailAsync(user, null, CancellationToken.None);
+        Assert.False(await store.GetEmailConfirmedAsync(user, CancellationToken.None));
+        await store.SetEmailConfirmedAsync(user, true, CancellationToken.None);
+        Assert.True((await store.UpdateAsync(user, CancellationToken.None)).Succeeded);
+        Assert.True(await store.GetEmailConfirmedAsync(user, CancellationToken.None));
+
+        await store.SetEmailAsync(user, "updated@test.com", CancellationToken.None);
+        Assert.True((await store.UpdateAsync(user, CancellationToken.None)).Succeeded);
+        Assert.Equal("updated@test.com",
+            Assert.Single(await new EmailQueries(context).GetEmailsByUserId(user.Id)).Value);
+    }
+
+    [Fact]
+    public async Task FindByEmailAsync_UsesAnActivePasswordWhenPresent()
+    {
+        var user = NewUser("store-password@test.com");
+        await using var context = Audited();
+        Assert.True((await StoreFor(context).CreateAsync(user, CancellationToken.None)).Succeeded);
+        var passwords = Substitute.For<IPasswordQueries>();
+        passwords.GetPasswordsFromUserId(user.Id, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IEnumerable<Password>>([new Password("active-hash", true)]));
+
+        var found = await StoreFor(context, passwords).FindByEmailAsync(
+            "store-password@test.com", CancellationToken.None);
+
+        Assert.NotNull(found?.Password);
+    }
+
+    [Fact]
+    public void IdentityExtensions_MapUserKindsAndOmitOrIncludeJwtEmail()
+    {
+        var id = Guid.NewGuid();
+        var human = new HumanUser("Human", [new Email("human@test.com")], None);
+        var mappedHuman = human.ToApplicationUser(id);
+        Assert.Equal(id, mappedHuman.Id);
+        Assert.Equal("Human", mappedHuman.DisplayName);
+        Assert.Equal("human@test.com", Assert.Single(mappedHuman.Emails).Value);
+
+        var guest = new GuestUser(None);
+        var mappedGuest = guest.ToApplicationUser(Guid.NewGuid());
+        Assert.Equal(DomainConstants.GuestUserId, mappedGuest.Id);
+        Assert.Equal("Guest", mappedGuest.DisplayName);
+        var system = new SystemUser(None).ToApplicationUser(Guid.NewGuid());
+        Assert.Equal(DomainConstants.SystemUserId, system.Id);
+        Assert.Equal("System", system.DisplayName);
+        Assert.Throws<ArgumentException>(() => new UnknownUser(Guid.NewGuid()).ToApplicationUser(id));
+
+        var settings = new JwtSettings("issuer", "audience", new string('k', 64));
+        var sessionId = Guid.NewGuid();
+        var withoutEmail = new ApplicationUser();
+        var guestToken = new JwtSecurityTokenHandler().ReadJwtToken(
+            AccessToken.Create(guest, TimeSpan.FromMinutes(1)).ToJwtToken(withoutEmail, sessionId, settings));
+        Assert.DoesNotContain(guestToken.Claims, claim => claim.Type == "email");
+
+        var withEmail = new ApplicationUser { Emails = [new Email("human@test.com")] };
+        var userToken = new JwtSecurityTokenHandler().ReadJwtToken(
+            RefreshToken.Create(guest, TimeSpan.FromMinutes(1)).ToJwtToken(withEmail, sessionId, settings));
+        Assert.Contains(userToken.Claims, claim => claim.Type == "email" && claim.Value == "human@test.com");
     }
 
     [Fact]
@@ -462,6 +583,22 @@ public sealed class IdentityStoreAuditTests : IDisposable
     }
 
     [Fact]
+    public void DomainPasswordHasher_HashesAndVerifiesPasswords()
+    {
+        var hasher = new DomainPasswordHasher<ApplicationUser>();
+        var user = new ApplicationUser();
+        var hash = hasher.HashPassword(user, "correct horse");
+
+        Assert.False(string.IsNullOrEmpty(hash));
+        Assert.Equal(PasswordVerificationResult.Success,
+            hasher.VerifyHashedPassword(user, hash, "correct horse"));
+        Assert.Equal(PasswordVerificationResult.Failed,
+            hasher.VerifyHashedPassword(user, hash, "wrong"));
+        Assert.Equal(PasswordVerificationResult.Failed,
+            hasher.VerifyHashedPassword(user, "", "anything"));
+    }
+
+    [Fact]
     public async Task UserBasedCommandsAndQueries_ResolveDetachedUserThroughEmails()
     {
         var user = await CreatedUserAsync("store-detached@test.com");
@@ -527,6 +664,21 @@ public sealed class IdentityStoreAuditTests : IDisposable
         await using var verify = _factory.CreateContext();
         var email = await verify.Emails.SingleAsync(e => EF.Property<Guid>(e, "UserId") == user.Id);
         Assert.Equal(firstTime, email.ConfirmedAt);
+    }
+
+    [Fact]
+    public void DomainPasswordHasher_HandlesEmptyInvalidAndCorrectPasswords()
+    {
+        var hasher = new DomainPasswordHasher<ApplicationUser>();
+        var user = NewUser("password-hasher@test.com");
+        var hash = hasher.HashPassword(user, "correct-password");
+
+        Assert.Equal(PasswordVerificationResult.Success,
+            hasher.VerifyHashedPassword(user, hash, "correct-password"));
+        Assert.Equal(PasswordVerificationResult.Failed,
+            hasher.VerifyHashedPassword(user, hash, "wrong-password"));
+        Assert.Equal(PasswordVerificationResult.Failed,
+            hasher.VerifyHashedPassword(user, "", "correct-password"));
     }
 
     [Fact]

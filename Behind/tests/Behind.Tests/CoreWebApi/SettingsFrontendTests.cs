@@ -1,5 +1,9 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Behind.Common.Modules;
 using Behind.Core.WebApi;
+using Behind.Core.WebApi.Settings;
 using Microsoft.Extensions.FileProviders;
 
 namespace Behind.Tests.CoreWebApi;
@@ -237,5 +241,72 @@ public class SettingsFrontendTests
             binding => Assert.Contains(binding, editor));
 
         Assert.Equal(1, editor.Split("type=\"submit\"", StringSplitOptions.None).Length - 1);
+    }
+
+    [Fact]
+    public void FrontendFieldsUseDefaultsForNullValuesAndSkipIncompatibleValues()
+    {
+        var root = JsonNode.Parse(
+            """{"frontend":{"staticFiles":{"CompressedMimeTypes":null},"galleries":"invalid"}}""")!.AsObject();
+        var fields = KnownSettings.Fields(root, "FRONTEND.JSON", []);
+        var compressed = Assert.Single(fields, field => field.Path == "frontend:staticFiles:CompressedMimeTypes");
+
+        Assert.IsType<JsonArray>(compressed.Value);
+        Assert.DoesNotContain(fields, field => field.Path.StartsWith("frontend:galleries:", StringComparison.OrdinalIgnoreCase));
+        Assert.Null(root["frontend"]!["staticFiles"]!["CompressedMimeTypes"]);
+    }
+
+    [Fact]
+    public void FrontendModuleFieldsSkipDuplicatesWrongFilesAndInvalidStoredKinds()
+    {
+        static ModuleConfigurationField Field(string file, string path, int fallback) =>
+            new(file, path, JsonSerializer.SerializeToElement(fallback), value => value.ValueKind == JsonValueKind.Number);
+
+        var fields = new[]
+        {
+            Field("frontend.json", "Custom:Limit", 5),
+            Field("FRONTEND.JSON", "custom:limit", 10),
+            Field("other.json", "Custom:Other", 1),
+            Field("frontend.json", "Custom:Invalid", 2),
+            Field("frontend.json", "Blocked:Value", 3)
+        };
+        var root = JsonNode.Parse("""{"Custom":{"Limit":7,"Invalid":"bad"},"Blocked":false}""")!.AsObject();
+        var listed = KnownSettings.Fields(root, "frontend.json", [], fields);
+
+        Assert.Equal(7, Assert.Single(listed, field => field.Path.Equals("Custom:Limit", StringComparison.OrdinalIgnoreCase))
+            .Value.GetValue<int>());
+        Assert.DoesNotContain(listed, field => field.Path is "Custom:Other" or "Custom:Invalid" or "Blocked:Value");
+        Assert.Equal("bad", root["Custom"]!["Invalid"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void FrontendDefaultArraysAreIndependentFromOtherReadsAndTheStoredDocument()
+    {
+        var root = JsonNode.Parse("""{"frontend":{"staticFiles":{"CompressedMimeTypes":null}}}""")!.AsObject();
+        const string path = "frontend:staticFiles:CompressedMimeTypes";
+        var first = Assert.Single(KnownSettings.Fields(root, "frontend.json", []), field => field.Path == path);
+        var second = Assert.Single(KnownSettings.Fields(root, "frontend.json", []), field => field.Path == path);
+        var original = second.Value.ToJsonString();
+
+        first.Value.AsArray().Add("application/x-test");
+
+        Assert.Equal(original, second.Value.ToJsonString());
+        Assert.Equal(original, Assert.Single(KnownSettings.Fields(root, "frontend.json", []), field => field.Path == path).Value.ToJsonString());
+        Assert.Null(root["frontend"]!["staticFiles"]!["CompressedMimeTypes"]);
+    }
+
+    [Fact]
+    public void FrontendArrayChangesUseStoredCasingAndDoNotAlterExistingValues()
+    {
+        var root = JsonNode.Parse("""{"frontend":{"staticFiles":{"compressedMimeTypes":["text/plain"]}}}""")!.AsObject();
+        var value = JsonSerializer.SerializeToElement(new[] { "application/json", "image/svg+xml" });
+        var result = root.PlanChanges("FRONTEND.JSON",
+            new Dictionary<string, JsonElement> { ["Frontend:StaticFiles:CompressedMimeTypes"] = value })
+            .Match(() => throw new InvalidOperationException(), changes => changes);
+
+        var planned = result["frontend:staticFiles:compressedMimeTypes"]!.AsArray();
+        Assert.Equal(new[] { "application/json", "image/svg+xml" },
+            planned.Select(item => item!.GetValue<string>()));
+        Assert.Equal("text/plain", root["frontend"]!["staticFiles"]!["compressedMimeTypes"]![0]!.GetValue<string>());
     }
 }

@@ -255,6 +255,49 @@ public sealed class OidcTests
         Assert.False(OidcIdentity.FromPrincipal(Provider, Principal(new Claim("email", "user@example.test"))).EmailVerified);
     }
 
+    [Fact]
+    public void ClaimsRejectMalformedNestedRolePathsAndReadEmptyOrJsonRoles()
+    {
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => OidcIdentity.FromPrincipal(
+            Provider with { RoleClaimType = "realm_access.roles" },
+            Principal(new Claim("realm_access", "{"))));
+        Assert.Throws<InvalidOperationException>(() => OidcIdentity.FromPrincipal(
+            Provider with { RoleClaimType = "realm_access.roles" },
+            Principal(new Claim("realm_access", "{\"other\":[]}"))));
+        Assert.Throws<InvalidOperationException>(() => OidcIdentity.FromPrincipal(
+            Provider with { RoleClaimType = "realm_access.roles" },
+            Principal(new Claim("realm_access", "{\"roles\":\" \"}"))));
+        Assert.Throws<InvalidOperationException>(() => OidcIdentity.FromPrincipal(
+            Provider with { RoleClaimType = "realm_access.roles" },
+            Principal(new Claim("realm_access", "{\"roles\":[\"editor\",42]}"))));
+
+        var identity = OidcIdentity.FromPrincipal(Provider,
+            Principal(new("roles", "[]"), new("email", "user@example.test"),
+                new("email_verified", "TRUE"), new("name", "Ada")));
+        Assert.Empty(identity.Roles);
+        Assert.True(identity.EmailVerified);
+        Assert.Equal("Ada", identity.DisplayName.Match(() => "", value => value));
+        Assert.Equal("user@example.test", identity.Email.Match(() => "", value => value));
+
+        Assert.Empty(OidcIdentity.FromPrincipal(Provider,
+            Principal(new("roles", "   "), new("roles", "[]"))).Roles);
+    }
+
+    [Fact]
+    public void ClaimsRejectMissingIssuerOrSubjectAndValidateRoleClaimShapes()
+    {
+        Assert.Throws<InvalidOperationException>(() => OidcIdentity.FromPrincipal(
+            Provider, new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "subject")]))));
+        Assert.Throws<InvalidOperationException>(() => OidcIdentity.FromPrincipal(
+            Provider, new ClaimsPrincipal(new ClaimsIdentity([new Claim("iss", "issuer")]))));
+
+        Assert.Equal(["42"], OidcIdentity.FromPrincipal(
+            Provider, Principal(new Claim("roles", "42"))).Roles);
+        var jsonArray = OidcIdentity.FromPrincipal(Provider,
+            Principal(new Claim("roles", "[\"reader\",\"reader\",\"editor\"]")));
+        Assert.Equal(["editor", "reader"], jsonArray.Roles.Order().ToArray());
+    }
+
     private static ClaimsPrincipal Principal(params Claim[] claims) => new(new ClaimsIdentity(
         new Claim[] { new("iss", "https://id.example.test"), new("sub", "subject") }.Concat(claims), "oidc"));
 

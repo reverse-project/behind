@@ -471,6 +471,101 @@ public sealed class LayoutConfigurationTests : IDisposable
     }
 
     [Fact]
+    public void DuplicateLayoutIdsAreRejected()
+    {
+        var configuration = new LayoutConfiguration
+        {
+            Layouts =
+            [
+                new SiteLayout { Id = "default", Name = "Default" },
+                new SiteLayout { Id = "default", Name = "Another" }
+            ]
+        };
+
+        Assert.False(configuration.IsValid(ModuleCatalog.Empty));
+    }
+
+    [Fact]
+    public void LayoutTextBadgeAndWidgetBoundsAndDuplicateIdsAreValidated()
+    {
+        static LayoutConfiguration WithLayout(SiteLayout layout) => new() { Layouts = [layout] };
+
+        Assert.True(WithLayout(new SiteLayout
+        {
+            Name = new string('n', 200),
+            Locale = new string('l', 100),
+            Badges = Enumerable.Range(0, 20)
+                .Select(index => new LayoutBadge { Id = $"badge-{index}", Text = "Badge", Link = "#/badge" })
+                .ToArray()
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.False(WithLayout(new SiteLayout { Id = "9invalid" }).IsValid(ModuleCatalog.Empty));
+        Assert.False(WithLayout(new SiteLayout { Name = new string('n', 201) }).IsValid(ModuleCatalog.Empty));
+        Assert.False(WithLayout(new SiteLayout { Locale = "" }).IsValid(ModuleCatalog.Empty));
+        Assert.False(WithLayout(new SiteLayout { Locale = new string('l', 101) }).IsValid(ModuleCatalog.Empty));
+        Assert.False(WithLayout(new SiteLayout
+        {
+            Badges = Enumerable.Range(0, 21)
+                .Select(index => new LayoutBadge { Id = $"badge-{index}", Text = "Badge", Link = "#/badge" })
+                .ToArray()
+        }).IsValid(ModuleCatalog.Empty));
+
+        Assert.False(WithLayout(new SiteLayout
+        {
+            Badges = [new LayoutBadge { Id = "duplicate", Text = "First", Link = "#/first" },
+                new LayoutBadge { Id = "duplicate", Text = "Second", Link = "#/second" }]
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.False(WithLayout(new SiteLayout
+        {
+            Sections = [new LayoutSection
+            {
+                Columns = 2,
+                Widgets = [new LayoutWidget { Id = "content" },
+                    new LayoutWidget { Id = "content", Type = "core.news", Column = 2 }]
+            }]
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.False(WithLayout(new SiteLayout
+        {
+            Sections = [new LayoutSection
+            {
+                Widgets = [new LayoutWidget { Id = "content", Title = new string('t', 201) }]
+            }]
+        }).IsValid(ModuleCatalog.Empty));
+    }
+
+    [Fact]
+    public void AssignmentNullBoundsAndDeletedTargetsAreRejected()
+    {
+        Assert.False((new LayoutConfiguration { Assignments = [new(null!, "default")] })
+            .IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration { Assignments = [new("#/news", null!)] })
+            .IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration { Assignments = [new("#", "default")] })
+            .IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration { Assignments = [new("/news", "default")] })
+            .IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration
+        {
+            Assignments = [new("#/" + new string('r', 499), "default")]
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.True((new LayoutConfiguration
+        {
+            Assignments = [new("#/" + new string('r', 498), "default")]
+        }).IsValid(ModuleCatalog.Empty));
+
+        var deleted = new LayoutConfiguration
+        {
+            Layouts =
+            [
+                new SiteLayout { Id = "default" },
+                new SiteLayout { Id = "deleted", Deleted = true }
+            ],
+            Assignments = [new("#/news", "deleted")]
+        };
+        Assert.False(deleted.IsValid(ModuleCatalog.Empty));
+        Assert.False((deleted with { DefaultLayout = "deleted", Assignments = [] }).IsValid(ModuleCatalog.Empty));
+    }
+
+    [Fact]
     public void SameRouteMayBeAssignedPerLocaleButNotTwiceWithinOneLocale()
     {
         var configuration = new LayoutConfiguration
@@ -536,6 +631,154 @@ public sealed class LayoutConfigurationTests : IDisposable
             """{"layouts":[{"sections":[{"widgets":null}]}]}""", new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.NotNull(configuration);
         Assert.False(configuration.IsValid(ModuleCatalog.Empty));
+    }
+
+    [Fact]
+    public void NullLayoutCollectionsAndItems_AreRejected()
+    {
+        Assert.False((new LayoutConfiguration { Layouts = null! }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration { Assignments = null! }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration { Layouts = [null!] }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration { Layouts = [new SiteLayout { Sections = null! }] })
+            .IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration { Layouts = [new SiteLayout { Badges = null! }] })
+            .IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration
+        {
+            Layouts = [new SiteLayout { Sections = [null!] }]
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration
+        {
+            Layouts = [new SiteLayout { Sections = [new LayoutSection { Widgets = [null!] }] }]
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration
+        {
+            Layouts = [new SiteLayout { Badges = [null!] }]
+        }).IsValid(ModuleCatalog.Empty));
+    }
+
+    [Fact]
+    public void NullLayoutFieldsAndAssignments_AreRejected()
+    {
+        Assert.False((new LayoutConfiguration { DefaultLayout = null! }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration { Assignments = [null!] }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration
+        {
+            Layouts = [new SiteLayout { Id = null! }]
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration
+        {
+            Layouts = [new SiteLayout { Name = null! }]
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration
+        {
+            Layouts = [new SiteLayout { Sections = [new LayoutSection { Width = null! }] }]
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.False(Grid(new LayoutWidget { Id = "custom", Title = null! }).IsValid(ModuleCatalog.Empty));
+        Assert.False(Grid(new LayoutWidget { Id = "custom", Menu = null! }).IsValid(ModuleCatalog.Empty));
+        Assert.False(Grid(new LayoutWidget { Id = "custom", Content = null! }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration
+        {
+            Layouts = [new SiteLayout
+            {
+                Badges = [new LayoutBadge { Id = null! }],
+                Sections = [new LayoutSection()]
+            }]
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration
+        {
+            Layouts = [new SiteLayout
+            {
+                Badges = [new LayoutBadge { Text = null! }],
+                Sections = [new LayoutSection()]
+            }]
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration
+        {
+            Layouts = [new SiteLayout
+            {
+                Badges = [new LayoutBadge { Image = null! }],
+                Sections = [new LayoutSection()]
+            }]
+        }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration
+        {
+            Layouts = [new SiteLayout
+            {
+                Badges = [new LayoutBadge { Link = null! }],
+                Sections = [new LayoutSection()]
+            }]
+        }).IsValid(ModuleCatalog.Empty));
+    }
+
+    [Theory]
+    [InlineData(1, 1, 1, true)]
+    [InlineData(12, 12, 50, true)]
+    [InlineData(0, 1, 5, false)]
+    [InlineData(13, 1, 5, false)]
+    [InlineData(1, 0, 5, false)]
+    [InlineData(1, 13, 5, false)]
+    [InlineData(1, 1, 0, false)]
+    [InlineData(1, 1, 51, false)]
+    public void SectionAndWidgetDimensionBounds_AreValidated(int rows, int columns, int limit, bool valid)
+    {
+        var configuration = new LayoutConfiguration
+        {
+            Layouts = [new SiteLayout
+            {
+                Sections = [new LayoutSection
+                {
+                    Rows = rows,
+                    Columns = columns,
+                    Widgets = [new LayoutWidget { Id = "content", Limit = limit }]
+                }]
+            }]
+        };
+
+        Assert.Equal(valid, configuration.IsValid(ModuleCatalog.Empty));
+    }
+
+    [Fact]
+    public void LayoutCollectionAndRevisionBoundaries_AreValidated()
+    {
+        static LayoutConfiguration WithLayouts(int count) => new()
+        {
+            Layouts = Enumerable.Range(0, count)
+                .Select(index => new SiteLayout { Id = index == 0 ? "default" : $"layout-{index}" })
+                .ToArray()
+        };
+
+        static LayoutConfiguration WithSections(int count, int schemaVersion) => new()
+        {
+            SchemaVersion = schemaVersion,
+            Layouts = [new SiteLayout
+            {
+                Sections = Enumerable.Range(0, count)
+                    .Select(index => new LayoutSection
+                    {
+                        Widgets = index == 0 ? [new LayoutWidget { Id = "content" }] : []
+                    }).ToArray()
+            }]
+        };
+
+        static LayoutConfiguration WithAssignments(int count) => new()
+        {
+            Assignments = Enumerable.Range(0, count)
+                .Select(index => new LayoutAssignment($"#/route-{index}", "default"))
+                .ToArray()
+        };
+
+        Assert.False(WithLayouts(0).IsValid(ModuleCatalog.Empty));
+        Assert.True(WithLayouts(100).IsValid(ModuleCatalog.Empty));
+        Assert.False(WithLayouts(101).IsValid(ModuleCatalog.Empty));
+        Assert.True(WithSections(20, 0).IsValid(ModuleCatalog.Empty));
+        Assert.False(WithSections(21, 0).IsValid(ModuleCatalog.Empty));
+        Assert.True(WithSections(22, 1).IsValid(ModuleCatalog.Empty));
+        Assert.False(WithSections(23, 1).IsValid(ModuleCatalog.Empty));
+        Assert.True(WithAssignments(500).IsValid(ModuleCatalog.Empty));
+        Assert.False(WithAssignments(501).IsValid(ModuleCatalog.Empty));
+        Assert.True((new LayoutConfiguration { Revision = 0 }).IsValid(ModuleCatalog.Empty));
+        Assert.False((new LayoutConfiguration { Revision = -1 }).IsValid(ModuleCatalog.Empty));
     }
 
     [Fact]

@@ -36,7 +36,8 @@ public sealed class ConverterBranchGapTests
             Assert.Contains("se...........ue", json);
             Assert.Contains("\"Ordinary\":\"plain\"", json);
             Assert.Contains("\"Optional\":null", json);
-            Assert.DoesNotContain("ignored", json);
+            using var serialized = JsonDocument.Parse(json);
+            Assert.False(serialized.RootElement.TryGetProperty("Ignored", out _));
 
             var fieldJson = JsonSerializer.Serialize(new SensibleFieldSample(), options);
             Assert.Contains("fi.................ue", fieldJson);

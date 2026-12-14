@@ -684,9 +684,13 @@ public sealed class SoftDeleteTests : IDisposable
         await using (var context = Audited())
         {
             if (hardDelete)
+            {
                 await context.HardDeleteByKeyAsync<HumanUser>([target]);
+            }
             else
+            {
                 await context.RestoreByKeyAsync<HumanUser>([target]);
+            }
             await context.SaveChangesAsync();
         }
 

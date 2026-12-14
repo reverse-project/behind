@@ -8,11 +8,78 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using NSubstitute;
 using System.Reflection;
+using Microsoft.Extensions.Configuration;
+using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CommonDatabase;
 
 public sealed class ImmutableUpdateExtensionsTests
 {
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task UpdateImmutable_UpdatesCollectionAndReferenceAgainstPostgreSql()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"]
+            ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
+        await using var postgres = new PostgreSqlBuilder(image)
+            .WithLabel("behind.test", "immutable-update")
+            .Build();
+        await postgres.StartAsync();
+        await using var context = new TestContext(
+            new DbContextOptionsBuilder<TestContext>()
+                .UseNpgsql(postgres.GetConnectionString())
+                .Options);
+        await context.Database.EnsureCreatedAsync();
+
+        var reference = new ReferenceEntity { Value = "before-reference" };
+        var root = new CollectionRootEntity
+        {
+            Name = "before",
+            Children =
+            [
+                new ChildEntity { RootId = 0, LocalId = 1, Value = "keep" },
+                new ChildEntity { RootId = 0, LocalId = 2, Value = "remove" }
+            ],
+            Reference = reference
+        };
+        context.Add(root);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var tracked = await context.CollectionRoots
+            .Include(item => item.Children)
+            .Include(item => item.Reference)
+            .SingleAsync();
+        tracked.Reference!.Value = "after-reference";
+        var replacement = new CollectionRootEntity
+        {
+            Id = tracked.Id,
+            Name = "after",
+            Reference = tracked.Reference,
+            Children =
+            [
+                new ChildEntity { RootId = tracked.Id, LocalId = 1, Value = "updated" },
+                new ChildEntity { RootId = tracked.Id, LocalId = 3, Value = "added" }
+            ]
+        };
+
+        context.UpdateImmutable(replacement);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var stored = await context.CollectionRoots
+            .Include(item => item.Children)
+            .Include(item => item.Reference)
+            .SingleAsync();
+        Assert.Equal("after", stored.Name);
+        Assert.Equal("after-reference", stored.Reference?.Value);
+        Assert.Equal(
+            ["updated", "added"],
+            stored.Children.OrderBy(child => child.LocalId).Select(child => child.Value).ToArray());
+    }
+
     [Fact]
     public void UpdateImmutable_RejectsUnregisteredEntityWithoutExplicitKey()
     {
@@ -123,7 +190,6 @@ public sealed class ImmutableUpdateExtensionsTests
             .Invoke(null, [context, entry, modified]);
 
 #pragma warning disable EF1001
-    // EF rejects relationships to keyless types, so use synthetic navigation metadata for these defensive branches.
     private sealed class KeylessCollectionEntry(InternalEntityEntry entry, INavigationBase navigation)
         : CollectionEntry(entry, navigation)
     {
@@ -510,7 +576,7 @@ public sealed class ImmutableUpdateExtensionsTests
     }
 
     [Fact]
-    public async Task UpdateImmutable_RejectsCollectionUpdateWithAmbiguousOverloads()
+    public async Task UpdateImmutable_UpdatesTrackedCollectionAndParent()
     {
         using var database = new TestDatabase();
         using var context = database.CreateContext();
@@ -539,8 +605,18 @@ public sealed class ImmutableUpdateExtensionsTests
             ]
         };
 
-        Assert.Throws<System.Reflection.AmbiguousMatchException>(() =>
-            context.UpdateImmutable(replacement));
+        context.UpdateImmutable(replacement);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var stored = await context.CollectionRoots.Include(root => root.Children)
+            .SingleAsync(root => root.Id == tracked.Id);
+        Assert.Equal("after", stored.Name);
+        Assert.Equal(
+            ["updated", "added"],
+            stored.Children.OrderBy(child => child.LocalId).Select(child => child.Value).ToArray());
+        Assert.Equal([1, 3],
+            stored.Children.OrderBy(child => child.LocalId).Select(child => child.LocalId).ToArray());
     }
 
     [Fact]
@@ -619,7 +695,7 @@ public sealed class ImmutableUpdateExtensionsTests
     }
 
     [Fact]
-    public async Task UpdateImmutable_RejectsReferenceUpdateWithAmbiguousOverloads()
+    public async Task UpdateImmutable_UpdatesTrackedReferenceAndParent()
     {
         using var database = new TestDatabase();
         using var context = database.CreateContext();
@@ -634,15 +710,21 @@ public sealed class ImmutableUpdateExtensionsTests
         var tracked = await context.Roots.Include(root => root.Reference)
             .SingleAsync(root => root.Id == original.Id);
         var updatedReference = tracked.Reference!;
-        updatedReference.Value = "updated";
-        Assert.Throws<System.Reflection.AmbiguousMatchException>(() =>
-            context.UpdateImmutable(new RootEntity
-            {
-                Id = tracked.Id,
-                Name = "updated",
-                ReferenceId = updatedReference.Id,
-                Reference = updatedReference
-            }));
+        updatedReference.Value = "replacement";
+        context.UpdateImmutable(new RootEntity
+        {
+            Id = tracked.Id,
+            Name = "updated",
+            ReferenceId = updatedReference.Id,
+            Reference = updatedReference
+        });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var stored = await context.Roots.Include(root => root.Reference)
+            .SingleAsync(root => root.Id == tracked.Id);
+        Assert.Equal("updated", stored.Name);
+        Assert.Equal("replacement", stored.Reference?.Value);
     }
 
     [Fact]
@@ -729,13 +811,19 @@ public sealed class ImmutableUpdateExtensionsTests
         var referenceId = root.Reference!.Id;
         context.ChangeTracker.Clear();
         if (!byKey)
+        {
             await context.Roots.SingleAsync();
+        }
 
         var replacement = new RootEntity { Id = rootId, Name = "after", ReferenceId = referenceId };
         if (byKey)
+        {
             context.UpdateImmutable([rootId], replacement);
+        }
         else
+        {
             context.UpdateImmutable(replacement);
+        }
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 
@@ -910,8 +998,15 @@ public sealed class ImmutableUpdateExtensionsTests
             Value = "added"
         });
 
-        Assert.Throws<System.Reflection.AmbiguousMatchException>(() =>
-            context.UpdateImmutable(replacement));
+        context.UpdateImmutable(replacement);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var stored = await context.FieldNavigationRoots
+            .Include("_children")
+            .SingleAsync(root => root.Id == tracked.Id);
+        Assert.Equal("after", stored.Name);
+        Assert.Equal("added", Assert.Single(await context.FieldNavigationChildren.ToListAsync()).Value);
     }
 
     [Fact]
@@ -1047,6 +1142,10 @@ public sealed class ImmutableUpdateExtensionsTests
                 .HasMany(root => root.Children)
                 .WithOne()
                 .HasForeignKey(child => child.RootId);
+            modelBuilder.Entity<CollectionRootEntity>()
+                .HasOne(root => root.Reference)
+                .WithMany()
+                .HasForeignKey(root => root.ReferenceId);
             modelBuilder.Entity<RootEntity>()
                 .HasOne(root => root.Reference)
                 .WithMany()
@@ -1093,6 +1192,8 @@ public sealed class ImmutableUpdateExtensionsTests
         public int Id { get; set; }
         public string Name { get; set; } = "";
         public List<ChildEntity> Children { get; set; } = [];
+        public int? ReferenceId { get; set; }
+        public ReferenceEntity? Reference { get; set; }
     }
 
     private sealed class ChildEntity

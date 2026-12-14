@@ -61,17 +61,20 @@ public sealed class FilterExtensionsTests
         Assert.True(filter.Match(() => true, _ => false));
     }
 
-    [Fact]
-    public void Create_KeylessEntityWithLiteralAppliesFilter()
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public void Create_KeylessEntityWithLiteralAppliesFilter(string expression, bool matches)
     {
         using var database = new TestDatabase();
         using var context = database.CreateContext();
+        var entities = new[] { new KeylessEntity { Value = 1 } }.AsQueryable();
 
-        var filter = "true".Create<KeylessEntity>(context);
+        var filter = expression.Create<KeylessEntity>(context);
 
         Assert.True(filter.Match(
             () => false,
-            value => value.Apply(Array.Empty<KeylessEntity>().AsQueryable()).Count() == 0));
+            value => value.Apply(entities).Count() == (matches ? 1 : 0)));
     }
 
     private sealed class TestDatabase : IDisposable

@@ -30,11 +30,17 @@ public static class ReleaseNotesCommandExtensions
                 {
                     string json = File.ReadAllText(arguments.GetRequiredValue(changelog));
                     Console.Out.Write(ReleaseNotesGenerator.Generate(json, arguments.GetValue(version).ToOption()));
+                    return 0;
                 }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+                catch (Exception error) when (
+                    error is IOException or
+                    UnauthorizedAccessException or
+                    JsonException or
+                    InvalidDataException or
+                    ArgumentException)
                 {
                     Console.Error.WriteLine($"Error: {error.Message}");
-                    Environment.ExitCode = 1;
+                    return 1;
                 }
             });
 

@@ -71,7 +71,7 @@ public sealed class CommandLineService(IHost host, ModuleCatalog catalog) : Back
     {
         if (Console.IsInputRedirected)
         {
-            return Console.ReadLine() ?? string.Empty;
+            return ReadRedirectedSecret(Console.In);
         }
 
         Console.Write("Secret: ");
@@ -98,6 +98,8 @@ public sealed class CommandLineService(IHost host, ModuleCatalog catalog) : Back
             }
         }
     }
+
+    private static string ReadRedirectedSecret(TextReader input) => input.ReadLine() ?? string.Empty;
 
     private static void PrintTotp(TotpValue totp, string account)
     {

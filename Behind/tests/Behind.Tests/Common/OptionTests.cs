@@ -426,9 +426,21 @@ public class OptionTests
     public void OptionExtensions_ActionMatchAndValidation_CoverAdditionalBranches()
     {
         var captured = 0;
-        ((Option<int>)Some(8)).Match(() => captured = -1, value => captured = value);
+        ((Option<int>)Some(8)).Match(() =>
+        {
+            captured = -1;
+        }, value =>
+        {
+            captured = value;
+        });
         Assert.Equal(8, captured);
-        ((Option<int>)None).Match(() => captured = -1, value => captured = value);
+        ((Option<int>)None).Match(() =>
+        {
+            captured = -1;
+        }, value =>
+        {
+            captured = value;
+        });
         Assert.Equal(-1, captured);
 
         Assert.True(((Option<int>)Some(3)).ToValidation(() => Error("missing")).IsValid);

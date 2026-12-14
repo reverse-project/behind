@@ -70,7 +70,7 @@ public sealed class ModuleMcpToolTests
         Assert.False(definition["annotations"]!["readOnlyHint"]!.GetValue<bool>());
         Assert.False(definition["inputSchema"]!["additionalProperties"]!.GetValue<bool>());
 
-        using var unknown = JsonDocument.Parse("""{"extra":{},"body":{"name":"Document"}}""");
+        using var unknown = JsonDocument.Parse("""{"extra":{},"route":{"path":"guide"},"body":{"name":"Document"}}""");
         Assert.True(tool.Bind(unknown.RootElement).IsNone());
         using var malformed = JsonDocument.Parse("""{"route":{"path":42},"body":{"name":"Document"}}""");
         Assert.True(tool.Bind(malformed.RootElement).IsNone());

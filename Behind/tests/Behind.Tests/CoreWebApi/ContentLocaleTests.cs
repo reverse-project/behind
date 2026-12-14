@@ -531,7 +531,9 @@ public sealed class ContentLocaleTests : IDisposable
     public async Task StagingAfterDeletedAssignmentCreatesNewRevision(string? locale)
     {
         await using (var seed = factory.CreateContext())
+        {
             await seed.EnsureBuiltInUsersAsync();
+        }
 
         var contentId = Guid.NewGuid();
         await using var context = factory.CreateAuditedContext(Behind.Core.Database.Auditing.AuditActor.Autonomous);

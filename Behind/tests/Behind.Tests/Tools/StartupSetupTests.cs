@@ -473,6 +473,11 @@ public sealed class StartupSetupTests : IDisposable
     public void Run_RejectsSensitiveValuesProducedByModuleStartupDefaults(string startupJson)
     {
         string? factoryDataDirectory = null;
+        string relativeDataDirectory = Path.Combine(
+            Path.GetRelativePath(Environment.CurrentDirectory, _root),
+            "nested",
+            "..",
+            "data");
         var field = new ModuleConfigurationField("example.json", "Example:Options",
             JsonSerializer.SerializeToElement(new { Enabled = true }), _ => true)
         {
@@ -490,10 +495,15 @@ public sealed class StartupSetupTests : IDisposable
         using var output = new StringWriter();
 
         var error = Assert.Throws<InvalidOperationException>(() =>
-            (Request() with { Modules = new ModuleCatalog([module]) }).Run(output));
+            (Request() with
+            {
+                DataDirectory = relativeDataDirectory,
+                Modules = new ModuleCatalog([module])
+            }).Run(output));
 
         Assert.Contains("Invalid startup default for 'Example:Options'", error.Message);
-        Assert.Equal(Path.GetFullPath(DataDirectory), factoryDataDirectory);
+        Assert.Contains("..", relativeDataDirectory);
+        Assert.Equal(Path.GetFullPath(relativeDataDirectory), factoryDataDirectory);
         Assert.False(Directory.Exists(ConfigDirectory));
         Assert.False(Directory.Exists(DataDirectory));
         Assert.Empty(output.ToString());
@@ -1256,7 +1266,7 @@ public sealed class StartupSetupTests : IDisposable
     }
 
     [Fact]
-    public void Run_ModuleFieldsReuseCaseInsensitiveParentAndIgnoreOtherFiles()
+    public void Run_ModuleFieldsReuseExistingPathCase()
     {
         var module = new ModuleDescriptor("example", "Example")
         {
@@ -1274,10 +1284,20 @@ public sealed class StartupSetupTests : IDisposable
 
         (Request() with { Modules = new ModuleCatalog([module]) }).Run(TextWriter.Null);
 
-        var example = Load(Path.Combine(ConfigDirectory, "example.json"));
-        Assert.Equal(1, example.GetValue<int>("Example:Nested:First"));
-        Assert.Equal(2, example.GetValue<int>("Example:Nested:Second"));
-        Assert.Null(example["Other:Enabled"]);
+        var exampleJson = File.ReadAllText(Path.Combine(ConfigDirectory, "example.json"));
+        using var document = JsonDocument.Parse(exampleJson);
+        JsonProperty example = Assert.Single(document.RootElement.EnumerateObject());
+        Assert.True(string.Equals("Example", example.Name, StringComparison.OrdinalIgnoreCase));
+        JsonProperty nested = Assert.Single(example.Value.EnumerateObject());
+        Assert.True(string.Equals("Nested", nested.Name, StringComparison.OrdinalIgnoreCase));
+        JsonProperty[] values = nested.Value.EnumerateObject().ToArray();
+        Assert.Equal(2, values.Length);
+        JsonProperty first = Assert.Single(values.Where(property =>
+            string.Equals("First", property.Name, StringComparison.OrdinalIgnoreCase)));
+        JsonProperty second = Assert.Single(values.Where(property =>
+            string.Equals("Second", property.Name, StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(1, first.Value.GetInt32());
+        Assert.Equal(2, second.Value.GetInt32());
         Assert.True(Load(Path.Combine(ConfigDirectory, "other.json")).GetValue<bool>("Other:Enabled"));
     }
 
@@ -1319,4 +1339,5 @@ public sealed class StartupSetupTests : IDisposable
         }
         Assert.Empty(output.ToString());
     }
+
 }

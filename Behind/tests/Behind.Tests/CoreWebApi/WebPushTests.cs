@@ -82,9 +82,13 @@ public sealed class WebPushTests
         var settings = new WebPushConfiguration { AllowedHosts = ["*.push.example", "exact.example"] };
         Assert.Equal(expected, WebPushValidation.Endpoint(value, settings, out var endpoint));
         if (expected)
+        {
             Assert.False(endpoint.IdnHost.EndsWith('.'));
+        }
         else
+        {
             Assert.Null(endpoint);
+        }
     }
 
     [Fact]
@@ -162,7 +166,7 @@ public sealed class WebPushTests
     [InlineData("2606:4700:4700::1111", true)]
     [InlineData("2001:db8::1", false)]
     [InlineData("2001:4860::1", true)]
-    [InlineData("3fff::1", true)]
+    [InlineData("3fff::1", false)]
     [InlineData("2001:2::1", false)]
     [InlineData("2001:0db8:0000::1", false)]
     [InlineData("2001:0d0b::1", true)]
@@ -198,6 +202,10 @@ public sealed class WebPushTests
     [InlineData("2001:db9::1", true)]
     [InlineData("2002:ffff::1", false)]
     [InlineData("2003::1", true)]
+    [InlineData("3ffe:ffff:ffff::1", true)]
+    [InlineData("3fff::", false)]
+    [InlineData("3fff:fff:ffff::1", false)]
+    [InlineData("3fff:1000::1", true)]
     [InlineData("4000::1", false)]
     public void PublicAddressRangeEdges(string address, bool expected) =>
         Assert.Equal(expected, WebPushValidation.PublicAddress(IPAddress.Parse(address)));
@@ -305,11 +313,12 @@ public sealed class WebPushTests
         Assert.False(WebPushValidation.VapidKeys(point, Encode(otherPair.D!)));
         Assert.False(WebPushValidation.VapidKeys(point, Encode(Enumerable.Repeat((byte)255, 32).ToArray())));
 
-        // Alter only unused padding bits, leaving decoded bytes unchanged.
-        Assert.False(WebPushValidation.Keys(point, auth[..^1] + "B"));
-        Assert.False(WebPushValidation.VapidKeys(point, scalar[..^1] +
+        var noncanonicalAuth = auth[..^1] + "B";
+        var noncanonicalScalar = scalar[..^1] +
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".IndexOf(scalar[^1]) + 1]));
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".IndexOf(scalar[^1]) + 1];
+        Assert.False(WebPushValidation.Keys(point, noncanonicalAuth));
+        Assert.False(WebPushValidation.VapidKeys(point, noncanonicalScalar));
     }
 
     [Fact]

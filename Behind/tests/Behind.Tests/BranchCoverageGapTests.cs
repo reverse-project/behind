@@ -99,7 +99,9 @@ public sealed class BranchCoverageGapTests
     {
         Assert.True(SerilogSettings.Merge(
             JsonNode.Parse("""[{"Name":"A","Args":{"Password":"abcdef"}}]""")!,
-            JsonDocument.Parse("""[{"Name":"A","Args":{"Password":"a....."}}]""").RootElement).Match(() => true, _ => true));
+            JsonDocument.Parse("""[{"Name":"A","Args":{"Password":"a....."}}]""").RootElement).Match(
+                () => false,
+                node => node[0]?["Args"]?["Password"]?.GetValue<string>() == "a....."));
         Assert.True(SerilogSettings.Merge(
             new JsonArray(),
             JsonDocument.Parse("""{"Name":"A"}""").RootElement).Match(() => true, _ => false));
@@ -112,20 +114,20 @@ public sealed class BranchCoverageGapTests
     }
 
     [Theory]
-    [InlineData("....")]
-    [InlineData("ab")]
-    [InlineData("a....")]
-    [InlineData("a..b")]
-    [InlineData("abcdef")]
-    [InlineData("ab....yz")]
-    [InlineData("xx..yy")]
-    [InlineData("plain")]
-    public void SerilogSensitiveMaskShapes_CoverLengthAndCharacterBranches(string text)
+    [InlineData("....", true)]
+    [InlineData("ab", false)]
+    [InlineData("a....", false)]
+    [InlineData("a..b", true)]
+    [InlineData("abcdef", false)]
+    [InlineData("ab....yz", true)]
+    [InlineData("xx..yy", true)]
+    [InlineData("plain", false)]
+    public void SerilogSensitiveMaskShapes_CoverLengthAndCharacterBranches(string text, bool expected)
     {
         var method = typeof(SerilogSettings).GetMethod("IsSensitiveMask",
             BindingFlags.NonPublic | BindingFlags.Static)!;
         var result = Assert.IsType<bool>(method.Invoke(null, [text]));
-        Assert.IsType<bool>(result);
+        Assert.Equal(expected, result);
     }
 
     [Theory]
@@ -146,16 +148,23 @@ public sealed class BranchCoverageGapTests
         Assert.Equal(expected, result);
     }
 
-    [Fact]
-    public void SettingsSensitiveMaskShapes_CoverAllMaskLengths()
+    [Theory]
+    [InlineData("....", true)]
+    [InlineData("a", false)]
+    [InlineData("ab", false)]
+    [InlineData("abc", false)]
+    [InlineData("abcd", false)]
+    [InlineData("abcde", false)]
+    [InlineData("abcdef", false)]
+    [InlineData("a..b", true)]
+    [InlineData("ab....yz", true)]
+    [InlineData("plain", false)]
+    public void SettingsSensitiveMaskShapes_CoverAllMaskLengths(string text, bool expected)
     {
         var settingsType = typeof(SettingsChangeExtensions);
         var method = settingsType.GetMethod("IsSensitiveMask",
             BindingFlags.NonPublic | BindingFlags.Static)!;
-        foreach (var text in new[] { "....", "a", "ab", "abc", "abcd", "abcde", "abcdef", "ab....yz", "plain" })
-        {
-            Assert.IsType<bool>(method.Invoke(null, [text]));
-        }
+        Assert.Equal(expected, Assert.IsType<bool>(method.Invoke(null, [text])));
     }
 
     [Fact]

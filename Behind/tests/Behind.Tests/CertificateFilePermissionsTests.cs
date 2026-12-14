@@ -26,7 +26,10 @@ public sealed class CertificateFilePermissionsTests
         }
         finally
         {
-            Directory.Delete(directory, true);
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
         }
     }
 
@@ -51,7 +54,10 @@ public sealed class CertificateFilePermissionsTests
         }
         finally
         {
-            Directory.Delete(directory, true);
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
         }
     }
 
@@ -96,7 +102,10 @@ public sealed class CertificateFilePermissionsTests
         }
         finally
         {
-            Directory.Delete(directory, true);
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
         }
     }
 
@@ -112,8 +121,18 @@ public sealed class CertificateFilePermissionsTests
         var directory = Path.Combine(Directory.GetCurrentDirectory(), $"certificate-test-{Guid.NewGuid():N}");
         var path = Path.Combine(directory, "certificate.pfx");
 
-        Assert.Throws<CryptographicException>(() => path.LoadCertificate("secret"));
-        Assert.False(Directory.Exists(directory));
+        try
+        {
+            Assert.Throws<CryptographicException>(() => path.LoadCertificate("secret"));
+            Assert.False(Directory.Exists(directory));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
+        }
     }
 
     [Fact]
@@ -199,7 +218,10 @@ public sealed class CertificateFilePermissionsTests
         }
         finally
         {
-            Directory.Delete(directory, true);
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
         }
     }
 

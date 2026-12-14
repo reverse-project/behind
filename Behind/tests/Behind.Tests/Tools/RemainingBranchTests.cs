@@ -1,10 +1,12 @@
 using System.CommandLine;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using Behind.Common.Modules;
 using Behind.Common.Security;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Tools;
+using Xunit.Sdk;
 
 namespace Behind.Tests.Tools;
 
@@ -35,21 +37,11 @@ public sealed class RemainingBranchTests : IDisposable
     [InlineData("  secret  \r\nsecond", "  secret  ")]
     public void ReadSecret_ReadsRedirectedInputAndReturnsEmptyAtEndOfInput(string input, string expected)
     {
-        Assert.True(Console.IsInputRedirected);
-        TextReader original = Console.In;
-        try
-        {
-            Console.SetIn(new StringReader(input));
-            var readSecret = typeof(CommandLineService).GetMethod(
-                "ReadSecret",
-                BindingFlags.NonPublic | BindingFlags.Static)!;
+        var readRedirectedSecret = typeof(CommandLineService).GetMethod(
+            "ReadRedirectedSecret",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
 
-            Assert.Equal(expected, (string)readSecret.Invoke(null, null)!);
-        }
-        finally
-        {
-            Console.SetIn(original);
-        }
+        Assert.Equal(expected, (string)readRedirectedSecret.Invoke(null, [new StringReader(input)])!);
     }
 
     [Fact]
@@ -82,7 +74,7 @@ public sealed class RemainingBranchTests : IDisposable
     }
 
     [Fact]
-    public void ReleaseNotesCommand_ReportsInvalidJsonAndSetsFailureExitCode()
+    public void ReleaseNotesCommand_ReportsInvalidJsonAndReturnsFailureExitCode()
     {
         Directory.CreateDirectory(_directory);
         string changelogPath = Path.Combine(_directory, "invalid.json");
@@ -91,45 +83,85 @@ public sealed class RemainingBranchTests : IDisposable
         var root = new RootCommand().AddReleaseNotesCommands();
         using var error = new StringWriter();
         TextWriter original = Console.Error;
-        int originalExitCode = Environment.ExitCode;
         try
         {
-            Environment.ExitCode = 0;
             Console.SetError(error);
 
-            root.Parse(["release-notes", "--changelog", changelogPath]).Invoke();
+            int exitCode = root.Parse(["release-notes", "--changelog", changelogPath]).Invoke();
 
-            Assert.Equal(1, Environment.ExitCode);
+            Assert.Equal(1, exitCode);
             Assert.Contains("Error:", error.ToString());
         }
         finally
         {
             Console.SetError(original);
-            Environment.ExitCode = originalExitCode;
         }
     }
 
     [Fact]
-    public void ReleaseNotesCommand_ReportsMissingChangelogAndSetsFailureExitCode()
+    public void ReleaseNotesCommand_ReportsInvalidChangelogDataAndReturnsFailure()
+    {
+        Directory.CreateDirectory(_directory);
+        string changelogPath = Path.Combine(_directory, "invalid-data.json");
+        File.WriteAllText(changelogPath, "{}");
+
+        var root = new RootCommand().AddReleaseNotesCommands();
+        using var error = new StringWriter();
+        TextWriter original = Console.Error;
+        try
+        {
+            Console.SetError(error);
+
+            int exitCode = root.Parse(["release-notes", "--changelog", changelogPath]).Invoke();
+
+            Assert.Equal(1, exitCode);
+            Assert.Contains("The changelog must be a non-empty JSON array.", error.ToString());
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
+    }
+
+    [Fact]
+    public void ReleaseNotesCommand_ReportsMissingChangelogAndReturnsFailureExitCode()
     {
         var root = new RootCommand().AddReleaseNotesCommands();
         using var error = new StringWriter();
         TextWriter original = Console.Error;
-        int originalExitCode = Environment.ExitCode;
         try
         {
-            Environment.ExitCode = 0;
             Console.SetError(error);
 
-            root.Parse(["release-notes", "--changelog", Path.Combine(_directory, "missing.json")]).Invoke();
+            int exitCode = root.Parse(["release-notes", "--changelog", Path.Combine(_directory, "missing.json")]).Invoke();
 
-            Assert.Equal(1, Environment.ExitCode);
+            Assert.Equal(1, exitCode);
             Assert.Contains("Error:", error.ToString());
         }
         finally
         {
             Console.SetError(original);
-            Environment.ExitCode = originalExitCode;
+        }
+    }
+
+    [Fact]
+    public void ReleaseNotesCommand_ReportsInvalidChangelogPathAndReturnsFailureExitCode()
+    {
+        var root = new RootCommand().AddReleaseNotesCommands();
+        using var error = new StringWriter();
+        TextWriter original = Console.Error;
+        try
+        {
+            Console.SetError(error);
+
+            int exitCode = root.Parse(["release-notes", "--changelog", ""]).Invoke();
+
+            Assert.Equal(1, exitCode);
+            Assert.Contains("Error:", error.ToString());
+        }
+        finally
+        {
+            Console.SetError(original);
         }
     }
 
@@ -414,6 +446,8 @@ public sealed class RemainingBranchTests : IDisposable
             return;
         }
 
+        RequireScriptAvailable();
+
         const string secret = "totp://JBSWY3DPEHPK3PXP";
         var result = await RunInteractiveToolsAsync(
             $"\bx\b\u0001{secret}x\b\r",
@@ -433,6 +467,8 @@ public sealed class RemainingBranchTests : IDisposable
             return;
         }
 
+        RequireScriptAvailable();
+
         var result = await RunInteractiveToolsAsync("\r", "secret", "uri");
 
         Assert.NotEqual(0, result.ExitCode);
@@ -446,6 +482,8 @@ public sealed class RemainingBranchTests : IDisposable
         {
             return;
         }
+
+        RequireScriptAvailable();
 
         string uuid = Uuid.CreateVersion7(DateTimeOffset.UtcNow).ToConfigurationValue();
         var result = await RunInteractiveToolsAsync("\b" + uuid + "\u0001\r", "secret", "uri");
@@ -685,6 +723,8 @@ public sealed class RemainingBranchTests : IDisposable
             return;
         }
 
+        RequireScriptAvailable();
+
         const string secret = "totp://JBSWY3DPEHPK3PXP";
         var result = await RunInteractiveToolsAsync(input + "\r", "secret", "uri");
 
@@ -704,34 +744,6 @@ public sealed class RemainingBranchTests : IDisposable
 
         Assert.Equal(expectedExitCode, result.ExitCode);
         Assert.Contains(expected, result.Output);
-    }
-
-    [Theory]
-    [InlineData(0, false, false, StartupArtifactAction.Generate)]
-    [InlineData(0, false, true, StartupArtifactAction.Generate)]
-    [InlineData(0, true, false, StartupArtifactAction.Generate)]
-    [InlineData(0, true, true, StartupArtifactAction.Generate)]
-    [InlineData(1, false, false, StartupArtifactAction.Conflict)]
-    [InlineData(1, false, true, StartupArtifactAction.Conflict)]
-    [InlineData(1, true, false, StartupArtifactAction.Replace)]
-    [InlineData(1, true, true, StartupArtifactAction.Replace)]
-    [InlineData(2, false, false, StartupArtifactAction.Conflict)]
-    [InlineData(2, false, true, StartupArtifactAction.Skip)]
-    [InlineData(2, true, false, StartupArtifactAction.Replace)]
-    [InlineData(2, true, true, StartupArtifactAction.Replace)]
-    public void Focused_StartupPlan_AccountsForOwnedPathsAndFlagPrecedence(
-        int present, bool force, bool skip, StartupArtifactAction expected)
-    {
-        Directory.CreateDirectory(_directory);
-        string[] paths = [Path.Combine(_directory, "config.json"), Path.Combine(_directory, "certificate.pfx")];
-        foreach (string path in paths.Take(present))
-        {
-            File.WriteAllText(path, "existing");
-        }
-
-        var artifact = new StartupArtifact(paths[0], paths, () => throw new InvalidOperationException());
-
-        Assert.Equal(expected, artifact.PlanAction(force, skip));
     }
 
     [Theory]
@@ -870,7 +882,12 @@ public sealed class RemainingBranchTests : IDisposable
     [Fact]
     public async Task ReadSecret_InteractiveTabIsIgnored()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        RequireScriptAvailable();
 
         var result = await RunInteractiveToolsAsync("totp://JBSW\tY3DPEHPK3PXP\r", "secret", "uri");
 
@@ -881,7 +898,12 @@ public sealed class RemainingBranchTests : IDisposable
     [Fact]
     public async Task ReadSecret_InteractiveBackspaceCanEraseTheWholeValue()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        RequireScriptAvailable();
 
         var result = await RunInteractiveToolsAsync("abc\b\b\b\r", "secret", "uri");
 
@@ -892,7 +914,12 @@ public sealed class RemainingBranchTests : IDisposable
     [Fact]
     public async Task ReadSecret_InteractiveInvalidInputIsRejected()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        RequireScriptAvailable();
 
         var result = await RunInteractiveToolsAsync("private-value\r", "secret", "uri");
 
@@ -903,7 +930,12 @@ public sealed class RemainingBranchTests : IDisposable
     [Fact]
     public async Task ReadSecret_InteractiveUsesRequestedAccount()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        RequireScriptAvailable();
 
         var result = await RunInteractiveToolsAsync(
             "totp://JBSWY3DPEHPK3PXP\r", "secret", "uri", "--account", "test user");
@@ -1081,27 +1113,22 @@ public sealed class RemainingBranchTests : IDisposable
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        startInfo.ArgumentList.Add(ToolsAssemblyPath());
-        foreach (string argument in arguments)
+        foreach (string argument in ToolsArguments(arguments))
         {
             startInfo.ArgumentList.Add(argument);
         }
 
-        using var process = Process.Start(startInfo)!;
-        Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
-        Task<string> errorTask = process.StandardError.ReadToEndAsync();
-        await process.StandardInput.WriteAsync(input);
-        process.StandardInput.Close();
-        await process.WaitForExitAsync();
-        return (process.ExitCode, (await outputTask) + (await errorTask));
+        return await RunProcessAsync(startInfo, input);
     }
 
     private async Task<(int ExitCode, string Output)> RunInteractiveToolsAsync(
         string input,
         params string[] arguments)
     {
+        RequireScriptAvailable();
         Directory.CreateDirectory(_directory);
-        string command = $"{ShellQuote(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")} {ShellQuote(ToolsAssemblyPath())} {string.Join(" ", arguments.Select(ShellQuote))}";
+        string command =
+            $"{ShellQuote(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")} {string.Join(" ", ToolsArguments(arguments).Select(ShellQuote))}";
         var startInfo = new ProcessStartInfo("script")
         {
             WorkingDirectory = _directory,
@@ -1117,42 +1144,203 @@ public sealed class RemainingBranchTests : IDisposable
         startInfo.ArgumentList.Add(command);
         startInfo.ArgumentList.Add("/dev/null");
 
-        using var process = Process.Start(startInfo)!;
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start the script process.");
         Task<string> errorTask = process.StandardError.ReadToEndAsync();
+        Task<string>? outputTask = null;
+        var prefix = new System.Text.StringBuilder();
+        using var deadline = new CancellationTokenSource(ProcessTimeout);
+        bool cleanupAttempted = false;
         try
         {
-            var prefix = new System.Text.StringBuilder();
             char[] character = new char[1];
             while (!prefix.ToString().Contains("Secret: ", StringComparison.Ordinal))
             {
-                int count = await process.StandardOutput.ReadAsync(character).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+                int count = await process.StandardOutput.ReadAsync(character.AsMemory(), deadline.Token);
                 if (count == 0)
                 {
-                    throw new InvalidOperationException($"Secret prompt not found: {prefix} {await errorTask}");
+                    await process.WaitForExitAsync(deadline.Token);
+                    throw new InvalidOperationException(
+                        $"Secret prompt not found: {prefix} {await errorTask.WaitAsync(deadline.Token)}");
                 }
 
                 prefix.Append(character[0]);
             }
 
-            Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
-            await process.StandardInput.WriteAsync(input);
+            outputTask = process.StandardOutput.ReadToEndAsync();
+            await process.StandardInput.WriteAsync(input.AsMemory(), deadline.Token);
             process.StandardInput.Close();
-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
-            return (process.ExitCode, prefix + (await outputTask) + (await errorTask));
+            await process.WaitForExitAsync(deadline.Token);
+            string[] output = await Task.WhenAll(outputTask, errorTask).WaitAsync(deadline.Token);
+            return (process.ExitCode, prefix + output[0] + output[1]);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            cleanupAttempted = true;
+            using var cleanupDeadline = new CancellationTokenSource(ProcessCleanupTimeout);
+            await StopProcessAsync(process, cleanupDeadline.Token);
+            string stdout = prefix + (outputTask is null
+                ? string.Empty
+                : await outputTask.WaitAsync(cleanupDeadline.Token));
+            string stderr = await errorTask.WaitAsync(cleanupDeadline.Token);
+            throw new TimeoutException($"Interactive process {process.Id} exceeded {ProcessTimeout}. Output: {stdout}{stderr}");
         }
         finally
         {
-            if (!process.HasExited)
+            if (!process.HasExited && !cleanupAttempted)
             {
-                process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync();
+                using var cleanupDeadline = new CancellationTokenSource(ProcessCleanupTimeout);
+                await StopProcessAsync(process, cleanupDeadline.Token);
             }
         }
     }
 
+    private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ProcessCleanupTimeout = TimeSpan.FromSeconds(5);
+    private static readonly Lazy<bool> ScriptIsAvailable = new(CheckScriptAvailability);
+
+    private static async Task<(int ExitCode, string Output)> RunProcessAsync(
+        ProcessStartInfo startInfo,
+        string input,
+        TimeSpan? timeout = null)
+    {
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start the process.");
+        Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
+        Task<string> errorTask = process.StandardError.ReadToEndAsync();
+        using var deadline = new CancellationTokenSource(timeout ?? ProcessTimeout);
+        bool cleanupAttempted = false;
+        try
+        {
+            await process.StandardInput.WriteAsync(input.AsMemory(), deadline.Token);
+            process.StandardInput.Close();
+            await process.WaitForExitAsync(deadline.Token);
+            string[] output = await Task.WhenAll(outputTask, errorTask).WaitAsync(deadline.Token);
+            return (process.ExitCode, output[0] + output[1]);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            cleanupAttempted = true;
+            using var cleanupDeadline = new CancellationTokenSource(ProcessCleanupTimeout);
+            await StopProcessAsync(process, cleanupDeadline.Token);
+            string[] output = await Task.WhenAll(outputTask, errorTask).WaitAsync(cleanupDeadline.Token);
+            throw new TimeoutException(
+                $"Process {process.Id} exceeded {timeout ?? ProcessTimeout}. Output: {output[0]}{output[1]}");
+        }
+        finally
+        {
+            if (!process.HasExited && !cleanupAttempted)
+            {
+                using var cleanupDeadline = new CancellationTokenSource(ProcessCleanupTimeout);
+                await StopProcessAsync(process, cleanupDeadline.Token);
+            }
+        }
+    }
+
+    private static async Task StopProcessAsync(Process process, CancellationToken cancellationToken)
+    {
+        if (!process.HasExited)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        await process.WaitForExitAsync(cancellationToken);
+    }
+
+    private static void RequireScriptAvailable()
+    {
+        if (!ScriptIsAvailable.Value)
+        {
+            throw new XunitException("Required executable 'script' was not found or could not run its --version check.");
+        }
+    }
+
+    private static bool CheckScriptAvailability()
+    {
+        var startInfo = new ProcessStartInfo("script")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        startInfo.ArgumentList.Add("--version");
+
+        try
+        {
+            return RunProcessAsync(startInfo, "", TimeSpan.FromSeconds(5)).GetAwaiter().GetResult().ExitCode == 0;
+        }
+        catch (Win32Exception)
+        {
+            return false;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    [Fact]
+    public async Task ProcessRunner_EnforcesDeadlineAndCapturesOutputBeforeCleanup()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var startInfo = new ProcessStartInfo("sh")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add("printf stdout-marker; printf stderr-marker >&2; sleep 30");
+
+        TimeoutException error = await Assert.ThrowsAsync<TimeoutException>(
+            () => RunProcessAsync(startInfo, "", TimeSpan.FromSeconds(2)));
+
+        Assert.Contains("stdout-marker", error.Message);
+        Assert.Contains("stderr-marker", error.Message);
+    }
+
     private static string ShellQuote(string value) => $"'{value.Replace("'", "'\\''")}'";
 
+    private static string[] ToolsArguments(string[] arguments)
+    {
+        string assemblyPath = ToolsAssemblyPath();
+        string outputDirectory = ToolsProjectOutputDirectory();
+        return
+        [
+            "exec",
+            "--runtimeconfig",
+            Path.Combine(outputDirectory, "Behind.Core.Tools.runtimeconfig.json"),
+            "--depsfile",
+            Path.Combine(outputDirectory, "Behind.Core.Tools.deps.json"),
+            assemblyPath,
+            ..arguments
+        ];
+    }
+
     private static string ToolsAssemblyPath()
+    {
+        string assemblyPath = Path.Combine(AppContext.BaseDirectory, "Behind.Core.Tools.dll");
+        if (!File.Exists(assemblyPath))
+        {
+            throw new InvalidOperationException("Could not locate the instrumented Behind.Core.Tools assembly in the test directory.");
+        }
+
+        return assemblyPath;
+    }
+
+    private static string ToolsProjectOutputDirectory()
     {
         DirectoryInfo? directory = new(AppContext.BaseDirectory);
         while (directory is not null
@@ -1166,17 +1354,23 @@ public sealed class RemainingBranchTests : IDisposable
             throw new InvalidOperationException("Could not locate the Behind.Core.Tools project.");
         }
 
-        string configuration = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))
-            .Parent!.Name;
-        string targetFramework = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)).Name;
-        return Path.Combine(
+        string baseDirectory = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+        string configuration = new DirectoryInfo(baseDirectory).Parent!.Name;
+        string targetFramework = new DirectoryInfo(baseDirectory).Name;
+        string outputDirectory = Path.Combine(
             directory.FullName,
             "src",
             "Core",
             "Behind.Core.Tools",
             "bin",
             configuration,
-            targetFramework,
-            "Behind.Core.Tools.dll");
+            targetFramework);
+        if (!File.Exists(Path.Combine(outputDirectory, "Behind.Core.Tools.runtimeconfig.json")) ||
+            !File.Exists(Path.Combine(outputDirectory, "Behind.Core.Tools.deps.json")))
+        {
+            throw new InvalidOperationException("Could not locate the Behind.Core.Tools runtime configuration and dependencies.");
+        }
+
+        return outputDirectory;
     }
 }

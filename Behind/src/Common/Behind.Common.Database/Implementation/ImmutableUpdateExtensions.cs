@@ -62,6 +62,7 @@ public static class ImmutableUpdateExtensions
 
             var entry = dbContext.Entry(original);
             var navigations = entry.Navigations.ToList();
+
             var shadowValues = entityType.GetProperties()
                 .Where(property => property.IsShadowProperty() && !property.IsPrimaryKey())
                 .ToDictionary(property => property.Name, property => entry.Property(property.Name).CurrentValue);
@@ -128,6 +129,7 @@ public static class ImmutableUpdateExtensions
                     }
 
                     var updateMethod = GetUpdateImmutableMethod(collectionEntry.Metadata.TargetEntityType.ClrType);
+                    var matchedKeys = new HashSet<CompositeKey>();
 
                     foreach (var modifiedItem in values.Modified.OfType<object>())
                     {
@@ -137,6 +139,7 @@ public static class ImmutableUpdateExtensions
                             {
                                 if (originalEntries.ContainsKey(stableKey))
                                 {
+                                    matchedKeys.Add(stableKey);
                                     updateMethod.Invoke(null, [dbContext, modifiedItem]);
                                 }
                                 else
@@ -146,7 +149,9 @@ public static class ImmutableUpdateExtensions
                             });
                     }
 
-                    foreach (var itemToRemove in originalEntries.Values)
+                    foreach (var itemToRemove in originalEntries
+                            .Where(entry => !matchedKeys.Contains(entry.Key))
+                            .Select(entry => entry.Value))
                     {
                         dbContext.Remove(itemToRemove);
                     }
@@ -191,11 +196,21 @@ public static class ImmutableUpdateExtensions
         }
     }
 
-    private static MethodInfo GetUpdateImmutableMethod(Type entityType) =>
-        typeof(ImmutableUpdateExtensions)
-            .GetMethod(nameof(UpdateImmutable), BindingFlags.Public | BindingFlags.Static)!
-            .MakeGenericMethod(entityType)
-        ?? throw new InvalidOperationException("Unable to get UpdateImmutable method.");
+    private static MethodInfo GetUpdateImmutableMethod(Type entityType)
+    {
+        var method = typeof(ImmutableUpdateExtensions)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .SingleOrDefault(candidate =>
+                candidate.Name == nameof(UpdateImmutable)
+                && candidate.IsGenericMethodDefinition
+                && candidate.GetGenericArguments().Length == 1
+                && candidate.GetParameters().Length == 2
+                && candidate.GetParameters()[0].ParameterType == typeof(DbContext)
+                && candidate.GetParameters()[1].ParameterType == candidate.GetGenericArguments()[0]);
+
+        return method?.MakeGenericMethod(entityType)
+            ?? throw new InvalidOperationException("Unable to get UpdateImmutable method.");
+    }
 
     extension(object entity)
     {

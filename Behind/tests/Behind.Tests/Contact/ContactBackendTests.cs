@@ -768,11 +768,10 @@ public sealed class ContactBackendTests : IDisposable
         var form = Form() with
         {
             SubjectMode = freeText ? "freeText" : "choices",
-            Subjects = freeText ? ["Unexpected"] : [],
-            Description = new string('d', 2001),
-            Fields = [new("ok", "OK", ContactFieldType.Text, false, 2001)]
+            Subjects = freeText ? ["Unexpected"] : []
         };
         Assert.False(ContactValidation.Valid(form));
+        Assert.False(ContactValidation.Valid(Form() with { Description = new string('d', 2001) }));
 
         Assert.False(ContactValidation.Valid(Form() with
         {
@@ -802,24 +801,25 @@ public sealed class ContactBackendTests : IDisposable
         };
         var form = Draft(Form() with { Fields = fields, Subjects = ["Question"] });
 
-        Assert.True(ContactValidation.Valid(Submission() with
+        var validSubmission = Submission() with
         {
             Fields = new() { ["required"] = "okay", ["email"] = "person@example.org" }
-        }, form, out _));
+        };
+        Assert.True(ContactValidation.Valid(validSubmission, form, out _));
         Assert.True(ContactValidation.Valid(Submission() with { Fields = new() { ["required"] = "okay" } }, form, out var missingOptional));
         Assert.Equal("", Assert.Single(missingOptional, value => value.Key == "email").Value);
 
         var invalidSubmissions = new[]
         {
-            Submission() with { Fields = null! },
-            Submission() with { Name = new string('n', 201) },
-            Submission() with { Email = "Display Name <person@example.org>" },
-            Submission() with { Subject = " " },
-            Submission() with { Message = "" },
-            Submission() with { Message = new string('m', 10_001) },
-            Submission() with { Fields = new() { ["required"] = " " } },
-            Submission() with { Fields = new() { ["required"] = "longer" } },
-            Submission() with { Fields = new() { ["required"] = "okay", ["email"] = "not-an-email" } }
+            validSubmission with { Fields = null! },
+            validSubmission with { Name = new string('n', 201) },
+            validSubmission with { Email = "Display Name <person@example.org>" },
+            validSubmission with { Subject = " " },
+            validSubmission with { Message = "" },
+            validSubmission with { Message = new string('m', 10_001) },
+            validSubmission with { Fields = new() { ["required"] = " ", ["email"] = "person@example.org" } },
+            validSubmission with { Fields = new() { ["required"] = "longer", ["email"] = "person@example.org" } },
+            validSubmission with { Fields = new() { ["required"] = "okay", ["email"] = "not-an-email" } }
         };
 
         foreach (var submission in invalidSubmissions)

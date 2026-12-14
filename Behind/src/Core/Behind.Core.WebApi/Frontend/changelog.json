@@ -3,7 +3,10 @@
     "version": "1.0.4",
     "date": "2026-12-06",
     "changes": [
-      { "type": "changed", "text": "The test suite enforces a 95% minimum total branch coverage threshold." },
+      { "type": "changed", "text": "Full test suite runs enforce a 95% minimum total branch coverage threshold without blocking filtered runs." },
+      { "type": "fixed", "text": "Web Push rejects endpoints resolving to reserved IPv6 documentation addresses." },
+      { "type": "fixed", "text": "The release notes command reports invalid or missing changelogs as a failed command." },
+      { "type": "fixed", "text": "Immutable updates can save related entities without an ambiguous overload error." },
       { "type": "changed", "text": "Removed the unused .NET Aspire AppHost project and Aspire hosting dependencies." },
       { "type": "changed", "text": "Internal optional configuration bindings and reload callbacks, audit-search total hints, private-message and email command results, Markdown Viewer configuration and locale/navigation state, magic-link matches and PIN-proof operations, content-age name validation, session and correlation contexts, content-locale lookups, scheduled-action descriptors and functional result values now use Option<T> instead of nullable sentinels." },
       { "type": "fixed", "text": "Service-user version entities initialize their composite identifiers explicitly and database concurrency tests use the supported assertion predicate." },

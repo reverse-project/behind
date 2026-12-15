@@ -355,6 +355,68 @@ public sealed class PrivateMessageStoreTests : IDisposable
         Assert.Equal(expected, Assert.Single(await store.Blocks(_sender)).DisplayName);
     }
 
+    [Fact]
+    public async Task CanReadNotificationsDeduplicatesMessagesAndHonorsDeletedMailboxes()
+    {
+        await using var context = Context(true);
+        var store = new PrivateMessageStore(context);
+        var deleted = MessageId(await store.Create(_sender, "deleted", "message", [_recipient], [], [], [], false, false));
+        var visible = MessageId(await store.Create(_sender, "visible", "message", [_recipient], [], [], [], false, false));
+        var deletedMessage = Assert.Single(Value(await store.Find(_recipient, deleted)).Messages);
+        var visibleMessage = Assert.Single(Value(await store.Find(_recipient, visible)).Messages);
+        await store.SetMailbox(_recipient, deleted, "delete");
+
+        var readable = await store.CanReadNotifications(
+            _recipient,
+            [deletedMessage.Id, visibleMessage.Id, visibleMessage.Id, Guid.NewGuid()],
+            systemModerator: false,
+            reportModerator: false);
+
+        Assert.Equal(new HashSet<Guid> { visibleMessage.Id }, readable);
+        Assert.False(await store.CanReadNotification(_recipient, deletedMessage.Id, false, false));
+        Assert.True(await store.CanReadNotification(_recipient, visibleMessage.Id, false, false));
+        Assert.Empty(await store.CanReadNotifications(_recipient, [], false, false));
+    }
+
+    [Fact]
+    public async Task ListPaginatesAndRejectsUnsupportedFoldersAndPageSizes()
+    {
+        await using var context = Context(true);
+        var store = new PrivateMessageStore(context);
+        for (var index = 0; index < 3; index++)
+        {
+            await store.Create(_sender, $"subject {index}", "message", [_recipient], [], [], [], false, false);
+        }
+
+        var first = await store.List(_recipient, "inbox", page: 1, pageSize: 2);
+        var second = await store.List(_recipient, "inbox", page: 2, pageSize: 2);
+
+        Assert.Equal((3, 1, 2, 2), (first.Total, first.PageNumber, first.PageSize, first.PageCount));
+        Assert.Equal((3, 2, 2, 2), (second.Total, second.PageNumber, second.PageSize, second.PageCount));
+        Assert.Equal(2, first.Items.Count);
+        Assert.Single(second.Items);
+        Assert.DoesNotContain(first.Items.Select(item => item.Id), id => id == second.Items[0].Id);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.List(_recipient, "archive"));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.List(_recipient, "inbox", page: 0));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.List(_recipient, "inbox", pageSize: 101));
+    }
+
+    [Fact]
+    public async Task CreateRejectsInvalidFieldsAndEmptyOrOverlappingRecipientSets()
+    {
+        await using var context = Context(true);
+        var store = new PrivateMessageStore(context);
+
+        Assert.Equal(Some("invalid"), (await store.Create(_sender, " ", "body", [_recipient], [], [], [], false, false)).Error);
+        Assert.Equal(Some("invalid"), (await store.Create(_sender, "subject", " ", [_recipient], [], [], [], false, false)).Error);
+        Assert.Equal(Some("invalid"), (await store.Create(_sender, new string('s', 201), "body", [_recipient], [], [], [], false, false)).Error);
+        Assert.Equal(Some("invalid"), (await store.Create(_sender, "subject", "body", [_recipient], [], [], [], false, true)).Error);
+        Assert.Equal(Some("invalid"), (await store.Create(_sender, "subject", "body", [_recipient], [], [], [], false, true, true, true)).Error);
+        Assert.Equal(Some("invalid-recipients"), (await store.Create(_sender, "subject", "body", [], [], [], [], false, false)).Error);
+        Assert.Equal(Some("invalid-recipients"), (await store.Create(
+            _sender, "subject", "body", [_recipient], [], [_recipient], [], false, false)).Error);
+    }
+
     private CoreContextSqlite Context(bool audited = false) =>
         audited ? _factory.CreateAuditedContext(AuditActor.ForUser(_sender)) : _factory.CreateContext();
 

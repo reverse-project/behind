@@ -18,6 +18,20 @@ namespace Behind.Tests.CoreWebApi.TwoFactor;
 
 public sealed class EmailTwoFactorTests : IDisposable
 {
+    [Fact]
+    public void AccountAndFriendlyNameFallBackWhenEmailOrDisplayNameIsMissing()
+    {
+        var user = new ApplicationUser { Id = Guid.NewGuid(), DisplayName = "  " };
+        Assert.Equal(user.Id.ToString(), user.Account);
+        Assert.Equal(user.Id.ToString(), user.FriendlyName);
+
+        user.Emails = [new Email("first@example.test"), new Email("second@example.test")];
+        Assert.Equal("first@example.test", user.Account);
+        Assert.Equal("first@example.test", user.FriendlyName);
+        user.DisplayName = "Alice";
+        Assert.Equal("Alice", user.FriendlyName);
+    }
+
     private readonly TwoFactorTestBed _bed = new(required: true);
     private readonly RecordingSender _sender = new();
 
@@ -302,6 +316,38 @@ public sealed class EmailTwoFactorTests : IDisposable
         var address = Assert.Single((await Service().GetAddresses(user, ticket)).Addresses);
 
         Assert.Equal(Some(EmailTwoFactor.DeliveryFailed), (await Service().Begin(user, ticket, address.Id)).Error);
+    }
+
+    [Theory]
+    [InlineData(TwoFactorFailure.TicketInvalid, 401)]
+    [InlineData(EmailTwoFactor.Unavailable, 404)]
+    [InlineData(EmailTwoFactor.RateLimited, 429)]
+    [InlineData(EmailTwoFactor.DeliveryFailed, 503)]
+    [InlineData(TwoFactorFailure.InvalidCode, 403)]
+    public async Task Send_FailureCodesMapToExpectedStatus(string code, int expectedStatus)
+    {
+        var user = await _bed.SeedUser();
+        var ticket = _bed.Tickets.Create(user.Id, TwoFactorStage.Setup);
+        var token = _bed.Tickets.Seal(ticket);
+        var users = Users(user);
+        var email = Substitute.For<IEmailTwoFactor>();
+        email.Begin(user, ticket, "address", Arg.Any<CancellationToken>())
+            .Returns(new EmailTwoFactorDelivery(Error: Some(code)));
+        var context = new DefaultHttpContext();
+
+        var result = await EmailTwoFactorEndpoints.Send(
+            new EmailTwoFactorEndpoints.SendRequest(token, "address"), context, _bed.Tickets, users, email);
+
+        Assert.Equal(expectedStatus, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+        Assert.Equal("no-store", context.Response.Headers.CacheControl);
+    }
+
+    private static UserManager<ApplicationUser> Users(ApplicationUser user)
+    {
+        var users = Substitute.For<UserManager<ApplicationUser>>(
+            Substitute.For<IUserStore<ApplicationUser>>(), null, null, null, null, null, null, null, null);
+        users.FindByIdAsync(user.Id.ToString()).Returns(user);
+        return users;
     }
 
     private sealed class RecordingSender : IEmailSender

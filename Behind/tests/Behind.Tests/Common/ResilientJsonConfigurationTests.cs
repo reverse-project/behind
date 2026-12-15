@@ -4,12 +4,14 @@ using Behind.Tests.Helpers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using System.Text;
 
 namespace Behind.Tests.Common;
 
 public sealed class ResilientJsonConfigurationTests : IDisposable
 {
-    private readonly string _directory = Directory.CreateTempSubdirectory().FullName;
+    private readonly string _directory = Directory.CreateDirectory(
+        Path.Combine(Directory.GetCurrentDirectory(), $"configuration-test-{Guid.NewGuid():N}")).FullName;
 
     public void Dispose() => Directory.Delete(_directory, true);
 
@@ -53,6 +55,23 @@ public sealed class ResilientJsonConfigurationTests : IDisposable
         Create();
 
         Assert.Equal("created", await Wait.UntilAsync(() => builder.Configuration["Section:Value"], value => value == "created", Create));
+    }
+
+    [Fact]
+    public void AddReloadableJsonFile_OptionalMissingFileLeavesConfigurationUsable()
+    {
+        var builder = BuilderFor(Path.Combine(_directory, "missing.json"), optional: true);
+
+        Assert.Null(builder.Configuration["Section:Value"]);
+    }
+
+    [Fact]
+    public void AddReloadableJsonFile_RequiredMissingFileThrows()
+    {
+        var path = Path.Combine(_directory, "missing.json");
+
+        Assert.Throws<FileNotFoundException>(() => BuilderFor(path));
+        Assert.False(File.Exists(path));
     }
 
     [Fact]
@@ -117,6 +136,147 @@ public sealed class ResilientJsonConfigurationTests : IDisposable
 
         Assert.Single(builder.Services, d => d.ImplementationType == typeof(ConfigurationReloadFailureLogger));
         Assert.Single(builder.Services, d => d.ServiceType == typeof(ConfigurationReloadFailures));
+    }
+
+    [Fact]
+    public void Provider_IgnoresMalformedReloadWhenNoFailureCallbackIsConfigured()
+    {
+        var source = new ResilientJsonConfigurationSource { Path = "app.json" };
+        var provider = (ResilientJsonConfigurationProvider)source.Build(new ConfigurationBuilder());
+
+        provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("""{"Section":{"Value":"good"}}""")));
+        provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("{ not json")));
+
+        Assert.True(provider.TryGet("Section:Value", out var value));
+        Assert.Equal("good", value);
+    }
+
+    [Fact]
+    public void Provider_UnsupportedJsonRootOnReloadKeepsLastGoodValuesAndReportsFailure()
+    {
+        string? failurePath = null;
+        Exception? failure = null;
+        var source = new ResilientJsonConfigurationSource
+        {
+            Path = "app.json",
+            OnReloadFailed = Some<Action<string, Exception>>((path, exception) =>
+            {
+                failurePath = path;
+                failure = exception;
+            })
+        };
+        var provider = (ResilientJsonConfigurationProvider)source.Build(new ConfigurationBuilder());
+        provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("""{"value":"good"}""")));
+
+        provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("null")));
+
+        Assert.Equal("app.json", failurePath);
+        Assert.IsType<FormatException>(failure);
+        Assert.True(provider.TryGet("value", out var value));
+        Assert.Equal("good", value);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("42")]
+    [InlineData("\"text\"")]
+    [InlineData("null")]
+    public void Provider_UnsupportedRootOnInitialLoadThrowsWithoutReportingReload(string json)
+    {
+        var failures = new List<Exception>();
+        var source = new ResilientJsonConfigurationSource
+        {
+            OnReloadFailed = Some<Action<string, Exception>>((_, exception) => failures.Add(exception))
+        };
+        var provider = new ResilientJsonConfigurationProvider(source);
+
+        Assert.Throws<FormatException>(() => provider.Load(new MemoryStream(Encoding.UTF8.GetBytes(json))));
+        Assert.Empty(failures);
+    }
+
+    [Fact]
+    public void Provider_ValidReloadReplacesOldValuesIncludingNullValues()
+    {
+        var provider = new ResilientJsonConfigurationProvider(new ResilientJsonConfigurationSource());
+        provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("""{"old":"value","retained":"before"}""")));
+
+        provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("""{"retained":null,"new":"after"}""")));
+
+        Assert.False(provider.TryGet("old", out _));
+        Assert.True(provider.TryGet("retained", out var retained));
+        Assert.Null(retained);
+        Assert.True(provider.TryGet("new", out var added));
+        Assert.Equal("after", added);
+    }
+
+    [Fact]
+    public void Provider_IsFor_MatchesItsResolvedFileAndRejectsOtherFiles()
+    {
+        var path = Write("app.json", "{}");
+        var builder = BuilderFor(path);
+        var provider = Assert.Single(((IConfigurationRoot)builder.Configuration).Providers
+            .OfType<ResilientJsonConfigurationProvider>());
+
+        Assert.True(provider.IsFor(new FileInfo(path)));
+        Assert.False(provider.IsFor(new FileInfo(Path.Combine(_directory, "other.json"))));
+    }
+
+    [Fact]
+    public void Provider_IsForWithoutConfiguredPath_ReturnsFalse()
+    {
+        var source = new ResilientJsonConfigurationSource { Path = null! };
+        var provider = (ResilientJsonConfigurationProvider)source.Build(new ConfigurationBuilder());
+
+        Assert.False(provider.IsFor(new FileInfo(Path.Combine(_directory, "app.json"))));
+    }
+
+    [Fact]
+    public void Provider_WithoutFileProviderOrPath_ReportsFailedReloadAndKeepsValues()
+    {
+        string? failurePath = null;
+        Exception? failure = null;
+        var source = new ResilientJsonConfigurationSource
+        {
+            OnReloadFailed = Some<Action<string, Exception>>((path, exception) =>
+            {
+                failurePath = path;
+                failure = exception;
+            })
+        };
+        var provider = new ResilientJsonConfigurationProvider(source);
+
+        Assert.False(provider.IsFor(new FileInfo(Path.Combine(_directory, "app.json"))));
+        Assert.Throws<FormatException>(() => provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("{"))));
+        provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("""{"value":"good"}""")));
+        provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("{")));
+
+        Assert.Equal("", failurePath);
+        Assert.NotNull(failure);
+        Assert.True(provider.TryGet("value", out var value));
+        Assert.Equal("good", value);
+    }
+
+    [Fact]
+    public void Provider_FailedInitialLoadThenSuccessfulLoadRecoversAndReportsLaterFailures()
+    {
+        var failures = new List<string>();
+        var source = new ResilientJsonConfigurationSource
+        {
+            Path = "app.json",
+            OnReloadFailed = Some<Action<string, Exception>>((path, _) => failures.Add(path))
+        };
+        var provider = new ResilientJsonConfigurationProvider(source);
+
+        Assert.Throws<FormatException>(() => provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("{"))));
+        Assert.Empty(failures);
+        provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("""{"value":"first"}""")));
+        provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("{")));
+        Assert.True(provider.TryGet("value", out var retained));
+        Assert.Equal("first", retained);
+        provider.Load(new MemoryStream(Encoding.UTF8.GetBytes("""{"value":"second"}""")));
+        Assert.True(provider.TryGet("value", out var recovered));
+        Assert.Equal("second", recovered);
+        Assert.Equal(["app.json"], failures);
     }
 
     [Fact]

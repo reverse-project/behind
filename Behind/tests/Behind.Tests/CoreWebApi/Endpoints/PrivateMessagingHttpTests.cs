@@ -406,4 +406,36 @@ public sealed class PrivateMessagingHttpTests : IAsyncLifetime
         });
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
+    [Fact]
+    public async Task PrivateMessageResponsesCoverMissingAccessInvalidQueriesAndBlockedRecipients()
+    {
+        var missing = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await _client.GetAsync($"/private-messages/{missing}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await _client.PostAsync($"/private-messages/{missing}/join", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await _client.GetAsync("/private-messages?folder=unknown")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await _client.GetAsync("/private-messages/blocks?pageSize=101")).StatusCode);
+
+        As(_sender, "");
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await _client.GetAsync("/private-messages/recipients")).StatusCode);
+        As(_sender, "PrivateMessage.Read");
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await _client.GetAsync("/private-messages/recipients?search=" + new string('x', 201))).StatusCode);
+
+        As(_recipient);
+        Assert.Equal(HttpStatusCode.OK,
+            (await _client.PostAsync($"/private-messages/blocks/{_sender}", null)).StatusCode);
+        As(_sender);
+        var blocked = await _client.PostAsJsonAsync("/private-messages", new
+        {
+            subject = "Blocked", content = "Body", userIds = new[] { _recipient }
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
+        Assert.Equal("blocked", (await blocked.Content.ReadFromJsonAsync<JsonNode>())!["error"]!.GetValue<string>());
+    }
 }

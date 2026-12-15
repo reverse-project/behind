@@ -409,6 +409,68 @@ public sealed class PublicProfileEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task PublicProfile_AuthenticatedWithoutSessionGetsOnlyThePublicView()
+    {
+        await using var context = _factory.CreateContext();
+        var id = await DatabaseSeedHelper.SeedHumanUserAsync(context, "private@test.com");
+        var http = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "Signed in")], "test"))
+        };
+
+        var profile = Assert.IsType<JsonHttpResult<PublicProfileEndpoints.ProfileResponse>>(
+            await GetProfile(id, http, context)).Value!;
+
+        Assert.False(profile.Permissions.CanModerate);
+        Assert.False(profile.Permissions.CanImpersonate);
+        Assert.False(profile.Permissions.CanSendPrivateMessage);
+        Assert.Null(profile.Email);
+        Assert.Null(profile.Moderation);
+        Assert.Equal("no-store", http.Response.Headers.CacheControl);
+    }
+
+    [Fact]
+    public async Task ProfileManagementRequiresGrantAndExistingManagedTarget()
+    {
+        await using var context = _factory.CreateContext();
+        var target = await DatabaseSeedHelper.SeedHumanUserAsync(context);
+        var actor = Guid.NewGuid();
+        var http = SignedIn(actor);
+
+        _access.GetUserAccess(actor, Arg.Any<CancellationToken>()).Returns(UserAccess.Empty);
+        var publicOnly = Assert.IsType<JsonHttpResult<PublicProfileEndpoints.ProfileResponse>>(
+            await GetProfile(target, http, context)).Value!;
+        Assert.Null(publicOnly.Ban);
+        Assert.Null(publicOnly.Moderation);
+        await _users.DidNotReceiveWithAnyArgs().TryFindUser(default, default, default, default);
+
+        _access.GetUserAccess(actor, Arg.Any<CancellationToken>())
+            .Returns(new UserAccess([], [new Grant("User.Manage")], []));
+        _users.TryFindUser(target, DeletionState.Active, Now, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Option<IUserManagementQueries.ManagedUser>>(None));
+        var missingManagedRecord = Assert.IsType<JsonHttpResult<PublicProfileEndpoints.ProfileResponse>>(
+            await GetProfile(target, http, context)).Value!;
+        Assert.Null(missingManagedRecord.Ban);
+        Assert.Null(missingManagedRecord.Moderation);
+    }
+
+    [Fact]
+    public async Task OwnDetailsReturnUnauthorizedWhenTheSessionOrProfileIsMissing()
+    {
+        await using var context = _factory.CreateContext();
+        var profiles = Profiles(context);
+        var anonymous = new DefaultHttpContext();
+        Assert.IsType<UnauthorizedHttpResult>(await PublicProfileEndpoints.SetDetails(
+            new(new DateOnly(1990, 1, 1), false), anonymous, _sessions, profiles, Clock));
+
+        var nonexistentUser = SignedIn(Guid.NewGuid());
+        Assert.IsType<UnauthorizedHttpResult>(await PublicProfileEndpoints.GetDetails(
+            nonexistentUser, _sessions, profiles));
+        Assert.IsType<UnauthorizedHttpResult>(await PublicProfileEndpoints.SetDetails(
+            new(new DateOnly(1990, 1, 1), false), nonexistentUser, _sessions, profiles, Clock));
+    }
+
+    [Fact]
     public void AuthorLinks_SurvivePublicDetailManagementAndWidgetDtoMapping()
     {
         var id = new VersionedKey<Guid>(Guid.NewGuid(), 1);

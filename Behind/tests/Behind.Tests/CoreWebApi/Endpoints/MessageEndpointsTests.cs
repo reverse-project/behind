@@ -10,6 +10,19 @@ namespace Behind.Tests.CoreWebApi.Endpoints;
 
 public sealed class MessageEndpointsTests
 {
+    [Fact]
+    public void DraftDefaultsMissingTextAndRejectsMissingName()
+    {
+        var withoutName = Request(name: null!, title: null, content: null);
+        Assert.True(withoutName.ToDraft().IsNone());
+
+        var draft = Request(title: null, content: null).ToDraft()
+            .Match(() => throw new InvalidOperationException(), value => value);
+        Assert.Equal("Notice", draft.Name);
+        Assert.Equal(string.Empty, draft.Title);
+        Assert.Equal(string.Empty, draft.Content);
+    }
+
     private static readonly Guid Id = Guid.Parse("18fdcc69-269d-4c1a-9123-56f83cd36d50");
     private static readonly DateTimeOffset Start = new(2026, 11, 12, 12, 0, 0, TimeSpan.Zero);
 

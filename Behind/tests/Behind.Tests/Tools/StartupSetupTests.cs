@@ -25,7 +25,7 @@ public sealed class StartupSetupTests : IDisposable
 {
     private const string Password = "pw-123";
 
-    private readonly string _root = Path.Combine(Path.GetTempPath(), $"behind-startup-{Guid.NewGuid():N}");
+    private readonly string _root = Path.Combine(Environment.CurrentDirectory, ".test-data", $"behind-startup-{Guid.NewGuid():N}");
 
     private string DataDirectory => Path.Combine(_root, "data");
 
@@ -434,6 +434,18 @@ public sealed class StartupSetupTests : IDisposable
     }
 
     [Fact]
+    public void Run_ModuleWithoutConfigurationFieldsGeneratesAnEmptyConfigurationFile()
+    {
+        const string file = "empty.json";
+        var module = new ModuleDescriptor("example", "Example") { ConfigurationFiles = [file] };
+
+        (Request() with { Modules = new ModuleCatalog([module]) }).Run(TextWriter.Null);
+
+        using var configuration = JsonDocument.Parse(File.ReadAllText(Path.Combine(ConfigDirectory, file)));
+        Assert.Empty(configuration.RootElement.EnumerateObject());
+    }
+
+    [Fact]
     public void Run_InvalidModuleStartupDefaultFailsBeforeWriting()
     {
         var field = new ModuleConfigurationField("example.json", "Example:Count",
@@ -452,6 +464,49 @@ public sealed class StartupSetupTests : IDisposable
         Assert.Contains("Example:Count", error.Message);
         Assert.False(File.Exists(SecurityPath));
         Assert.False(File.Exists(CertificatePath));
+    }
+
+    [Theory]
+    [InlineData("""{"password":"exposed"}""")]
+    [InlineData("""{"nested":{"apiKey":"exposed"}}""")]
+    [InlineData("""[{"nested":{"token":"exposed"}}]""")]
+    public void Run_RejectsSensitiveValuesProducedByModuleStartupDefaults(string startupJson)
+    {
+        string? factoryDataDirectory = null;
+        string relativeDataDirectory = Path.Combine(
+            Path.GetRelativePath(Environment.CurrentDirectory, _root),
+            "nested",
+            "..",
+            "data");
+        var field = new ModuleConfigurationField("example.json", "Example:Options",
+            JsonSerializer.SerializeToElement(new { Enabled = true }), _ => true)
+        {
+            StartupDefault = (Func<string, JsonElement>)(data =>
+            {
+                factoryDataDirectory = data;
+                return JsonSerializer.Deserialize<JsonElement>(startupJson);
+            })
+        };
+        var module = new ModuleDescriptor("example", "Example")
+        {
+            ConfigurationFiles = ["example.json"],
+            ConfigurationFields = [field]
+        };
+        using var output = new StringWriter();
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            (Request() with
+            {
+                DataDirectory = relativeDataDirectory,
+                Modules = new ModuleCatalog([module])
+            }).Run(output));
+
+        Assert.Contains("Invalid startup default for 'Example:Options'", error.Message);
+        Assert.Contains("..", relativeDataDirectory);
+        Assert.Equal(Path.GetFullPath(relativeDataDirectory), factoryDataDirectory);
+        Assert.False(Directory.Exists(ConfigDirectory));
+        Assert.False(Directory.Exists(DataDirectory));
+        Assert.Empty(output.ToString());
     }
 
     [Fact]
@@ -581,6 +636,156 @@ public sealed class StartupSetupTests : IDisposable
         Assert.Equal("{}", File.ReadAllText(BackendPath));
     }
 
+    [Theory]
+    [InlineData(0, false, false, StartupArtifactAction.Generate)]
+    [InlineData(0, false, true, StartupArtifactAction.Generate)]
+    [InlineData(0, true, false, StartupArtifactAction.Generate)]
+    [InlineData(0, true, true, StartupArtifactAction.Generate)]
+    [InlineData(1, false, false, StartupArtifactAction.Conflict)]
+    [InlineData(1, false, true, StartupArtifactAction.Conflict)]
+    [InlineData(1, true, false, StartupArtifactAction.Replace)]
+    [InlineData(1, true, true, StartupArtifactAction.Replace)]
+    [InlineData(2, false, false, StartupArtifactAction.Conflict)]
+    [InlineData(2, false, true, StartupArtifactAction.Skip)]
+    [InlineData(2, true, false, StartupArtifactAction.Replace)]
+    [InlineData(2, true, true, StartupArtifactAction.Replace)]
+    public void PlanAction_AccountsForAllOwnedFiles(int present, bool force, bool skipExisting, StartupArtifactAction expected)
+    {
+        Directory.CreateDirectory(_root);
+        var paths = new[] { Path.Combine(_root, "first.json"), Path.Combine(_root, "second.json") };
+        foreach (var path in paths.Take(present))
+        {
+            File.WriteAllText(path, "{}");
+        }
+
+        var artifact = new StartupArtifact(paths[0], paths, () => throw new InvalidOperationException());
+
+        Assert.Equal(expected, artifact.PlanAction(force, skipExisting));
+    }
+
+    [Fact]
+    public void PlanAction_SecondaryOwnedFileAloneConflictsWhenSkipping()
+    {
+        Directory.CreateDirectory(DataDirectory);
+        File.WriteAllText(CertificatePath, "orphaned certificate");
+        var security = Request(skipExisting: true).Plan
+            .Single(step => step.Artifact.ConfigurationPath == SecurityPath);
+
+        Assert.Equal(StartupArtifactAction.Conflict, security.Action);
+        Assert.Equal("orphaned certificate", File.ReadAllText(CertificatePath));
+        Assert.False(File.Exists(SecurityPath));
+    }
+
+    [Fact]
+    public void Execute_SkipDoesNotRenderAndReplaceTruncatesExistingContent()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(BackendPath, """{"old":"long content"}""");
+        var renderCount = 0;
+        var artifact = new StartupArtifact(BackendPath, [BackendPath], () =>
+        {
+            renderCount++;
+            return new StartupRendering("{}", ["rendered"]);
+        });
+        var output = new StringWriter();
+
+        new StartupPlanStep(artifact, StartupArtifactAction.Skip).Execute(output);
+        Assert.Equal(0, renderCount);
+        Assert.Equal("""{"old":"long content"}""", File.ReadAllText(BackendPath));
+        Assert.Contains($"Skipped (already exists): {BackendPath}", output.ToString());
+
+        new StartupPlanStep(artifact, StartupArtifactAction.Replace).Execute(output);
+        Assert.Equal(1, renderCount);
+        Assert.Equal("{}", File.ReadAllText(BackendPath));
+        Assert.Contains($"Created: {BackendPath}", output.ToString());
+        Assert.Contains("rendered", output.ToString());
+    }
+
+    [Fact]
+    public void Run_MultipleConflictsAreReportedBeforeAnyFilesAreGenerated()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(BackendPath, "old backend");
+        File.WriteAllText(FrontendPath, "old frontend");
+
+        var exception = Assert.Throws<IOException>(() => Request().Run(TextWriter.Null));
+
+        Assert.Contains(BackendPath, exception.Message);
+        Assert.Contains(FrontendPath, exception.Message);
+        Assert.Contains("--force", exception.Message);
+        Assert.Contains("--skip-existing", exception.Message);
+        Assert.Equal("old backend", File.ReadAllText(BackendPath));
+        Assert.Equal("old frontend", File.ReadAllText(FrontendPath));
+        Assert.False(File.Exists(SecurityPath));
+        Assert.False(File.Exists(CertificatePath));
+    }
+
+    [Fact]
+    public void Run_CompleteSecurityConflictReportsBothOwnedFilesAndPreservesThem()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        Directory.CreateDirectory(DataDirectory);
+        File.WriteAllText(SecurityPath, "existing security");
+        File.WriteAllText(CertificatePath, "existing certificate");
+        using var output = new StringWriter();
+
+        var error = Assert.Throws<IOException>(() => Request().Run(output));
+
+        Assert.Contains(SecurityPath, error.Message);
+        Assert.Contains(CertificatePath, error.Message);
+        Assert.Equal("existing security", File.ReadAllText(SecurityPath));
+        Assert.Equal("existing certificate", File.ReadAllText(CertificatePath));
+        Assert.False(File.Exists(DatabasePath));
+        Assert.Empty(output.ToString());
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Run_PartialSecurityArtifactConflictsWithSkipExisting(bool securityExists, bool certificateExists)
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        Directory.CreateDirectory(DataDirectory);
+        if (securityExists)
+        {
+            File.WriteAllText(SecurityPath, "existing security");
+        }
+        if (certificateExists)
+        {
+            File.WriteAllText(CertificatePath, "existing certificate");
+        }
+
+        var exception = Assert.Throws<IOException>(() => Request(skipExisting: true).Run(TextWriter.Null));
+
+        Assert.Contains(securityExists ? SecurityPath : CertificatePath, exception.Message);
+        Assert.False(File.Exists(DatabasePath));
+        Assert.Equal(securityExists, File.Exists(SecurityPath));
+        Assert.Equal(certificateExists, File.Exists(CertificatePath));
+        Assert.Equal(securityExists ? "existing security" : "existing certificate",
+            File.ReadAllText(securityExists ? SecurityPath : CertificatePath));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void Run_ForceReplacesPartialSecurityArtifact(bool securityExists, bool skipExisting)
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        Directory.CreateDirectory(DataDirectory);
+        File.WriteAllText(securityExists ? SecurityPath : CertificatePath, "old");
+
+        var request = Request(force: true, skipExisting: skipExisting);
+        Assert.Equal(StartupArtifactAction.Replace,
+            request.Plan.Single(step => step.Artifact.ConfigurationPath == SecurityPath).Action);
+        request.Run(TextWriter.Null);
+
+        Assert.NotEqual("old", File.ReadAllText(SecurityPath));
+        using var certificate = CertificatePath.LoadCertificate(Password);
+        Assert.True(certificate.HasPrivateKey);
+    }
+
     [Fact]
     public void Run_ExistingFilesWithForce_Replaces()
     {
@@ -590,6 +795,33 @@ public sealed class StartupSetupTests : IDisposable
         Request(force: true).Run(new StringWriter());
 
         Assert.NotEqual(first, File.ReadAllText(SecurityPath));
+    }
+
+    [Fact]
+    public void Run_ForceTakesPrecedenceOverSkipForCompleteArtifacts()
+    {
+        Request().Run(TextWriter.Null);
+        string originalSecurity = File.ReadAllText(SecurityPath);
+        using var originalCertificate = CertificatePath.LoadCertificate(Password);
+        string originalThumbprint = originalCertificate.Thumbprint;
+        File.WriteAllText(BackendPath, "old backend");
+        File.Delete(DatabasePath);
+        var output = new StringWriter();
+        var request = Request(force: true, skipExisting: true);
+
+        Assert.Equal(StartupArtifactAction.Replace,
+            request.Plan.Single(step => step.Artifact.ConfigurationPath == SecurityPath).Action);
+        Assert.Equal(StartupArtifactAction.Generate,
+            request.Plan.Single(step => step.Artifact.ConfigurationPath == DatabasePath).Action);
+        request.Run(output);
+
+        Assert.NotEqual(originalSecurity, File.ReadAllText(SecurityPath));
+        Assert.NotEqual("old backend", File.ReadAllText(BackendPath));
+        Assert.True(File.Exists(DatabasePath));
+        using var replacement = CertificatePath.LoadCertificate(Password);
+        Assert.NotEqual(originalThumbprint, replacement.Thumbprint);
+        Assert.Contains($"Created: {SecurityPath}", output.ToString());
+        Assert.DoesNotContain("Skipped", output.ToString());
     }
 
     [Fact]
@@ -627,6 +859,56 @@ public sealed class StartupSetupTests : IDisposable
         Assert.Equal("keep", File.ReadAllText(Path.Combine(BackendPath, "preserved")));
     }
 
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    public void Run_DirectoryAtCertificateOwnedPathFailsBeforeGeneratingAnything(
+        bool force, bool skipExisting, bool securityExists)
+    {
+        Directory.CreateDirectory(CertificatePath);
+        if (securityExists)
+        {
+            Directory.CreateDirectory(ConfigDirectory);
+            File.WriteAllText(SecurityPath, "existing security");
+        }
+
+        var exception = Assert.Throws<IOException>(() => Request(force, skipExisting).Run(TextWriter.Null));
+
+        Assert.Contains(CertificatePath, exception.Message);
+        Assert.False(File.Exists(DatabasePath));
+        Assert.True(Directory.Exists(CertificatePath));
+        Assert.Equal(securityExists, File.Exists(SecurityPath));
+        if (securityExists)
+        {
+            Assert.Equal("existing security", File.ReadAllText(SecurityPath));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Run_DirectoryAtSecurityOwnedPathFailsBeforeGeneratingAnything(bool force, bool skipExisting)
+    {
+        Directory.CreateDirectory(SecurityPath);
+        File.WriteAllText(Path.Combine(SecurityPath, "preserved"), "keep");
+        Directory.CreateDirectory(DataDirectory);
+        File.WriteAllText(CertificatePath, "existing certificate");
+        using var output = new StringWriter();
+
+        var error = Assert.Throws<IOException>(() => Request(force, skipExisting).Run(output));
+
+        Assert.Contains(SecurityPath, error.Message);
+        Assert.Contains("directories", error.Message);
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(SecurityPath, "preserved")));
+        Assert.Equal("existing certificate", File.ReadAllText(CertificatePath));
+        Assert.False(File.Exists(DatabasePath));
+        Assert.Empty(output.ToString());
+    }
+
     [Fact]
     public void Run_ExistingFilesWithSkipExisting_KeepsThemAndSucceeds()
     {
@@ -654,12 +936,36 @@ public sealed class StartupSetupTests : IDisposable
     }
 
     [Fact]
+    public void Run_SkipExistingPreservesBothSecurityFilesAndGeneratesMissingFiles()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        Directory.CreateDirectory(DataDirectory);
+        File.WriteAllText(SecurityPath, "preserved security");
+        File.WriteAllText(CertificatePath, "preserved certificate");
+        var output = new StringWriter();
+
+        Request(skipExisting: true).Run(output);
+
+        Assert.Equal("preserved security", File.ReadAllText(SecurityPath));
+        Assert.Equal("preserved certificate", File.ReadAllText(CertificatePath));
+        Assert.True(File.Exists(DatabasePath));
+        Assert.Contains($"Skipped (already exists): {SecurityPath}", output.ToString());
+        Assert.Contains($"Created: {DatabasePath}", output.ToString());
+        Assert.DoesNotContain("Authenticator URI", output.ToString());
+    }
+
+    [Fact]
     public void Run_SkipExistingWithOnlyTheCertificatePresent_Throws()
     {
         Request().Run(new StringWriter());
         File.Delete(SecurityPath);
+        string certificate = File.ReadAllText(CertificatePath);
 
-        Assert.Throws<IOException>(() => Request(skipExisting: true).Run(new StringWriter()));
+        var exception = Assert.Throws<IOException>(() => Request(skipExisting: true).Run(new StringWriter()));
+
+        Assert.Contains(CertificatePath, exception.Message);
+        Assert.Equal(certificate, File.ReadAllText(CertificatePath));
+        Assert.False(File.Exists(SecurityPath));
     }
 
     [Fact]
@@ -698,4 +1004,340 @@ public sealed class StartupSetupTests : IDisposable
         Assert.Equal(0, root.Parse(arguments).Invoke());
         Assert.Equal(0, root.Parse(arguments).Invoke());
     }
+
+    [Fact]
+    public void Plan_SecurityOwnsBothConfigurationAndCertificate()
+    {
+        var plan = Request().Plan;
+        var security = Assert.Single(plan, step => step.Artifact.ConfigurationPath == SecurityPath);
+
+        Assert.Equal(new[] { SecurityPath, CertificatePath }, security.Artifact.OwnedPaths);
+        Assert.Equal(StartupArtifactAction.Generate, security.Action);
+        Assert.All(plan, step => Assert.Equal(StartupArtifactAction.Generate, step.Action));
+    }
+
+    [Theory]
+    [InlineData(false, StartupArtifactAction.Conflict)]
+    [InlineData(true, StartupArtifactAction.Replace)]
+    public void Plan_ExistingSingleFileHonorsForce(bool force, StartupArtifactAction expected)
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(BackendPath, "old");
+
+        var plan = Request(force: force).Plan;
+
+        Assert.Equal(expected, plan.Single(step => step.Artifact.ConfigurationPath == BackendPath).Action);
+        Assert.Equal(StartupArtifactAction.Generate, plan.Single(step => step.Artifact.ConfigurationPath == DatabasePath).Action);
+        Assert.Equal("old", File.ReadAllText(BackendPath));
+    }
+
+    [Fact]
+    public void Plan_SkipExistingSkipsOnlyCompleteArtifacts()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        Directory.CreateDirectory(DataDirectory);
+        File.WriteAllText(SecurityPath, "security");
+        File.WriteAllText(CertificatePath, "certificate");
+        File.WriteAllText(BackendPath, "backend");
+
+        var plan = Request(skipExisting: true).Plan;
+
+        Assert.Equal(StartupArtifactAction.Skip, plan.Single(step => step.Artifact.ConfigurationPath == SecurityPath).Action);
+        Assert.Equal(StartupArtifactAction.Skip, plan.Single(step => step.Artifact.ConfigurationPath == BackendPath).Action);
+        Assert.Equal(StartupArtifactAction.Generate, plan.Single(step => step.Artifact.ConfigurationPath == DatabasePath).Action);
+    }
+
+    [Fact]
+    public void Run_ReportsEveryDirectoryAtOwnedPathsBeforeConflicts()
+    {
+        Directory.CreateDirectory(CertificatePath);
+        Directory.CreateDirectory(BackendPath);
+        File.WriteAllText(SecurityPath, "existing");
+
+        var error = Assert.Throws<IOException>(() => Request().Run(TextWriter.Null));
+
+        Assert.Contains(CertificatePath, error.Message);
+        Assert.Contains(BackendPath, error.Message);
+        Assert.Contains("directories", error.Message);
+        Assert.Equal("existing", File.ReadAllText(SecurityPath));
+        Assert.False(File.Exists(DatabasePath));
+    }
+
+    [Fact]
+    public void Run_ReportsOnlyExistingPathsForPartialSecurityConflict()
+    {
+        Directory.CreateDirectory(DataDirectory);
+        File.WriteAllText(CertificatePath, "orphan");
+
+        var error = Assert.Throws<IOException>(() => Request(skipExisting: true).Run(TextWriter.Null));
+
+        Assert.Contains(CertificatePath, error.Message);
+        Assert.DoesNotContain(SecurityPath, error.Message);
+        Assert.Equal("orphan", File.ReadAllText(CertificatePath));
+        Assert.False(File.Exists(DatabasePath));
+    }
+
+    [Fact]
+    public void Run_ConflictPreventsSkippingAndGeneratingOtherArtifacts()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(SecurityPath, "security");
+        File.WriteAllText(BackendPath, "backend");
+        using var output = new StringWriter();
+
+        Assert.Throws<IOException>(() => Request(skipExisting: true).Run(output));
+
+        Assert.Empty(output.ToString());
+        Assert.False(File.Exists(DatabasePath));
+        Assert.Equal("security", File.ReadAllText(SecurityPath));
+        Assert.Equal("backend", File.ReadAllText(BackendPath));
+        Assert.False(File.Exists(CertificatePath));
+    }
+
+    [Fact]
+    public void Execute_GenerateDoesNotOverwriteAnExistingFile()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(BackendPath, "old");
+        var artifact = new StartupArtifact(BackendPath, [BackendPath], () => new StartupRendering("{}", []));
+        using var output = new StringWriter();
+
+        Assert.Throws<IOException>(() => new StartupPlanStep(artifact, StartupArtifactAction.Generate).Execute(output));
+
+        Assert.Equal("old", File.ReadAllText(BackendPath));
+        Assert.Empty(output.ToString());
+    }
+
+    [Fact]
+    public void Execute_ReplaceValidatesBeforeOverwriting()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(BackendPath, "old");
+        var artifact = new StartupArtifact(BackendPath, [BackendPath], () => new StartupRendering("{", []));
+        using var output = new StringWriter();
+
+        Assert.ThrowsAny<JsonException>(() => new StartupPlanStep(artifact, StartupArtifactAction.Replace).Execute(output));
+
+        Assert.Equal("old", File.ReadAllText(BackendPath));
+        Assert.Empty(output.ToString());
+    }
+
+    [Fact]
+    public void Execute_SkipDoesNotRenderEvenIfRenderingWouldFail()
+    {
+        var artifact = new StartupArtifact(BackendPath, [BackendPath],
+            () => throw new InvalidOperationException("must not render"));
+        using var output = new StringWriter();
+
+        new StartupPlanStep(artifact, StartupArtifactAction.Skip).Execute(output);
+
+        Assert.Contains($"Skipped (already exists): {BackendPath}", output.ToString());
+        Assert.False(Directory.Exists(ConfigDirectory));
+    }
+
+    [Fact]
+    public void Execute_GenerateWritesMessagesAfterCreatedLine()
+    {
+        var artifact = new StartupArtifact(BackendPath, [BackendPath],
+            () => new StartupRendering("{}", ["first", "second"]));
+        using var output = new StringWriter();
+
+        new StartupPlanStep(artifact, StartupArtifactAction.Generate).Execute(output);
+
+        Assert.Equal(new[] { $"Created: {BackendPath}", "first", "second" },
+            output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Equal("{}", File.ReadAllText(BackendPath));
+    }
+
+    [Fact]
+    public void PlanAction_EmptyOwnedPathsGeneratesWithoutRendering()
+    {
+        var artifact = new StartupArtifact(BackendPath, [], () => throw new InvalidOperationException());
+
+        Assert.Equal(StartupArtifactAction.Generate, artifact.PlanAction(force: true, skipExisting: true));
+    }
+
+    [Theory]
+    [InlineData(false, false, StartupArtifactAction.Conflict)]
+    [InlineData(false, true, StartupArtifactAction.Conflict)]
+    [InlineData(true, false, StartupArtifactAction.Replace)]
+    [InlineData(true, true, StartupArtifactAction.Replace)]
+    public void PlanAction_NoncontiguousOwnedFilesRequireTheWholeArtifact(
+        bool force, bool skipExisting, StartupArtifactAction expected)
+    {
+        Directory.CreateDirectory(_root);
+        string[] paths = [Path.Combine(_root, "first"), Path.Combine(_root, "second"), Path.Combine(_root, "third")];
+        File.WriteAllText(paths[0], "first");
+        File.WriteAllText(paths[2], "third");
+        var artifact = new StartupArtifact(paths[0], paths, () => throw new InvalidOperationException());
+
+        Assert.Equal(expected, artifact.PlanAction(force, skipExisting));
+        Assert.Equal("first", File.ReadAllText(paths[0]));
+        Assert.False(File.Exists(paths[1]));
+        Assert.Equal("third", File.ReadAllText(paths[2]));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Run_ExistingModuleFileHonorsForceAndSkip(bool force, bool skipExisting)
+    {
+        const string file = "example.json";
+        string path = Path.Combine(ConfigDirectory, file);
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(path, """{"old":true}""");
+        var module = new ModuleDescriptor("example", "Example") { ConfigurationFiles = [file] };
+        var request = Request(force, skipExisting) with { Modules = new ModuleCatalog([module]) };
+        using var output = new StringWriter();
+
+        if (!force && !skipExisting)
+        {
+            var error = Assert.Throws<IOException>(() => request.Run(output));
+            Assert.Contains(path, error.Message);
+            Assert.Empty(output.ToString());
+            Assert.False(File.Exists(SecurityPath));
+        }
+        else
+        {
+            request.Run(output);
+            Assert.Contains($"{(force ? "Created" : "Skipped (already exists)")}: {path}", output.ToString());
+            Assert.True(File.Exists(SecurityPath));
+        }
+
+        Assert.Equal(force ? "{}" : """{"old":true}""", File.ReadAllText(path).Trim());
+    }
+
+    [Fact]
+    public void Plan_ReevaluatesPartialAndCompleteOwnedPathsWithoutChangingFiles()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        Directory.CreateDirectory(DataDirectory);
+        var request = Request(skipExisting: true);
+        StartupArtifactAction SecurityAction() =>
+            request.Plan.Single(step => step.Artifact.ConfigurationPath == SecurityPath).Action;
+
+        Assert.Equal(StartupArtifactAction.Generate, SecurityAction());
+        File.WriteAllText(CertificatePath, "certificate");
+        Assert.Equal(StartupArtifactAction.Conflict, SecurityAction());
+        File.WriteAllText(SecurityPath, "security");
+        Assert.Equal(StartupArtifactAction.Skip, SecurityAction());
+        Assert.Equal(StartupArtifactAction.Replace,
+            (request with { Force = true }).Plan.Single(step => step.Artifact.ConfigurationPath == SecurityPath).Action);
+        File.Delete(CertificatePath);
+        Assert.Equal(StartupArtifactAction.Conflict, SecurityAction());
+        Assert.Equal("security", File.ReadAllText(SecurityPath));
+        Assert.False(File.Exists(DatabasePath));
+    }
+
+    [Fact]
+    public void Run_InvalidModuleCatalogFailsBeforeCreatingArtifacts()
+    {
+        var module = new ModuleDescriptor("INVALID", "");
+        var request = Request() with { Modules = new ModuleCatalog([module]) };
+
+        var error = Assert.Throws<InvalidOperationException>(() => request.Run(TextWriter.Null));
+
+        Assert.Contains("Invalid modules:", error.Message);
+        Assert.Contains("INVALID", error.Message);
+        Assert.False(Directory.Exists(ConfigDirectory));
+        Assert.False(Directory.Exists(DataDirectory));
+    }
+
+    [Fact]
+    public void Run_ModuleContentMustAlsoSatisfyConfigurationSchema()
+    {
+        var module = new ModuleDescriptor("example", "Example")
+        {
+            ConfigurationFiles = ["example.json"],
+            ConfigurationFields =
+            [
+                new("example.json", "Security:TwoFactorRequired", JsonSerializer.SerializeToElement("invalid"),
+                    value => value.ValueKind == JsonValueKind.String)
+            ]
+        };
+
+        Assert.Throws<ConfigurationSchemaException>(() =>
+            (Request() with { Modules = new ModuleCatalog([module]) }).Run(TextWriter.Null));
+
+        Assert.False(Directory.Exists(ConfigDirectory));
+        Assert.False(Directory.Exists(DataDirectory));
+    }
+
+    [Fact]
+    public void Run_ModuleFieldsReuseExistingPathCase()
+    {
+        var module = new ModuleDescriptor("example", "Example")
+        {
+            ConfigurationFiles = ["example.json", "other.json"],
+            ConfigurationFields =
+            [
+                new("example.json", "Example:Nested:First", JsonSerializer.SerializeToElement(1),
+                    value => value.ValueKind == JsonValueKind.Number),
+                new("example.json", "example:nested:Second", JsonSerializer.SerializeToElement(2),
+                    value => value.ValueKind == JsonValueKind.Number),
+                new("other.json", "Other:Enabled", JsonSerializer.SerializeToElement(true),
+                    value => value.ValueKind == JsonValueKind.True)
+            ]
+        };
+
+        (Request() with { Modules = new ModuleCatalog([module]) }).Run(TextWriter.Null);
+
+        var exampleJson = File.ReadAllText(Path.Combine(ConfigDirectory, "example.json"));
+        using var document = JsonDocument.Parse(exampleJson);
+        JsonProperty example = Assert.Single(document.RootElement.EnumerateObject());
+        Assert.True(string.Equals("Example", example.Name, StringComparison.OrdinalIgnoreCase));
+        JsonProperty nested = Assert.Single(example.Value.EnumerateObject());
+        Assert.True(string.Equals("Nested", nested.Name, StringComparison.OrdinalIgnoreCase));
+        JsonProperty[] values = nested.Value.EnumerateObject().ToArray();
+        Assert.Equal(2, values.Length);
+        JsonProperty first = Assert.Single(values.Where(property =>
+            string.Equals("First", property.Name, StringComparison.OrdinalIgnoreCase)));
+        JsonProperty second = Assert.Single(values.Where(property =>
+            string.Equals("Second", property.Name, StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(1, first.Value.GetInt32());
+        Assert.Equal(2, second.Value.GetInt32());
+        Assert.True(Load(Path.Combine(ConfigDirectory, "other.json")).GetValue<bool>("Other:Enabled"));
+    }
+
+    [Fact]
+    public void Run_RequiredModuleIsNotIncludedInOptionalModuleSwitches()
+    {
+        var modules = new ModuleCatalog([
+            new ModuleDescriptor("core", "Core"),
+            new ModuleDescriptor("example", "Example")
+        ]);
+
+        (Request() with { Modules = modules }).Run(TextWriter.Null);
+
+        var switches = Bind<BackendConfiguration>(BackendPath, BackendConfiguration.SectionName).Modules;
+        Assert.DoesNotContain("core", switches.Keys);
+        Assert.True(switches["example"]);
+    }
+
+    [Theory]
+    [InlineData(StartupArtifactAction.Generate)]
+    [InlineData(StartupArtifactAction.Replace)]
+    public void Execute_RejectsSchemaInvalidContentBeforeWriting(StartupArtifactAction action)
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        if (action == StartupArtifactAction.Replace)
+        {
+            File.WriteAllText(BackendPath, "old");
+        }
+        var artifact = new StartupArtifact(BackendPath, [BackendPath],
+            () => new StartupRendering("""{"Security":{"TwoFactorRequired":"invalid"}}""", ["not printed"]));
+        using var output = new StringWriter();
+
+        Assert.Throws<ConfigurationSchemaException>(() => new StartupPlanStep(artifact, action).Execute(output));
+
+        Assert.Equal(action == StartupArtifactAction.Replace, File.Exists(BackendPath));
+        if (action == StartupArtifactAction.Replace)
+        {
+            Assert.Equal("old", File.ReadAllText(BackendPath));
+        }
+        Assert.Empty(output.ToString());
+    }
+
 }

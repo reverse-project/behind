@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Behind.Common.WebApi;
+using Behind.Core.Domain;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
 using Behind.Core.Database.Commands;
@@ -253,5 +254,82 @@ public sealed class ScheduleEndpointsTests
 
         Assert.Equal("Auditors", Assert.Single(Assert.IsType<JsonHttpResult<ScheduleParticipantDirectoryResponse>>(result).Value!.Roles).Name);
         await participants.Received(1).Directory(Some("aud"), 7, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void ScheduleResponseExtensionsCoverActiveDeletedAndOptionalBranches()
+    {
+        var cron = Cron("0 2 * * *");
+        var listing = new IScheduleQueries.ScheduleListing(
+            new VersionedKey<Guid>(Id, 4), "Nightly", cron, TestAction, false,
+            ScheduleNotification.Success);
+
+        var disabled = listing.ToItem(DeletionState.Active, Now);
+        Assert.Null(disabled.NextRunAt);
+        Assert.False(disabled.IsDeleted);
+
+        var enabled = (listing with { Enabled = true }).ToItem(DeletionState.Active, Now);
+        Assert.Equal(new DateTimeOffset(2026, 11, 17, 2, 0, 0, TimeSpan.Zero), enabled.NextRunAt);
+
+        var deleted = listing.ToItem(DeletionState.Deleted, Now);
+        Assert.Null(deleted.NextRunAt);
+        Assert.True(deleted.IsDeleted);
+
+        var details = new IScheduleQueries.ScheduleDetails(
+            new VersionedKey<Guid>(Id, 4), "Nightly", cron, TestAction,
+            new ScheduleParameters(new Dictionary<string, string> { ["key"] = "value" }),
+            true, ScheduleNotification.Always,
+            new ScheduleParticipants([new(ScheduleParticipantKind.Email, "ops@example.test")]));
+        var response = details.ToResponse(
+            DeletionState.Active,
+            [new IScheduleParticipantQueries.LabeledParticipant(
+                ScheduleParticipantKind.Email, "ops@example.test", "Operations")],
+            Now,
+            2);
+        Assert.Equal("value", response.Parameters["key"]);
+        Assert.Equal("Operations", Assert.Single(response.Participants).Label);
+        Assert.Equal(new DateTimeOffset(2026, 11, 17, 2, 0, 0, TimeSpan.Zero), response.NextRuns[0]);
+        Assert.Equal(new DateTimeOffset(2026, 11, 18, 2, 0, 0, TimeSpan.Zero), response.NextRuns[1]);
+        var deletedDetails = details.ToResponse(DeletionState.Deleted, [], Now, 0);
+        Assert.True(deletedDetails.IsDeleted);
+        Assert.Empty(deletedDetails.Participants);
+        Assert.Empty(deletedDetails.NextRuns);
+
+        var run = new IScheduleRunQueries.ScheduleRunDetails(
+            new VersionedKey<Guid>(Guid.NewGuid(), 2), Id, "Nightly", TestAction,
+            Now, Now, None, ScheduleRunStatus.Running, "running", None,
+            ScheduleRunEmail.NotRequested, 0);
+        var runResponse = run.ToResponse(DeletionState.Deleted);
+        Assert.Null(runResponse.FinishedAt);
+        Assert.Null(runResponse.Link);
+        Assert.True(runResponse.IsDeleted);
+        var finishedRun = (run with
+        {
+            FinishedAt = Some(Now.AddMinutes(2)),
+            Status = ScheduleRunStatus.Succeeded,
+            Link = Some("/reports/42"),
+            Email = ScheduleRunEmail.Sent,
+            Recipients = 2
+        }).ToResponse(DeletionState.Active);
+        Assert.Equal(Now.AddMinutes(2), finishedRun.FinishedAt);
+        Assert.Equal("/reports/42", finishedRun.Link);
+        Assert.Equal(ScheduleRunStatus.Succeeded.Key, finishedRun.Status);
+        Assert.Equal(ScheduleRunEmail.Sent.Key, finishedRun.Email);
+        Assert.Equal(2, finishedRun.Recipients);
+
+        var actionResponse = _action.ToResponse();
+        Assert.Equal(TestAction, actionResponse.Key);
+        Assert.All(actionResponse.Parameters,
+            parameter => Assert.True(parameter.Kind is "choice" or "template"));
+        var template = Assert.Single(actionResponse.Parameters, parameter => parameter.Name == FakeScheduledAction.NoteParameter);
+        Assert.Equal("{Graph}", template.DefaultValue);
+        Assert.Equal(["Graph"], template.Placeholders);
+        Assert.Null(template.Minimum);
+        Assert.Null(template.Maximum);
+
+        var directory = new IScheduleParticipantQueries.ParticipantDirectory(
+            [new(Guid.NewGuid(), "Auditors")],
+            [new(Guid.NewGuid(), "Ada")]).ToResponse();
+        Assert.Equal("Ada", Assert.Single(directory.Users).Label);
     }
 }

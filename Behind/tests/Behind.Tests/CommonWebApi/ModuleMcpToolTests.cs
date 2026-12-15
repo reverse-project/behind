@@ -61,4 +61,100 @@ public sealed class ModuleMcpToolTests
             Assert.Equal("Document", request["body"]!["name"]!.GetValue<string>());
         }
     }
+
+    [Fact]
+    public void DefinitionMarksGetReadOnlyAndBindingRejectsUnknownOrMalformedGroups()
+    {
+        var tool = Tool();
+        var definition = tool.Definition();
+        Assert.False(definition["annotations"]!["readOnlyHint"]!.GetValue<bool>());
+        Assert.False(definition["inputSchema"]!["additionalProperties"]!.GetValue<bool>());
+
+        using var unknown = JsonDocument.Parse("""{"extra":{},"route":{"path":"guide"},"body":{"name":"Document"}}""");
+        Assert.True(tool.Bind(unknown.RootElement).IsNone());
+        using var malformed = JsonDocument.Parse("""{"route":{"path":42},"body":{"name":"Document"}}""");
+        Assert.True(tool.Bind(malformed.RootElement).IsNone());
+        using var missingBody = JsonDocument.Parse("""{"route":{"path":"guide"}}""");
+        Assert.True(tool.Bind(missingBody.RootElement).IsNone());
+    }
+
+    [Fact]
+    public void BindingAllowsOmittedOptionalQueryAndPreservesBodylessAndScalarQueryValues()
+    {
+        using var omittedQuery = JsonDocument.Parse("""{"route":{"path":"guide"},"body":{"name":"Document"}}""");
+        var bound = Tool().Bind(omittedQuery.RootElement);
+        Assert.True(bound.Match(() => false, request =>
+            request["path"]!.GetValue<string>() == "/module/documents/guide"
+            && request["query"]!.AsObject().Count == 0
+            && request["body"]!["name"]!.GetValue<string>() == "Document"));
+
+        using var scalarQuery = JsonDocument.Parse("""
+            {"route":{"path":"guide"},"query":{"published":false},"body":{"name":"Document"}}
+            """);
+        var scalarBound = Tool().Bind(scalarQuery.RootElement);
+        Assert.True(scalarBound.Match(() => false, request =>
+            request["query"]!["published"]!.GetValue<string>() == "false"));
+    }
+
+    [Fact]
+    public void BindingRejectsMissingRequiredRouteAndNonScalarQueryValues()
+    {
+        using var missingRoute = JsonDocument.Parse("""{"body":{"name":"Document"}}""");
+        Assert.True(Tool().Bind(missingRoute.RootElement).IsNone());
+
+        foreach (var query in new[] { """{"published":null}""", """{"published":{}}""", """{"published":[]}""" })
+        {
+            using var invalid = JsonDocument.Parse(
+                """{"route":{"path":"guide"},"query":""" + query + ""","body":{"name":"Document"}}""");
+            Assert.True(Tool().Bind(invalid.RootElement).IsNone());
+        }
+    }
+
+    [Fact]
+    public void BindingRejectsNullAndNonObjectArgumentsOrGroups()
+    {
+        foreach (var json in new[] { "null", "[]", "\"text\"", "42" })
+        {
+            using var invalid = JsonDocument.Parse(json);
+            Assert.True(Tool().Bind(invalid.RootElement).IsNone());
+        }
+
+        foreach (var json in new[]
+                 {
+                     """{"route":null,"body":{"name":"Document"}}""",
+                     """{"query":null,"route":{"path":"guide"},"body":{"name":"Document"}}"""
+                 })
+        {
+            using var invalid = JsonDocument.Parse(json);
+            Assert.True(Tool().Bind(invalid.RootElement).IsNone());
+        }
+
+        using var nullBody = JsonDocument.Parse("""{"route":{"path":"guide"},"body":null}""");
+        var bound = Tool().Bind(nullBody.RootElement);
+        Assert.True(bound.Match(() => false, request => request.ContainsKey("body") && request["body"] is null));
+    }
+
+    [Fact]
+    public void BindingRejectsGroupsWithoutMatchingParametersAndAppliesOptionalRouteDefaults()
+    {
+        var route = RoutePatternFactory.Parse("/module/items/{id=42}");
+        var optionalRoute = new ModuleMcpTool("module_get_items_by_id", "Read an item", "GET",
+            "/module/items/{id}", route.Parameters,
+            [new() { Name = "id", Type = typeof(int), Source = BindingSource.Path }],
+            new JsonSerializerOptions(JsonSerializerDefaults.Web) { TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
+        using var noArguments = JsonDocument.Parse("{}");
+        var defaulted = optionalRoute.Bind(noArguments.RootElement);
+        Assert.True(defaulted.Match(() => false, request =>
+            request["path"]!.GetValue<string>() == "/module/items/42"
+            && request["query"]!.AsObject().Count == 0
+            && !request.ContainsKey("body")));
+        Assert.True(optionalRoute.Definition()["annotations"]!["readOnlyHint"]!.GetValue<bool>());
+
+        var bodyOnly = new ModuleMcpTool("module_post_documents", "Save a document", "POST",
+            "/module/documents", [], [], Tool().Serialization);
+        using var routeWithoutParameters = JsonDocument.Parse("""{"route":{}}""");
+        Assert.True(bodyOnly.Bind(routeWithoutParameters.RootElement).IsNone());
+        using var unexpectedBody = JsonDocument.Parse("""{"body":{}}""");
+        Assert.True(bodyOnly.Bind(unexpectedBody.RootElement).IsNone());
+    }
 }

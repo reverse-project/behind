@@ -1,9 +1,21 @@
 using System.Text.Json;
+using System.ComponentModel;
+using System.Globalization;
+using Behind.Core.Domain.Converters;
 
 namespace Behind.Tests.Domain;
 
 public sealed class ScheduleTests
 {
+    [Fact]
+    public void ParticipantIdentifiersAndEmailLengthAreValidated()
+    {
+        Assert.Equal(Some(RoleId), new ScheduleParticipant(ScheduleParticipantKind.Role, RoleId.ToString()).Identifier);
+        Assert.Equal(None, new ScheduleParticipant(ScheduleParticipantKind.User, "not-a-guid").Identifier);
+        Assert.Equal(None, new ScheduleParticipant(ScheduleParticipantKind.Email, RoleId.ToString()).Identifier);
+        Assert.False((new string('a', ScheduleParticipant.MaxValueLength) + "@example.test").IsScheduleEmailAddress);
+    }
+
     private static readonly Guid RoleId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid UserId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
@@ -123,5 +135,33 @@ public sealed class ScheduleTests
 
         Assert.Equal(Some(moment.AddMinutes(30)), schedule.NextRunAfter(moment));
         Assert.True((schedule with { Enabled = false }).NextRunAfter(moment).IsNone());
+    }
+
+    [Fact]
+    public void ScheduleTypeConverters_RoundTripParametersAndParticipants()
+    {
+        var parameters = new ScheduleParameters(new Dictionary<string, string> { ["key"] = "value" });
+        var parameterConverter = new ScheduleParametersTypeConverter();
+        Assert.True(parameterConverter.CanConvertFrom(null, typeof(string)));
+        Assert.True(parameterConverter.CanConvertTo(null, typeof(string)));
+        Assert.Equal(parameters, parameterConverter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, parameters.ToJson()));
+        Assert.Equal(parameters.ToJson(), parameterConverter.ConvertTo(
+            null, CultureInfo.InvariantCulture, parameters, typeof(string)));
+
+        var participants = new ScheduleParticipants(
+            [new ScheduleParticipant(ScheduleParticipantKind.Email, "ops@example.test")]);
+        var participantConverter = new ScheduleParticipantsTypeConverter();
+        Assert.True(participantConverter.CanConvertFrom(null, typeof(string)));
+        Assert.True(participantConverter.CanConvertTo(null, typeof(string)));
+        Assert.Equal(participants, participantConverter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, participants.ToJson()));
+        Assert.Equal(participants.ToJson(), participantConverter.ConvertTo(
+            null, CultureInfo.InvariantCulture, participants, typeof(string)));
+
+        Assert.Throws<NotSupportedException>(() => parameterConverter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, 123));
+        Assert.Throws<NotSupportedException>(() => participantConverter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, 123));
     }
 }

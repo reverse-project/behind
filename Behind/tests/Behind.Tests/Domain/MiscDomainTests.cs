@@ -241,6 +241,9 @@ public class ActiveVersionTests
 
 public class VersionedKeyTests
 {
+    private sealed class UnsupportedKey
+    {
+    }
 
 
     [Fact]
@@ -340,6 +343,16 @@ public class VersionedKeyTests
     }
 
     [Fact]
+    public void ImplicitFromString_UnsupportedKeyType_ThrowsNotSupportedException()
+    {
+        Assert.Throws<NotSupportedException>(() =>
+        {
+            VersionedKey<UnsupportedKey>? vk = "value";
+            _ = vk;
+        });
+    }
+
+    [Fact]
     public void ImplicitToString_NullInput_ReturnsNull()
     {
         VersionedKey<int>? vk = null;
@@ -391,17 +404,22 @@ public class VersionedKeyTests
     [Fact]
     public void TryParse_TooManyParts_ThrowsArgumentException()
     {
-
-        Assert.Throws<ArgumentException>(
-            () => VersionedKey<int>.TryParse<int>("1.2.3", out _));
+        Assert.Throws<ArgumentException>(() => VersionedKey<int>.TryParse<int>("1.2.3", out _));
     }
 
     [Fact]
-    public void TryParse_InvalidJson_ThrowsException()
+    public void TryParse_InvalidKey_ThrowsArgumentException()
     {
+        Assert.Throws<ArgumentException>(() => VersionedKey<int>.TryParse<int>("notanumber", out _));
+    }
 
-        Assert.ThrowsAny<Exception>(
-            () => VersionedKey<int>.TryParse<int>("notanumber", out _));
+    [Theory]
+    [InlineData("42.")]
+    [InlineData("42.not-a-version")]
+    [InlineData("")]
+    public void TryParse_MalformedValue_ThrowsArgumentException(string value)
+    {
+        Assert.Throws<ArgumentException>(() => VersionedKey<int>.TryParse<int>(value, out _));
     }
 
 

@@ -188,4 +188,79 @@ public sealed class CronExpressionTests
         Assert.Equal(cron, TypeDescriptor.GetConverter(typeof(CronExpression)).ConvertFromInvariantString("*/5 * * * *"));
         Assert.ThrowsAny<Exception>(() => JsonSerializer.Deserialize<CronExpression>("\"nope\""));
     }
+
+    [Theory]
+    [InlineData("0 0 L * *", false)]
+    [InlineData("0 0 LW * *", false)]
+    [InlineData("0 0 1L * *", false)]
+    [InlineData("0 0 1W * *", false)]
+    [InlineData("0 0 1#2 * *", false)]
+    [InlineData("0 0 * JAN *", true)]
+    [InlineData("0 0 * JAN-MAR *", true)]
+    [InlineData("0 0 * * MON-FRI", true)]
+    [InlineData("0 0 * * 5-7", true)]
+    [InlineData("*/2 */3 */4 */2 */3", true)]
+    [InlineData("0 0 32 * *", false)]
+    [InlineData("0 0 * 13 *", false)]
+    [InlineData("0 0 * * 8", false)]
+    [InlineData("*/0 * * * *", false)]
+    [InlineData("5-1 * * * *", false)]
+    [InlineData("1,,2 * * * *", false)]
+    [InlineData("* * * foo *", false)]
+    [InlineData("L#2 * * * *", false)]
+    [InlineData("61 * * * *", false)]
+    [InlineData("* 24 * * *", false)]
+    [InlineData("* * 0 * *", false)]
+    [InlineData("* * * * ? ", true)]
+    [InlineData("* * * * *#", false)]
+    [InlineData("5/15 * * * *", true)]
+    [InlineData("5-10/2 * * * *", true)]
+    public void CronFieldEdgeForms_CoverRangesStepsNamesAndInvalidSyntax(string text, bool valid)
+    {
+        Assert.Equal(valid, CronExpression.Parse(text.ToOption()).IsValid);
+    }
+
+    [Fact]
+    public void CronTypeConverter_ChecksBranchesAndRejectsInvalidText()
+    {
+        var converter = TypeDescriptor.GetConverter(typeof(CronExpression));
+
+        Assert.True(converter.CanConvertFrom(null, typeof(string)));
+        Assert.True(converter.CanConvertTo(null, typeof(string)));
+        Assert.False(converter.CanConvertFrom(null, typeof(int)));
+        Assert.Equal("*/10 * * * *", converter.ConvertTo(
+            null, null, Cron("*/10 * * * *"), typeof(string)));
+        Assert.Throws<FormatException>(() => converter.ConvertFromInvariantString("not a cron"));
+        Assert.Throws<NotSupportedException>(() => converter.ConvertFrom(123));
+    }
+
+    [Fact]
+    public void CronField_ParseExpandsSteppedValuesAndTracksWildcardText()
+    {
+        var stepped = CronField.Parse("5/15", CronFieldSpecification.Minute)
+            .Match(_ => throw new InvalidOperationException("invalid field"), field => field);
+        var wildcard = CronField.Parse("?", CronFieldSpecification.DayOfMonth);
+
+        Assert.Equal([5, 20, 35, 50], stepped.Values);
+        Assert.False(stepped.IsWildcard);
+        Assert.True(wildcard.IsValid);
+        Assert.True(wildcard.Match(_ => false, field => field.IsWildcard));
+        Assert.True(CronField.Parse("*/3", CronFieldSpecification.DayOfWeek)
+            .Match(_ => false, field => field.IsWildcard));
+        Assert.False(stepped.Equals(null));
+        Assert.True(stepped.Equals(stepped));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("1/0")]
+    [InlineData("1/not-a-number")]
+    [InlineData("1/2/3")]
+    [InlineData("1-2-3")]
+    [InlineData("-1")]
+    [InlineData("1-")]
+    public void CronField_ParseRejectsInvalidPartForms(string text)
+    {
+        Assert.False(CronField.Parse(text, CronFieldSpecification.Minute).IsValid);
+    }
 }

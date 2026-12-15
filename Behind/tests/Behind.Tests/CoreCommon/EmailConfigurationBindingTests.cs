@@ -1,6 +1,8 @@
 using Behind.Common.Configuration;
 using Behind.Core.Common.Configuration;
 using Microsoft.Extensions.Configuration;
+using System.ComponentModel;
+using System.Globalization;
 
 namespace Behind.Tests.CoreCommon;
 
@@ -97,5 +99,82 @@ public class EmailConfigurationBindingTests
     public void Bind_WithoutTemplates_IsNone()
     {
         Assert.Equal(None, Smtp().Templates);
+    }
+
+    [Fact]
+    public void OptionAwareBinder_HandlesMissingWhitespaceAndScalarOptions()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Number"] = "42",
+            ["Blank"] = " ",
+            ["Text"] = " ",
+            ["Nullable"] = "17"
+        }).Build();
+
+        Assert.Equal(Some(Some(42)), configuration.GetSection("Number").GetOptionAware<Option<int>>());
+        Assert.Equal(Some((Option<int>)None), configuration.GetSection("Missing").GetOptionAware<Option<int>>());
+        Assert.Equal(Some((Option<int>)None), configuration.GetSection("Blank").GetOptionAware<Option<int>>());
+        Assert.Equal(Some(" "), configuration.GetSection("Text").GetOptionAware<string>());
+        Assert.Equal(Some<int?>(17), configuration.GetSection("Nullable").GetOptionAware<int?>());
+    }
+
+    [Fact]
+    public void OptionAwareBinder_BindsConstructorDefaultsAndWritableProperties()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Name"] = "configured",
+            ["OptionalCount"] = " ",
+            ["ReadOnly"] = "ignored"
+        }).Build();
+
+        var result = configuration.GetOptionAware<ConstructorSettings>()
+            .Match(() => throw new InvalidOperationException(), value => value);
+
+        Assert.Equal("configured", result.Name);
+        Assert.Equal(0, result.Count);
+        Assert.Null(result.Label);
+        Assert.Equal(None, result.OptionalCount);
+        Assert.Equal("original", result.ReadOnly);
+    }
+
+    [Fact]
+    public void OptionAwareBinder_UsesDictionaryConverterAndSkipsNullChildren()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["values:first"] = "one",
+            ["values:empty"] = null,
+            ["values:nested:child"] = "ignored"
+        }).Build();
+
+        var result = configuration.GetSection("values").GetOptionAware<DictionarySettings>()
+            .Match(() => throw new InvalidOperationException(), value => value);
+
+        Assert.Equal("one", Assert.Single(result.Values).Value);
+    }
+
+    public sealed class ConstructorSettings(string name, int count, string? label)
+    {
+        public string Name { get; } = name;
+        public int Count { get; } = count;
+        public string? Label { get; } = label;
+        public Option<int> OptionalCount { get; set; }
+        public string ReadOnly => "original";
+    }
+
+    [TypeConverter(typeof(DictionarySettingsConverter))]
+    public sealed record DictionarySettings(IReadOnlyDictionary<string, string?> Values);
+
+    public sealed class DictionarySettingsConverter : TypeConverter
+    {
+        public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType) =>
+            sourceType == typeof(IReadOnlyDictionary<string, string?>) || base.CanConvertFrom(context, sourceType);
+
+        public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value) =>
+            value is IReadOnlyDictionary<string, string?> dictionary
+                ? new DictionarySettings(dictionary)
+                : base.ConvertFrom(context, culture, value);
     }
 }

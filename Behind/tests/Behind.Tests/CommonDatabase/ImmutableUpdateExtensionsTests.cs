@@ -15,9 +15,11 @@ namespace Behind.Tests.CommonDatabase;
 
 public sealed class ImmutableUpdateExtensionsTests
 {
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Category", "Integration")]
-    public async Task UpdateImmutable_UpdatesCollectionAndReferenceAgainstPostgreSql()
+    public async Task UpdateImmutable_UpdatesCollectionAndReferenceAgainstPostgreSql(bool byKey)
     {
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
@@ -52,12 +54,13 @@ public sealed class ImmutableUpdateExtensionsTests
             .Include(item => item.Children)
             .Include(item => item.Reference)
             .SingleAsync();
-        tracked.Reference!.Value = "after-reference";
+        var referenceId = tracked.Reference!.Id;
         var replacement = new CollectionRootEntity
         {
             Id = tracked.Id,
             Name = "after",
-            Reference = tracked.Reference,
+            ReferenceId = referenceId,
+            Reference = new ReferenceEntity { Id = referenceId, Value = "after-reference" },
             Children =
             [
                 new ChildEntity { RootId = tracked.Id, LocalId = 1, Value = "updated" },
@@ -65,7 +68,14 @@ public sealed class ImmutableUpdateExtensionsTests
             ]
         };
 
-        context.UpdateImmutable(replacement);
+        if (byKey)
+        {
+            context.UpdateImmutable([tracked.Id], replacement);
+        }
+        else
+        {
+            context.UpdateImmutable(replacement);
+        }
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 
@@ -78,6 +88,59 @@ public sealed class ImmutableUpdateExtensionsTests
         Assert.Equal(
             ["updated", "added"],
             stored.Children.OrderBy(child => child.LocalId).Select(child => child.Value).ToArray());
+
+        var other = new ReferenceEntity { Value = "other" };
+        context.Add(other);
+        await context.SaveChangesAsync();
+        var otherId = other.Id;
+        var rootId = stored.Id;
+        var foreignKeyReplacement = new CollectionRootEntity
+        {
+            Id = rootId,
+            Name = stored.Name,
+            ReferenceId = otherId,
+            Children = stored.Children
+        };
+        if (byKey)
+        {
+            context.UpdateImmutable([rootId], foreignKeyReplacement);
+        }
+        else
+        {
+            context.UpdateImmutable(foreignKeyReplacement);
+        }
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var switched = await context.CollectionRoots.Include(item => item.Reference).SingleAsync();
+        Assert.Equal(otherId, switched.ReferenceId);
+        Assert.Equal("other", switched.Reference?.Value);
+
+        var empty = new RootEntity { Name = "empty" };
+        context.Add(empty);
+        await context.SaveChangesAsync();
+        var emptyId = empty.Id;
+        var assigned = new RootEntity
+        {
+            Id = emptyId,
+            Name = "assigned",
+            ReferenceId = otherId,
+            Reference = new ReferenceEntity { Id = otherId, Value = "ignored" }
+        };
+        if (byKey)
+        {
+            context.UpdateImmutable([emptyId], assigned);
+        }
+        else
+        {
+            context.UpdateImmutable(assigned);
+        }
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var assignedRoot = await context.Roots.Include(item => item.Reference).SingleAsync();
+        Assert.Equal(otherId, assignedRoot.ReferenceId);
+        Assert.Equal("other", assignedRoot.Reference?.Value);
     }
 
     [Fact]
@@ -763,6 +826,88 @@ public sealed class ImmutableUpdateExtensionsTests
         var stored = await context.Roots.Include(entity => entity.Reference).SingleAsync();
         Assert.Equal(referenceId, stored.ReferenceId);
         Assert.Equal("after", stored.Reference?.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateImmutable_PreservesOtherTrackedOwnersOfUpdatedReference(bool byKey)
+    {
+        using var database = new TestDatabase();
+        using var context = database.CreateContext();
+        var reference = new ReferenceEntity { Value = "before" };
+        var root = new RootEntity { Name = "first", Reference = reference };
+        var other = new RootEntity { Name = "second", Reference = reference };
+        context.AddRange(root, other);
+        await context.SaveChangesAsync();
+        var rootId = root.Id;
+        var otherId = other.Id;
+        var referenceId = reference.Id;
+        context.ChangeTracker.Clear();
+        var tracked = await context.Roots.Include(entity => entity.Reference).ToListAsync();
+        tracked.Single(entity => entity.Id == otherId).Name = "pending";
+
+        var replacement = new RootEntity
+        {
+            Id = rootId,
+            Name = "updated",
+            ReferenceId = referenceId,
+            Reference = new ReferenceEntity { Id = referenceId, Value = "after" }
+        };
+        if (byKey)
+        {
+            context.UpdateImmutable([rootId], replacement);
+        }
+        else
+        {
+            context.UpdateImmutable(replacement);
+        }
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var stored = await context.Roots.Include(entity => entity.Reference).OrderBy(entity => entity.Id).ToListAsync();
+        Assert.Equal("updated", stored.Single(entity => entity.Id == rootId).Name);
+        var storedOther = stored.Single(entity => entity.Id == otherId);
+        Assert.Equal("pending", storedOther.Name);
+        Assert.Equal(referenceId, storedOther.ReferenceId);
+        Assert.Equal("after", storedOther.Reference?.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateImmutable_AssignsDistinctInstanceOfAlreadyTrackedReference(bool byKey)
+    {
+        using var database = new TestDatabase();
+        using var context = database.CreateContext();
+        var root = new RootEntity { Name = "before" };
+        var reference = new ReferenceEntity { Value = "existing" };
+        context.AddRange(root, reference);
+        await context.SaveChangesAsync();
+        var rootId = root.Id;
+        var referenceId = reference.Id;
+
+        var replacement = new RootEntity
+        {
+            Id = rootId,
+            Name = "after",
+            ReferenceId = referenceId,
+            Reference = new ReferenceEntity { Id = referenceId, Value = "ignored" }
+        };
+        if (byKey)
+        {
+            context.UpdateImmutable([rootId], replacement);
+        }
+        else
+        {
+            context.UpdateImmutable(replacement);
+        }
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var stored = await context.Roots.Include(entity => entity.Reference).SingleAsync();
+        Assert.Equal(referenceId, stored.ReferenceId);
+        Assert.Equal("existing", stored.Reference?.Value);
     }
 
     [Theory]

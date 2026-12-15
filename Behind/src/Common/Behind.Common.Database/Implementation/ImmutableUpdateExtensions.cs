@@ -22,6 +22,7 @@ public static class ImmutableUpdateExtensions
             }
 
             entry.State = EntityState.Detached;
+            var reconciled = dbContext.ReconcileReferences(entry, modified);
             dbContext.Attach(modified);
             dbContext.Entry(modified).State = EntityState.Modified;
 
@@ -32,7 +33,7 @@ public static class ImmutableUpdateExtensions
                     case CollectionEntry collectionEntry:
                         dbContext.UpdateCollection(collectionEntry, modified);
                         break;
-                    case ReferenceEntry referenceEntry:
+                    case ReferenceEntry referenceEntry when !reconciled.Contains(referenceEntry.Metadata):
                         dbContext.UpdateReference(referenceEntry, modified);
                         break;
                 }
@@ -69,6 +70,7 @@ public static class ImmutableUpdateExtensions
 
             entry.State = EntityState.Detached;
 
+            var reconciled = dbContext.ReconcileReferences(entry, modified);
             dbContext.Attach(modified);
 
             var modifiedEntry = dbContext.Entry(modified);
@@ -92,7 +94,7 @@ public static class ImmutableUpdateExtensions
                     case CollectionEntry collectionEntry:
                         dbContext.UpdateCollection(collectionEntry, modified);
                         break;
-                    case ReferenceEntry referenceEntry:
+                    case ReferenceEntry referenceEntry when !reconciled.Contains(referenceEntry.Metadata):
                         dbContext.UpdateReference(referenceEntry, modified);
                         break;
                 }
@@ -162,6 +164,64 @@ public static class ImmutableUpdateExtensions
             dbContext.TryGetStableKey(entity).Match(
                 () => throw new InvalidOperationException("Entity must have a valid stable key."),
                 stableKey => stableKey);
+
+        private HashSet<INavigationBase> ReconcileReferences(EntityEntry entry, object modified)
+        {
+            var reconciled = new HashSet<INavigationBase>();
+            foreach (var reference in entry.References)
+            {
+                modified.GetNavigationValue(reference.Metadata).Match(
+                    () => { },
+                    replacement =>
+                    {
+                        var key = reference.Metadata.TargetEntityType.FindPrimaryKey();
+                        if (key is null)
+                        {
+                            return;
+                        }
+
+                        replacement.TryGetStableKey(key).Match(
+                            () => { },
+                            replacementKey =>
+                            {
+                                var target = reference.TargetEntry;
+                                if (target is not null && !ReferenceEquals(target.Entity, replacement)
+                                    && target.Entity.TryGetStableKey(key).Match(
+                                        () => false,
+                                        originalKey => originalKey.Equals(replacementKey)))
+                                {
+                                    var updateMethod = GetUpdateImmutableMethod(reference.Metadata.TargetEntityType.ClrType);
+                                    updateMethod.Invoke(null, [dbContext, replacement]);
+                                    reconciled.Add(reference.Metadata);
+                                    return;
+                                }
+
+                                var tracked = dbContext.ChangeTracker.Entries()
+                                    .FirstOrDefault(candidate => candidate.Metadata == reference.Metadata.TargetEntityType
+                                        && candidate.Entity.TryGetStableKey(key).Match(
+                                            () => false,
+                                            trackedKey => trackedKey.Equals(replacementKey)));
+                                if (tracked is not null && !ReferenceEquals(tracked.Entity, replacement))
+                                {
+                                    if (reference.Metadata.PropertyInfo is { SetMethod: not null } property)
+                                    {
+                                        property.SetValue(modified, tracked.Entity);
+                                    }
+                                    else if (reference.Metadata.FieldInfo is { } field)
+                                    {
+                                        field.SetValue(modified, tracked.Entity);
+                                    }
+                                    else
+                                    {
+                                        throw new InvalidOperationException("Unable to set reference navigation.");
+                                    }
+                                    reconciled.Add(reference.Metadata);
+                                }
+                            });
+                    });
+            }
+            return reconciled;
+        }
 
         private Option<CompositeKey> TryGetStableKey(object entity)
         {

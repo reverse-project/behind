@@ -10,6 +10,8 @@ using NSubstitute;
 using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Testcontainers.PostgreSql;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 
 namespace Behind.Tests.CommonDatabase;
 
@@ -911,7 +913,11 @@ public sealed class ImmutableUpdateExtensionsTests
         var reference = new ReferenceEntity
         {
             Value = "before",
-            Children = [new ReferenceChild { Value = "child-before" }]
+            Children =
+            [
+                new ReferenceChild { Value = "child-before" },
+                new ReferenceChild { Value = "child-to-remove" }
+            ]
         };
         var root = new RequiredOwner { Name = "first", Reference = reference };
         var other = new RequiredOwner { Name = "second", Reference = reference };
@@ -922,12 +928,15 @@ public sealed class ImmutableUpdateExtensionsTests
         var otherId = other.Id;
         var removedId = removed.Id;
         var referenceId = reference.Id;
-        var childId = reference.Children.Single().Id;
+        var childId = reference.Children.Single(child => child.Value == "child-before").Id;
+        var childToRemoveId = reference.Children.Single(child => child.Value == "child-to-remove").Id;
         context.ChangeTracker.Clear();
         var tracked = await context.Set<RequiredOwner>()
             .Include(item => item.Reference).ThenInclude(item => item.Children).ToListAsync();
         var pending = tracked.Single(item => item.Id == otherId);
         pending.Name = "pending";
+        var trackedReference = pending.Reference;
+        var childToRemove = trackedReference.Children.Single(child => child.Id == childToRemoveId);
         var deleted = tracked.Single(item => item.Id == removedId);
         context.Remove(deleted);
         var removedChild = new ReferenceChild { Value = "removed", Reference = pending.Reference };
@@ -961,6 +970,8 @@ public sealed class ImmutableUpdateExtensionsTests
         Assert.True(context.Entry(pending).Property(item => item.Name).IsModified);
         Assert.False(context.Entry(pending).Property(item => item.ReferenceId).IsModified);
         Assert.Same(replacementReference, replacement.Reference);
+        Assert.Same(replacementReference, pending.Reference);
+        Assert.Equal(EntityState.Deleted, context.Entry(childToRemove).State);
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
         var stored = await context.Set<RequiredOwner>().Include(item => item.Reference).ToListAsync();
@@ -971,9 +982,11 @@ public sealed class ImmutableUpdateExtensionsTests
         Assert.Equal("after", storedOther.Reference.Value);
         Assert.Equal(referenceId, stored.Single(item => item.Name == "added").ReferenceId);
         Assert.DoesNotContain(stored, item => item.Id == removedId);
-        var storedChild = Assert.Single(await context.Set<ReferenceChild>().ToListAsync());
+        var storedChildren = await context.Set<ReferenceChild>().ToListAsync();
+        var storedChild = Assert.Single(storedChildren);
         Assert.Equal(childId, storedChild.Id);
         Assert.Equal("child-after", storedChild.Value);
+        Assert.DoesNotContain(storedChildren, child => child.Id == childToRemoveId);
     }
 
     [Theory]
@@ -984,6 +997,132 @@ public sealed class ImmutableUpdateExtensionsTests
         using var database = new TestDatabase();
         await using var context = database.CreateContext();
         await AssertRequiredOneToOneAsync(context, byKey);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateImmutable_PreservesPendingValueOnSameOneToOneDetail(bool byKey)
+    {
+        using var database = new TestDatabase();
+        using var context = database.CreateContext();
+        var root = new OneToOneRoot { Name = "before", Detail = new OneToOneDetail { Value = "before" } };
+        context.Add(root);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var tracked = await context.Set<OneToOneRoot>().Include(item => item.Detail).SingleAsync();
+        var detail = tracked.Detail;
+        detail.Value = "pending";
+        var replacement = new OneToOneRoot { Id = tracked.Id, Name = "after", Detail = detail };
+        if (byKey)
+        {
+            context.UpdateImmutable([tracked.Id], replacement);
+        }
+        else
+        {
+            context.UpdateImmutable(replacement);
+        }
+
+        Assert.Same(detail, replacement.Detail);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var stored = await context.Set<OneToOneRoot>().Include(item => item.Detail).SingleAsync();
+        Assert.Equal("after", stored.Name);
+        Assert.Equal("pending", stored.Detail.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateImmutable_PreservesNotifyingOwnerSnapshotAndNullValues(bool byKey)
+    {
+        using var database = new TestDatabase();
+        await using var context = database.CreateContext();
+
+        await AssertNotifyingOwnerSnapshotAsync(context, byKey);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "Integration")]
+    public async Task UpdateImmutable_PreservesNotifyingOwnerSnapshotAndNullValuesAgainstPostgreSql(bool byKey)
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"]
+            ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
+        await using var postgres = new PostgreSqlBuilder(image)
+            .WithLabel("behind.test", "immutable-update")
+            .Build();
+        await postgres.StartAsync();
+        await using var context = new TestContext(new DbContextOptionsBuilder<TestContext>()
+            .UseNpgsql(postgres.GetConnectionString())
+            .Options);
+        await context.Database.EnsureCreatedAsync();
+
+        await AssertNotifyingOwnerSnapshotAsync(context, byKey);
+    }
+
+    private static async Task AssertNotifyingOwnerSnapshotAsync(TestContext context, bool byKey)
+    {
+        var reference = new ReferenceEntity { Value = "before" };
+        var root = new NotifyingOwner
+        {
+            Name = "first",
+            NullableValue = "present",
+            Reference = reference
+        };
+        var other = new NotifyingOwner
+        {
+            Name = "second",
+            NullableValue = "also present",
+            Reference = reference
+        };
+        context.AddRange(root, other);
+        await context.SaveChangesAsync();
+        var rootId = root.Id;
+        var otherId = other.Id;
+        var referenceId = reference.Id;
+        context.ChangeTracker.Clear();
+
+        var owners = await context.Set<NotifyingOwner>().Include(owner => owner.Reference).ToListAsync();
+        var pending = owners.Single(owner => owner.Id == otherId);
+        pending.Name = "pending";
+        pending.NullableValue = null;
+        var replacementReference = new ReferenceEntity { Id = referenceId, Value = "after" };
+        var replacement = new NotifyingOwner
+        {
+            Id = rootId,
+            Name = "updated",
+            ReferenceId = referenceId,
+            Reference = replacementReference
+        };
+        if (byKey)
+        {
+            context.UpdateImmutable([rootId], replacement);
+        }
+        else
+        {
+            context.UpdateImmutable(replacement);
+        }
+
+        Assert.NotEqual(EntityState.Detached, context.Entry(pending).State);
+        Assert.Equal("pending", pending.Name);
+        Assert.Null(pending.NullableValue);
+        Assert.True(context.Entry(pending).Property(owner => owner.Name).IsModified);
+        Assert.True(context.Entry(pending).Property(owner => owner.NullableValue).IsModified);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var storedOwners = await context.Set<NotifyingOwner>().Include(owner => owner.Reference).ToListAsync();
+        var storedPending = storedOwners.Single(owner => owner.Id == otherId);
+        Assert.Equal("pending", storedPending.Name);
+        Assert.Null(storedPending.NullableValue);
+        Assert.Equal("updated", storedOwners.Single(owner => owner.Id == rootId).Name);
+        Assert.Equal("after", storedPending.Reference?.Value);
     }
 
     private static async Task AssertRequiredOneToOneAsync(TestContext context, bool byKey)
@@ -1082,6 +1221,47 @@ public sealed class ImmutableUpdateExtensionsTests
         var stored = await context.Roots.Include(entity => entity.Reference).SingleAsync();
         Assert.Equal(otherId, stored.ReferenceId);
         Assert.Equal("second", stored.Reference?.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateImmutable_SwitchesToDifferentExistingReferenceWithoutApplyingReplacementPayload(bool byKey)
+    {
+        using var database = new TestDatabase();
+        using var context = database.CreateContext();
+        var root = new RootEntity { Name = "before", Reference = new ReferenceEntity { Value = "first" } };
+        var other = new ReferenceEntity { Value = "second" };
+        context.AddRange(root, other);
+        await context.SaveChangesAsync();
+        var rootId = root.Id;
+        var otherId = other.Id;
+        context.ChangeTracker.Clear();
+        await context.Roots.Include(entity => entity.Reference).SingleAsync();
+
+        var replacement = new RootEntity
+        {
+            Id = rootId,
+            Name = "after",
+            ReferenceId = otherId,
+            Reference = new ReferenceEntity { Id = otherId, Value = "replacement payload" }
+        };
+        if (byKey)
+        {
+            context.UpdateImmutable([rootId], replacement);
+        }
+        else
+        {
+            context.UpdateImmutable(replacement);
+        }
+
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var stored = await context.Roots.Include(entity => entity.Reference).SingleAsync();
+        Assert.Equal(otherId, stored.ReferenceId);
+        Assert.Equal("second", stored.Reference?.Value);
+        Assert.Equal(2, await context.References.CountAsync());
     }
 
     [Fact]
@@ -1512,6 +1692,11 @@ public sealed class ImmutableUpdateExtensionsTests
                 .WithMany()
                 .HasForeignKey(root => root.ReferenceId)
                 .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<NotifyingOwner>()
+                .HasChangeTrackingStrategy(ChangeTrackingStrategy.ChangingAndChangedNotifications)
+                .HasOne(owner => owner.Reference)
+                .WithMany()
+                .HasForeignKey(owner => owner.ReferenceId);
             modelBuilder.Entity<ReferenceEntity>()
                 .HasMany(reference => reference.Children)
                 .WithOne(child => child.Reference)
@@ -1565,6 +1750,60 @@ public sealed class ImmutableUpdateExtensionsTests
         public string Name { get; set; } = "";
         public int ReferenceId { get; set; }
         public ReferenceEntity Reference { get; set; } = null!;
+    }
+
+    private sealed class NotifyingOwner : INotifyPropertyChanging, INotifyPropertyChanged
+    {
+        private int _id;
+        private string _name = "";
+        private string? _nullableValue;
+        private int? _referenceId;
+        private ReferenceEntity? _reference;
+
+        public event PropertyChangingEventHandler? PropertyChanging;
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public int Id
+        {
+            get => _id;
+            set => SetProperty(ref _id, value);
+        }
+
+        public string Name
+        {
+            get => _name;
+            set => SetProperty(ref _name, value);
+        }
+
+        public string? NullableValue
+        {
+            get => _nullableValue;
+            set => SetProperty(ref _nullableValue, value);
+        }
+
+        public int? ReferenceId
+        {
+            get => _referenceId;
+            set => SetProperty(ref _referenceId, value);
+        }
+
+        public ReferenceEntity? Reference
+        {
+            get => _reference;
+            set => SetProperty(ref _reference, value);
+        }
+
+        private void SetProperty<T>(ref T field, T value, [CallerMemberName] string propertyName = "")
+        {
+            if (EqualityComparer<T>.Default.Equals(field, value))
+            {
+                return;
+            }
+
+            PropertyChanging?.Invoke(this, new PropertyChangingEventArgs(propertyName));
+            field = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        }
     }
 
     private sealed class OneToOneRoot

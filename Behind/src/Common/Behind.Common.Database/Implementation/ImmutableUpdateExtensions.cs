@@ -4,6 +4,7 @@ using Behind.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Internal;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Common.Database.Implementation;
@@ -24,7 +25,9 @@ public static class ImmutableUpdateExtensions
                 throw new InvalidOperationException("Original entity must be tracked.");
             }
 
+            var collections = CaptureCollections(entry, modified);
             entry.State = EntityState.Detached;
+            var references = CaptureReferences(entry);
             var reconciled = dbContext.ReconcileReferences(entry, modified);
             dbContext.Attach(modified);
             dbContext.Entry(modified).State = EntityState.Modified;
@@ -35,10 +38,10 @@ public static class ImmutableUpdateExtensions
                 switch (navigation)
                 {
                     case CollectionEntry collectionEntry:
-                        dbContext.UpdateCollection(collectionEntry, modified);
+                        dbContext.UpdateCapturedCollection(collectionEntry, modified, collections[collectionEntry.Metadata]);
                         break;
                     case ReferenceEntry referenceEntry when !reconciled.Contains(referenceEntry.Metadata):
-                        dbContext.UpdateReference(referenceEntry, modified);
+                        dbContext.UpdateCapturedReference(referenceEntry, modified, references[referenceEntry.Metadata]);
                         break;
                 }
             }
@@ -67,6 +70,7 @@ public static class ImmutableUpdateExtensions
 
             var entry = dbContext.Entry(original);
             var navigations = entry.Navigations.ToList();
+            var collections = CaptureCollections(entry, modified);
 
             var shadowValues = entityType.GetProperties()
                 .Where(property => property.IsShadowProperty() && !property.IsPrimaryKey())
@@ -74,6 +78,7 @@ public static class ImmutableUpdateExtensions
 
             entry.State = EntityState.Detached;
 
+            var references = CaptureReferences(entry);
             var reconciled = dbContext.ReconcileReferences(entry, modified);
             dbContext.Attach(modified);
 
@@ -96,20 +101,23 @@ public static class ImmutableUpdateExtensions
                 switch (navigation)
                 {
                     case CollectionEntry collectionEntry:
-                        dbContext.UpdateCollection(collectionEntry, modified);
+                        dbContext.UpdateCapturedCollection(collectionEntry, modified, collections[collectionEntry.Metadata]);
                         break;
                     case ReferenceEntry referenceEntry when !reconciled.Contains(referenceEntry.Metadata):
-                        dbContext.UpdateReference(referenceEntry, modified);
+                        dbContext.UpdateCapturedReference(referenceEntry, modified, references[referenceEntry.Metadata]);
                         break;
                 }
             }
         }
 
         private void UpdateCollection(CollectionEntry collectionEntry,
-            object modifiedEntity)
+            object modifiedEntity) =>
+            dbContext.UpdateCapturedCollection(collectionEntry, modifiedEntity, CaptureCollection(collectionEntry, modifiedEntity));
+
+        private void UpdateCapturedCollection(CollectionEntry collectionEntry, object modifiedEntity, CollectionSnapshot snapshot)
         {
-            var collections = (collectionEntry.CurrentValue as IList).ToOption()
-                .Bind(tracked => GetCollectionValue(modifiedEntity, collectionEntry.Metadata)
+            var collections = snapshot.Original
+                .Bind(tracked => snapshot.Modified
                     .Map(modified => (Tracked: tracked, Modified: modified)));
             collections.Match(
                 () => { },
@@ -161,6 +169,7 @@ public static class ImmutableUpdateExtensions
                     {
                         dbContext.Remove(itemToRemove);
                     }
+
                 });
         }
 
@@ -199,10 +208,13 @@ public static class ImmutableUpdateExtensions
                                         .Select(candidate => new TrackedEntrySnapshot(
                                             candidate,
                                             candidate.State,
+                                            candidate.References.Select(reference => new TrackedReferenceSnapshot(
+                                                reference.Metadata,
+                                                reference.CurrentValue.ToOption())).ToArray(),
                                             candidate.Properties.Select(property => new TrackedPropertySnapshot(
                                                 property.Metadata.Name,
-                                                property.CurrentValue,
-                                                property.OriginalValue,
+                                                property.CurrentValue.ToOption(),
+                                                CaptureOriginalValue(property),
                                                 property.IsModified,
                                                 property.IsTemporary)).ToArray()))
                                         .ToArray();
@@ -224,8 +236,10 @@ public static class ImmutableUpdateExtensions
                                             foreach (var property in snapshot.Properties)
                                             {
                                                 var propertyEntry = snapshot.Entry.Property(property.Name);
-                                                propertyEntry.CurrentValue = property.CurrentValue;
-                                                propertyEntry.OriginalValue = property.OriginalValue;
+                                                propertyEntry.CurrentValue = property.CurrentValue.Match(() => (object?)null, value => value);
+                                                property.OriginalValue.Match(
+                                                    () => { },
+                                                    original => propertyEntry.OriginalValue = original.Match(() => (object?)null, value => value));
                                                 if (snapshot.State == EntityState.Modified)
                                                 {
                                                     propertyEntry.IsModified = property.IsModified;
@@ -234,6 +248,29 @@ public static class ImmutableUpdateExtensions
                                                 {
                                                     propertyEntry.IsTemporary = true;
                                                 }
+                                            }
+                                        }
+                                        foreach (var owner in trackedEntries.Where(snapshot =>
+                                                     snapshot.Entry.State is not (EntityState.Detached or EntityState.Deleted)))
+                                        {
+                                            foreach (var ownerReference in owner.References)
+                                            {
+                                                var current = owner.Entry.Reference(ownerReference.Metadata.Name);
+                                                ownerReference.Value.Match(
+                                                    () => { },
+                                                    original =>
+                                                    {
+                                                        if (ReferenceEquals(original, target.Entity)
+                                                            && (current.CurrentValue is null || ReferenceEquals(current.CurrentValue, target.Entity))
+                                                            && ownerReference.Metadata is INavigation navigation
+                                                            && navigation.IsOnDependent
+                                                            && navigation.ForeignKey.Properties.Zip(navigation.ForeignKey.PrincipalKey.Properties)
+                                                                .All(pair => Equals(owner.Entry.Property(pair.First.Name).CurrentValue,
+                                                                    dbContext.Entry(replacement).Property(pair.Second.Name).CurrentValue)))
+                                                        {
+                                                            current.CurrentValue = replacement;
+                                                        }
+                                                    });
                                             }
                                         }
                                     }
@@ -278,27 +315,34 @@ public static class ImmutableUpdateExtensions
                 : entity.TryGetStableKey(key);
         }
 
-        private void UpdateReference(ReferenceEntry referenceEntry, object modifiedEntity)
+        private void UpdateReference(ReferenceEntry referenceEntry, object modifiedEntity) =>
+            dbContext.UpdateCapturedReference(referenceEntry, modifiedEntity, CaptureReference(referenceEntry));
+
+        private void UpdateCapturedReference(ReferenceEntry referenceEntry, object modifiedEntity, ReferenceSnapshot snapshot)
         {
             modifiedEntity.GetNavigationValue(referenceEntry.Metadata).Match(
                 () => { },
                 modifiedReference =>
                 {
                     if (referenceEntry.TargetEntry is { State: not EntityState.Detached } existing
-                        && ReferenceEquals(existing.Entity, modifiedReference))
+                        && ReferenceEquals(existing.Entity, modifiedReference)
+                        && !snapshot.DetachedWithRoot)
                     {
-                        return;
-                    }
-
-                    if (referenceEntry.TargetEntry is { State: not EntityState.Detached, Entity: { } })
-                    {
-                        var updateMethod = GetUpdateImmutableMethod(referenceEntry.Metadata.TargetEntityType.ClrType);
-                        updateMethod.Invoke(null, [dbContext, modifiedReference]);
                         return;
                     }
 
                     var key = referenceEntry.Metadata.TargetEntityType.FindPrimaryKey()
                               ?? throw new InvalidOperationException("Unable to determine entity key for reference target.");
+                    var sameTarget = snapshot.Target.Bind(original => original.TryGetStableKey(key))
+                        .Match(() => false, originalKey => modifiedReference.TryGetStableKey(key)
+                            .Match(() => false, modifiedKey => originalKey.Equals(modifiedKey)));
+                    if (sameTarget && !snapshot.DetachedWithRoot
+                        && referenceEntry.TargetEntry is { State: not EntityState.Detached, Entity: { } })
+                    {
+                        var updateMethod = GetUpdateImmutableMethod(referenceEntry.Metadata.TargetEntityType.ClrType);
+                        updateMethod.Invoke(null, [dbContext, modifiedReference]);
+                        return;
+                    }
 
                     var original = referenceEntry.TargetEntry;
                     referenceEntry.CurrentValue = modifiedReference;
@@ -306,10 +350,10 @@ public static class ImmutableUpdateExtensions
                         () => dbContext.Entry(modifiedReference).State = EntityState.Added,
                         modifiedKey =>
                         {
-                            var sameDetachedTarget = original is { State: EntityState.Detached }
+                            var sameDetachedTarget = sameTarget && (snapshot.DetachedWithRoot || original is { State: EntityState.Detached, Entity: { } }
                                 && original.Entity.TryGetStableKey(key).Match(
                                     () => false,
-                                    originalKey => originalKey.Equals(modifiedKey));
+                                    originalKey => originalKey.Equals(modifiedKey)));
                             dbContext.Entry(modifiedReference).State = sameDetachedTarget
                                 ? EntityState.Modified
                                 : EntityState.Unchanged;
@@ -318,10 +362,41 @@ public static class ImmutableUpdateExtensions
         }
     }
 
-    private sealed record TrackedEntrySnapshot(EntityEntry Entry, EntityState State, TrackedPropertySnapshot[] Properties);
+    private static Dictionary<INavigationBase, CollectionSnapshot> CaptureCollections(EntityEntry entry, object modified) =>
+        entry.Collections.ToDictionary(
+            collection => collection.Metadata,
+            collection => CaptureCollection(collection, modified));
+
+    private static CollectionSnapshot CaptureCollection(CollectionEntry collection, object modified) =>
+        new((collection.CurrentValue as IList).ToOption().Map(items => items.Cast<object>().ToArray()),
+            modified.GetCollectionValue(collection.Metadata).Map(items => items.Cast<object>().ToArray()));
+
+    private static Dictionary<INavigationBase, ReferenceSnapshot> CaptureReferences(EntityEntry entry) =>
+        entry.References.ToDictionary(reference => reference.Metadata, CaptureReference);
+
+    private static ReferenceSnapshot CaptureReference(ReferenceEntry reference) =>
+        new(reference.TargetEntry?.Entity.ToOption() ?? None, reference.TargetEntry is { State: EntityState.Detached });
+
+    private static Option<Option<object>> CaptureOriginalValue(PropertyEntry property)
+    {
+#pragma warning disable EF1001
+        return property.Metadata.GetOriginalValueIndex() >= 0
+            ? Some(property.OriginalValue.ToOption())
+            : None;
+#pragma warning restore EF1001
+    }
+
+    private sealed record ReferenceSnapshot(Option<object> Target, bool DetachedWithRoot);
+
+    private sealed record CollectionSnapshot(Option<object[]> Original, Option<object[]> Modified);
+
+    private sealed record TrackedReferenceSnapshot(INavigationBase Metadata, Option<object> Value);
+
+    private sealed record TrackedEntrySnapshot(
+        EntityEntry Entry, EntityState State, TrackedReferenceSnapshot[] References, TrackedPropertySnapshot[] Properties);
 
     private sealed record TrackedPropertySnapshot(
-        string Name, object? CurrentValue, object? OriginalValue, bool IsModified, bool IsTemporary);
+        string Name, Option<object> CurrentValue, Option<Option<object>> OriginalValue, bool IsModified, bool IsTemporary);
 
     private static MethodInfo GetUpdateImmutableMethod(Type entityType)
     {

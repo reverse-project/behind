@@ -79,7 +79,7 @@ on the Home Screen. See the [notification guide](./Behind/docs/en-US/user-manual
 
 ## Contributing
 
-This GitHub repository is a mirror. To contribute, reach out to me to request access to the private Git repository.
+The GitHub repository is now the active development repository. Contributions are accepted through GitHub, subject to the project's review and contribution process.
 
 ## Support the project
 

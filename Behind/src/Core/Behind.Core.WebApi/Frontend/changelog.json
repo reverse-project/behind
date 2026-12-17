@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.0.5",
+    "date": "2026-12-17",
+    "changes": [
+      { "type": "changed", "text": "The GitHub repository is now identified as the active development repository, and security reporting guidance is available for supported v1.x releases." }
+    ]
+  },
+  {
     "version": "1.0.4",
     "date": "2026-12-06",
     "changes": [

@@ -12,7 +12,7 @@ public sealed class ServiceUserStore(AbstractCoreContext context, TimeProvider t
 {
     public async Task<IReadOnlyList<ServiceUserEntry>> List(bool deleted, CancellationToken cancellationToken)
     {
-        using var scope = deleted ? context.SoftDelete.IncludeDeleted() : null;
+        using var scope = context.SoftDelete.IncludeDeleted(deleted);
         var state = deleted ? DeletionState.Deleted : DeletionState.Active;
         return await Project(context.ServiceUsers.InDeletionState(context, AbstractCoreContext.DeletionRecorded, state)
                 .OrderBy(user => user.Name))

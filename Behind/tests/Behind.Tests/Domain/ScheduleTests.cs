@@ -1,9 +1,21 @@
 using System.Text.Json;
+using System.ComponentModel;
+using System.Globalization;
+using Behind.Core.Domain.Converters;
 
 namespace Behind.Tests.Domain;
 
 public sealed class ScheduleTests
 {
+    [Fact]
+    public void ParticipantIdentifiersAndEmailLengthAreValidated()
+    {
+        Assert.Equal(Some(RoleId), new ScheduleParticipant(ScheduleParticipantKind.Role, RoleId.ToString()).Identifier);
+        Assert.Equal(None, new ScheduleParticipant(ScheduleParticipantKind.User, "not-a-guid").Identifier);
+        Assert.Equal(None, new ScheduleParticipant(ScheduleParticipantKind.Email, RoleId.ToString()).Identifier);
+        Assert.False((new string('a', ScheduleParticipant.MaxValueLength) + "@example.test").IsScheduleEmailAddress);
+    }
+
     private static readonly Guid RoleId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid UserId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
@@ -22,11 +34,12 @@ public sealed class ScheduleTests
     {
         Assert.Equal("notRequested", ScheduleRunEmail.NotRequested.Key);
         Assert.Equal("succeeded", ScheduleRunStatus.Succeeded.Key);
-        Assert.Equal(Some(ScheduleNotification.Failure), " FAILURE ".ToScheduleNotification());
-        Assert.Equal(Some(ScheduleParticipantKind.Email), "email".ToScheduleParticipantKind());
-        Assert.Equal(Some(ScheduleRunEmail.NoRecipients), "noRecipients".ToScheduleRunEmail());
-        Assert.True("unknown".ToScheduleRunStatus().IsNone());
-        Assert.True(((string?)null).ToScheduleNotification().IsNone());
+        Assert.Equal(Some(ScheduleNotification.Failure), " FAILURE ".ToOption().ToScheduleNotification());
+        Assert.Equal(Some(ScheduleParticipantKind.Email), "email".ToOption().ToScheduleParticipantKind());
+        Assert.Equal(Some(ScheduleRunEmail.NoRecipients), "noRecipients".ToOption().ToScheduleRunEmail());
+        Assert.True("unknown".ToOption().ToScheduleRunStatus().IsNone());
+        Option<string> missing = None;
+        Assert.True(missing.ToScheduleNotification().IsNone());
     }
 
     [Theory]
@@ -75,16 +88,16 @@ public sealed class ScheduleTests
         var json = participants.ToJson();
 
         Assert.Contains("\"kind\":\"role\"", json);
-        Assert.Equal(participants, ScheduleExtensions.ParseScheduleParticipants(json));
+        Assert.Equal(participants, ScheduleExtensions.ParseScheduleParticipants(json.ToOption()));
         Assert.Equal(participants, JsonSerializer.Deserialize<ScheduleParticipants>(JsonSerializer.Serialize(participants)));
-        Assert.Equal(ScheduleParticipants.Empty, ScheduleExtensions.ParseScheduleParticipants(null));
-        Assert.Throws<FormatException>(() => ScheduleExtensions.ParseScheduleParticipants("[{\"kind\":\"robot\",\"value\":\"x\"}]"));
+        Assert.Equal(ScheduleParticipants.Empty, ScheduleExtensions.ParseScheduleParticipants(((string?)null).ToOption()));
+        Assert.Throws<FormatException>(() => ScheduleExtensions.ParseScheduleParticipants("[{\"kind\":\"robot\",\"value\":\"x\"}]".ToOption()));
     }
 
     [Fact]
     public void Participants_NullEntryIsAJsonError()
     {
-        Assert.Throws<FormatException>(() => ScheduleExtensions.ParseScheduleParticipants("[null]"));
+        Assert.Throws<FormatException>(() => ScheduleExtensions.ParseScheduleParticipants("[null]".ToOption()));
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ScheduleParticipants>("[null]"));
     }
 
@@ -108,9 +121,9 @@ public sealed class ScheduleTests
         var parameters = new ScheduleParameters(new Dictionary<string, string> { ["b"] = "2", ["a"] = "1" });
 
         Assert.Equal("{\"a\":\"1\",\"b\":\"2\"}", parameters.ToJson());
-        Assert.Equal(parameters, ScheduleExtensions.ParseScheduleParameters(parameters.ToJson()));
+        Assert.Equal(parameters, ScheduleExtensions.ParseScheduleParameters(parameters.ToJson().ToOption()));
         Assert.Equal(parameters, new ScheduleParameters(new Dictionary<string, string> { ["a"] = "1", ["b"] = "2" }));
-        Assert.Equal(ScheduleParameters.Empty, ScheduleExtensions.ParseScheduleParameters(""));
+        Assert.Equal(ScheduleParameters.Empty, ScheduleExtensions.ParseScheduleParameters("".ToOption()));
     }
 
     [Fact]
@@ -122,5 +135,33 @@ public sealed class ScheduleTests
 
         Assert.Equal(Some(moment.AddMinutes(30)), schedule.NextRunAfter(moment));
         Assert.True((schedule with { Enabled = false }).NextRunAfter(moment).IsNone());
+    }
+
+    [Fact]
+    public void ScheduleTypeConverters_RoundTripParametersAndParticipants()
+    {
+        var parameters = new ScheduleParameters(new Dictionary<string, string> { ["key"] = "value" });
+        var parameterConverter = new ScheduleParametersTypeConverter();
+        Assert.True(parameterConverter.CanConvertFrom(null, typeof(string)));
+        Assert.True(parameterConverter.CanConvertTo(null, typeof(string)));
+        Assert.Equal(parameters, parameterConverter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, parameters.ToJson()));
+        Assert.Equal(parameters.ToJson(), parameterConverter.ConvertTo(
+            null, CultureInfo.InvariantCulture, parameters, typeof(string)));
+
+        var participants = new ScheduleParticipants(
+            [new ScheduleParticipant(ScheduleParticipantKind.Email, "ops@example.test")]);
+        var participantConverter = new ScheduleParticipantsTypeConverter();
+        Assert.True(participantConverter.CanConvertFrom(null, typeof(string)));
+        Assert.True(participantConverter.CanConvertTo(null, typeof(string)));
+        Assert.Equal(participants, participantConverter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, participants.ToJson()));
+        Assert.Equal(participants.ToJson(), participantConverter.ConvertTo(
+            null, CultureInfo.InvariantCulture, participants, typeof(string)));
+
+        Assert.Throws<NotSupportedException>(() => parameterConverter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, 123));
+        Assert.Throws<NotSupportedException>(() => participantConverter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, 123));
     }
 }

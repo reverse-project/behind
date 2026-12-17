@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Behind.Common;
 using Behind.Common.Database.Modules;
 using Behind.Core.Database;
 using Behind.Core.Database.Commands;
@@ -180,15 +181,18 @@ public sealed class ServiceUserStoreTests : IDisposable
         var expected = id.ToUserLabel("agent");
         var profiles = new UserProfiles(context, Substitute.For<IModuleFiles>());
         Assert.Equal(expected, Assert.Single(await profiles.Find([id], Token)).DisplayName);
-        var profile = await profiles.GetPublic(id, Token);
-        Assert.NotNull(profile);
+        var profile = (await profiles.GetPublic(id, Token))
+            .Match(() => throw new InvalidOperationException("Expected the service user's profile."), value => value);
         Assert.Equal(expected, profile.DisplayName);
-        Assert.Null(profile.PrimaryEmail);
-        Assert.Null(profile.PictureId);
-        var evidence = await new CoreReportEvidenceQueries(context).Find("profile", id, TimeProvider.System.GetUtcNow(), Token);
-        Assert.NotNull(evidence);
+        Assert.Equal(None, profile.PrimaryEmail);
+        Assert.Equal(None, profile.PictureId);
+        var evidence = (await new CoreReportEvidenceQueries(context).Find("profile", id, TimeProvider.System.GetUtcNow(), Token))
+            .Match(() => throw new InvalidOperationException("Expected profile evidence."), value => value);
         Assert.Equal(id, evidence.AuthorId);
         Assert.Equal("agent", evidence.Content);
+        var evidenceQueries = new CoreReportEvidenceQueries(context);
+        Assert.True((await evidenceQueries.Find("profile", Guid.NewGuid(), TimeProvider.System.GetUtcNow(), Token)).IsNone());
+        Assert.True((await evidenceQueries.Find("unsupported", id, TimeProvider.System.GetUtcNow(), Token)).IsNone());
         await new WallOfShameCommands(context).Ban(id, _bed.AuthorId, new Reason("test"));
         var page = await new WallOfShameQueries(context).GetActive(new Flipper(1, 10), TimeProvider.System.GetUtcNow(), Token);
         Assert.Equal(expected, Assert.Single(page.Results.Match(() => [], rows => rows.ToList())).DisplayName);

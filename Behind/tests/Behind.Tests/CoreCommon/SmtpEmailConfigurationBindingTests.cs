@@ -11,7 +11,10 @@ public class SmtpEmailConfigurationBindingTests
             .AddInMemoryCollection(values)
             .Build()
             .GetSection(EmailConfiguration.SectionName)
-            .GetOptionAware<SmtpEmailConfiguration>()!;
+            .GetOptionAware<SmtpEmailConfiguration>()
+            .Match(
+                () => throw new InvalidOperationException("SMTP configuration should be bound."),
+                value => value);
 
     private static Dictionary<string, string?> Smtp() =>
         new()

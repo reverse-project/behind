@@ -18,78 +18,6 @@
     "text": "licenses/MIT.txt"
   },
   {
-    "name": "Aspire.AppHost.Sdk",
-    "version": "13.6.5",
-    "license": "MIT",
-    "copyright": "© Microsoft Corporation. All rights reserved.",
-    "url": "https://github.com/microsoft/aspire",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Aspire.Dashboard.Sdk.linux-x64",
-    "version": "13.6.5",
-    "license": "MIT",
-    "copyright": "© Microsoft Corporation. All rights reserved.",
-    "url": "https://github.com/microsoft/aspire",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Aspire.Hosting",
-    "version": "13.6.5",
-    "license": "MIT",
-    "copyright": "© Microsoft Corporation. All rights reserved.",
-    "url": "https://github.com/microsoft/aspire",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Aspire.Hosting.AppHost",
-    "version": "13.6.5",
-    "license": "MIT",
-    "copyright": "© Microsoft Corporation. All rights reserved.",
-    "url": "https://github.com/microsoft/aspire",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Aspire.Hosting.Docker",
-    "version": "13.6.5",
-    "license": "MIT",
-    "copyright": "© Microsoft Corporation. All rights reserved.",
-    "url": "https://github.com/microsoft/aspire",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Aspire.Hosting.Orchestration.linux-x64",
-    "version": "13.6.5",
-    "license": "MIT",
-    "copyright": "© Microsoft Corporation. All rights reserved.",
-    "url": "https://github.com/microsoft/aspire",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Aspire.Hosting.PostgreSQL",
-    "version": "13.6.5",
-    "license": "MIT",
-    "copyright": "© Microsoft Corporation. All rights reserved.",
-    "url": "https://github.com/microsoft/aspire",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
-    "name": "Aspire.Hosting.Valkey",
-    "version": "13.6.5",
-    "license": "MIT",
-    "copyright": "© Microsoft Corporation. All rights reserved.",
-    "url": "https://github.com/microsoft/aspire",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
     "name": "BCrypt.Net-Next",
     "version": "4.2.0",
     "license": "MIT",
@@ -354,15 +282,6 @@
     "text": "licenses/BSD-2-Clause.txt"
   },
   {
-    "name": "MessagePack",
-    "version": "3.1.9",
-    "license": "MIT",
-    "copyright": "© Yoshifumi Kawai and contributors. All rights reserved.",
-    "url": "https://github.com/MessagePack-CSharp/MessagePack-CSharp",
-    "scope": "development",
-    "text": "licenses/MIT.txt"
-  },
-  {
     "name": "Microsoft.AspNetCore.Authentication.JwtBearer",
     "version": "10.0.8",
     "license": "MIT",
@@ -386,6 +305,15 @@
     "license": "MIT",
     "copyright": "© Microsoft Corporation. All rights reserved.",
     "url": "https://asp.net/",
+    "scope": "server",
+    "text": "licenses/MIT.txt"
+  },
+  {
+    "name": "Microsoft.Bcl.Cryptography",
+    "version": "10.0.16",
+    "license": "MIT",
+    "copyright": "© Microsoft Corporation. All rights reserved.",
+    "url": "https://dot.net/",
     "scope": "server",
     "text": "licenses/MIT.txt"
   },

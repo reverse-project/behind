@@ -35,7 +35,7 @@ public sealed class PositionQueries(ISportContext context) : ListingQueries<Posi
             .Select(row => new PositionListing(
                 row.Key,
                 row.Entity.DisciplineId,
-                disciplines.Find(row.Entity.DisciplineId)?.Name ?? string.Empty,
+                disciplines.Find(row.Entity.DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
                 row.Entity.Name,
                 row.Entity.Abbreviation,
                 row.Entity.SortOrder,

@@ -29,7 +29,7 @@ public sealed class AuthenticationTransactionMiddleware(RequestDelegate next)
         try
         {
             await next(context);
-            if (context.Response.StatusCode < 400)
+            if (context.Response.StatusCode < 400 || transaction.CommitPendingApproval)
             {
                 await transaction.CommitAsync(context.RequestAborted);
             }

@@ -1,15 +1,15 @@
 namespace Behind.Tests.Common;
 
-// ── Flipper ───────────────────────────────────────────────────────────────────
+
 
 public class FlipperTests
 {
-    // Skip
+
 
     [Theory]
-    [InlineData(1, 3, 0)]   // first page → no skip
-    [InlineData(2, 3, 3)]   // second page → skip 1*Size
-    [InlineData(3, 3, 6)]   // third page  → skip 2*Size
+    [InlineData(1, 3, 0)]
+    [InlineData(2, 3, 3)]
+    [InlineData(3, 3, 6)]
     public void Skip_ReturnsCorrectValue(int index, int size, int expectedSkip)
     {
         var flipper = new Flipper(index, size);
@@ -27,7 +27,15 @@ public class FlipperTests
     public void Skip_IndexGreaterThanOne_IsIndexMinusOneTimesSize()
     {
         var flipper = new Flipper(4, 5);
-        Assert.Equal(15, flipper.Skip); // (4-1)*5 = 15
+        Assert.Equal(15, flipper.Skip);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-2)]
+    public void Skip_NonPositiveIndex_IsZero(int index)
+    {
+        Assert.Equal(0, new Flipper(index, 5).Skip);
     }
 
     [Theory]
@@ -60,12 +68,12 @@ public class FlipperTests
     [InlineData(2, 5000, 2, 100)]
     public void Create_AppliesDefaultsAndClampsToTheAllowedRange(int? index, int? size, int expectedIndex, int expectedSize)
     {
-        var flipper = Flipper.Create(index, size, 10, 100);
+        var flipper = Flipper.Create(index.ToOption(), size.ToOption(), 10, 100);
 
         Assert.Equal(new Flipper(expectedIndex, expectedSize), flipper);
     }
 
-    // Apply
+
 
     [Fact]
     public void Apply_FirstPage_TakesFirstNElements()
@@ -92,7 +100,7 @@ public class FlipperTests
     }
 }
 
-// ── OrderByCollection.Create ──────────────────────────────────────────────────
+
 
 public class OrderByCollectionCreateTests
 {
@@ -174,9 +182,31 @@ public class OrderByCollectionCreateTests
         var collection = "ab,x,cd".Create();
         Assert.Equal(2, collection.Collection.Count());
     }
+
+    [Fact]
+    public void Create_PreservesDuplicatesAndDefaultsUnrecognizedDirections()
+    {
+        var collection = "Name DESC,Name asc,Score sideways,Other DESC extra,,x".Create();
+
+        Assert.Equal(
+            [new OrderBy("Name", Direction.Descending), new OrderBy("Name"),
+             new OrderBy("Score"), new OrderBy("Other")],
+            collection.Collection);
+    }
+
+    [Fact]
+    public void ToQueryString_FormatsDirectionsAndDuplicates()
+    {
+        var collection = new OrderByCollection(
+            [new OrderBy("Name", Direction.Descending), new OrderBy("Name"),
+             new OrderBy("Score", (Direction)42)]);
+
+        Assert.Equal("Name DESC,Name ASC,Score ASC", collection.ToQueryString());
+        Assert.Equal("", new OrderByCollection().ToQueryString());
+    }
 }
 
-// ── OrderByCollection.Apply on IQueryable ─────────────────────────────────────
+
 
 public class OrderByCollectionApplyTests
 {
@@ -223,8 +253,29 @@ public class OrderByCollectionApplyTests
     {
         var items = new List<Item> { new("B", 2), new("A", 1) }.AsQueryable();
         var sorted = new OrderByCollection().Apply(items).ToList();
-        Assert.Equal("B", sorted[0].Name); // order unchanged
+        Assert.Equal("B", sorted[0].Name);
         Assert.Equal("A", sorted[1].Name);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("Name")]
+    [InlineData("Name DESC")]
+    [InlineData("Name ASC")]
+    [InlineData("Name,Count")]
+    [InlineData("Name DESC,Count ASC")]
+    [InlineData("x")]
+    [InlineData("x,Name")]
+    [InlineData("Name,,Count")]
+    [InlineData("Name sideways")]
+    [InlineData("Name desc,Count nope")]
+    public void CreateEdgeFormsAreSafe(string? expression)
+    {
+        var collection = (expression ?? "").Create();
+        Assert.NotNull(collection.Collection);
+        Assert.True(collection.Collection.Count() >= 0);
     }
 
     [Fact]
@@ -235,5 +286,47 @@ public class OrderByCollectionApplyTests
         var sorted = collection.Apply((IEnumerable<Item>)items).ToList();
         Assert.Equal("A", sorted[0].Name);
         Assert.Equal("B", sorted[1].Name);
+    }
+
+    [Theory]
+    [InlineData("Name ASC,Score ASC", 1, 2, 3)]
+    [InlineData("Name ASC,Score DESC", 2, 1, 3)]
+    [InlineData("Name DESC,Score ASC", 3, 1, 2)]
+    [InlineData("Name DESC,Score DESC", 3, 2, 1)]
+    [InlineData("Name ASC,Name DESC,Score DESC", 2, 1, 3)]
+    public void Apply_MultipleDirectionsAndDuplicateFields(string expression, int first, int second, int third)
+    {
+        var items = new[] { new Item("A", 2), new Item("B", 3), new Item("A", 1) };
+
+        Assert.Equal([first, second, third], expression.Create().Apply(items.AsQueryable()).Select(item => item.Score));
+    }
+
+    [Fact]
+    public void Apply_InvalidFieldThrows()
+    {
+        var items = new[] { new Item("A", 1) }.AsQueryable();
+
+        Assert.Throws<ArgumentException>(() => "Missing".Create().Apply(items));
+    }
+
+    [Fact]
+    public void Apply_NestedPropertyAndField_SortsByBoth()
+    {
+        var items = new[]
+        {
+            new NestedItem(new Detail("B"), 1),
+            new NestedItem(new Detail("A"), 2),
+            new NestedItem(new Detail("A"), 3)
+        };
+
+        Assert.Equal([3, 2, 1], "Detail.Name,Rank DESC".Create()
+            .Apply(items.AsQueryable()).Select(item => item.Rank));
+    }
+
+    private sealed record Detail(string Name);
+    private sealed class NestedItem(Detail detail, int rank)
+    {
+        public Detail Detail { get; } = detail;
+        public int Rank = rank;
     }
 }

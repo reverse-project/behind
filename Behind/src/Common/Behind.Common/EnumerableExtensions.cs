@@ -8,117 +8,166 @@ public static class EnumerableExtensions
 {
     public static Func<T, IEnumerable<T>> Return<T>() => t => List(t);
 
-    public static IEnumerable<T> Append<T>(this IEnumerable<T> source
-        , params T[] ts) => source.Concat(ts);
-
-    static IEnumerable<T> Prepend<T>(this IEnumerable<T> source, T val)
+    extension<T>(IEnumerable<T> source)
     {
-        yield return val;
-        foreach (T t in source)
-        {
-            yield return t;
-        }
+        public IEnumerable<T> Append(params T[] ts) => source.Concat(ts);
     }
 
-    public static Option<T> Find<T>(this IEnumerable<T> source, Func<T, bool> predicate)
-        => source.Where(predicate).Head();
-
-    public static T FirstOr<T>(this IEnumerable<T> source, T defaultValue)
-        => source.Head().Match(
-            () => defaultValue,
-            t => t);
-
-    public static IEnumerable<Unit> ForEach<T>
-        (this IEnumerable<T> ts, Action<T> action)
-        => ts.Map(action.ToFunc()).ToImmutableList();
-
-    public static IEnumerable<TR> Map_InTermsOfFold<T, TR>
-        (this IEnumerable<T> ts, Func<T, TR> f)
-        => ts.Aggregate(List<TR>()
-            , (rs, t) => rs.Append(f(t)));
-
-    static IEnumerable<T> Where_InTermsOfFold<T>
-        (this IEnumerable<T> @this, Func<T, bool> predicate)
-        => @this.Aggregate(List<T>()
-            , (ts, t) => predicate(t) ? ts.Append(t) : ts);
-
-    static IEnumerable<TR> Bind_InTermsOfFold<T, TR>
-        (this IEnumerable<T> ts, Func<T, IEnumerable<TR>> f)
-        => ts.Aggregate(List<TR>()
-            , (rs, t) => rs.Concat(f(t)));
-
-    public static IEnumerable<TR> Map<T, TR>
-        (this IEnumerable<T> list, Func<T, TR> func)
-        => list.Select(func);
-
-    public static TR Match<T, TR>(this IEnumerable<T> list
-        , Func<TR> empty, Func<T, IEnumerable<T>, TR> otherwise)
-        // ReSharper disable once PossibleMultipleEnumeration
-        => list.Head().Match(
-            none: empty,
-            // ReSharper disable once PossibleMultipleEnumeration
-            some: head => otherwise(head, list.Skip(1)));
-
-    public static Option<T> Head<T>(this IEnumerable<T>? list)
+    extension<T>(IEnumerable<T> source)
     {
-        if (list is null)
+        IEnumerable<T> Prepend( T val)
         {
-            return None;
-        }
-
-        using var enumerator = list.GetEnumerator();
-        return enumerator.MoveNext() ? Some(enumerator.Current) : None;
-    }
-    public static IEnumerable<Func<T2, TR>> Map<T1, T2, TR>(this IEnumerable<T1> list
-        , Func<T1, T2, TR> func)
-        => list.Map(func.Curry());
-
-    public static IEnumerable<Func<T2, Func<T3, TR>>>
-        Map<T1, T2, T3, TR>(this IEnumerable<T1> opt, Func<T1, T2, T3, TR> func)
-        => opt.Map(func.Curry());
-
-    public static IEnumerable<TR> Bind<T, TR>(this IEnumerable<T> list, Func<T, IEnumerable<TR>> func)
-        => list.SelectMany(func);
-
-    public static IEnumerable<T> Flatten<T>(this IEnumerable<IEnumerable<T>> list)
-        => list.SelectMany(x => x);
-
-    public static IEnumerable<TR> Bind<T, TR>(this IEnumerable<T> list, Func<T, Option<TR>> func)
-        => list.Bind(t => func(t).AsEnumerable());
-
-    // LINQ
-
-    public static IEnumerable<TRr> SelectMany<T, TR, TRr>
-    (this IEnumerable<T> source
-        , Func<T, Option<TR>> bind
-        , Func<T, TR, TRr> project)
-        => from t in source
-            let opt = bind(t)
-            where opt.IsSome()
-            select project(t, opt.ValueUnsafe());
-
-    static IEnumerable<T> TakeWhile<T>(this IEnumerable<T> @this, Func<T, bool> pred)
-    {
-        foreach (var item in @this)
-        {
-            if (!pred(item))
+            yield return val;
+            foreach (T t in source)
             {
-                yield break;
+                yield return t;
+            }
+        }
+    }
+
+    extension<T>(IEnumerable<T> source)
+    {
+        public Option<T> Find(Func<T, bool> predicate)
+            => source.Where(predicate).Head();
+    }
+
+    extension<T>(IEnumerable<T> source)
+    {
+        public T FirstOr(T defaultValue)
+            => source.Head().Match(
+                () => defaultValue,
+                t => t);
+    }
+
+    extension<T>(IEnumerable<T> ts)
+    {
+        public IEnumerable<Unit> ForEach
+            ( Action<T> action)
+            => ts.Map(action.ToFunc()).ToImmutableList();
+    }
+
+    extension<T>(IEnumerable<T> ts)
+    {
+        public IEnumerable<TR> Map_InTermsOfFold<TR>
+            ( Func<T, TR> f)
+            => ts.Aggregate(List<TR>()
+                , (rs, t) => rs.Append(f(t)));
+    }
+
+    extension<T>(IEnumerable<T> @this)
+    {
+        IEnumerable<T> Where_InTermsOfFold
+            ( Func<T, bool> predicate)
+            => @this.Aggregate(List<T>()
+                , (ts, t) => predicate(t) ? ts.Append(t) : ts);
+    }
+
+    extension<T>(IEnumerable<T> ts)
+    {
+        IEnumerable<TR> Bind_InTermsOfFold<TR>
+            ( Func<T, IEnumerable<TR>> f)
+            => ts.Aggregate(List<TR>()
+                , (rs, t) => rs.Concat(f(t)));
+    }
+
+    extension<T>(IEnumerable<T> list)
+    {
+        public IEnumerable<TR> Map<TR>
+            ( Func<T, TR> func)
+            => list.Select(func);
+    }
+
+    extension<T>(IEnumerable<T> list)
+    {
+        public TR Match<TR>(Func<TR> empty, Func<T, IEnumerable<T>, TR> otherwise)
+            => list.Head().Match(
+                none: empty,
+                some: head => otherwise(head, list.Skip(1)));
+    }
+
+    extension<T>(IEnumerable<T>? list)
+    {
+        public Option<T> Head()
+        {
+            if (list is null)
+            {
+                return None;
             }
 
-            yield return item;
+            using var enumerator = list.GetEnumerator();
+            return enumerator.MoveNext() ? Some(enumerator.Current) : None;
+        }
+    }
+    extension<T1>(IEnumerable<T1> list)
+    {
+        public IEnumerable<Func<T2, TR>> Map<T2, TR>(Func<T1, T2, TR> func)
+            => list.Map(func.Curry());
+    }
+
+    extension<T1>(IEnumerable<T1> opt)
+    {
+        public IEnumerable<Func<T2, Func<T3, TR>>>
+            Map<T2, T3, TR>( Func<T1, T2, T3, TR> func)
+            => opt.Map(func.Curry());
+    }
+
+    extension<T>(IEnumerable<T> list)
+    {
+        public IEnumerable<TR> Bind<TR>(Func<T, IEnumerable<TR>> func)
+            => list.SelectMany(func);
+    }
+
+    extension<T>(IEnumerable<IEnumerable<T>> list)
+    {
+        public IEnumerable<T> Flatten()
+            => list.SelectMany(x => x);
+    }
+
+    extension<T>(IEnumerable<T> list)
+    {
+        public IEnumerable<TR> Bind<TR>(Func<T, Option<TR>> func)
+            => list.Bind(t => func(t).AsEnumerable());
+    }
+
+    extension<T>(IEnumerable<T> source)
+    {
+        public IEnumerable<TRr> SelectMany<TR, TRr>
+        ( Func<T, Option<TR>> bind
+            , Func<T, TR, TRr> project)
+            => from t in source
+                let opt = bind(t)
+                where opt.IsSome()
+                select project(t, opt.ValueUnsafe());
+    }
+
+    extension<T>(IEnumerable<T> @this)
+    {
+        IEnumerable<T> TakeWhile( Func<T, bool> pred)
+        {
+            foreach (var item in @this)
+            {
+                if (!pred(item))
+                {
+                    yield break;
+                }
+
+                yield return item;
+            }
         }
     }
 
-    static IEnumerable<T> DropWhile<T>(this IEnumerable<T> @this, Func<T, bool> pred)
+    extension<T>(IEnumerable<T> @this)
     {
-        bool clean = true;
-        foreach (var item in @this)
+        IEnumerable<T> DropWhile( Func<T, bool> pred)
         {
-            if (!clean || !pred(item))
+            bool clean = true;
+            foreach (var item in @this)
             {
-                yield return item;
-                clean = false;
+                if (!clean || !pred(item))
+                {
+                    yield return item;
+                    clean = false;
+                }
             }
         }
     }

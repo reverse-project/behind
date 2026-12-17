@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Core.Domain;
 
 namespace Behind.Core.Database;
@@ -23,7 +24,7 @@ public static class VfsCommandExtensions
                 type,
                 parentId,
                 contents
-                    .SelectMany(content => VfsTypes.ReferencedImageUrlsOf(type).SelectMany(content.ReferencedKeys))
+                    .SelectMany(content => VfsTypes.ReferencedImageUrlsOf(type).SelectMany(url => content.ToOption().ReferencedKeys(url)))
                     .Concat(imageKeys)
                     .Distinct()
                     .ToList(),

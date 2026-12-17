@@ -30,7 +30,7 @@ public sealed class ContentRestrictionMiddleware(RequestDelegate next)
             () => Task.FromResult<DateOnly?>(null),
             current => context.Users.Where(user => EF.Property<Guid>(user, "Id") == current.UserId)
                 .Select(user => user.Birthday).FirstOrDefaultAsync(httpContext.RequestAborted));
-        var age = ContentAgePolicy.Age(birthday, DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime));
+        var age = ContentAgePolicy.Age(birthday.ToOption(), DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime));
         var currentRestrictions = context.ContentRestrictions.LatestOf(context.ContentRestrictions);
         var hidden = await currentRestrictions
             .Where(item => item.MinimumAge > 0 && item.MinimumAge > age)

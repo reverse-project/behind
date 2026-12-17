@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.ComponentModel;
+using System.Globalization;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Common.Converters;
 
@@ -51,6 +53,49 @@ public class DatabaseProviderConverterTests
     public void Json_Write_UnsupportedProvider_Throws()
     {
         Assert.Throws<JsonException>(() => JsonSerializer.Serialize<Provider>(new UnsupportedProvider()));
+    }
+
+    [Fact]
+    public void Json_Read_NullProvider_ReturnsNull()
+    {
+        Assert.Null(JsonSerializer.Deserialize<Provider>("null"));
+    }
+
+    [Theory]
+    [InlineData("123")]
+    [InlineData("true")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("\"\"")]
+    [InlineData("\"  \"")]
+    public void Json_Read_NonStringOrEmptyProvider_Throws(string json)
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Provider>(json));
+    }
+
+    [Fact]
+    public void Json_Read_UnsupportedProvider_ThrowsJsonExceptionWithFormatFailure()
+    {
+        var exception = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Provider>("\"Oracle\""));
+
+        Assert.IsType<FormatException>(exception.InnerException);
+    }
+
+    [Fact]
+    public void TypeConverter_ChecksCapabilitiesAndAdditionalBranches()
+    {
+        var converter = Assert.IsType<ProviderTypeConverter>(
+            TypeDescriptor.GetConverter(typeof(Provider)));
+
+        Assert.True(converter.CanConvertFrom(null, typeof(string)));
+        Assert.True(converter.CanConvertTo(null, typeof(string)));
+        Assert.False(converter.CanConvertFrom(null, typeof(int)));
+        Assert.Equal("Sqlite", converter.ConvertTo(
+            null, CultureInfo.InvariantCulture, new Sqlite(), typeof(string)));
+        Assert.Throws<FormatException>(() => converter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, ""));
+        Assert.Throws<FormatException>(() => converter.ConvertFrom(
+            null, CultureInfo.InvariantCulture, "Oracle"));
     }
 
     private sealed record UnsupportedProvider() : Provider("Unsupported");

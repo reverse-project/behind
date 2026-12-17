@@ -108,7 +108,7 @@ public sealed class ScheduleRunner(
                 run.Id.Version,
                 run.ToDraft() with
                 {
-                    FinishedAt = clock.GetUtcNow(),
+                    FinishedAt = Some(clock.GetUtcNow()),
                     Status = ScheduleRunStatus.Failed,
                     Summary = InterruptedSummary
                 },
@@ -149,10 +149,10 @@ public sealed class ScheduleRunner(
                 schedule.Action,
                 scheduledFor,
                 clock.GetUtcNow(),
-                null,
+                None,
                 ScheduleRunStatus.Running,
                 string.Empty,
-                null,
+                None,
                 ScheduleRunEmail.NotRequested,
                 0),
             cancellationToken);
@@ -273,7 +273,8 @@ public sealed class ScheduleRunner(
 
         var sender = services.GetRequiredService<IModuleEmailSender>();
         var frontend = services.GetRequiredService<IConfiguration>().FrontendUri();
-        var absolute = outcome.Link.Bind(link => frontend.Map(uri => uri.ToFrontendLink(link.Route, link.Query)));
+        var absolute = outcome.Link.Bind(link =>
+            frontend.Map(uri => uri.ToFrontendLink(link.Route, link.ToNullableQuery())));
         var subject = schedule.Name.ToScheduleEmailSubject(outcome.Succeeded);
         var body = schedule.Name.ToScheduleEmailBody(outcome, absolute);
         var failures = 0;
@@ -315,8 +316,7 @@ public sealed class ScheduleRunner(
                         FinishedAt = clock.GetUtcNow(),
                         Status = outcome.Succeeded ? ScheduleRunStatus.Succeeded : ScheduleRunStatus.Failed,
                         Summary = outcome.Summary,
-                        Link = link.Where(value => value.Length <= ScheduleRun.MaxLinkLength)
-                            .Match(() => (string?)null, value => value),
+                        Link = link.Where(value => value.Length <= ScheduleRun.MaxLinkLength),
                         Email = email.Status,
                         Recipients = email.Recipients
                     },

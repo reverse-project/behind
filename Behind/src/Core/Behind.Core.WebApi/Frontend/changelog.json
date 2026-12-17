@@ -1,5 +1,30 @@
 [
   {
+    "version": "1.0.4",
+    "date": "2026-12-06",
+    "changes": [
+      { "type": "changed", "text": "Full test suite runs enforce a 95% minimum total branch coverage threshold without blocking filtered runs." },
+      { "type": "fixed", "text": "Web Push rejects endpoints resolving to reserved IPv6 documentation addresses." },
+      { "type": "fixed", "text": "The release notes command reports invalid or missing changelogs as a failed command." },
+      { "type": "fixed", "text": "Immutable updates preserve pending dependent changes, requested child membership, and reference relationships without tracking or overload errors." },
+      { "type": "changed", "text": "Removed the unused .NET Aspire AppHost project and Aspire hosting dependencies." },
+      { "type": "changed", "text": "Internal optional configuration bindings and reload callbacks, audit-search total hints, private-message and email command results, Markdown Viewer configuration and locale/navigation state, magic-link matches and PIN-proof operations, content-age name validation, session and correlation contexts, content-locale lookups, scheduled-action descriptors and functional result values now use Option<T> instead of nullable sentinels." },
+      { "type": "fixed", "text": "Service-user version entities initialize their composite identifiers explicitly and database concurrency tests use the supported assertion predicate." },
+      { "type": "fixed", "text": "OIDC ticket redemption shares its authentication transaction with account linking, account creation and role synchronization instead of failing with nested database transactions." },
+      { "type": "fixed", "text": "Moderated OIDC sign-ups persist their pending account and approval request without creating a session; banned sign-ups roll back." },
+      { "type": "fixed", "text": "OIDC sign-ins restart when the configured frontend host changes during authentication." },
+      { "type": "fixed", "text": "OpenID Connect callback redirects use the current Frontend:Url after configuration changes." },
+      { "type": "changed", "text": "The Compose example initializes configuration directly with the tools service; missing configuration file mounts no longer create directories." },
+      { "type": "added", "text": "Deployment refresh scripts check Compose image names, pull current images, run startup configuration and database migrations, and recreate web or site services with progress logging." },
+      { "type": "changed", "text": "Container publishing logs progress, authenticates once per run and stops on errors." },
+      { "type": "changed", "text": "Startup generation uses installed module descriptors supplied by the bundled Web Tools host for optional backend switches and module configuration. Module startup defaults can derive paths from the data directory without changing Settings defaults; standalone Core Tools uses an empty module catalog." },
+      { "type": "fixed", "text": "Startup generation rejects overlapping module configuration field paths regardless of descriptor order, and container publishing builds images in Podman's local registry for manifest assembly." },
+      { "type": "fixed", "text": "OIDC sign-in works behind a trusted HTTPS-terminating reverse proxy by honoring its forwarded protocol header." },
+      { "type": "changed", "text": "OpenID Connect provider and handoff settings reload without restarting. Sign-ins in progress may need to be started again." },
+      { "type": "fixed", "text": "Require a patched .NET runtime and update the cryptography dependency to address CVE-2026-128145." }
+    ]
+  },
+  {
     "version": "1.0.3",
     "date": "2026-12-06",
     "changes": [

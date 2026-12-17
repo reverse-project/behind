@@ -9,11 +9,11 @@ public sealed class ModuleCreationOrder(AbstractCoreContext context) : IModuleCr
     public IOrderedQueryable<TEntity> NewestFirst<TEntity>(IQueryable<TEntity> source) where TEntity : class =>
         context.OrderByCreation(source, newestFirst: true);
 
-    public async Task<IReadOnlyDictionary<Guid, DateTimeOffset?>> CreatedAtAsync<TEntity>(
+    public async Task<IReadOnlyDictionary<Guid, Option<DateTimeOffset>>> CreatedAtAsync<TEntity>(
         IReadOnlyCollection<Guid> keys, CancellationToken cancellationToken = default) where TEntity : class
     {
         var versions = keys.Distinct().ToDictionary(key => key, _ => VersionedColumns.FirstVersion);
         var times = await context.AuditTimesAsync<TEntity>(versions, cancellationToken);
-        return times.ToDictionary(pair => pair.Key, pair => pair.Value.CreatedAt.ToNullable());
+        return times.ToDictionary(pair => pair.Key, pair => pair.Value.CreatedAt);
     }
 }

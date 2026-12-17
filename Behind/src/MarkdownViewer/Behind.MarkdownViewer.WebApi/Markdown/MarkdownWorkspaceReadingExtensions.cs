@@ -40,8 +40,8 @@ public static class MarkdownWorkspaceReadingExtensions
 
         public async Task<Option<MarkdownPage>> ReadAnyPage(
             string path,
-            string? locale,
-            string? defaultLocale,
+            Option<string> locale,
+            Option<string> defaultLocale,
             CancellationToken cancellationToken)
         {
             var shared = await workspace.ReadSharedPage(path, cancellationToken);
@@ -59,7 +59,7 @@ public static class MarkdownWorkspaceReadingExtensions
                     {
                         var markdown = await File.ReadAllTextAsync(file.FullName, cancellationToken);
 
-                        return Some(markdown.Render(path, MarkdownLinks.ViewerFor(null, workspace.Locales)));
+                        return Some(markdown.Render(path, MarkdownLinks.ViewerFor(None, workspace.Locales)));
                     })
                 : Task.FromResult<Option<MarkdownPage>>(None);
     }

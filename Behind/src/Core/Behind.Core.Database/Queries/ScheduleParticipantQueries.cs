@@ -13,11 +13,11 @@ public sealed class ScheduleParticipantQueries(AbstractCoreContext context) : IS
     private const string UserRolesEntity = "UserRoles";
 
     public async Task<IScheduleParticipantQueries.ParticipantDirectory> Directory(
-        string? search,
+        Option<string> search,
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var term = (search ?? string.Empty).Trim().ToLowerInvariant();
+        var term = search.Match(() => string.Empty, value => value.Trim().ToLowerInvariant());
         var roles = await ActiveRoles()
             .Where(role => term.Length == 0 || role.Name.ToLower().Contains(term))
             .OrderBy(role => role.Name)
@@ -65,7 +65,7 @@ public sealed class ScheduleParticipantQueries(AbstractCoreContext context) : IS
                         .Bind(id => roles.TryGetValue(id, out var name) ? FunctionalExtensions.Some(name) : FunctionalExtensions.None)
                         .GetOrElse(participant.Value),
                     ScheduleParticipantKind.User => participant.Identifier
-                        .Map(id => id.ToUserLabel(users.GetValueOrDefault(id)))
+                        .Map(id => id.ToUserLabel(users.GetValueOrDefault(id).ToOption()))
                         .GetOrElse(participant.Value),
                     _ => participant.Value
                 }))

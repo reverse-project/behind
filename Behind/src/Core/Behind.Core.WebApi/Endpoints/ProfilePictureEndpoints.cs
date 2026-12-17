@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database.Modules;
 using Behind.Common.WebApi;
 using Behind.Common.WebApi.Middleware;
@@ -5,6 +6,7 @@ using Behind.Core.Database;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
@@ -18,18 +20,21 @@ public static class ProfilePictureEndpoints
     {
         http.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
 
-        if (await identity.UserId(http) is not { } userId)
+        var user = await identity.UserId(http);
+        if (user.IsNone())
         {
             return Results.Unauthorized();
         }
+        var userId = user.Match(() => throw new InvalidOperationException(), value => value);
 
-        var profile = (await users.Find([userId], http.RequestAborted)).SingleOrDefault();
-
-        return profile is null ? Results.NotFound() : Results.Ok(new
-        {
-            profile.PictureId,
-            Url = profile.PictureId is { } id ? $"/profile/images/{id}" : null
-        });
+        var profile = (await users.Find([userId], http.RequestAborted)).SingleOrDefault().ToOption();
+        return profile.Match<IResult>(
+            () => Results.NotFound(),
+            current => Results.Ok(new
+            {
+                PictureId = current.PictureId.ToNullable(),
+                Url = current.PictureId.Match<string?>(() => null, id => $"/profile/images/{id}")
+            }));
     }
 
     [Authorize]
@@ -38,10 +43,12 @@ public static class ProfilePictureEndpoints
         [FromForm] IFormFile? file, HttpContext http, IModuleIdentity identity,
         IModuleFiles files, UserProfiles profiles)
     {
-        if (await identity.UserId(http) is not { } userId)
+        var user = await identity.UserId(http);
+        if (user.IsNone())
         {
             return Results.Unauthorized();
         }
+        var userId = user.Match(() => throw new InvalidOperationException(), value => value);
 
         return await http.StoreImage(
             file, MaxBytes,
@@ -49,7 +56,7 @@ public static class ProfilePictureEndpoints
             {
                 var id = await files.Add(upload, http.RequestAborted);
 
-                if (!await profiles.SetPicture(userId, id, http.RequestAborted))
+                if (!await profiles.SetPicture(userId, Some(id), http.RequestAborted))
                 {
                     throw new InvalidOperationException("The profile picture owner no longer exists.");
                 }
@@ -65,12 +72,14 @@ public static class ProfilePictureEndpoints
     [IgnoreETag]
     public static async Task<IResult> Remove(HttpContext http, IModuleIdentity identity, UserProfiles profiles)
     {
-        if (await identity.UserId(http) is not { } userId)
+        var user = await identity.UserId(http);
+        if (user.IsNone())
         {
             return Results.Unauthorized();
         }
+        var userId = user.Match(() => throw new InvalidOperationException(), value => value);
 
-        return (await profiles.SetPicture(userId, null, http.RequestAborted)).ToNoContentResult();
+        return (await profiles.SetPicture(userId, None, http.RequestAborted)).ToNoContentResult();
     }
 
     [IgnoreETag]

@@ -30,7 +30,7 @@ public sealed class CarouselQueries(AbstractCoreContext context) : ICarouselQuer
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
-        using var scope = state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+        using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
         var rows = await context.Carousels
             .InDeletionState(context, AbstractCoreContext.DeletionRecorded, state)

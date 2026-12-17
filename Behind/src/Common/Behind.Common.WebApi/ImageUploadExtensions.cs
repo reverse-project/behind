@@ -40,7 +40,7 @@ public static class ImageUploadExtensions
                 {
                     var id = await add(new IModuleFiles.Upload(
                         type,
-                        file.FileName.ToSafeFileName(FallbackFileName, IModuleFiles.MaxFileNameLength),
+                        file.FileName.ToOption().ToSafeFileName(FallbackFileName, IModuleFiles.MaxFileNameLength),
                         contentType,
                         content));
 

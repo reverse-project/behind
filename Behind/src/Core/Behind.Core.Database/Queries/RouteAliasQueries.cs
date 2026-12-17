@@ -58,8 +58,8 @@ public sealed class RouteAliasQueries(AbstractCoreContext context) : IRouteAlias
     private static IRouteAliasQueries.RouteAliasListing ToListing(RouteAliasRow row) =>
         new(new VersionedKey<Guid>(row.Key, row.Version), row.Alias, row.Target);
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
     private IQueryable<RouteAlias> Matching(Option<string> search, DeletionState state)
     {

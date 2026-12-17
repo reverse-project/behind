@@ -37,6 +37,8 @@ public class RawColumnExtensionsTests
     public void Parse_Number_AcceptsDecimals()
     {
         Assert.Equal(1.5, ParsedValue(Column(RawValueKind.Number), Json(1.5)));
+        Assert.Equal(2.75, ParsedValue(Column(RawValueKind.Number), Json("2.75")));
+        Assert.True(Column(RawValueKind.Number).Parse(Json(true)).Match(errors => errors.Any(), _ => false));
     }
 
     [Theory]
@@ -78,6 +80,10 @@ public class RawColumnExtensionsTests
         var parsed = ParsedValue(Column(RawValueKind.DateTime), Json("2026-11-04T17:00:00+00:00"));
 
         Assert.Equal(new DateTimeOffset(2026, 11, 4, 17, 0, 0, TimeSpan.Zero), parsed);
+        Assert.True(Column(RawValueKind.DateTime).Parse(Json("not-a-date"))
+            .Match(errors => errors.Any(), _ => false));
+        Assert.True(Column(RawValueKind.DateTime).Parse(Json(42))
+            .Match(errors => errors.Any(), _ => false));
     }
 
     [Fact]
@@ -93,9 +99,11 @@ public class RawColumnExtensionsTests
 
         Assert.Null(Column(RawValueKind.Text).Normalize(DBNull.Value));
         Assert.Equal("AQID", Column(RawValueKind.Binary).Normalize(new byte[] { 1, 2, 3 }));
+        Assert.Equal(id.ToString(), Column(RawValueKind.Guid).Normalize(id));
         Assert.Equal(id.ToString(), Column(RawValueKind.Guid).Normalize(id.ToString().ToUpperInvariant()));
         Assert.Equal(true, Column(RawValueKind.Boolean).Normalize(1L));
         Assert.Equal(false, Column(RawValueKind.Boolean).Normalize(0L));
+        Assert.Equal(true, Column(RawValueKind.Boolean).Normalize("true"));
         Assert.Equal(5L, Column(RawValueKind.Integer).Normalize(5L));
     }
 

@@ -8,11 +8,11 @@ public static class SlugExtensions
 {
     private const char Separator = '-';
 
-    extension(string? value)
+    extension(Option<string> value)
     {
         public Option<string> ToSlug(int maxLength)
         {
-            var slug = (value ?? string.Empty)
+            var slug = value.GetOrElse(string.Empty)
                 .Normalize(NormalizationForm.FormD)
                 .Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
                 .Aggregate(new StringBuilder(), (builder, character) => builder.AppendSlugCharacter(character))

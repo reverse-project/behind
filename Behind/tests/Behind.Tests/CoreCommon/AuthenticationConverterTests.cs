@@ -122,6 +122,16 @@ public class EmailAuthenticationJsonConverterTests
     }
 
     [Fact]
+    public void Read_ArrayToken_ReturnsNull()
+    {
+        var reader = new Utf8JsonReader("[]"u8);
+        Assert.True(reader.Read());
+
+        Assert.Null(new EmailAuthenticationJsonConverter().Read(
+            ref reader, typeof(Authentication), _options));
+    }
+
+    [Fact]
     public void Read_NullValue_ReturnsNull()
     {
         var json = "null";
@@ -151,6 +161,42 @@ public class EmailAuthenticationJsonConverterTests
     public void Read_ObjectWithoutAType_ReturnsNull()
     {
         Assert.Null(JsonSerializer.Deserialize<Authentication>("""{ "Username": "user" }""", _options));
+    }
+
+    [Fact]
+    public void Read_ObjectWithNullType_ReturnsNull()
+    {
+        Assert.Null(JsonSerializer.Deserialize<Authentication>("""{ "Type": null }""", _options));
+    }
+
+    [Fact]
+    public void Read_BasicAuthenticationObject_WithMissingOrNullCredentials_UsesEmptyStrings()
+    {
+        var basic = Assert.IsType<BasicAuthentication>(
+            JsonSerializer.Deserialize<Authentication>("""{ "Type": "Basic", "Username": null }""", _options));
+
+        Assert.Equal("", basic.Username);
+        Assert.Equal("", basic.Password);
+    }
+
+    [Fact]
+    public void Read_ObjectWithNonStringType_Throws()
+    {
+        Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<Authentication>("""{ "Type": 1 }""", _options));
+    }
+
+    [Fact]
+    public void Read_ObjectWithUnsupportedType_Throws()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            JsonSerializer.Deserialize<Authentication>("""{ "Type": "Bearer" }""", _options));
+    }
+
+    [Fact]
+    public void Read_MalformedJsonThrows()
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Authentication>("{", _options));
     }
 
     [Fact]

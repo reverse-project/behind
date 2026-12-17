@@ -82,8 +82,8 @@ public sealed class RoleQueries(AbstractCoreContext context) : IRoleQueries
         return await Matching(search, state).LettersAsync(role => role.Name, cancellationToken);
     }
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
     private IQueryable<UserRole> Matching(Option<string> search, DeletionState state)
     {

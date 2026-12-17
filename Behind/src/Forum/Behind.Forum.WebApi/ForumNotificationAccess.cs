@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database.Modules;
 using Behind.Common.WebApi;
 using Behind.Forum.Common;
@@ -25,15 +26,20 @@ public sealed class ForumNotificationAccess(ForumQueries queries) : IModuleNotif
         }
 
         var post = await queries.Post(id, cancellationToken);
-        if (post is null || await queries.Board(post.Entity.BoardId, cancellationToken) is null)
+        if (post.IsNone())
         {
             return false;
         }
-        if (post.Entity.TopicId is { } topic && await queries.Post(topic, cancellationToken) is null)
+        var current = post.Match(() => throw new InvalidOperationException(), value => value);
+        if ((await queries.Board(current.Entity.BoardId, cancellationToken)).IsNone())
+        {
+            return false;
+        }
+        if (current.Entity.TopicId is { } topic && (await queries.Post(topic, cancellationToken)).IsNone())
         {
             return false;
         }
 
-        return parts[0] != "forum-review" || post.Entity.AuthorId == userId;
+        return parts[0] != "forum-review" || current.Entity.AuthorId == userId;
     }
 }

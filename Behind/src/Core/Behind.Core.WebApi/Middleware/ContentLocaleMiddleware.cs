@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.WebApi.Infrastructure.Localization;
 using Behind.Core.Database;
@@ -28,7 +29,7 @@ public sealed class ContentLocaleMiddleware(RequestDelegate next)
             return;
         }
 
-        context.SelectedContentLocale = selected;
+        context.SelectedContentLocale = selected.ToOption();
         http.Items[Header] = selected;
         http.Response.Headers.CacheControl = "private, no-store";
         http.Response.Headers.AppendCommaSeparatedValues("Vary", Header);

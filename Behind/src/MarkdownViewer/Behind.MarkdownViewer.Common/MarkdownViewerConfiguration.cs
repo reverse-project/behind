@@ -1,3 +1,5 @@
+using Behind.Common;
+
 namespace Behind.MarkdownViewer.Common;
 
 public sealed record MarkdownViewerConfiguration
@@ -7,11 +9,11 @@ public sealed record MarkdownViewerConfiguration
     public const string DefaultDocumentName = "README.md";
     public const string SiteDefaultLocalePath = "Frontend:Site:DefaultLocale";
 
-    public string? SourceDirectory { get; init; }
+    public Option<string> SourceDirectory { get; init; }
 
-    public string? OutputDirectory { get; init; }
+    public Option<string> OutputDirectory { get; init; }
 
-    public string? Title { get; init; }
+    public Option<string> Title { get; init; }
 
-    public string? DefaultDocument { get; init; }
+    public Option<string> DefaultDocument { get; init; }
 }

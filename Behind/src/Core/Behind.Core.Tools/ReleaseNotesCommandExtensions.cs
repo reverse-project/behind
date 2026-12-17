@@ -1,5 +1,6 @@
 using System.CommandLine;
 using System.Text.Json;
+using Behind.Common;
 
 namespace Behind.Core.Tools;
 
@@ -9,11 +10,11 @@ public static class ReleaseNotesCommandExtensions
     {
         public RootCommand AddReleaseNotesCommands()
         {
-            var version = new Option<string?>("--version")
+            var version = new System.CommandLine.Option<string?>("--version")
             {
                 Description = "Changelog version to render (defaults to the first, latest release)"
             };
-            var changelog = new Option<string>("--changelog")
+            var changelog = new System.CommandLine.Option<string>("--changelog")
             {
                 Description = "Path to the changelog JSON file",
                 DefaultValueFactory = _ => FindDefaultChangelogPath()
@@ -28,12 +29,18 @@ public static class ReleaseNotesCommandExtensions
                 try
                 {
                     string json = File.ReadAllText(arguments.GetRequiredValue(changelog));
-                    Console.Out.Write(ReleaseNotesGenerator.Generate(json, arguments.GetValue(version)));
+                    Console.Out.Write(ReleaseNotesGenerator.Generate(json, arguments.GetValue(version).ToOption()));
+                    return 0;
                 }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+                catch (Exception error) when (
+                    error is IOException or
+                    UnauthorizedAccessException or
+                    JsonException or
+                    InvalidDataException or
+                    ArgumentException)
                 {
                     Console.Error.WriteLine($"Error: {error.Message}");
-                    Environment.ExitCode = 1;
+                    return 1;
                 }
             });
 
@@ -54,10 +61,12 @@ public static class ReleaseNotesCommandExtensions
                 Path.Combine(directory.FullName, relativePath),
                 Path.Combine(directory.FullName, "Behind", relativePath)
             ];
-            string? changelog = candidates.FirstOrDefault(File.Exists);
-            if (changelog is not null)
+            foreach (string candidate in candidates)
             {
-                return changelog;
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
             }
         }
 

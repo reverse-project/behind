@@ -9,23 +9,17 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
-/// <summary>A named service identity with its own independently managed access.</summary>
 public sealed record ServiceUserResponse(Guid Id, long Version, string Name, bool Enabled);
 
-/// <summary>A service identity and its new bearer credential, revealed only once.</summary>
 public sealed record ServiceUserCredentialResponse(ServiceUserResponse User, string ApiKey);
 
-/// <summary>Service identities and the current administrator's permitted management actions.</summary>
 public sealed record ServiceUserListResponse(
     IReadOnlyList<ServiceUserResponse> Users, bool CanManage, bool CanDelete, bool IsDeveloper);
 
-/// <summary>Creates a named service identity independent of the creator.</summary>
 public sealed record CreateServiceUserRequest([property: JsonRequired] string Name);
 
-/// <summary>Changes a service identity's enabled state at the observed version.</summary>
 public sealed record UpdateServiceUserRequest([property: JsonRequired] long Version, [property: JsonRequired] bool Enabled);
 
-/// <summary>The observed service identity version for a destructive or credential operation.</summary>
 public sealed record ServiceUserVersionRequest([property: JsonRequired] long Version);
 
 public sealed record ServiceUserAccessRequest(

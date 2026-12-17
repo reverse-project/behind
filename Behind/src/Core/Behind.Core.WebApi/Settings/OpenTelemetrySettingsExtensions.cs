@@ -59,9 +59,9 @@ public static class OpenTelemetrySettingsExtensions
             var normalized = request with
             {
                 ServiceName = request.ServiceName?.Trim(),
-                Traces = request.Traces?.Normalize(),
-                Metrics = request.Metrics?.Normalize(),
-                Logging = request.Logging?.Normalize()
+                Traces = request.Traces is { } traces ? traces.Normalize() : null,
+                Metrics = request.Metrics is { } metrics ? metrics.Normalize() : null,
+                Logging = request.Logging is { } logging ? logging.Normalize() : null
             };
 
             return normalized.IsValid ? Some(normalized) : None;
@@ -96,21 +96,22 @@ public static class OpenTelemetrySettingsExtensions
                 exporter?.Protocol,
                 exporter?.Instruments ?? []);
 
-        private OpenTelemetryExporterSettingsRequest? Normalize() =>
-            exporter is null
-                ? null
-                : exporter with
-                {
-                    Endpoint = NormalizeEndpoint(exporter.Endpoint),
-                    Protocol = NormalizeProtocol(exporter.Protocol),
-                    Instruments = NormalizeInstruments(exporter.Instruments)
-                };
-
         private bool IsValid =>
             exporter is not null
-            && exporter.Protocol.IsValidProtocol
-            && exporter.Endpoint.IsValidEndpoint(exporter.IsEnabled && exporter.Instruments?.Contains("OtlpExporter") == true)
+            && exporter.Protocol.ToOption().IsValidProtocol
+            && exporter.Endpoint.ToOption().IsValidEndpoint(exporter.IsEnabled && exporter.Instruments?.Contains("OtlpExporter") == true)
             && exporter.Instruments.IsValidInstruments;
+    }
+
+    extension(OpenTelemetryExporterSettingsRequest exporter)
+    {
+        private OpenTelemetryExporterSettingsRequest Normalize() =>
+            exporter with
+            {
+                Endpoint = NormalizeEndpoint(exporter.Endpoint.ToOption()).Match<string?>(() => null, value => value),
+                Protocol = NormalizeProtocol(exporter.Protocol.ToOption()).Match<string?>(() => null, value => value),
+                Instruments = NormalizeInstruments(exporter.Instruments)
+            };
     }
 
     extension(OpenTelemetryLoggingSettingsRequest? logging)
@@ -125,42 +126,47 @@ public static class OpenTelemetrySettingsExtensions
                 logging?.IncludeScopes,
                 logging?.ParseStateValues);
 
-        private OpenTelemetryLoggingSettingsRequest? Normalize() =>
-            logging is null
-                ? null
-                : logging with
-                {
-                    Endpoint = NormalizeEndpoint(logging.Endpoint),
-                    Protocol = NormalizeProtocol(logging.Protocol),
-                    Instruments = NormalizeInstruments(logging.Instruments)
-                };
-
         private bool IsValid =>
             logging is not null
-            && logging.Protocol.IsValidProtocol
-            && logging.Endpoint.IsValidEndpoint(logging.IsEnabled && logging.Instruments?.Contains("OtlpExporter") == true)
+            && logging.Protocol.ToOption().IsValidProtocol
+            && logging.Endpoint.ToOption().IsValidEndpoint(logging.IsEnabled && logging.Instruments?.Contains("OtlpExporter") == true)
             && logging.Instruments.IsValidInstruments;
     }
 
-    extension(string? protocol)
+    extension(OpenTelemetryLoggingSettingsRequest logging)
     {
-        private bool IsValidProtocol =>
-            string.IsNullOrWhiteSpace(protocol) || ProtocolNames.Contains(protocol, StringComparer.Ordinal);
-
-        private static string? NormalizeProtocol(string? value) =>
-            string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        private OpenTelemetryLoggingSettingsRequest Normalize() =>
+            logging with
+            {
+                Endpoint = NormalizeEndpoint(logging.Endpoint.ToOption()).Match<string?>(() => null, value => value),
+                Protocol = NormalizeProtocol(logging.Protocol.ToOption()).Match<string?>(() => null, value => value),
+                Instruments = NormalizeInstruments(logging.Instruments)
+            };
     }
 
-    extension(string? endpoint)
+    extension(Option<string> protocol)
+    {
+        private bool IsValidProtocol =>
+            protocol.Match(
+                () => true,
+                value => string.IsNullOrWhiteSpace(value) || ProtocolNames.Contains(value, StringComparer.Ordinal));
+
+        private static Option<string> NormalizeProtocol(Option<string> value) =>
+            value.Map(text => text.Trim()).Where(text => !string.IsNullOrWhiteSpace(text));
+    }
+
+    extension(Option<string> endpoint)
     {
         private bool IsValidEndpoint(bool required) =>
-            string.IsNullOrWhiteSpace(endpoint)
-                ? !required
-                : Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
-                  && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+            endpoint.Match(
+                () => !required,
+                value => string.IsNullOrWhiteSpace(value)
+                    ? !required
+                    : Uri.TryCreate(value, UriKind.Absolute, out var uri)
+                      && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps));
 
-        private static string? NormalizeEndpoint(string? value) =>
-            string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        private static Option<string> NormalizeEndpoint(Option<string> value) =>
+            value.Map(text => text.Trim()).Where(text => !string.IsNullOrWhiteSpace(text));
     }
 
     extension(IReadOnlyList<string>? instruments)

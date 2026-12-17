@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using static Behind.Common.FunctionalExtensions;
 using Behind.Common.Database.Modules;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
@@ -33,7 +34,7 @@ public sealed class ChatEndpointsTests
         Assert.IsType<UnauthorizedHttpResult>(await Add("hello"));
         Assert.IsType<UnauthorizedHttpResult>(await Update("hello", 1));
         Assert.IsType<UnauthorizedHttpResult>(await Delete());
-        _identity.UserId(_http).Returns(Guid.NewGuid());
+        _identity.UserId(_http).Returns(Some(Guid.NewGuid()));
         Assert.IsType<BadRequest>(await Add(" "));
         Assert.IsType<BadRequest>(await Add(new string('x', 1001)));
         Assert.IsType<BadRequest>(await Update(" ", 1));
@@ -49,12 +50,12 @@ public sealed class ChatEndpointsTests
         var user = Guid.NewGuid();
         var parent = Guid.NewGuid();
         var id = Guid.NewGuid();
-        _identity.UserId(_http).Returns(user);
-        _store.Add(user, "hello", parent, default).Returns(new IChatStore.SaveResult(IChatStore.SaveStatus.Saved, id));
+        _identity.UserId(_http).Returns(Some(user));
+        _store.Add(user, "hello", Some(parent), default).Returns(new IChatStore.SaveResult(IChatStore.SaveStatus.Saved, Some(id)));
 
         var result = await ChatEndpoints.Add(new(" hello ", parent), _http, _store, _identity, _authorization, default);
         Assert.Equal(201, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
-        await _store.Received().Add(user, "hello", parent, default);
+        await _store.Received().Add(user, "hello", Some(parent), default);
     }
 
     [Theory]
@@ -64,7 +65,7 @@ public sealed class ChatEndpointsTests
     [InlineData(IChatStore.SaveStatus.Conflict, 409)]
     public async Task Update_MapsStoreFailures(IChatStore.SaveStatus status, int expected)
     {
-        _identity.UserId(_http).Returns(Guid.NewGuid());
+        _identity.UserId(_http).Returns(Some(Guid.NewGuid()));
         _store.Update(Arg.Any<Guid>(), 1, Arg.Any<Guid>(), "hello", default).Returns(new IChatStore.SaveResult(status));
         Assert.Equal(expected, Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Update("hello", 1)).StatusCode);
     }
@@ -72,7 +73,7 @@ public sealed class ChatEndpointsTests
     [Fact]
     public async Task Delete_RequiresDedicatedPermissionEvenForAnAuthenticatedAuthor()
     {
-        _identity.UserId(_http).Returns(Guid.NewGuid());
+        _identity.UserId(_http).Returns(Some(Guid.NewGuid()));
         _authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), ChatEndpoints.ModerationGrant)
             .Returns(AuthorizationResult.Failed());
         Assert.Equal(403, Assert.IsType<StatusCodeHttpResult>(await Delete()).StatusCode);
@@ -80,7 +81,7 @@ public sealed class ChatEndpointsTests
         _authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), ChatEndpoints.ModerationGrant)
             .Returns(AuthorizationResult.Success());
         _store.Find(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns([
-            new(Guid.NewGuid(), 1, Guid.NewGuid(), "message", null, NewsTestBed.Now, null)
+            new(Guid.NewGuid(), 1, Guid.NewGuid(), "message", None, NewsTestBed.Now, None)
         ]);
         _store.Delete(Arg.Any<Guid>(), default).Returns(true);
         Assert.IsType<NoContent>(await Delete());
@@ -95,14 +96,14 @@ public sealed class ChatEndpointsTests
         var picture = Guid.NewGuid();
         var parent = Guid.NewGuid();
         var id = Guid.NewGuid();
-        _identity.UserId(_http).Returns(user);
+        _identity.UserId(_http).Returns(Some(user));
         _authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), ChatEndpoints.ModerationGrant)
             .Returns(AuthorizationResult.Success());
-        _store.List(null, 20, default).Returns(new IChatStore.Page([
-            new(id, 2, user, "<script>", parent, NewsTestBed.Now.AddMinutes(-4), NewsTestBed.Now.AddMinutes(-1))
-        ], parent));
+        _store.List(None, 20, default).Returns(Some(new IChatStore.Page([
+            new(id, 2, user, "<script>", Some(parent), NewsTestBed.Now.AddMinutes(-4), Some(NewsTestBed.Now.AddMinutes(-1)))
+        ], Some(parent))));
         _store.Find(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns([
-            new(parent, 1, user, "parent", null, NewsTestBed.Now.AddMinutes(-5), null)
+            new(parent, 1, user, "parent", None, NewsTestBed.Now.AddMinutes(-5), None)
         ]);
         _users.Find(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns([new IModuleUsers.Profile(user, "Ada", picture)]);
 
@@ -130,17 +131,17 @@ public sealed class ChatEndpointsTests
         var author = Guid.NewGuid();
         var parent = Guid.NewGuid();
         var id = Guid.NewGuid();
-        _identity.UserId(_http).Returns(owner ? author : moderator ? Guid.NewGuid() : null);
+        _identity.UserId(_http).Returns(owner ? Some(author) : moderator ? Some(Guid.NewGuid()) : None);
         if (moderator)
         {
             Permit(ChatEndpoints.ModerationGrant);
         }
         Permit(ChatEndpoints.DeleteGrant);
-        _store.List(null, 20, default).Returns(new IChatStore.Page([
-            new(id, 1, author, "anonymous", parent, NewsTestBed.Now, null, true)
-        ], null));
+        _store.List(None, 20, default).Returns(Some(new IChatStore.Page([
+            new(id, 1, author, "anonymous", Some(parent), NewsTestBed.Now, None, true)
+        ], None)));
         _store.Find(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns([
-            new(parent, 1, author, "anonymous parent", null, NewsTestBed.Now, null, true)
+            new(parent, 1, author, "anonymous parent", None, NewsTestBed.Now, None, true)
         ]);
         _users.Find(Arg.Any<IReadOnlyCollection<Guid>>(), default)
             .Returns([new IModuleUsers.Profile(author, "Real author", Guid.NewGuid())]);
@@ -167,15 +168,15 @@ public sealed class ChatEndpointsTests
     {
         var author = Guid.NewGuid();
         var id = Guid.NewGuid();
-        _identity.UserId(_http).Returns(author);
-        _store.Add(author, "hidden", null, default, true).Returns(new IChatStore.SaveResult(IChatStore.SaveStatus.Saved, id));
-        _store.Update(id, 1, author, "edited", default, true).Returns(new IChatStore.SaveResult(IChatStore.SaveStatus.Saved, id));
+        _identity.UserId(_http).Returns(Some(author));
+        _store.Add(author, "hidden", None, default, true).Returns(new IChatStore.SaveResult(IChatStore.SaveStatus.Saved, Some(id)));
+        _store.Update(id, 1, author, "edited", default, Some(true)).Returns(new IChatStore.SaveResult(IChatStore.SaveStatus.Saved, Some(id)));
 
         await ChatEndpoints.Add(new("hidden", IsAnonymous: true), _http, _store, _identity, _authorization, default);
         await ChatEndpoints.Update(id, new("edited", 1, true), _http, _store, _identity, _authorization, default);
 
-        await _store.Received().Add(author, "hidden", null, default, true);
-        await _store.Received().Update(id, 1, author, "edited", default, true);
+        await _store.Received().Add(author, "hidden", None, default, true);
+        await _store.Received().Update(id, 1, author, "edited", default, Some(true));
     }
 
     [Theory]
@@ -185,12 +186,12 @@ public sealed class ChatEndpointsTests
     public async Task List_DoesNotAllowOtherAuthorsOrExpiredEdits(bool own, int age)
     {
         var user = Guid.NewGuid();
-        _identity.UserId(_http).Returns(own ? user : Guid.NewGuid());
+        _identity.UserId(_http).Returns(own ? Some(user) : Some(Guid.NewGuid()));
         _authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), ChatEndpoints.ModerationGrant)
             .Returns(AuthorizationResult.Failed());
-        _store.List(null, 20, default).Returns(new IChatStore.Page([
-            new(Guid.NewGuid(), 1, user, "text", Guid.NewGuid(), NewsTestBed.Now.AddMinutes(-age), null)
-        ], null));
+        _store.List(None, 20, default).Returns(Some(new IChatStore.Page([
+            new(Guid.NewGuid(), 1, user, "text", Some(Guid.NewGuid()), NewsTestBed.Now.AddMinutes(-age), None)
+        ], None)));
         _store.Find(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns([]);
         _users.Find(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns([]);
         var message = Assert.Single(Assert.IsType<Ok<ChatEndpoints.Page>>(await List()).Value!.Items);
@@ -212,7 +213,7 @@ public sealed class ChatEndpointsTests
     [InlineData("Chat.Write")]
     public async Task Write_RejectsMissingReadOrWriteGrant(string missing)
     {
-        _identity.UserId(_http).Returns(Guid.NewGuid());
+        _identity.UserId(_http).Returns(Some(Guid.NewGuid()));
         Deny(missing);
         Assert.Equal(403, Assert.IsType<StatusCodeHttpResult>(await Add("hello")).StatusCode);
         Assert.Equal(403, Assert.IsType<StatusCodeHttpResult>(await Update("hello", 1)).StatusCode);
@@ -223,7 +224,7 @@ public sealed class ChatEndpointsTests
     [Fact]
     public async Task Read_RejectsRestrictedSignedInUsersBeforeQueryingHistoryOrIndividualMessages()
     {
-        _identity.UserId(_http).Returns(Guid.NewGuid());
+        _identity.UserId(_http).Returns(Some(Guid.NewGuid()));
         Deny(ChatEndpoints.ReadGrant);
         Assert.Equal(403, Assert.IsType<StatusCodeHttpResult>(await List()).StatusCode);
         Assert.Equal(403, Assert.IsType<StatusCodeHttpResult>(await ChatEndpoints.Get(
@@ -237,8 +238,8 @@ public sealed class ChatEndpointsTests
     public async Task Guests_CanReadButCannotWriteOrReceiveMutationActions()
     {
         Deny(ChatEndpoints.ReadGrant);
-        var message = new IChatStore.Message(Guid.NewGuid(), 1, Guid.NewGuid(), "public", null, NewsTestBed.Now, null);
-        _store.List(null, 20, default).Returns(new IChatStore.Page([message], null));
+        var message = new IChatStore.Message(Guid.NewGuid(), 1, Guid.NewGuid(), "public", None, NewsTestBed.Now, None);
+        _store.List(None, 20, default).Returns(Some(new IChatStore.Page([message], None)));
         _store.Find(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns([]);
         _users.Find(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns([]);
         var page = Assert.IsType<Ok<ChatEndpoints.Page>>(await List()).Value!;
@@ -257,14 +258,14 @@ public sealed class ChatEndpointsTests
     public async Task DeleteGrant_RemovesOnlyOwnWhileManageCanRemoveAny(bool own, bool manage, bool allowed)
     {
         var user = Guid.NewGuid();
-        _identity.UserId(_http).Returns(user);
+        _identity.UserId(_http).Returns(Some(user));
         Permit(ChatEndpoints.DeleteGrant);
         if (manage)
         {
             Permit(ChatEndpoints.ModerationGrant);
         }
         _store.Find(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns([
-            new(Guid.NewGuid(), 1, own ? user : Guid.NewGuid(), "message", null, NewsTestBed.Now, null)
+            new(Guid.NewGuid(), 1, own ? user : Guid.NewGuid(), "message", None, NewsTestBed.Now, None)
         ]);
         _store.Delete(Arg.Any<Guid>(), default).Returns(true);
 

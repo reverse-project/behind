@@ -25,11 +25,11 @@ public sealed class DynamicForwardedHeadersMiddlewareTests
     [InlineData("garbage")]
     public void InvalidEntryRejectsWholePolicy(string entry)
     {
-        Assert.False(ForwardedHeadersPolicy.TryCreate(new ForwardedHeadersConfiguration
+        Assert.True(ForwardedHeadersPolicy.TryCreate(new ForwardedHeadersConfiguration
         {
             Enabled = true,
             KnownForwarders = ["172.18.0.10", entry]
-        }, out _));
+        }).Match(() => true, _ => false));
     }
 
     [Theory]
@@ -62,6 +62,25 @@ public sealed class DynamicForwardedHeadersMiddlewareTests
         configuration[$"{ForwardedHeadersConfiguration.SectionName}:ForwardLimit"] = "wrong";
         configuration.Reload();
         Assert.Equal(IPAddress.Parse(peer), await Request(services, peer, client));
+    }
+
+    [Theory]
+    [InlineData("172.18.0.10", "https", "https")]
+    [InlineData("172.18.0.10", "http", "http")]
+    [InlineData("172.18.0.10", "https, invalid", "http")]
+    [InlineData("203.0.113.1", "https", "http")]
+    public async Task AppliesForwardedSchemeOnlyFromTrustedProxy(string peer, string forwardedProto, string expected)
+    {
+        using var services = Services(Configuration("172.18.0.10", 1));
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Parse(peer);
+        context.Request.Scheme = "http";
+        context.Request.Headers["X-Forwarded-For"] = "203.0.113.9";
+        context.Request.Headers["X-Forwarded-Proto"] = forwardedProto;
+        var middleware = new DynamicForwardedHeadersMiddleware(_ => Task.CompletedTask);
+        await middleware.InvokeAsync(context, services.GetRequiredService<IOptionsMonitor<ForwardedHeadersPolicy>>());
+        Assert.Equal(expected, context.Request.Scheme);
+        Assert.Equal(expected == "https", context.Request.IsHttps);
     }
 
     private static IConfigurationRoot Configuration(string known, int limit)

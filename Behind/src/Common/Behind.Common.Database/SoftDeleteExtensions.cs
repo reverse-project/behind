@@ -151,7 +151,7 @@ public static class SoftDeleteExtensions
                 }
 
                 var hard = principal.IsHardDeleted;
-                using var scope = hard ? context.SoftDeleteContext.SoftDelete.IncludeDeleted() : null;
+                using var scope = context.SoftDeleteContext.SoftDelete.IncludeDeleted(hard);
 
                 foreach (var dependent in await SoftDeleteCascade.FindDependentsAsync(context, principal, cancellationToken))
                 {

@@ -1,6 +1,6 @@
 namespace Behind.Tests.Domain;
 
-// ── Email ─────────────────────────────────────────────────────────────────────
+
 
 public class EmailTests
 {
@@ -26,7 +26,7 @@ public class EmailTests
     }
 }
 
-// ── Grant ─────────────────────────────────────────────────────────────────────
+
 
 public class GrantTests
 {
@@ -44,7 +44,7 @@ public class GrantTests
     }
 }
 
-// ── Reason ────────────────────────────────────────────────────────────────────
+
 
 public class ReasonTests
 {
@@ -56,7 +56,7 @@ public class ReasonTests
     }
 }
 
-// ── TokenNonce ────────────────────────────────────────────────────────────────
+
 
 public class TokenNonceTests
 {
@@ -95,7 +95,7 @@ public class TokenNonceTests
     }
 }
 
-// ── Session variants ──────────────────────────────────────────────────────────
+
 
 public class SessionTests
 {
@@ -167,7 +167,7 @@ public class SessionTests
     }
 }
 
-// ── DomainConstants ───────────────────────────────────────────────────────────
+
 
 public class DomainConstantsTests
 {
@@ -204,7 +204,7 @@ public class DomainConstantsTests
     }
 }
 
-// ── ActiveVersion ─────────────────────────────────────────────────────────────
+
 
 public class ActiveVersionTests
 {
@@ -237,11 +237,14 @@ public class ActiveVersionTests
     }
 }
 
-// ── VersionedKey<T> ───────────────────────────────────────────────────────────
+
 
 public class VersionedKeyTests
 {
-    // Implicit string → VersionedKey<int>
+    private sealed class UnsupportedKey
+    {
+    }
+
 
     [Fact]
     public void ImplicitFromString_KeyOnly_HasKeyAndVersionZero()
@@ -278,7 +281,7 @@ public class VersionedKeyTests
         });
     }
 
-    // VersionedKey<int> → string?
+
 
     [Fact]
     public void ImplicitToString_ReturnsKeyAndVersion()
@@ -340,6 +343,16 @@ public class VersionedKeyTests
     }
 
     [Fact]
+    public void ImplicitFromString_UnsupportedKeyType_ThrowsNotSupportedException()
+    {
+        Assert.Throws<NotSupportedException>(() =>
+        {
+            VersionedKey<UnsupportedKey>? vk = "value";
+            _ = vk;
+        });
+    }
+
+    [Fact]
     public void ImplicitToString_NullInput_ReturnsNull()
     {
         VersionedKey<int>? vk = null;
@@ -347,7 +360,7 @@ public class VersionedKeyTests
         Assert.Null(str);
     }
 
-    // Parse<T>
+
 
     [Fact]
     public void Parse_ValidString_ReturnsCorrectKey()
@@ -363,7 +376,7 @@ public class VersionedKeyTests
         Assert.Equal(3L, vk.Version);
     }
 
-    // TryParse<T>
+
 
     [Fact]
     public void TryParse_ValidKeyOnly_ReturnsTrueAndValue()
@@ -385,26 +398,31 @@ public class VersionedKeyTests
         Assert.Equal(7L, vk.Version);
     }
 
-    // NOTE: TryParse calls Try(...)() (direct invoke) rather than Try(...).Run(),
-    // so exceptions thrown by the implicit operator propagate to the caller.
+
+
 
     [Fact]
     public void TryParse_TooManyParts_ThrowsArgumentException()
     {
-        // ArgumentException from the implicit operator propagates out of TryParse.
-        Assert.Throws<ArgumentException>(
-            () => VersionedKey<int>.TryParse<int>("1.2.3", out _));
+        Assert.Throws<ArgumentException>(() => VersionedKey<int>.TryParse<int>("1.2.3", out _));
     }
 
     [Fact]
-    public void TryParse_InvalidJson_ThrowsException()
+    public void TryParse_InvalidKey_ThrowsArgumentException()
     {
-        // JsonSerializer throws for non-numeric strings; TryParse does not catch it.
-        Assert.ThrowsAny<Exception>(
-            () => VersionedKey<int>.TryParse<int>("notanumber", out _));
+        Assert.Throws<ArgumentException>(() => VersionedKey<int>.TryParse<int>("notanumber", out _));
     }
 
-    // ToString()
+    [Theory]
+    [InlineData("42.")]
+    [InlineData("42.not-a-version")]
+    [InlineData("")]
+    public void TryParse_MalformedValue_ThrowsArgumentException(string value)
+    {
+        Assert.Throws<ArgumentException>(() => VersionedKey<int>.TryParse<int>(value, out _));
+    }
+
+
 
     [Fact]
     public void ToString_ReturnsKeyColonVersion()

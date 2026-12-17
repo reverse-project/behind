@@ -70,24 +70,26 @@ public static class AuditLogEntryEndpoints
             return Results.BadRequest();
         }
 
-        var flipper = Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize);
+        var flipper = Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize);
         if ((long)flipper.Index * flipper.Size > int.MaxValue)
         {
             return Results.BadRequest();
         }
-        var searchTerm = search.ToSearchTerm(MaxSearchLength);
-        entity = entity?.Trim();
-        actor = actor?.Trim();
-        behalfOf = behalfOf?.Trim();
+        var searchTerm = search.ToOption().ToSearchTerm(MaxSearchLength);
+        var entityFilter = entity.ToOption().Map(value => value.Trim());
+        var actorFilter = actor.ToOption().Map(value => value.Trim());
+        var behalfOfFilter = behalfOf.ToOption().Map(value => value.Trim());
 
         if (searchTerm.Match(() => false, _ => true)
-            || !string.IsNullOrEmpty(entity) || !string.IsNullOrEmpty(action)
-            || !string.IsNullOrEmpty(actor) || !string.IsNullOrEmpty(behalfOf)
+            || entityFilter.Match(() => false, value => !string.IsNullOrEmpty(value))
+            || !string.IsNullOrEmpty(action)
+            || actorFilter.Match(() => false, value => !string.IsNullOrEmpty(value))
+            || behalfOfFilter.Match(() => false, value => !string.IsNullOrEmpty(value))
             || (sortBy is not null && sortBy != "timestamp"))
         {
             return await Search(
-                queries, from, to, searchTerm.Match(() => "", term => term),
-                entity, entityExact, action, actor, behalfOf, sortBy ?? "timestamp",
+                queries, from, to, searchTerm,
+                entityFilter, entityExact, action.ToOption(), actorFilter, behalfOfFilter, sortBy ?? "timestamp",
                 sortBy is null ? !oldestFirst : descending, flipper, httpContext.RequestAborted, configuration);
         }
 
@@ -113,8 +115,8 @@ public static class AuditLogEntryEndpoints
     }
 
     private static async Task<IResult> Search(
-        IAuditLogEntryQueries queries, DateOnly from, DateOnly to, string search, string? entity, bool entityExact,
-        string? action, string? actor, string? behalfOf, string sortBy, bool descending,
+        IAuditLogEntryQueries queries, DateOnly from, DateOnly to, Option<string> search, Option<string> entity, bool entityExact,
+        Option<string> action, Option<string> actor, Option<string> behalfOf, string sortBy, bool descending,
         Flipper flipper, CancellationToken cancellationToken, IConfiguration? configuration)
     {
         var skip = ((long)flipper.Index - 1) * flipper.Size;
@@ -125,7 +127,7 @@ public static class AuditLogEntryEndpoints
             return Results.BadRequest();
         }
         await using var snapshot = await queries.BeginReadSnapshot(cancellationToken);
-        int? knownTotal = null;
+        Option<int> knownTotal = None;
         var comparer = Comparer<Candidate>.Create((left, right) =>
         {
             var comparison = sortBy switch
@@ -152,8 +154,8 @@ public static class AuditLogEntryEndpoints
             var request = IAuditLogEntryQueries.RequestAuditLog.Create(
                 from, to, new EmptyFilter<AuditLogEntry>(), new Flipper(batch, MaxPageSize), NewestFirst);
             var result = await queries.GetAuditLog(request with { KnownTotal = knownTotal }, cancellationToken);
-            knownTotal ??= result.Match(() => 0, page => (int)page.Total);
-            if (knownTotal > budgets.AuditSearchMaxEntries)
+            knownTotal = result.Match(() => Some(0), page => Some((int)page.Total));
+            if (knownTotal.Match(() => 0, total => total) > budgets.AuditSearchMaxEntries)
             {
                 return Results.BadRequest();
             }
@@ -165,12 +167,16 @@ public static class AuditLogEntryEndpoints
             {
                 var entryActor = entry.User.ToActor(entry.ActorId);
                 var entryBehalfOf = entry.BehalfOf.Match<AuditLogActor?>(() => null, user => user.ToActor(entry.BehalfOfActorId));
-                return (string.IsNullOrEmpty(entity) || (entityExact
-                        ? string.Equals(entry.EntityName, entity, StringComparison.Ordinal)
-                        : Contains(entry.EntityName, entity)))
-                    && (string.IsNullOrEmpty(action) || entry.Action.GetType().Name == action)
+                return entity.Match(
+                        () => true,
+                        value => string.IsNullOrEmpty(value) || (entityExact
+                            ? string.Equals(entry.EntityName, value, StringComparison.Ordinal)
+                            : Contains(entry.EntityName.ToOption(), entity)))
+                    && action.Match(() => true, value => string.IsNullOrEmpty(value) || entry.Action.GetType().Name == value)
                     && MatchesActor(entryActor, actor)
-                    && (string.IsNullOrEmpty(behalfOf) || entryBehalfOf is not null && MatchesActor(entryBehalfOf, behalfOf));
+                    && behalfOf.Match(
+                        () => true,
+                        value => string.IsNullOrEmpty(value) || entryBehalfOf is not null && MatchesActor(entryBehalfOf, behalfOf));
             }).ToList();
             var labels = await queries.ResolveLabels(candidates.References, cancellationToken);
 
@@ -179,13 +185,13 @@ public static class AuditLogEntryEndpoints
                 cancellationToken.ThrowIfCancellationRequested();
                 var item = entry.ToItem(labels);
                 var rawChanges = entry.Action.ToChanges();
-                if (string.IsNullOrEmpty(search)
-                        || Contains(item.EntityName, search) || Contains(item.EntityKey, search)
-                        || Contains(item.EntityLabel, search) || MatchesActor(item.Actor, search)
+                if (search.IsNone()
+                        || Contains(item.EntityName.ToOption(), search) || Contains(item.EntityKey.ToOption(), search)
+                        || Contains(item.EntityLabel.ToOption(), search) || MatchesActor(item.Actor, search)
                         || item.OnBehalfOf is not null && MatchesActor(item.OnBehalfOf, search)
                         || item.Changes.Concat(rawChanges).Any(change =>
-                            Contains(change.Property, search) || Contains(change.OldValue, search)
-                            || Contains(change.NewValue, search)))
+                            Contains(change.Property.ToOption(), search) || Contains(change.OldValue.ToOption(), search)
+                            || Contains(change.NewValue.ToOption(), search)))
                 {
                     var candidate = new Candidate(item, total++);
                     if (keep > 0)
@@ -210,9 +216,14 @@ public static class AuditLogEntryEndpoints
 
     private sealed record Candidate(AuditLogItem Item, long Position);
 
-    private static bool Contains(string? value, string? term) =>
-        string.IsNullOrEmpty(term) || value?.Contains(term, StringComparison.OrdinalIgnoreCase) == true;
+    private static bool Contains(Option<string> value, Option<string> term) =>
+        term.Match(
+            () => true,
+            search => string.IsNullOrEmpty(search)
+                      || value.Match(
+                          () => false,
+                          text => text.Contains(search, StringComparison.OrdinalIgnoreCase)));
 
-    private static bool MatchesActor(AuditLogActor actor, string? term) =>
-        Contains(actor.Label, term) || actor.Emails.Any(email => Contains(email, term));
+    private static bool MatchesActor(AuditLogActor actor, Option<string> term) =>
+        Contains(actor.Label.ToOption(), term) || actor.Emails.Any(email => Contains(email.ToOption(), term));
 }

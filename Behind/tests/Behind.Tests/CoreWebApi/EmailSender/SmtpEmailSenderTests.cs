@@ -49,7 +49,7 @@ public class SmtpEmailSenderTests
     [Fact]
     public async Task SendEmailAsync_WithUnreachableServer_PropagatesFailureAfterLoggingAttempt()
     {
-        // Arrange
+
         var logger = EnabledLogger.For<SmtpEmailSender>();
         var configuration = new SmtpEmailConfiguration(
             "127.0.0.1",
@@ -65,10 +65,10 @@ public class SmtpEmailSenderTests
         const string subject = "Test Subject";
         const string htmlMessage = "<p>Test message</p>";
 
-        // Act
+
         await Assert.ThrowsAnyAsync<Exception>(() => sender.SendEmailAsync(email, subject, htmlMessage));
 
-        // Assert
+
         logger.Received().Log(
             LogLevel.Debug,
             Arg.Any<EventId>(),
@@ -88,7 +88,7 @@ public class SmtpEmailSenderTests
     [Fact]
     public async Task SendEmailAsync_WithNoAuthenticationAndNoFrom_ThrowsBecauseSenderIsUnknown()
     {
-        // Arrange
+
         var logger = Substitute.For<ILogger<SmtpEmailSender>>();
         var configuration = new SmtpEmailConfiguration(
             "127.0.0.1",
@@ -100,7 +100,7 @@ public class SmtpEmailSenderTests
         var options = Options.Create(configuration);
         var sender = new SmtpEmailSender(logger, options);
 
-        // Act & Assert
+
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => sender.SendEmailAsync("recipient@example.com", "Test Subject", "<p>Test message</p>"));
         Assert.Contains("sender address", exception.Message);
@@ -109,7 +109,7 @@ public class SmtpEmailSenderTests
     [Fact]
     public async Task SendConfirmationLinkAsync_CreatesCorrectEmailContent()
     {
-        // Arrange
+
         var logger = EnabledLogger.For<SmtpEmailSender>();
         var configuration = new SmtpEmailConfiguration(
             "127.0.0.1",
@@ -123,11 +123,11 @@ public class SmtpEmailSenderTests
         var user = new ApplicationUser { DisplayName = "Test User" };
         const string confirmationLink = "https://example.com/confirm?token=abc123";
 
-        // Act
+
         await Assert.ThrowsAnyAsync<Exception>(
             () => sender.SendConfirmationLinkAsync(user, "test@example.com", confirmationLink));
 
-        // Assert - Should log regardless of SMTP status
+
         logger.Received().Log(
             Arg.Any<LogLevel>(),
             Arg.Any<EventId>(),
@@ -140,7 +140,7 @@ public class SmtpEmailSenderTests
     [Fact]
     public async Task SendPasswordResetCodeAsync_CreatesCorrectEmailContent()
     {
-        // Arrange
+
         var logger = EnabledLogger.For<SmtpEmailSender>();
         var configuration = new SmtpEmailConfiguration(
             "127.0.0.1",
@@ -154,11 +154,11 @@ public class SmtpEmailSenderTests
         var user = new ApplicationUser { DisplayName = "Test User" };
         const string resetCode = "123456";
 
-        // Act
+
         await Assert.ThrowsAnyAsync<Exception>(
             () => sender.SendPasswordResetCodeAsync(user, "test@example.com", resetCode));
 
-        // Assert
+
         logger.Received().Log(
             Arg.Any<LogLevel>(),
             Arg.Any<EventId>(),
@@ -171,7 +171,7 @@ public class SmtpEmailSenderTests
     [Fact]
     public async Task SendPasswordResetLinkAsync_CreatesCorrectEmailContent()
     {
-        // Arrange
+
         var logger = EnabledLogger.For<SmtpEmailSender>();
         var configuration = new SmtpEmailConfiguration(
             "127.0.0.1",
@@ -185,11 +185,11 @@ public class SmtpEmailSenderTests
         var user = new ApplicationUser { DisplayName = "Test User" };
         const string resetLink = "https://example.com/reset?token=xyz789";
 
-        // Act
+
         await Assert.ThrowsAnyAsync<Exception>(
             () => sender.SendPasswordResetLinkAsync(user, "test@example.com", resetLink));
 
-        // Assert
+
         logger.Received().Log(
             Arg.Any<LogLevel>(),
             Arg.Any<EventId>(),

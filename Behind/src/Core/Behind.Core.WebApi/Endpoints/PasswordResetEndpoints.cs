@@ -39,7 +39,7 @@ public sealed class PasswordResetEndpoints
 
         var now = timeProvider.GetUtcNow();
         var cancellationToken = httpContext.RequestAborted;
-        var nonce = passwordResetGrants.Verify(request.Token);
+        var nonce = passwordResetGrants.Verify(request.Token.ToOption());
 
         var userId = await nonce.Match(
             none: () => Task.FromResult<Option<Guid>>(None),

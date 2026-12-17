@@ -27,7 +27,7 @@ public static class ManagedListExtensions
         {
             httpContext.Response.Headers.CacheControl = NoStore;
 
-            var letterFilter = LetterBucketExtensions.ParseLetterBucket(letter);
+            var letterFilter = LetterBucketExtensions.ParseLetterBucket(letter.ToOption());
 
             if (!string.IsNullOrWhiteSpace(letter) && letterFilter == None)
             {
@@ -37,7 +37,7 @@ public static class ManagedListExtensions
             return await httpContext.WithDeletionState(
                 authorization,
                 deleted,
-                state => execute(new ManagedListQuery(search.ToSearchTerm(MaxSearchLength), letterFilter, state)));
+                state => execute(new ManagedListQuery(search.ToOption().ToSearchTerm(MaxSearchLength), letterFilter, state)));
         }
 
         public async Task<IResult> WithDeletionState(

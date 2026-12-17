@@ -43,7 +43,6 @@
 ```
 Behind/
 ├── src/
-│   ├── Aspire/              # .NET Aspire orkesztráció
 │   ├── Common/              # Megosztott könyvtárak
 │   │   ├── Behind.Common    # Alapvető funkcionális minták és segédeszközök
 │   │   ├── Behind.Common.Database    # Adatbázis-absztrakciók
@@ -85,7 +84,6 @@ A Behind kódbázis az alábbi alapelvekre épül:
 - **Megfigyelhetőség**: OpenTelemetry 1.17.0 a nyomkövetéshez, a metrikákhoz és a naplózáshoz
 - **API-dokumentáció**: OpenAPI Scalar felhasználói felülettel
 - **Tesztelés**: xUnit NSubstitute-tal a mockoláshoz
-- **Orkesztráció**: .NET Aspire 13.6.5 a szolgáltatások orkesztrálásához
 
 ## 🚀 Első lépések
 

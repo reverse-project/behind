@@ -39,10 +39,13 @@ public sealed class RecoveryCodes(ITwoFactorQueries queries, ITwoFactorCommands 
 
         var stored = await queries.GetRecoveryCodes(userId, cancellationToken);
         var matched = await Task.Run(
-            () => stored.AsParallel().FirstOrDefault(candidate => code.MatchesRecoveryCodeHash(candidate.Hash)),
+            () => stored.AsParallel().FirstOrDefault(candidate => code.MatchesRecoveryCodeHash(candidate.Hash)).ToOption(),
             cancellationToken);
 
-        if (matched is null || !await commands.ConsumeRecoveryCode(userId, matched.Id, cancellationToken))
+        var consumed = await matched.Match(
+            () => Task.FromResult(false),
+            candidate => commands.ConsumeRecoveryCode(userId, candidate.Id, cancellationToken));
+        if (!consumed)
         {
             return None;
         }

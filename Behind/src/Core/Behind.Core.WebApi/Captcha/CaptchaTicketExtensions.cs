@@ -27,11 +27,12 @@ public static class CaptchaTicketExtensions
             return Base64Url.EncodeToString([.. nonce, .. tag, .. cipher]);
         }
 
-        public bool Accepts(string? answer) =>
-            answer is not null
-            && CryptographicOperations.FixedTimeEquals(
-                Encoding.UTF8.GetBytes(answer.Trim().ToUpperInvariant()),
-                Encoding.UTF8.GetBytes(ticket.Answer));
+        public bool Accepts(string answer) =>
+            answer.ToOption().Match(
+                () => false,
+                value => CryptographicOperations.FixedTimeEquals(
+                    Encoding.UTF8.GetBytes(value.Trim().ToUpperInvariant()),
+                    Encoding.UTF8.GetBytes(ticket.Answer)));
     }
 
     extension(CaptchaTicket)

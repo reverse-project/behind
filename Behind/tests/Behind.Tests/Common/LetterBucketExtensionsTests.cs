@@ -17,7 +17,7 @@ public class LetterBucketExtensionsTests
     [InlineData("#", "#")]
     public void ParseLetterBucket_NormalizesValidBuckets(string value, string expected)
     {
-        Assert.Equal(Some(expected), LetterBucketExtensions.ParseLetterBucket(value));
+        Assert.Equal(Some(expected), LetterBucketExtensions.ParseLetterBucket(value.ToOption()));
     }
 
     [Theory]
@@ -28,7 +28,7 @@ public class LetterBucketExtensionsTests
     [InlineData("é")]
     public void ParseLetterBucket_RejectsEverythingElse(string? value)
     {
-        Assert.Equal(None, LetterBucketExtensions.ParseLetterBucket(value));
+        Assert.Equal(None, LetterBucketExtensions.ParseLetterBucket(value.ToOption()));
     }
 
     [Theory]
@@ -40,6 +40,6 @@ public class LetterBucketExtensionsTests
     [InlineData(null, "#")]
     public void ToLetterBucket_UsesTheFirstCharacterOrTheOtherBucket(string? label, string expected)
     {
-        Assert.Equal(expected, label.ToLetterBucket());
+        Assert.Equal(expected, label.ToOption().ToLetterBucket());
     }
 }

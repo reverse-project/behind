@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
 using Behind.Core.Domain;
@@ -15,13 +16,16 @@ public sealed class ChatMessageLocalePermission(
     public async Task<bool> CanEdit(HttpContext context, Guid entityId)
     {
         var user = await identity.UserId(context);
-        if (user is null || !await authorization.HoldsGrantAsync(context.User, ChatEndpoints.ReadGrant)
+        if (user.IsNone() || !await authorization.HoldsGrantAsync(context.User, ChatEndpoints.ReadGrant)
             || !await authorization.HoldsGrantAsync(context.User, ChatEndpoints.WriteGrant))
         {
             return false;
         }
-        var message = (await messages.Find([entityId], context.RequestAborted)).SingleOrDefault();
-        return message is not null && message.AuthorId == user
-            && time.GetUtcNow() < message.CreatedAt + ChatMessage.EditWindow;
+        var userId = user.Match(() => throw new InvalidOperationException(), value => value);
+        var message = (await messages.Find([entityId], context.RequestAborted)).SingleOrDefault().ToOption();
+        return message.Match(
+            () => false,
+            found => found.AuthorId == userId
+                && time.GetUtcNow() < found.CreatedAt + ChatMessage.EditWindow);
     }
 }

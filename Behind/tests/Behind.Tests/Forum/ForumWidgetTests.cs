@@ -32,7 +32,8 @@ public sealed class ForumWidgetTests : IDisposable
         Assert.Contains(page.Items, post => post.Key == reply);
         Assert.Single((await queries.LatestPosts(ordering, 1, default)).Items);
 
-        var original = (await queries.Post(topic, default))!;
+        var original = (await queries.Post(topic, default))
+            .Match(() => throw new InvalidOperationException(), value => value);
         await commands.Update(topic, original.Entity with { State = PublicationState.Rejected });
         Assert.Empty((await queries.LatestPosts(ordering, 50, default)).Items);
     }

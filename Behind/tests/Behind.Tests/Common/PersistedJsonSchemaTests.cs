@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Behind.Common;
 using System.Text.Json.Nodes;
 using Behind.Common.Configuration;
 using Behind.Common.Modules;
@@ -8,6 +9,7 @@ using Behind.Core.Domain;
 using Behind.Core.Database.Converters;
 using Behind.Core.WebApi.Layouts;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 using static Behind.Core.Domain.ScheduleExtensions;
 
 namespace Behind.Tests.Common;
@@ -57,17 +59,17 @@ public sealed class PersistedJsonSchemaTests
     [Fact]
     public void ScheduleSerialization_KeepsLegacyNullDefaultsAndCaseInsensitiveProperties()
     {
-        Assert.Empty(ParseScheduleParticipants("null").Items);
-        Assert.Empty(ParseScheduleParameters("null").Values);
-        Assert.Empty(ParseScheduleParticipants(string.Empty).Items);
-        var participants = ParseScheduleParticipants("""[{"KIND":" Email ","VALUE":"someone@example.org"}]""");
+        Assert.Empty(ParseScheduleParticipants("null".ToOption()).Items);
+        Assert.Empty(ParseScheduleParameters("null".ToOption()).Values);
+        Assert.Empty(ParseScheduleParticipants(string.Empty.ToOption()).Items);
+        var participants = ParseScheduleParticipants("""[{"KIND":" Email ","VALUE":"someone@example.org"}]""".ToOption());
         Assert.True(JsonSchemas.IsValid("schedule-participants-1.0.0", JsonNode.Parse(participants.ToJson())));
         Assert.Equal("someone@example.org", Assert.Single(participants.Items).Value);
-        var parameters = ParseScheduleParameters("""{"days":"30","optional":null}""");
+        var parameters = ParseScheduleParameters("""{"days":"30","optional":null}""".ToOption());
         Assert.True(JsonSchemas.IsValid("schedule-parameters-1.0.0", JsonNode.Parse(parameters.ToJson())));
         Assert.Equal("30", parameters.Values["days"]);
-        Assert.Throws<JsonException>(() => ParseScheduleParticipants("""[{"kind":true}]"""));
-        Assert.Throws<JsonException>(() => ParseScheduleParameters("""{"days":30}"""));
+        Assert.Throws<JsonException>(() => ParseScheduleParticipants("""[{"kind":true}]""".ToOption()));
+        Assert.Throws<JsonException>(() => ParseScheduleParameters("""{"days":30}""".ToOption()));
     }
 
     [Fact]
@@ -81,13 +83,16 @@ public sealed class PersistedJsonSchemaTests
             var configuration = await service.Read(CancellationToken.None);
             Assert.True(JsonSchemas.IsValid("layouts-1.0.0", JsonSerializer.SerializeToNode(configuration, Web)));
             var saved = await service.Save(configuration, false, CancellationToken.None);
-            Assert.Null(saved.Error);
+            Assert.True(saved.Error.IsNone());
             var path = Path.Combine(directory.FullName, "layouts.json");
             var json = await File.ReadAllTextAsync(path);
             Assert.True(JsonSchemas.IsValid("layouts-1.0.0", JsonNode.Parse(json)));
-            Assert.Equal(1, saved.Configuration!.Revision);
-            var invalid = await service.Save(saved.Configuration with { Layouts = [] }, false, CancellationToken.None);
-            Assert.Equal("invalid", invalid.Error);
+            var savedConfiguration = saved.Configuration.Match(
+                () => throw new InvalidOperationException("Expected a saved layout configuration."),
+                configuration => configuration);
+            Assert.Equal(1, savedConfiguration.Revision);
+            var invalid = await service.Save(savedConfiguration with { Layouts = [] }, false, CancellationToken.None);
+            Assert.Equal(Some("invalid"), invalid.Error);
             Assert.Equal(json, await File.ReadAllTextAsync(path));
         }
         finally

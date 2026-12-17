@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
@@ -41,10 +42,11 @@ public static class ReportEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         var reporter = await identity.UserId(http);
-        if (reporter is null)
+        if (reporter.IsNone())
         {
             return Results.Unauthorized();
         }
+        var reporterId = reporter.Match(() => throw new InvalidOperationException(), value => value);
 
         var reason = request.Reason?.Trim() ?? "";
         if (reason.Length is 0 or > UserReport.MaxReasonLength
@@ -59,7 +61,7 @@ public static class ReportEndpoints
             return Error("invalidReportTargets");
         }
 
-        ReportEvidence? evidence = null;
+        Option<ReportEvidence> evidence = None;
         if (request.SourceType is { } sourceType && request.SourceId is { } sourceId)
         {
             var adapter = sources.SingleOrDefault(source => source.SourceType == sourceType);
@@ -81,21 +83,24 @@ public static class ReportEndpoints
                 }
 
                 var found = await coreEvidence.Find(sourceType, sourceId, clock.GetUtcNow(), http.RequestAborted);
-                evidence = found is null ? null : new(sourceType, sourceId, found.AuthorId, found.Content);
+                evidence = found.Match<Option<ReportEvidence>>(
+                    () => None,
+                    value => Some(new ReportEvidence(sourceType, sourceId, value.AuthorId, value.Content)));
             }
 
-            if (evidence is null)
+            if (evidence.IsNone())
             {
                 return Results.NotFound();
             }
         }
 
-        var targets = (request.UserIds ?? []).Concat(evidence is null ? [] : new[] { evidence.AuthorId })
+        var resolvedEvidence = evidence.Match<ReportEvidence?>(() => null, value => value);
+        var targets = (request.UserIds ?? []).Concat(resolvedEvidence is null ? [] : new[] { resolvedEvidence.AuthorId })
             .Distinct().ToArray();
         if (targets.Length is 0 or > UserReport.MaxTargets
-            || targets.Contains(reporter.Value) || targets.Contains(Guid.Empty)
+            || targets.Contains(reporterId) || targets.Contains(Guid.Empty)
             || targets.Contains(DomainConstants.SystemUserId) || targets.Contains(DomainConstants.GuestUserId)
-            || evidence?.Content.Length > UserReport.MaxEvidenceLength)
+            || resolvedEvidence?.Content.Length > UserReport.MaxEvidenceLength)
         {
             return Error("invalidReportTargets");
         }
@@ -108,11 +113,11 @@ public static class ReportEndpoints
         }
 
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, http.RequestAborted);
-        var conversationId = await conversations.CreateReport(reporter.Value, "User report", reason, http.RequestAborted);
+        var conversationId = await conversations.CreateReport(reporterId, "User report", reason, http.RequestAborted);
         var id = Guid.NewGuid();
-        await reports.Save(new UserReport(new(id, 1), reporter.Value, conversationId,
-            string.Join(',', targets), reason, evidence?.SourceType ?? "", evidence?.SourceId ?? Guid.Empty,
-            evidence?.AuthorId, evidence?.Content ?? "", "open", null, "", "", ""), http.RequestAborted);
+        await reports.Save(new UserReport(new(id, 1), reporterId, conversationId,
+            string.Join(',', targets), reason, resolvedEvidence?.SourceType ?? "", resolvedEvidence?.SourceId ?? Guid.Empty,
+            resolvedEvidence?.AuthorId, resolvedEvidence?.Content ?? "", "open", null, "", "", ""), http.RequestAborted);
         await transaction.CommitAsync(http.RequestAborted);
         return Results.Created($"/reports/{id}", new { id, conversationId });
     }
@@ -124,7 +129,7 @@ public static class ReportEndpoints
         [FromQuery] string? status = null, [FromQuery] bool deleted = false)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (await identity.UserId(http) is null)
+        if ((await identity.UserId(http)).IsNone())
         {
             return Results.Unauthorized();
         }
@@ -149,7 +154,7 @@ public static class ReportEndpoints
         {
             id = report.Id.Key, version = report.Id.Version, report.Status, report.Reason,
             report.ConversationId, report.ReporterId,
-            reporter = profiles.GetValueOrDefault(report.ReporterId, report.ReporterId.ToUserLabel(null)),
+            reporter = profiles.GetValueOrDefault(report.ReporterId, report.ReporterId.ToUserLabel(None)),
             subject = "User report",
             createdAt = times[report.Id.Key].CreatedAt.Match<DateTimeOffset?>(() => null, value => value),
             updatedAt = times[report.Id.Key].UpdatedAt.Match<DateTimeOffset?>(() => null, value => value)
@@ -163,7 +168,7 @@ public static class ReportEndpoints
         IAuthorizationService authorization, AbstractCoreContext context, [FromQuery] bool deleted = false)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (await identity.UserId(http) is null)
+        if ((await identity.UserId(http)).IsNone())
         {
             return Results.Unauthorized();
         }
@@ -174,13 +179,16 @@ public static class ReportEndpoints
         }
 
         var report = await reports.Find(id, deleted, http.RequestAborted);
-        if (report is null)
+        if (report.IsNone())
         {
             return Results.NotFound();
         }
+        var value = report.Match(
+            () => throw new InvalidOperationException("The report should be available."),
+            item => item);
 
-        var profileIds = report.Users.Append(report.ReporterId);
-        if (report.ResolvedById is { } moderator)
+        var profileIds = value.Users.Append(value.ReporterId);
+        if (value.ResolvedById is { } moderator)
         {
             profileIds = profileIds.Append(moderator);
         }
@@ -189,22 +197,22 @@ public static class ReportEndpoints
             .ToDictionary(user => user.Id, user => user.DisplayName);
         var deliveries = await reports.Deliveries(id, http.RequestAborted);
         var times = (await context.AuditTimesAsync<UserReport>(
-            new Dictionary<Guid, long> { [id] = report.Id.Version }, http.RequestAborted))[id];
+            new Dictionary<Guid, long> { [id] = value.Id.Version }, http.RequestAborted))[id];
         return Results.Ok(new
         {
-            id, version = report.Id.Version, report.Status, report.Reason, report.ConversationId,
-            report.ReporterId, reporter = profiles.GetValueOrDefault(report.ReporterId, report.ReporterId.ToUserLabel(null)),
-            reportedUsers = report.Users.Select(userId => new
+            id, version = value.Id.Version, value.Status, value.Reason, value.ConversationId,
+            value.ReporterId, reporter = profiles.GetValueOrDefault(value.ReporterId, value.ReporterId.ToUserLabel(None)),
+            reportedUsers = value.Users.Select(userId => new
             {
-                id = userId, displayName = profiles.GetValueOrDefault(userId, userId.ToUserLabel(null))
+                id = userId, displayName = profiles.GetValueOrDefault(userId, userId.ToUserLabel(None))
             }),
-            evidence = report.SourceId == Guid.Empty ? [] : new[]
+            evidence = value.SourceId == Guid.Empty ? [] : new[]
             {
-                new { report.SourceType, report.SourceId, content = report.EvidenceContent, authorId = report.SourceAuthorId }
+                new { value.SourceType, value.SourceId, content = value.EvidenceContent, authorId = value.SourceAuthorId }
             },
-            report.ResolvedById, report.Resolution, report.ReporterMessage, report.ReportedEmail,
-            resolvedByName = report.ResolvedById is { } handler
-                ? profiles.GetValueOrDefault(handler, handler.ToUserLabel(null)) : null,
+            value.ResolvedById, value.Resolution, value.ReporterMessage, value.ReportedEmail,
+            resolvedByName = value.ResolvedById is { } handler
+                ? profiles.GetValueOrDefault(handler, handler.ToUserLabel(None)) : null,
             emailDeliveryStatus = ReportEmailDispatcher.Status(deliveries),
             createdAt = times.CreatedAt.Match<DateTimeOffset?>(() => null, value => value),
             updatedAt = times.UpdatedAt.Match<DateTimeOffset?>(() => null, value => value)
@@ -217,20 +225,26 @@ public static class ReportEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         var viewer = await identity.UserId(http);
-        if (viewer is null)
+        if (viewer.IsNone())
         {
             return Results.Unauthorized();
         }
+        var viewerId = viewer.Match(() => throw new InvalidOperationException(), value => value);
 
         var report = await reports.Find(id, false, http.RequestAborted);
-        if (report is null)
+        if (report.IsNone())
         {
             return Results.NotFound();
         }
+        var value = report.Match(
+            () => throw new InvalidOperationException("The report should be available."),
+            item => item);
 
-        var conversation = await messages.Find(viewer.Value, report.ConversationId,
+        var conversation = await messages.Find(viewerId, value.ConversationId,
             reportModerator: true, cancellationToken: http.RequestAborted);
-        return conversation is null ? Results.NotFound() : Results.Ok(conversation);
+        return conversation.Match<IResult>(
+            () => Results.NotFound(),
+            item => Results.Ok(item));
     }
 
     [IgnoreETag]
@@ -251,19 +265,22 @@ public static class ReportEndpoints
 
             await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, http.RequestAborted);
             var report = await reports.Find(id, false, http.RequestAborted);
-            if (report is null)
+            if (report.IsNone())
             {
                 return Results.NotFound();
             }
+            var value = report.Match(
+                () => throw new InvalidOperationException("The report should be available."),
+                item => item);
 
-            if (report.Status != "open" || request.Version is { } version && version != report.Id.Version)
+            if (value.Status != "open" || request.Version is { } version && version != value.Id.Version)
             {
                 return Results.Conflict(new { error = "reportAlreadyResolved" });
             }
 
             if (request.Action == "ban")
             {
-                foreach (var userId in report.Users)
+                foreach (var userId in value.Users)
                 {
                     var target = await userQueries.TryFindUser(userId, DeletionState.Active, now, http.RequestAborted);
                     if (!target.Match(() => false, actor.CanModerate))
@@ -276,7 +293,7 @@ public static class ReportEndpoints
             var emailBody = request.ReportedEmail?.Trim() ?? "";
             if (emailBody.Length > 0)
             {
-                foreach (var userId in report.Users)
+                foreach (var userId in value.Users)
                 {
                     var email = await context.Emails
                         .Where(address => EF.Property<Guid>(address, "UserId") == userId && address.ConfirmedAt != null)
@@ -293,9 +310,9 @@ public static class ReportEndpoints
 
             if (request.Action == "ban")
             {
-                foreach (var userId in report.Users)
+                foreach (var userId in value.Users)
                 {
-                    await bans.BanUntil(userId, actor.UserId, new Reason("Misconduct"), request.BanUntil, http.RequestAborted);
+                    await bans.BanUntil(userId, actor.UserId, new Reason("Misconduct"), request.BanUntil.ToOption(), http.RequestAborted);
                     await sessions.InvalidateAllSessions(userId, actor.UserId, now, http.RequestAborted);
                 }
             }
@@ -303,12 +320,12 @@ public static class ReportEndpoints
             var reporterMessage = request.ReporterMessage?.Trim() ?? "";
             if (reporterMessage.Length > 0)
             {
-                await conversations.AppendReportMessage(report.ConversationId, actor.UserId, reporterMessage, http.RequestAborted);
+                await conversations.AppendReportMessage(value.ConversationId, actor.UserId, reporterMessage, http.RequestAborted);
             }
 
-            await reports.Save(report with
+            await reports.Save(value with
             {
-                Id = new(id, report.Id.Version + 1),
+                Id = new(id, value.Id.Version + 1),
                 Status = request.Action == "dismiss" ? "dismissed" : "resolved",
                 ResolvedById = actor.UserId,
                 Resolution = request.Action,
@@ -325,12 +342,12 @@ public static class ReportEndpoints
         Guid id, HttpContext http, IModuleIdentity identity, ReportStore reports, ReportEmailDispatcher dispatcher)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (await identity.UserId(http) is null)
+        if ((await identity.UserId(http)).IsNone())
         {
             return Results.Unauthorized();
         }
 
-        if (await reports.Find(id, false, http.RequestAborted) is null)
+        if ((await reports.Find(id, false, http.RequestAborted)).IsNone())
         {
             return Results.NotFound();
         }
@@ -350,7 +367,7 @@ public static class ReportEndpoints
         IReportConversations conversations, AbstractCoreContext context)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (await identity.UserId(http) is null)
+        if ((await identity.UserId(http)).IsNone())
         {
             return Results.Unauthorized();
         }
@@ -358,10 +375,13 @@ public static class ReportEndpoints
         var action = http.Request.Path.Value!.EndsWith("/hard/delete", StringComparison.Ordinal) ? "hard/delete"
             : http.Request.Path.Value.EndsWith("/restore", StringComparison.Ordinal) ? "restore" : "delete";
         var report = await reports.Find(id, action != "delete", http.RequestAborted);
-        if (report is null)
+        if (report.IsNone())
         {
             return Results.NotFound();
         }
+        var value = report.Match(
+            () => throw new InvalidOperationException("The report should be available."),
+            item => item);
 
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, http.RequestAborted);
         if (!await reports.Delete(id, action, http.RequestAborted))
@@ -371,7 +391,7 @@ public static class ReportEndpoints
 
         if (action == "hard/delete")
         {
-            await conversations.DeleteReportConversation(report.ConversationId, http.RequestAborted);
+            await conversations.DeleteReportConversation(value.ConversationId, http.RequestAborted);
         }
 
         await transaction.CommitAsync(http.RequestAborted);

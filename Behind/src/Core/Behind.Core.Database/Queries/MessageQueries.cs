@@ -67,7 +67,8 @@ public sealed class MessageQueries(AbstractCoreContext context) : IMessageQuerie
         .Head();
 
     private static IMessageQueries.MessageListing ToListing(MessageRow row) =>
-        new(new VersionedKey<Guid>(row.Key, row.Version), row.Name, row.Title, row.Level, row.StartsAt, row.EndsAt);
+        new(new VersionedKey<Guid>(row.Key, row.Version), row.Name, row.Title, row.Level,
+            row.StartsAt.ToOption(), row.EndsAt.ToOption());
 
     private static IMessageQueries.MessageDetails ToDetails(MessageRow row) =>
         new(
@@ -76,11 +77,11 @@ public sealed class MessageQueries(AbstractCoreContext context) : IMessageQuerie
             row.Title,
             row.Content,
             row.Level,
-            row.StartsAt,
-            row.EndsAt);
+            row.StartsAt.ToOption(),
+            row.EndsAt.ToOption());
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
     private IQueryable<Message> Matching(Option<string> search, DeletionState state)
     {

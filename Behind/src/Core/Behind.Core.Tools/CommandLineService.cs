@@ -1,4 +1,5 @@
 using System.CommandLine;
+using Behind.Common.Modules;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Common.Converters;
 using Microsoft.Extensions.Hosting;
@@ -6,7 +7,7 @@ using TotpValue = Behind.Core.Common.Configuration.Totp;
 
 namespace Behind.Core.Tools;
 
-public sealed class CommandLineService(IHost host) : BackgroundService
+public sealed class CommandLineService(IHost host, ModuleCatalog catalog) : BackgroundService
 {
     private const string DefaultAccount = "admin";
 
@@ -48,7 +49,7 @@ public sealed class CommandLineService(IHost host) : BackgroundService
         secretCommand.Add(generateSecretCommand);
         secretCommand.Add(uriCommand);
         rootCommand.Add(secretCommand);
-        rootCommand.AddDataProtectionCommands().AddStartupCommands().AddReleaseNotesCommands();
+        rootCommand.AddDataProtectionCommands().AddStartupCommands(catalog).AddReleaseNotesCommands();
 
         var parameters = Environment.GetCommandLineArgs()[1..];
         
@@ -70,7 +71,7 @@ public sealed class CommandLineService(IHost host) : BackgroundService
     {
         if (Console.IsInputRedirected)
         {
-            return Console.ReadLine() ?? string.Empty;
+            return ReadRedirectedSecret(Console.In);
         }
 
         Console.Write("Secret: ");
@@ -97,6 +98,8 @@ public sealed class CommandLineService(IHost host) : BackgroundService
             }
         }
     }
+
+    private static string ReadRedirectedSecret(TextReader input) => input.ReadLine() ?? string.Empty;
 
     private static void PrintTotp(TotpValue totp, string account)
     {

@@ -14,7 +14,7 @@ public sealed class RawDatabaseCommands(
     IAuditActorProvider actors,
     TimeProvider timeProvider) : IRawDatabaseCommands
 {
-    private AuditActor? _actor;
+    private Option<AuditActor> _actor;
 
     public Task<RawWriteResult> Insert(
         string table,
@@ -159,7 +159,9 @@ public sealed class RawDatabaseCommands(
     {
         context.AddAuditEntry(
             new AuditLogEntry(table.EntityName, key, action, timeProvider.GetUtcNow()),
-            _actor ?? throw new InvalidOperationException("Missing initiating audit actor."));
+            _actor.Match(
+                () => throw new InvalidOperationException("Missing initiating audit actor."),
+                actor => actor));
 
         await context.SaveChangesAsync(cancellationToken);
     }
@@ -191,21 +193,5 @@ public sealed class RawDatabaseCommands(
         {
             return new RawWriteResult.Rejected(exception.Message);
         }
-    }
-}
-
-internal static class RawRowDifferenceExtensions
-{
-    extension(RawTable table)
-    {
-        public IReadOnlyList<PropertyDifference> DifferencesBetween(RawRow before, RawRow after) =>
-        [
-            ..table.Columns
-                .Where(column => !Equals(before.Values[column.Name], after.Values[column.Name]))
-                .Select(column => new PropertyDifference(
-                    column.Name,
-                    column.Present(before.Values[column.Name]),
-                    column.Present(after.Values[column.Name])))
-        ];
     }
 }

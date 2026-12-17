@@ -29,13 +29,21 @@ public static class PinMagicProof
     {
         http.Response.Headers.CacheControl = "no-store";
         var operation = PinProofOperations.Parse(request.Operation);
-        if (operation is null)
+        if (operation.IsNone())
         {
             return Results.BadRequest();
         }
+        var operationValue = operation.Match(
+            () => throw new InvalidOperationException("The PIN proof operation was not parsed."),
+            value => value);
 
         var actor = await SubaccountEndpoints.GetPinManager(userId, http, sessions, db);
-        if (actor is not { } actorId || (operation == PinProofOperation.Create && userId != actorId))
+        if (actor.IsNone())
+        {
+            return Results.Forbid();
+        }
+        var actorId = actor.Match(() => throw new InvalidOperationException(), value => value);
+        if (operationValue == PinProofOperation.Create && userId != actorId)
         {
             return Results.Forbid();
         }
@@ -58,9 +66,9 @@ public static class PinMagicProof
 
         var link = MagicLink.Create(now, settings.EffectiveLinkLifetime, MagicLinkFunction.SwitchPin);
         var token = MagicLinkCredential.Create(link.Nonce, settings.ActualSecret, jwt.SigningKey,
-            Purpose(user.Id, userId, operation.Value)).Token;
+            Purpose(user.Id, userId, operationValue)).Token;
         var url = frontend.ToFrontendLink("/profile/pin-proof",
-            [new("pinProof", token), new("pinTarget", userId.ToString()), new("pinOperation", PinProofOperations.Value(operation.Value))]);
+            [new("pinProof", token), new("pinTarget", userId.ToString()), new("pinOperation", PinProofOperations.Value(operationValue))]);
         await commands.Issue(user.Id, link, http.RequestAborted);
         return mailQueue.TryEnqueue(new MagicLinkMail(user, address.Value, url, MagicLinkFunction.SwitchPin))
             ? Results.NoContent()
@@ -79,7 +87,7 @@ public static class PinMagicProof
         var nonce =
             from settings in services.GetRequiredService<IMagicLinkSettingsStore>().Current
             from jwt in services.GetRequiredService<IOptions<SecurityConfiguration>>().Value.Jwt
-            from credential in MagicLinkCredential.TryParse(token)
+            from credential in MagicLinkCredential.TryParse(token.ToOption())
             where credential.IsSignedBy(settings.ValidSecrets(now), jwt.SigningKey, Purpose(actorId, targetId, operation))
             select credential.Nonce;
         return await nonce.Match(() => Task.FromResult(false), value =>

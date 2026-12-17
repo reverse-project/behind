@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,7 @@ public sealed class OidcAccountStore(AbstractCoreContext context) : IOidcAccount
     private const string SerializationFailure = "40001";
     private const string DeadlockDetected = "40P01";
 
-    public async Task<Guid?> FindUser(
+    public async Task<Option<Guid>> FindUser(
         string providerId,
         string issuer,
         string subject,
@@ -31,7 +32,7 @@ public sealed class OidcAccountStore(AbstractCoreContext context) : IOidcAccount
             .Select(row => (Guid?)EF.Property<Guid>(row, "UserId"))
             .FirstOrDefaultAsync(cancellationToken);
 
-        return binding;
+        return binding.ToOption();
     }
 
     public async Task Link(
@@ -45,12 +46,17 @@ public sealed class OidcAccountStore(AbstractCoreContext context) : IOidcAccount
         ValidateIdentifier(issuer, nameof(issuer));
         ValidateIdentifier(subject, nameof(subject));
 
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         await LinkInTransaction(userId, providerId, issuer, subject, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
     }
 
-    public async Task<bool> CreateAndLink(
+    public async Task<bool> CreateAndLinkAtomically(
         Func<Task<bool>> create,
         Guid userId,
         string providerId,
@@ -63,24 +69,35 @@ public sealed class OidcAccountStore(AbstractCoreContext context) : IOidcAccount
         ValidateIdentifier(issuer, nameof(issuer));
         ValidateIdentifier(subject, nameof(subject));
 
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
 
         try
         {
             if (!await create())
             {
-                await transaction.RollbackAsync(cancellationToken);
-                context.ChangeTracker.Clear();
+                if (transaction is not null)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    context.ChangeTracker.Clear();
+                }
                 return false;
             }
 
             await LinkInTransaction(userId, providerId, issuer, subject, cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
             return true;
         }
         catch
         {
-            context.ChangeTracker.Clear();
+            if (transaction is not null)
+            {
+                context.ChangeTracker.Clear();
+            }
             throw;
         }
     }
@@ -137,6 +154,12 @@ public sealed class OidcAccountStore(AbstractCoreContext context) : IOidcAccount
         ArgumentNullException.ThrowIfNull(mappedRoleNames);
         ArgumentNullException.ThrowIfNull(autoRoleNames);
         ValidateIdentifier(providerId, nameof(providerId));
+
+        if (context.Database.CurrentTransaction is not null)
+        {
+            await SynchronizeRolesInTransaction(userId, providerId, mappedRoleNames, autoRoleNames, cancellationToken);
+            return;
+        }
 
         for (var attempt = 1; ; attempt++)
         {

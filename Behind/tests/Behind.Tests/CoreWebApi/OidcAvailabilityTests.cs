@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
 using Behind.Core.WebApi.Endpoints;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreWebApi;
 
@@ -30,9 +32,9 @@ public sealed class OidcAvailabilityTests
             {
                 Id = "company", DisplayName = "Company", Authority = "https://id.example.test", ClientId = "behind"
             }]
-        }, services.GetRequiredService<IOptionsMonitor<AccountsConfiguration>>());
+        }, Some(services.GetRequiredService<IOptionsMonitor<AccountsConfiguration>>()));
         var tickets = new OidcTicketStore(catalog, TimeProvider.System);
-        var identity = new OidcIdentity("company", "https://id.example.test", "subject", null, false, null, []);
+        var identity = new OidcIdentity("company", "https://id.example.test", "subject", None, false, None, []);
         var ticket = tickets.Issue(identity, "flow", "proof");
         var accounts = Options.Create(new AccountsConfiguration());
         var security = Options.Create(new SecurityConfiguration(false, None,
@@ -40,14 +42,14 @@ public sealed class OidcAvailabilityTests
         var context = new DefaultHttpContext();
         context.Request.Scheme = "https";
         context.Request.Headers.Cookie = $"{OidcExtensions.CookieName("flow")}=proof";
-        Assert.NotNull(catalog.Find("company"));
+        Assert.NotEqual(None, catalog.Find("company"));
         Assert.IsType<ChallengeHttpResult>(OidcSignInEndpoints.Challenge("company", catalog, accounts, security,
             context, NullLogger<OidcSignInEndpoints>.Instance));
 
         configuration["Backend:Accounts:Oidc"] = "false";
         configuration.Reload();
         Assert.False(catalog.IsEnabled);
-        Assert.Null(catalog.Find("company"));
+        Assert.Equal(None, catalog.Find("company"));
         Assert.Empty(Assert.IsType<JsonHttpResult<OidcSignInEndpoints.ProviderResponse[]>>(
             OidcSignInEndpoints.Providers(catalog, accounts, security, context)).Value!);
         Assert.IsType<NotFound>(OidcSignInEndpoints.Challenge("company", catalog, accounts, security,
@@ -57,12 +59,12 @@ public sealed class OidcAvailabilityTests
         Assert.IsType<NotFound>(await OidcSignInEndpoints.Redeem(new(ticket), tickets, signIn, accounts, security,
             Substitute.For<ISessionCommands>(), Substitute.For<IWallOfShameQueries>(), Substitute.For<ITwoFactorGate>(),
             TimeProvider.System, context, NullLogger<OidcSignInEndpoints>.Instance));
-        await signIn.DidNotReceiveWithAnyArgs().Resolve(default!, default);
+        await signIn.DidNotReceiveWithAnyArgs().Resolve(default!, default!, default);
 
         configuration["Backend:Accounts:Oidc"] = "true";
         configuration.Reload();
         Assert.True(catalog.IsEnabled);
-        Assert.NotNull(catalog.Find("company"));
+        Assert.NotEqual(None, catalog.Find("company"));
         Assert.Single(Assert.IsType<JsonHttpResult<OidcSignInEndpoints.ProviderResponse[]>>(
             OidcSignInEndpoints.Providers(catalog, accounts, security, context)).Value!);
     }

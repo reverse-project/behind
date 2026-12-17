@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
@@ -32,18 +33,24 @@ public static class SubaccountLinkEndpoints
                 && (EF.Property<Guid>(link, "PrimaryUserId") == parentId || !link.IsChild))
         select user;
 
-    private static async Task<HumanUser?> Actor(HttpContext http, ISessionQueries sessions, AbstractCoreContext db,
+    private static async Task<Option<HumanUser>> Actor(HttpContext http, ISessionQueries sessions, AbstractCoreContext db,
         bool allowSwitchedPrimary = false, bool allowLinkedRecipient = false)
     {
         http.Response.Headers.CacheControl = "no-store";
-        var actor = (await http.FindCurrentSession(sessions)).Match<CurrentSession?>(() => null, value => value);
-        if (actor is null || actor.IsImpersonated
+        var actorOption = await http.FindCurrentSession(sessions);
+        if (actorOption.IsNone())
+        {
+            return None;
+        }
+        var actor = actorOption.Match(() => throw new InvalidOperationException(), value => value);
+        if (actor.IsImpersonated
             || actor.FamilyPrimaryUserId.Match(() => false, familyId => !allowSwitchedPrimary || familyId != actor.UserId))
         {
-            return null;
+            return None;
         }
-        return await (allowLinkedRecipient ? ActiveUsers(db) : Roots(db))
+        var user = await (allowLinkedRecipient ? ActiveUsers(db) : Roots(db))
             .SingleOrDefaultAsync(user => EF.Property<Guid>(user, "Id") == actor.UserId, http.RequestAborted);
+        return user.ToOption();
     }
 
     [Authorize, IgnoreETag]
@@ -59,7 +66,7 @@ public static class SubaccountLinkEndpoints
             }
             var parentId = manager.PrimaryUserId;
             var search = query?.Trim().ToLowerInvariant() ?? "";
-            var pagination = Flipper.Create(page, pageSize, ManagedListExtensions.DefaultPageSize, ManagedListExtensions.MaxPageSize);
+            var pagination = Flipper.Create(page.ToOption(), pageSize.ToOption(), ManagedListExtensions.DefaultPageSize, ManagedListExtensions.MaxPageSize);
             var candidates = EligibleChildren(db, parentId).Where(user => user.PendingLinkRequestId == null && user.DisplayName.ToLower().Contains(search))
                 .OrderBy(user => user.DisplayName).ThenBy(user => EF.Property<Guid>(user, "Id"));
             var rows = await pagination.Apply(candidates).Select(user => new Candidate(EF.Property<Guid>(user, "Id"), user.DisplayName)).ToListAsync(http.RequestAborted);
@@ -79,16 +86,21 @@ public static class SubaccountLinkEndpoints
                 return Results.Forbid();
             }
             var parentId = manager.PrimaryUserId;
-            var child = await EligibleChildren(db, parentId).SingleOrDefaultAsync(user => EF.Property<Guid>(user, "Id") == userId,
-                http.RequestAborted);
-            if (child is null || child.PendingLinkRequestId.HasValue)
-            {
-                return Results.Conflict();
-            }
-            db.Entry(child).Property(user => user.PendingParentId).CurrentValue = parentId;
-            db.Entry(child).Property(user => user.PendingLinkRequestId).CurrentValue = Guid.NewGuid();
-            await db.SaveChangesAsync(http.RequestAborted);
-            return Results.NoContent();
+            var child = (await EligibleChildren(db, parentId).SingleOrDefaultAsync(
+                user => EF.Property<Guid>(user, "Id") == userId, http.RequestAborted)).ToOption();
+            return await child.Match(
+                () => Task.FromResult<IResult>(Results.Conflict()),
+                async candidate =>
+                {
+                    if (candidate.PendingLinkRequestId.HasValue)
+                    {
+                        return Results.Conflict();
+                    }
+                    db.Entry(candidate).Property(user => user.PendingParentId).CurrentValue = parentId;
+                    db.Entry(candidate).Property(user => user.PendingLinkRequestId).CurrentValue = Guid.NewGuid();
+                    await db.SaveChangesAsync(http.RequestAborted);
+                    return Results.NoContent();
+                });
         }
         return Results.Forbid();
     }
@@ -97,15 +109,17 @@ public static class SubaccountLinkEndpoints
     public static async Task<IResult> Requests(HttpContext http, ISessionQueries sessions, AbstractCoreContext db)
     {
         var child = await Actor(http, sessions, db, allowLinkedRecipient: true);
-        if (child is null)
+        if (child.IsNone())
         {
             return Results.Forbid();
         }
+        var current = child.Match(() => throw new InvalidOperationException(), value => value);
         List<Invitation> result = [];
-        if (child.PendingParentId is { } parentId && child.PendingLinkRequestId is { } requestId)
+        if (current.PendingParentId is { } parentId && current.PendingLinkRequestId is { } requestId)
         {
             var parent = await Roots(db).SingleOrDefaultAsync(user => EF.Property<Guid>(user, "Id") == parentId, http.RequestAborted);
-            result.Add(new(requestId, parentId, parentId.ToUserLabel(parent?.DisplayName)));
+            var parentName = parent.ToOption().Map(user => user.DisplayName);
+            result.Add(new(requestId, parentId, parentId.ToUserLabel(parentName)));
         }
         return Results.Ok(result);
     }
@@ -121,35 +135,49 @@ public static class SubaccountLinkEndpoints
     private static async Task<IResult> Resolve(Guid requestId, bool accept, HttpContext http, ISessionQueries sessions, AbstractCoreContext db)
     {
         var child = await Actor(http, sessions, db, allowLinkedRecipient: true);
-        if (child is null)
+        if (child.IsNone())
         {
             return Results.Forbid();
         }
-        if (child.PendingLinkRequestId != requestId || child.PendingParentId is not { } parentId)
+        var current = child.Match(() => throw new InvalidOperationException(), value => value);
+        if (current.PendingLinkRequestId != requestId || current.PendingParentId is not { } parentId)
         {
             return Results.NotFound();
         }
         if (accept)
         {
-            var childId = db.GetKey(child);
-            var parent = await Roots(db).SingleOrDefaultAsync(user => EF.Property<Guid>(user, "Id") == parentId, http.RequestAborted);
-            if (parent is null ||
-                !await EligibleChildren(db, parentId).AnyAsync(user => EF.Property<Guid>(user, "Id") == childId, http.RequestAborted))
+            var childId = db.GetKey(current);
+            var parent = (await Roots(db).SingleOrDefaultAsync(
+                user => EF.Property<Guid>(user, "Id") == parentId, http.RequestAborted)).ToOption();
+            if (parent.IsNone())
             {
                 return Results.Conflict();
             }
-            var previous = await db.LatestSubaccounts().SingleOrDefaultAsync(link =>
+            var parentUser = parent.Match(() => throw new InvalidOperationException(), value => value);
+            if (!await EligibleChildren(db, parentId).AnyAsync(
+                    user => EF.Property<Guid>(user, "Id") == childId, http.RequestAborted))
+            {
+                return Results.Conflict();
+            }
+            var previous = (await db.LatestSubaccounts().SingleOrDefaultAsync(link =>
                 EF.Property<Guid>(link, "PrimaryUserId") == parentId
-                && EF.Property<Guid>(link, "UserId") == childId, http.RequestAborted);
-            if (previous is null)
-            {
-                db.Subaccounts.Add(new Subaccount(parent, child, true));
-            }
-            else if (!previous.IsActive)
-            {
-                db.AppendSubaccountVersion(previous, isChild: true, isActive: true);
-            }
-            else
+                && EF.Property<Guid>(link, "UserId") == childId, http.RequestAborted)).ToOption();
+            var accepted = previous.Match(
+                () =>
+                {
+                    db.Subaccounts.Add(new Subaccount(parentUser, current, true));
+                    return true;
+                },
+                existing =>
+                {
+                    if (existing.IsActive)
+                    {
+                        return false;
+                    }
+                    db.AppendSubaccountVersion(existing, isChild: true, isActive: true);
+                    return true;
+                });
+            if (!accepted)
             {
                 return Results.Conflict();
             }
@@ -158,9 +186,9 @@ public static class SubaccountLinkEndpoints
             {
                 ClearInvitation(db, user);
             }
-            ClearInvitation(db, parent);
+            ClearInvitation(db, parentUser);
         }
-        ClearInvitation(db, child);
+        ClearInvitation(db, current);
         await db.SaveChangesAsync(http.RequestAborted);
         return Results.NoContent();
     }
@@ -183,12 +211,15 @@ public static class SubaccountLinkEndpoints
                 return Results.Forbid();
             }
             var parentId = manager.PrimaryUserId;
-            var link = await db.ActiveSubaccounts().SingleOrDefaultAsync(row => EF.Property<Guid>(row, "UserId") == userId
-                && EF.Property<Guid>(row, "PrimaryUserId") == parentId && (manager.IsPrimary || row.IsChild), http.RequestAborted);
-            if (link is null)
+            var link = (await db.ActiveSubaccounts().SingleOrDefaultAsync(
+                row => EF.Property<Guid>(row, "UserId") == userId
+                    && EF.Property<Guid>(row, "PrimaryUserId") == parentId && (manager.IsPrimary || row.IsChild),
+                http.RequestAborted)).ToOption();
+            if (link.IsNone())
             {
                 return Results.NotFound();
             }
+            var activeLink = link.Match(() => throw new InvalidOperationException(), value => value);
             if (!await db.Users.AnyAsync(user => EF.Property<Guid>(user, "Id") == userId && user.Emails.Any(email =>
                     email.Value.Trim() != "" && (!security.Value.EmailConfirmation || email.ConfirmedAt != null)), http.RequestAborted))
             {
@@ -209,7 +240,7 @@ public static class SubaccountLinkEndpoints
                 db.Entry(session).Property<Guid?>("InvalidatedById").CurrentValue = manager.ActorId;
                 db.Entry(session).Property<DateTimeOffset?>("InvalidatedAt").CurrentValue = now;
             }
-            db.AppendSubaccountVersion(link, isActive: false);
+            db.AppendSubaccountVersion(activeLink, isActive: false);
             await db.SaveChangesAsync(http.RequestAborted);
             return Results.NoContent();
         }

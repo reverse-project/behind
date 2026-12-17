@@ -142,17 +142,15 @@ The `AddEmail()` method in `WebApiExtensions.cs`:
 ```csharp
 WebApplicationBuilder AddEmail()
 {
-    // Load configuration (email.json)
     builder.Configuration.AddJsonFile("email.json", false, true);
     
     EmailConfiguration emailConfiguration = builder.Configuration
         .GetSection(EmailConfiguration.SectionName)
-        .GetOptionAware<EmailConfiguration>() ?? new LoggerEmailConfiguration();
+        .GetOptionAware<EmailConfiguration>()
+        .GetOrElse(new LoggerEmailConfiguration());
     
-    // Register as singleton (immutable & environment-specific)
     builder.Services.AddSingleton(Options.Create(emailConfiguration));
     
-    // Register implementations as transient (per-request, thread-safe)
     builder.Services.AddTransient<IEmailSender>(emailConfiguration.GetInstance);
     builder.Services.AddTransient<IEmailSender<ApplicationUser>>(emailConfiguration.GetInstance);
     

@@ -5,7 +5,7 @@ public class AuditLogEntryTests
     private static readonly DateTimeOffset TestTimestamp =
         new DateTimeOffset(2024, 3, 15, 10, 0, 0, TimeSpan.Zero);
 
-    // ── 4-arg constructor ──────────────────────────────────────────────────
+
 
     [Fact]
     public void FourArgCtor_SetsEntityName()
@@ -53,7 +53,7 @@ public class AuditLogEntryTests
         Assert.Equal(none, entry.BehalfOf);
     }
 
-    // ── Primary constructor ────────────────────────────────────────────────
+
 
     [Fact]
     public void PrimaryCtor_SetsAllProperties()
@@ -89,7 +89,7 @@ public class AuditLogEntryTests
         Assert.Equal(behalfOf, result);
     }
 
-    // ── Copy constructor ───────────────────────────────────────────────────
+
 
     [Fact]
     public void CopyCtor_KeepsEntityName()
@@ -157,7 +157,7 @@ public class AuditLogEntryTests
         Assert.Equal(none, copy.BehalfOf);
     }
 
-    // ── Extension methods ──────────────────────────────────────────────────
+
 
     [Fact]
     public void WithUser_ReturnsEntryWithNewUser()

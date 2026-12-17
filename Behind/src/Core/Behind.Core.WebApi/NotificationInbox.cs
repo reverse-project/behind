@@ -7,7 +7,6 @@ using Behind.Core.Domain;
 using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
-using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi;
 
@@ -99,18 +98,25 @@ public sealed class NotificationInbox(
     public async Task<int> Change(
         HttpContext http, Guid userId, Guid id, long version, string action, CancellationToken cancellationToken = default)
     {
-        var row = (await store.Candidates(userId, cancellationToken)).FirstOrDefault(item => item.Id == id);
-        if (row is null || !await CanRead(http, userId, row, cancellationToken))
-        {
-            return StatusCodes.Status404NotFound;
-        }
+        var row = (await store.Candidates(userId, cancellationToken))
+            .FirstOrDefault(item => item.Id == id)
+            .ToOption();
+        return await row.Match(
+            () => Task.FromResult(StatusCodes.Status404NotFound),
+            async found =>
+            {
+                if (!await CanRead(http, userId, found, cancellationToken))
+                {
+                    return StatusCodes.Status404NotFound;
+                }
 
-        if (version != row.Version || !await store.Change(row, userId, version, action, cancellationToken))
-        {
-            return StatusCodes.Status409Conflict;
-        }
+                if (version != found.Version || !await store.Change(found, userId, version, action, cancellationToken))
+                {
+                    return StatusCodes.Status409Conflict;
+                }
 
-        return StatusCodes.Status204NoContent;
+                return StatusCodes.Status204NoContent;
+            });
     }
 
     private async Task<IReadOnlyList<NotificationItem>> Visible(
@@ -172,7 +178,7 @@ public sealed class NotificationInbox(
     {
         var times = await creationOrder.CreatedAtAsync<Notification>(visible.Select(item => item.Id).ToArray(), cancellationToken);
         return visible.Select(row => new NotificationItem(row.Id, row.Version, row.TitleKey, row.Link,
-                times.GetValueOrDefault(row.Id), row.IsRead, row.IsArchived))
+                times.GetValueOrDefault(row.Id).ToNullable(), row.IsRead, row.IsArchived))
             .OrderByDescending(item => item.CreatedAt)
             .ThenByDescending(item => item.Id)
             .ToArray();
@@ -229,10 +235,10 @@ public sealed class NotificationInbox(
         UserAccess userAccess,
         CancellationToken cancellationToken)
     {
-        var core = access.OfType<CoreNotificationAccess>().FirstOrDefault();
-        return core is null
-            ? new HashSet<Guid>()
-            : await core.CanReadPrivateMessageNotifications(userId, rows, userAccess, cancellationToken);
+        var core = access.OfType<CoreNotificationAccess>().FirstOrDefault().ToOption();
+        return await core.Match(
+            () => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()),
+            source => source.CanReadPrivateMessageNotifications(userId, rows, userAccess, cancellationToken));
     }
 
     private static bool IsPrivateMessageNotification(NotificationStore.Row row) =>
@@ -247,6 +253,6 @@ public sealed class NotificationInbox(
 
     private static ModuleNotification ToModuleNotification(NotificationStore.Row row) =>
         new(row.ModuleKey, row.EventKey, row.TitleKey, row.Link,
-            row.RecipientId.HasValue ? Some(row.RecipientId.Value) : None,
-            row.RequiredGrant is null ? None : Some(row.RequiredGrant));
+            row.RecipientId.ToOption(),
+            row.RequiredGrant.ToOption());
 }

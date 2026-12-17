@@ -26,7 +26,7 @@ public sealed class SensitiveContext : IDisposable
         }
     }
 
-    public static SensitiveContext? GetCurrent() => Current.Value;
+    public static Option<SensitiveContext> GetCurrent() => Current.Value.ToOption();
 
     public static void VerifyContextActive()
     {

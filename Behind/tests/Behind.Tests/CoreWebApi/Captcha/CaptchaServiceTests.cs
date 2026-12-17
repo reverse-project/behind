@@ -65,7 +65,7 @@ public class CaptchaServiceTests
     [Fact]
     public void Verify_RejectsAMissingResponse()
     {
-        Assert.False(_service.Verify(null));
+        Assert.False(_service.Verify(None));
     }
 
     [Fact]

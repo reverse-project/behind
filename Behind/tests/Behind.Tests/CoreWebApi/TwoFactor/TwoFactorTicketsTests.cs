@@ -19,7 +19,11 @@ public class TwoFactorTicketsTests
     public void Open_ReturnsTheSealedTicket()
     {
         var userId = Guid.NewGuid();
-        var ticket = _tickets.Create(userId, TwoFactorStage.Setup, MagicLinkFunction.LostPassword, "ceremony");
+        var ticket = _tickets.Create(
+            userId,
+            TwoFactorStage.Setup,
+            Some(MagicLinkFunction.LostPassword),
+            "ceremony".ToOption());
 
         var opened = _tickets.Open(_tickets.Seal(ticket));
 
@@ -43,7 +47,7 @@ public class TwoFactorTicketsTests
     [InlineData("not-a-ticket")]
     public void Open_RejectsMissingOrMalformedTokens(string? token)
     {
-        Assert.Equal(None, _tickets.Open(token));
+        Assert.Equal(None, _tickets.Open(token.ToOption()));
     }
 
     [Fact]

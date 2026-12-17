@@ -176,4 +176,40 @@ public class EmailConfigurationJsonConverterTests
         var json = "\"not an object\"";
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<EmailConfiguration>(json, _options));
     }
+
+    [Fact]
+    public void Read_ObjectWithoutProvider_Throws()
+    {
+        Assert.Throws<KeyNotFoundException>(() =>
+            JsonSerializer.Deserialize<EmailConfiguration>("{}", _options));
+    }
+
+    [Fact]
+    public void Read_NonStringProvider_Throws()
+    {
+        Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<EmailConfiguration>("""{"Provider": 1}""", _options));
+    }
+
+    [Fact]
+    public void Read_NullProvider_IsUnsupported()
+    {
+        Assert.Throws<NotSupportedException>(() =>
+            JsonSerializer.Deserialize<EmailConfiguration>("""{"Provider": null}""", _options));
+    }
+
+    [Fact]
+    public void Read_MalformedJson_ThrowsJsonException()
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<EmailConfiguration>("{", _options));
+    }
+
+    [Fact]
+    public void Write_UnsupportedConfiguration_ThrowsNotSupportedException()
+    {
+        Assert.Throws<NotSupportedException>(() =>
+            JsonSerializer.Serialize<EmailConfiguration>(new UnsupportedEmailConfiguration(), _options));
+    }
+
+    private sealed record UnsupportedEmailConfiguration() : EmailConfiguration("Unsupported");
 }

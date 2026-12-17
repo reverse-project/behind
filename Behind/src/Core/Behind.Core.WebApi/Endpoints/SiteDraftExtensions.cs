@@ -28,7 +28,7 @@ public static class SiteDraftExtensions
                    || sections.Count > Site.MaxSections
                    || sections.Any(section => section.IsNone())
                 ? None
-                : slugSource.ToSlug(Site.MaxSlugLength)
+                : slugSource.ToOption().ToSlug(Site.MaxSlugLength)
                     .Map(slug => new SiteDraft(
                         title,
                         slug,
@@ -63,7 +63,7 @@ public static class SiteDraftExtensions
                     section.ImageId.ToOption(),
                     section.ImageId is null ? string.Empty : imageAlt,
                     section.ImagePosition,
-                    section.Id));
+                    section.Id.ToOption()));
         }
     }
 }

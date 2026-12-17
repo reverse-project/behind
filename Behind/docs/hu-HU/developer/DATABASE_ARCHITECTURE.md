@@ -40,7 +40,13 @@ kifejezetten át kell nevezni az azonosítóik megtartásával; a tagságok, men
 és jogosultságkülönbségek megmaradnak. Automatikus összevonás nem történik.
 
 Az OIDC
-korlátozottan próbálja újra a megnevezett egyediségi, szerializációs és holtpontütközéseket.
+önálló szerepkör-szinkronizáláskor korlátozottan próbálja újra a megnevezett
+egyediségi, szerializációs és holtpontütközéseket. OIDC-jegy beváltásakor a
+fiók összekapcsolása, létrehozása és a szerepkörök szinkronizálása a kérés
+hitelesítési tranzakciójában történik, önálló véglegesítés nélkül. Sikertelen
+beváltáskor a változások visszagörgetődnek és a jegyfoglalás felszabadul;
+az ütközések a kérés tranzakciójához jutnak tovább, nem történik újrapróbálkozás
+a már aktív tranzakción belül.
 
 A lecserélt, csak fejlesztésre szánt szerepkör-migrációk már nem részei a
 migrációtörténetnek. Ha ezeket már alkalmazták, az adatbázis mentése után a
@@ -132,7 +138,7 @@ Ez a dokumentum az adatbázisréteg felépítését, az Entity Framework Core mi
 A Behind az **Entity Framework Core 11.0.0-rc.3.26522.148** keretrendszert használja ORM-ként, több adatbázis-háttér támogatásával:
 
 - **SQLite 3.53.3** - Alapértelmezett a fejlesztéshez (`SQLitePCLRaw.lib.e_sqlite3` 3.53.3)
-- **PostgreSQL** - Aspire-vezénylésen keresztül, haladó telepítésekhez
+- **PostgreSQL** - Helyi és éles környezetekben támogatott
 - **Egyéb adatbázisok** - EF Core szolgáltatókon keresztül potenciálisan támogatottak
 
 ## DbContext-architektúra

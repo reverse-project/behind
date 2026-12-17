@@ -72,6 +72,6 @@ public abstract class ListingQueries<TEntity, TListing>(ISportContext context) :
     private IQueryable<TEntity> InBucket(IQueryable<TEntity> rows, Option<string> letter) =>
         Label.Match(() => rows, label => rows.InBucket(label, letter));
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 }

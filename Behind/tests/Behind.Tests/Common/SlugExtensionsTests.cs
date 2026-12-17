@@ -11,7 +11,7 @@ public class SlugExtensionsTests
     [InlineData("ABC123", "abc123")]
     public void ToSlug_NormalizesTheText(string value, string expected)
     {
-        Assert.Equal(Some(expected), value.ToSlug(100));
+        Assert.Equal(Some(expected), value.ToOption().ToSlug(100));
     }
 
     [Theory]
@@ -22,14 +22,14 @@ public class SlugExtensionsTests
     [InlineData("日本語")]
     public void ToSlug_WithoutUsableCharacters_ReturnsNone(string? value)
     {
-        Assert.Equal(None, value.ToSlug(100));
+        Assert.Equal(None, value.ToOption().ToSlug(100));
     }
 
     [Fact]
     public void ToSlug_TruncatesWithoutLeavingATrailingSeparator()
     {
-        Assert.Equal(Some("abc"), "abc-def".ToSlug(4));
-        Assert.Equal(Some("abcd"), "abcdef".ToSlug(4));
+        Assert.Equal(Some("abc"), "abc-def".ToOption().ToSlug(4));
+        Assert.Equal(Some("abcd"), "abcdef".ToOption().ToSlug(4));
     }
 }
 

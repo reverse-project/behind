@@ -10,7 +10,7 @@ public static class ScheduleTestBedExtensions
     public const string TestAction = "test.action";
 
     public static CronExpression Cron(string text = "0 * * * *") =>
-        CronExpression.TryParse(text).Match(() => throw new InvalidOperationException(text), cron => cron);
+        CronExpression.TryParse(text.ToOption()).Match(() => throw new InvalidOperationException(text), cron => cron);
 
     public static IScheduleCommands.ScheduleDraft ScheduleDraft(
         string name = "Nightly audit",
@@ -42,10 +42,10 @@ public static class ScheduleTestBedExtensions
             TestAction,
             startedAt,
             startedAt,
-            status == ScheduleRunStatus.Running ? null : startedAt.AddMinutes(1),
+            status == ScheduleRunStatus.Running ? None : Some(startedAt.AddMinutes(1)),
             status,
             summary,
-            link,
+            link.ToOption(),
             ScheduleRunEmail.NotRequested,
             0);
 

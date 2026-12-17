@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Common.WebApi;
@@ -26,14 +27,16 @@ public sealed class ChatStoreTests : IDisposable
 
         await using var context = _bed.Read();
         var store = Store(context);
-        var first = (await store.List(null, 50, default))!;
+        var first = (await store.List(None, 50, default))
+            .Match(() => throw new InvalidOperationException("Expected a chat page."), page => page);
         Assert.Equal(50, first.Items.Count);
         await Add("new arrival", NewsTestBed.Now.AddHours(1));
         var all = first.Items.ToList();
         var cursor = first.NextCursor;
-        while (cursor is not null)
+        while (!cursor.IsNone())
         {
-            var page = (await store.List(cursor, 50, default))!;
+            var page = (await store.List(cursor, 50, default))
+                .Match(() => throw new InvalidOperationException("Expected a chat page."), value => value);
             all.InsertRange(0, page.Items);
             cursor = page.NextCursor;
         }
@@ -45,7 +48,7 @@ public sealed class ChatStoreTests : IDisposable
             all.Select(message => message.Id));
         Assert.Equal(NewsTestBed.Now, all[0].CreatedAt);
         Assert.Equal(NewsTestBed.Now.AddSeconds(102), all[^1].CreatedAt);
-        Assert.Null(await store.List(Guid.NewGuid(), 20, default));
+        Assert.True((await store.List(Some(Guid.NewGuid()), 20, default)).IsNone());
     }
 
     [Fact]
@@ -103,8 +106,8 @@ public sealed class ChatStoreTests : IDisposable
         Guid reply;
         await using (var context = _bed.Write(NewsTestBed.Now.AddSeconds(1)))
         {
-            var result = await Store(context).Add(_bed.OtherAuthorId, "reply", parent, default);
-            reply = result.Id!.Value;
+            var result = await Store(context).Add(_bed.OtherAuthorId, "reply", Some(parent), default);
+            reply = result.Id.Match(() => throw new InvalidOperationException("Expected a saved chat message."), id => id);
         }
 
         await using (var context = _bed.Write(NewsTestBed.Now.AddMinutes(1)))
@@ -116,15 +119,16 @@ public sealed class ChatStoreTests : IDisposable
             Assert.Equal(IChatStore.SaveStatus.NotFound,
                 (await store.Update(parent, 2, _bed.AuthorId, "hidden", default)).Status);
             Assert.Equal(IChatStore.SaveStatus.InvalidReply,
-                (await store.Add(_bed.AuthorId, "bad reply", parent, default)).Status);
+                (await store.Add(_bed.AuthorId, "bad reply", Some(parent), default)).Status);
         }
 
         await using var read = _bed.Read();
         var reader = Store(read);
-        var page = (await reader.List(null, 20, default))!;
+        var page = (await reader.List(None, 20, default))
+            .Match(() => throw new InvalidOperationException("Expected a chat page."), value => value);
         Assert.Equal(reply, Assert.Single(page.Items).Id);
         Assert.Empty(await reader.Find([parent], default));
-        Assert.NotNull(await reader.List(parent, 20, default));
+        Assert.False((await reader.List(Some(parent), 20, default)).IsNone());
         Assert.Equal(2, await read.ChatMessages.IgnoreQueryFilters().OfKey(parent).CountAsync());
     }
 
@@ -133,7 +137,7 @@ public sealed class ChatStoreTests : IDisposable
     {
         await using var context = _bed.Write();
         Assert.Equal(IChatStore.SaveStatus.InvalidReply,
-            (await Store(context).Add(_bed.AuthorId, "reply", Guid.NewGuid(), default)).Status);
+            (await Store(context).Add(_bed.AuthorId, "reply", Some(Guid.NewGuid()), default)).Status);
     }
 
     [Fact]
@@ -142,7 +146,8 @@ public sealed class ChatStoreTests : IDisposable
         Guid id;
         await using (var context = _bed.Write())
         {
-            id = (await Store(context).Add(_bed.AuthorId, "hidden", null, default, true)).Id!.Value;
+            id = (await Store(context).Add(_bed.AuthorId, "hidden", None, default, true))
+                .Id.Match(() => throw new InvalidOperationException("Expected a saved chat message."), value => value);
         }
         await using (var context = _bed.Read())
         {
@@ -153,20 +158,21 @@ public sealed class ChatStoreTests : IDisposable
         await using (var context = _bed.Write(NewsTestBed.Now.AddMinutes(1)))
         {
             Assert.Equal(IChatStore.SaveStatus.Forbidden,
-                (await Store(context).Update(id, 1, _bed.OtherAuthorId, "stolen", default, true)).Status);
+                (await Store(context).Update(id, 1, _bed.OtherAuthorId, "stolen", default, Some(true))).Status);
             Assert.Equal(IChatStore.SaveStatus.Saved,
                 (await Store(context).Update(id, 1, _bed.AuthorId, "still hidden", default)).Status);
         }
         await using (var context = _bed.Read())
         {
-            var message = Assert.Single((await Store(context).List(null, 20, default))!.Items);
+            var message = Assert.Single((await Store(context).List(None, 20, default))
+                .Match(() => throw new InvalidOperationException("Expected a chat page."), page => page).Items);
             Assert.True(message.IsAnonymous);
             Assert.Equal(2, message.Version);
         }
         await using (var context = _bed.Write(NewsTestBed.Now.AddMinutes(2)))
         {
             Assert.Equal(IChatStore.SaveStatus.Saved,
-                (await Store(context).Update(id, 2, _bed.AuthorId, "public", default, false)).Status);
+                (await Store(context).Update(id, 2, _bed.AuthorId, "public", default, Some(false))).Status);
         }
         await using (var context = _bed.Read())
         {
@@ -184,8 +190,9 @@ public sealed class ChatStoreTests : IDisposable
     {
         await using var context = _bed.Write();
         var store = Store(context);
-        var parent = (await store.Add(_bed.AuthorId, "hidden parent", null, default, true)).Id!.Value;
-        await store.Add(_bed.OtherAuthorId, "reply", parent, default);
+        var parent = (await store.Add(_bed.AuthorId, "hidden parent", None, default, true))
+            .Id.Match(() => throw new InvalidOperationException("Expected a saved chat message."), value => value);
+        await store.Add(_bed.OtherAuthorId, "reply", Some(parent), default);
         Assert.Equal(IChatStore.SaveStatus.Saved,
             (await store.Update(parent, 1, _bed.AuthorId, "legacy edited", default)).Status);
         var http = new DefaultHttpContext();
@@ -209,7 +216,7 @@ public sealed class ChatStoreTests : IDisposable
         Assert.True(preview.IsAnonymous);
         Assert.Null(preview.AuthorId);
         Assert.Equal("", preview.Author);
-        await store.Update(parent, 2, _bed.AuthorId, "public", default, false);
+        await store.Update(parent, 2, _bed.AuthorId, "public", default, Some(false));
         var visible = await Response();
         Assert.Equal(_bed.AuthorId, visible.Items.Single(item => item.Id == parent).AuthorId);
         Assert.Equal(_bed.AuthorId, visible.Items.Single(item => item.ReplyToId == parent).Reply!.AuthorId);
@@ -218,9 +225,9 @@ public sealed class ChatStoreTests : IDisposable
     private async Task<Guid> Add(string text, DateTimeOffset at)
     {
         await using var context = _bed.Write(at);
-        var result = await Store(context, at).Add(_bed.AuthorId, text, null, default);
+        var result = await Store(context, at).Add(_bed.AuthorId, text, None, default);
         Assert.Equal(IChatStore.SaveStatus.Saved, result.Status);
-        return result.Id!.Value;
+        return result.Id.Match(() => throw new InvalidOperationException("Expected a saved chat message."), id => id);
     }
 
     private static ChatStore Store(AbstractCoreContext context, DateTimeOffset? now = null) =>

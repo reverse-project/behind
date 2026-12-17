@@ -6,9 +6,9 @@ using Behind.Core.Common.Converters;
 
 namespace Behind.Tests.CoreCommon;
 
-// =========================================================================
-// PasswordHash
-// =========================================================================
+
+
+
 
 public class PasswordHashTests
 {
@@ -30,7 +30,7 @@ public class PasswordHashTests
     public void CreateFromExisting_RoundTripsAsString()
     {
         var original = PasswordHash.Create("pw");
-        string hashStr = original;                        // implicit operator
+        string hashStr = original;
         var restored = PasswordHash.CreateFromExisting(hashStr);
         Assert.True(restored.Verify("pw"));
     }
@@ -48,21 +48,21 @@ public class PasswordHashTests
     {
         var original = PasswordHash.Create("xyz");
         string raw = original;
-        PasswordHash restored = raw;                      // implicit operator from string
+        PasswordHash restored = raw;
         Assert.True(restored.Verify("xyz"));
     }
 }
 
-// =========================================================================
-// SecretKeyTypeConverter
-// =========================================================================
+
+
+
 
 public class SecretKeyTypeConverterTests
 {
     private static readonly SecretKeyTypeConverter _converter = new();
 
-    // The standard Base32 alphabet used by OtpNet:
-    private const string ValidBase32 = "JBSWY3DPEHPK3PXP";   // "Hello World!" encoded
+
+    private const string ValidBase32 = "JBSWY3DPEHPK3PXP";
     private static readonly string ValidUuid = Guid.NewGuid().ToString();
 
     [Fact]
@@ -108,9 +108,9 @@ public class SecretKeyTypeConverterTests
         => Assert.Throws<FormatException>(() => _converter.ConvertFrom("unknown://value"));
 }
 
-// =========================================================================
-// SecretKeyJsonConverter
-// =========================================================================
+
+
+
 
 public class SecretKeyJsonConverterTests
 {
@@ -124,7 +124,7 @@ public class SecretKeyJsonConverterTests
         => JsonSerializer.Serialize(key,
             new JsonSerializerOptions { Converters = { new SecretKeyJsonConverter() } });
 
-    // ------- Read -------
+
 
     [Fact]
     public void Read_NullToken_ReturnsNull()
@@ -162,7 +162,7 @@ public class SecretKeyJsonConverterTests
     public void Read_InvalidFormat_ThrowsJsonException()
         => Assert.Throws<JsonException>(() => Deserialize("\"bad_format\""));
 
-    // ------- Write -------
+
 
     [Fact]
     public void Write_Totp_SerializesToTotpScheme()
@@ -190,9 +190,9 @@ public class SecretKeyJsonConverterTests
     }
 }
 
-// =========================================================================
-// Totp
-// =========================================================================
+
+
+
 
 public class TotpTests
 {
@@ -228,9 +228,9 @@ public class TotpTests
         => Assert.Equal("Invalid", Totp.Invalid.Value);
 }
 
-// =========================================================================
-// Uuid
-// =========================================================================
+
+
+
 
 public class UuidTests
 {
@@ -256,9 +256,9 @@ public class UuidTests
         => Assert.Equal(Guid.Empty, Uuid.Empty.Value);
 }
 
-// =========================================================================
-// ConfigurationForbiddenResponse
-// =========================================================================
+
+
+
 
 public class ConfigurationForbiddenResponseTests
 {
@@ -279,9 +279,9 @@ public class ConfigurationForbiddenResponseTests
         => Assert.NotEmpty(ConfigurationForbiddenResponse.ConfigurationReadOnly.Message);
 }
 
-// =========================================================================
-// SecurityConfiguration + FrontendConfiguration
-// =========================================================================
+
+
+
 
 public class ConfigurationRecordTests
 {

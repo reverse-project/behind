@@ -9,7 +9,6 @@ Behind is a modular, self-hosted web application built with ASP.NET Core and .NE
 - Read and archive module notifications from the menu bell; optionally subscribe to browser and mobile Web Push.
 - Add modules for forums, quotes, sports data, and Markdown documentation.
 - Choose SQLite or PostgreSQL for application data.
-- Develop and orchestrate services with .NET Aspire.
 
 ## Documentation
 
@@ -20,7 +19,7 @@ Behind is a modular, self-hosted web application built with ASP.NET Core and .NE
 
 ## Build and test
 
-Requires the .NET 11 SDK. From the repository root:
+Requires the .NET 11 SDK version 11.0.101 or later and .NET 11 runtime version 11.0.1 or later. Install a newer .NET 11 SDK, then rebuild and redeploy self-contained applications and container images to include its runtime patch; updating the host runtime does not patch existing self-contained deployments. From the repository root:
 
 ```sh
 cd Behind

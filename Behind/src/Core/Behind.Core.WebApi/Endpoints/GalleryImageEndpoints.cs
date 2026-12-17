@@ -77,7 +77,7 @@ public sealed class GalleryImageEndpoints
                 var id = await commands.Add(
                     new IVfsCommands.Upload(
                         VfsTypes.Galleries,
-                        file.FileName.ToVfsFileName("thumbnail"),
+                        file.FileName.ToOption().ToVfsFileName("thumbnail"),
                         cover.ContentType,
                         cover.Content),
                     httpContext.RequestAborted);
@@ -93,7 +93,7 @@ public sealed class GalleryImageEndpoints
         long limit,
         long maxPixels)
     {
-        var fileName = file.FileName.ToVfsFileName("image");
+        var fileName = file.FileName.ToOption().ToVfsFileName("image");
 
         if (file.Length == 0)
         {

@@ -91,31 +91,37 @@ shape by moving settings to `caching.json`, moving the inline connection into
 is allowed for existing installations and uses memory-only defaults; run
 `startup create --skip-existing` to generate it, then restart.
 
-For the Compose example, run setup for both fresh installations and upgrades before
-starting the web container:
+For the Compose example, generate configuration for both fresh installations and
+upgrades before starting the web container:
 
 ```bash
 cd Behind/examples/container-compose
-bash setup.sh
-docker compose run --rm core-database-migrator
+docker compose --profile init run --rm core-tools
+docker compose --profile init run --rm web-database-migrator
 docker compose up -d web
 ```
 
-Use `bash setup.sh podman` and `podman compose` when using Podman. Setup runs
-`startup create --skip-existing` through the tools container, preserving existing
-configuration and generating missing files, then checks that all configuration
-paths are regular files. If any path is already a directory, move it aside after
-inspecting its contents, then rerun setup. Run setup before starting the other
-services: their file bind mounts may otherwise create directories for missing
-host paths.
+Use `podman compose` instead of `docker compose` when using Podman. The tools
+container runs `startup create --skip-existing`, preserving existing configuration
+and generating missing files. If a configuration path is already a directory,
+move it aside after inspecting its contents, then rerun the tools container. Run
+the tools container before the other services: missing configuration file bind
+mounts fail instead of creating directories.
 
 ### System Requirements
 
-- **OS**: Windows 10+, Ubuntu 20.04+, macOS 11+ (development only)
-- **RAM**: 8GB minimum, 16GB recommended
-- **.NET SDK**: 11.0 (install via dev container or manually)
-- **Git**: 2.25+
-- **Docker**: 20.10+ (optional, for containerized development)
+| Requirement | Running containers | Development |
+|---|---|---|
+| RAM | 500 MB per container | 8 GB minimum, 16 GB recommended |
+| CPU | 1 core per container | No fixed minimum specified |
+| OS | Linux containers on x64 or ARM64 | Windows 10+, Ubuntu 20.04+, macOS 11+ |
+| .NET SDK | Not required; containers are self-contained | 11.0.101 or later, compatible with the repository's `global.json` |
+| Git | Not required | 2.25+ |
+| Container engine | Docker or Podman with a Compose provider | Docker 20.10+ or Podman for containerized development |
+
+Container resource requirements exclude the host OS, container engine and any
+separate database or cache services. Development requirements apply to building
+and testing the application, not to running the published containers.
 
 ### Development Environment
 
@@ -161,7 +167,6 @@ dotnet build Behind.slnx
 ```
 Behind/
 ├── src/
-│   ├── Aspire/              # Service orchestration
 │   ├── Common/              # Shared libraries
 │   │   ├── Behind.Common
 │   │   ├── Behind.Common.Database
@@ -229,7 +234,7 @@ dotnet test tests/Behind.Tests/Behind.Tests.csproj \
 dotnet test tests/Behind.Tests/Behind.Tests.csproj
 ```
 
-Coverage is collected by default via `coverlet.msbuild`, and generated code (EF Core migrations, Roslyn source-generator output under `obj/`, and types with `[GeneratedCode]`/`[CompilerGenerated]`) is automatically excluded. See [Behind.Tests.csproj](../../../tests/Behind.Tests/Behind.Tests.csproj) for coverage configuration.
+Coverage is collected by default via `coverlet.msbuild`, and generated code (EF Core migrations, Roslyn source-generator output under `obj/`, and types with `[GeneratedCode]`/`[CompilerGenerated]`) is automatically excluded. Full-suite runs require at least 95% total branch coverage; filtered runs do not enforce this threshold. See [Behind.Tests.csproj](../../../tests/Behind.Tests/Behind.Tests.csproj) for coverage configuration.
 
 **Note:** If Test Explorer's coverage view shows stale generated files, close and reopen VS Code or run `dotnet clean` to clear the build cache.
 
@@ -325,19 +330,7 @@ dotnet run \
 # Application runs at https://localhost:5001
 ```
 
-### Option 2: Aspire Orchestration (Recommended)
-
-```bash
-cd Behind/src/Aspire
-
-# Run Aspire dashboard and services
-dotnet run --project Behind.AppHost/Behind.AppHost.csproj
-
-# Services coordinatedAutomatically via Aspire
-# Dashboard at http://localhost:18888
-```
-
-### Option 3: Docker
+### Option 2: Docker
 
 ```bash
 # Build Docker image

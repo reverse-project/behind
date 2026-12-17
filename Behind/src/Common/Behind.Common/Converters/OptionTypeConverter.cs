@@ -43,7 +43,7 @@ public sealed class OptionTypeConverter : TypeConverter
             return CreateNoneOption();
         }
 
-        object? innerValue;
+        Option<object> innerValue;
 
         try
         {
@@ -59,9 +59,7 @@ public sealed class OptionTypeConverter : TypeConverter
                 exception);
         }
 
-        return innerValue is null
-            ? CreateNoneOption()
-            : CreateSomeOption(innerValue);
+        return innerValue.Match(CreateNoneOption, CreateSomeOption);
     }
 
     private object CreateNoneOption()
@@ -77,7 +75,7 @@ public sealed class OptionTypeConverter : TypeConverter
             .Invoke(null, [value])!;
     }
 
-    private object? ConvertInnerValue(
+    private Option<object> ConvertInnerValue(
         string value,
         CultureInfo? culture)
     {
@@ -85,7 +83,7 @@ public sealed class OptionTypeConverter : TypeConverter
 
         if (targetType == typeof(string))
         {
-            return value;
+            return Some<object>(value);
         }
 
         TypeConverter converter = TypeDescriptor.GetConverter(targetType);
@@ -95,7 +93,7 @@ public sealed class OptionTypeConverter : TypeConverter
             return converter.ConvertFrom(
                 null,
                 culture ?? CultureInfo.InvariantCulture,
-                value);
+                value).ToOption();
         }
 
         throw new NotSupportedException(

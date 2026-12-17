@@ -1,10 +1,13 @@
 using System.Text.Json;
 using Behind.Common.Configuration;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Common.Modules;
 
 public sealed record ModuleConfigurationField(string File, string Path, JsonElement DefaultValue, Func<JsonElement, bool> IsValid)
 {
+    public Option<Func<string, JsonElement>> StartupDefault { get; init; } = None;
+
     public bool Accepts(JsonElement value) =>
         !Path.IsSensitiveConfigurationPath && !ContainsSensitive(value, Path) && IsValid(value);
 

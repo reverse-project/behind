@@ -13,6 +13,7 @@ using Behind.Core.Domain;
 using Behind.Core.Tools;
 using Behind.Common;
 using Behind.Web;
+using Behind.Web.Tools;
 using Behind.Web.Database.Sqlite;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -33,7 +34,7 @@ public sealed class ModuleMcpPipelineTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         new StartupSetupRequest(Path.Combine(directory, "data"), directory, "issuer", "audience",
-            false, "password", false, false).Run(TextWriter.Null);
+            false, "password", false, false) { Modules = WebToolsModules.Catalog }.Run(TextWriter.Null);
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = directory });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.AddWeb();

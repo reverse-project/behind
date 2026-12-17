@@ -9,18 +9,18 @@ public static class LetterBucketExtensions
 
     public static string Alphabet => string.Concat(All.Take(26));
 
-    public static Option<string> ParseLetterBucket(string? value)
+    public static Option<string> ParseLetterBucket(Option<string> value)
     {
-        var normalized = value?.Trim().ToUpperInvariant() ?? string.Empty;
+        var normalized = value.Map(text => text.Trim().ToUpperInvariant()).GetOrElse(string.Empty);
 
         return All.Find(bucket => bucket == normalized);
     }
 
-    extension(string? label)
+    extension(Option<string> label)
     {
         public string ToLetterBucket()
         {
-            var first = label?.FirstOrDefault().ToString().ToUpperInvariant() ?? string.Empty;
+            var first = label.Map(text => text.FirstOrDefault().ToString().ToUpperInvariant()).GetOrElse(string.Empty);
 
             return Alphabet.Contains(first) && first.Length == 1 ? first : Other;
         }

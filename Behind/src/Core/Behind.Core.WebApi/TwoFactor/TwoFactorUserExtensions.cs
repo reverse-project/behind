@@ -13,11 +13,12 @@ public static class TwoFactorUserExtensions
         public string FriendlyName => string.IsNullOrWhiteSpace(user.DisplayName) ? user.Account : user.DisplayName;
     }
 
-    extension(string? name)
+    extension(Option<string> name)
     {
         public string ToPasskeyName() =>
-            string.IsNullOrWhiteSpace(name)
-                ? TwoFactorEnrollment.DefaultPasskeyName
-                : name.Trim().Shortened(UserPasskey.MaxNameLength);
+            name.Map(value => value.Trim())
+                .Where(value => value.Length > 0)
+                .Map(value => value.Shortened(UserPasskey.MaxNameLength))
+                .GetOrElse(TwoFactorEnrollment.DefaultPasskeyName);
     }
 }

@@ -20,7 +20,6 @@ public sealed class ModuleSiteVersions(
         cancellationToken.ThrowIfCancellationRequested();
         using var scope = await NotificationUserScope.Create(
             context, userId, userSettings, configuration, clock, cancellationToken);
-        // Site uses SiteId rather than the standard Key column, so the age filter does not apply to it.
         if (context.HiddenContentIds.Contains(id.Key))
         {
             return FunctionalExtensions.None;

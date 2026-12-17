@@ -14,7 +14,7 @@ public sealed class ReportStore(AbstractCoreContext context)
     public async Task<Page> List(
         string? status, int page, int pageSize, bool deleted, CancellationToken cancellationToken)
     {
-        using var scope = deleted ? context.SoftDelete.IncludeDeleted() : null;
+        using var scope = context.SoftDelete.IncludeDeleted(deleted);
         var state = deleted ? DeletionState.Deleted : DeletionState.Active;
         var rows = context.UserReports.InDeletionState(context, AbstractCoreContext.DeletionRecorded, state)
             .LatestOf(context.UserReports);
@@ -30,13 +30,13 @@ public sealed class ReportStore(AbstractCoreContext context)
             items.Select(item => item.Entity with { Id = new(item.Key, item.Version) }).ToArray());
     }
 
-    public async Task<UserReport?> Find(Guid id, bool deleted, CancellationToken cancellationToken)
+    public async Task<Option<UserReport>> Find(Guid id, bool deleted, CancellationToken cancellationToken)
     {
-        using var scope = deleted ? context.SoftDelete.IncludeDeleted() : null;
+        using var scope = context.SoftDelete.IncludeDeleted(deleted);
         var state = deleted ? DeletionState.Deleted : DeletionState.Active;
         var item = (await context.UserReports.InDeletionState(context, AbstractCoreContext.DeletionRecorded, state)
             .LatestOf(context.UserReports).OfKey(id).ToKeyedAsync(cancellationToken)).SingleOrDefault();
-        return item is null ? null : item.Entity with { Id = new(item.Key, item.Version) };
+        return item is null ? None : Some(item.Entity with { Id = new(item.Key, item.Version) });
     }
 
     public async Task Save(UserReport report, CancellationToken cancellationToken)

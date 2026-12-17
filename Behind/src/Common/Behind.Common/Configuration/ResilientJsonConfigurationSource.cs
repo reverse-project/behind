@@ -1,3 +1,4 @@
+using Behind.Common;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Json;
 
@@ -5,7 +6,7 @@ namespace Behind.Common.Configuration;
 
 public sealed class ResilientJsonConfigurationSource : JsonConfigurationSource
 {
-    public Action<string, Exception>? OnReloadFailed { get; init; }
+    public Option<Action<string, Exception>> OnReloadFailed { get; init; }
 
     public override IConfigurationProvider Build(IConfigurationBuilder builder)
     {
@@ -36,7 +37,9 @@ public sealed class ResilientJsonConfigurationProvider(ResilientJsonConfiguratio
         }
         catch (Exception exception) when (Volatile.Read(ref _loaded) == 1)
         {
-            source.OnReloadFailed?.Invoke(source.Path ?? string.Empty, exception);
+            source.OnReloadFailed.Match(
+                () => { },
+                callback => callback(source.Path ?? string.Empty, exception));
         }
     }
 }

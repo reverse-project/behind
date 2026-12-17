@@ -102,6 +102,62 @@ public sealed class DeletedRecordsVisibilityMiddlewareTests : IDisposable
     }
 
     [Fact]
+    public async Task InvokeAsync_AuthenticatedRequestWithoutSession_DoesNotIncludeDeleted()
+    {
+        _sessions.TryFindByIdWithUserId(_sessionId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Option<(Session, Guid)>>(None));
+
+        var (during, _) = await InvokeAsync(Authenticated(Email));
+
+        Assert.False(during);
+        await _sessions.Received(1)
+            .TryFindByIdWithUserId(_sessionId, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task InvokeAsync_InvalidatedSession_DoesNotIncludeDeleted()
+    {
+        _sessions.TryFindByIdWithUserId(_sessionId, Arg.Any<CancellationToken>())
+            .Returns(Some<(Session, Guid)>((new InvalidSession(None, Some(DateTimeOffset.UtcNow)), Guid.NewGuid())));
+
+        var (during, after) = await InvokeAsync(Authenticated(Email));
+
+        Assert.False(during);
+        Assert.False(after);
+        Assert.Empty(_logger.Entries);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-a-guid")]
+    public async Task InvokeAsync_MissingOrMalformedSessionClaim_DoesNotQuerySessions(string? claim)
+    {
+        var claims = claim is null ? Array.Empty<Claim>() : [new Claim("session_id", claim)];
+        var context = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"))
+        };
+
+        var (during, after) = await InvokeAsync(context);
+
+        Assert.False(during);
+        Assert.False(after);
+        await _sessions.DidNotReceiveWithAnyArgs().TryFindByIdWithUserId(default, default);
+    }
+
+    [Fact]
+    public void Email_RequiresAnAuthenticatedIdentityAndEmailClaim()
+    {
+        Assert.True(new ClaimsPrincipal().Email.IsNone());
+        Assert.True(new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.Email, Email)
+        ])).Email.IsNone());
+        Assert.True(Authenticated(Email).User.Email.Match(() => false, email => email == Email));
+        Assert.True(new ClaimsPrincipal(new ClaimsIdentity([], "test")).Email.IsNone());
+    }
+
+    [Fact]
     public async Task InvokeAsync_NextThrows_ReleasesTheSwitch()
     {
         await SeedUserWithGrantAsync(DomainConstants.ViewDeletedGrant);

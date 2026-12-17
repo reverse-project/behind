@@ -38,7 +38,7 @@ public sealed class UserManagementEndpoints
     {
         httpContext.Response.Headers.CacheControl = "no-store";
 
-        var letterFilter = LetterBucketExtensions.ParseLetterBucket(letter);
+        var letterFilter = LetterBucketExtensions.ParseLetterBucket(letter.ToOption());
 
         if (!string.IsNullOrWhiteSpace(letter) && letterFilter == None)
         {
@@ -57,10 +57,10 @@ public sealed class UserManagementEndpoints
                     return Results.StatusCode(StatusCodes.Status403Forbidden);
                 }
 
-                var searchTerm = search.ToSearchTerm(MaxSearchLength);
+                var searchTerm = search.ToOption().ToSearchTerm(MaxSearchLength);
 
                 var users = await userQueries.ListUsers(
-                    Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
+                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     searchTerm,
                     letterFilter,
                     state,
@@ -85,7 +85,7 @@ public sealed class UserManagementEndpoints
         IRoleCommands roleCommands,
         IRoleQueries roleQueries,
         IAccessQueries accessQueries) =>
-        ManagedRole.Parse(role).Match(
+        ManagedRole.Parse(role.ToOption()).Match(
             () => Task.FromResult<IResult>(Results.NotFound()),
             managed => gate.RunForResult(
                 httpContext,
@@ -266,7 +266,7 @@ public sealed class UserManagementEndpoints
         HttpContext httpContext,
         UserManagementGate gate,
         Func<ManagedRole, IUserManagementQueries.ManagedUser, Task> change) =>
-        ManagedRole.Parse(role).Match(
+        ManagedRole.Parse(role.ToOption()).Match(
             () => Task.FromResult<IResult>(Results.NotFound()),
             managed => gate.Run(
                 httpContext,

@@ -27,7 +27,7 @@ public static class ReloadableOptionsExtensions
 
         public IServiceCollection AddReloadableOptions<T>(string section, Func<T> fallback) where T : class =>
             services.AddReloadableOptions(configuration =>
-                configuration.GetSection(section).GetOptionAware<T>() ?? fallback());
+                configuration.GetSection(section).GetOptionAware<T>().GetOrElse(fallback));
 
         public IServiceCollection AddOptionsCacheInvalidation<TSource, TTarget>()
             where TSource : class

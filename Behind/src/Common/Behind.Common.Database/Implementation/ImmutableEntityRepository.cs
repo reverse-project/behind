@@ -1,3 +1,4 @@
+using Behind.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
@@ -15,8 +16,8 @@ public class ImmutableEntityRepository<TEntity>(DbContext dbContext, DbSet<TEnti
         field ??= dbContext.Model.FindEntityType(typeof(TEntity))
                   ?? throw new InvalidOperationException($"Entity type {typeof(TEntity).FullName} not found.");
 
-    public async Task<TEntity?> FindImmutableAsync(params object[] keyValues) =>
-        await GetDbSetWithIncludes().FirstOrDefaultAsync(KeyExpression.GetEphemeralExpression(keyValues));
+    public async Task<Option<TEntity>> FindImmutableAsync(params object[] keyValues) =>
+        (await GetDbSetWithIncludes().FirstOrDefaultAsync(KeyExpression.GetEphemeralExpression(keyValues))).ToOption();
 
     private IQueryable<TEntity> GetDbSetWithIncludes() =>
         Includes.Aggregate((IQueryable<TEntity>)dbSet, (current, include) => current.Include(include));

@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Core.Domain;
@@ -36,7 +37,7 @@ public sealed class PrivateMessageEmailStore(AbstractCoreContext context)
         var departed = left.ToHashSet();
         var audience = candidates.Where(id => !departed.Contains(id) && PrivateMessagingVisibility.CanReadMessage(
             new(message.ConversationId, conversation.SenderId, conversation.IsSystem, conversation.IsReport), recipients,
-            new(messageId, message.ConversationId, message.AuthorId, message.PrivateRecipientId, message.IsInitial),
+            new(messageId, message.ConversationId, message.AuthorId, message.PrivateRecipientId.ToOption(), message.IsInitial),
             new(id, rolesByUser[id].ToHashSet(), false)))
             .ToArray();
         var notifications = new NotificationStore(context);
@@ -82,11 +83,11 @@ public sealed class PrivateMessageEmailStore(AbstractCoreContext context)
         return rows.Select(row => row.Entity with { Id = new(row.Key, row.Version) }).ToArray();
     }
 
-    public async Task<PrivateMessageEmailDelivery?> Find(Guid id, CancellationToken cancellationToken)
+    public async Task<Option<PrivateMessageEmailDelivery>> Find(Guid id, CancellationToken cancellationToken)
     {
         var row = (await context.Set<PrivateMessageEmailDelivery>().LatestOf(context.Set<PrivateMessageEmailDelivery>())
             .AsNoTracking().OfKey(id).ToKeyedAsync(cancellationToken)).SingleOrDefault();
-        return row is null ? null : row.Entity with { Id = new(row.Key, row.Version) };
+        return row is null ? None : Some(row.Entity with { Id = new(row.Key, row.Version) });
     }
 
     public void Stage(PrivateMessageEmailDelivery delivery)

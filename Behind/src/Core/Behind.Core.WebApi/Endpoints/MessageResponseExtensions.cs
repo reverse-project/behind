@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
@@ -15,8 +16,8 @@ public static class MessageResponseExtensions
                 message.Name,
                 message.Title,
                 message.Level.Key,
-                message.StartsAt,
-                message.EndsAt,
+                message.StartsAt.ToNullable(),
+                message.EndsAt.ToNullable(),
                 state == DeletionState.Deleted);
     }
 
@@ -29,8 +30,8 @@ public static class MessageResponseExtensions
                 message.Title,
                 message.Content,
                 message.Level.Key,
-                message.StartsAt,
-                message.EndsAt,
+                message.StartsAt.ToNullable(),
+                message.EndsAt.ToNullable(),
                 state == DeletionState.Deleted);
 
         public MessageWidgetResponse ToWidget() =>
@@ -40,7 +41,7 @@ public static class MessageResponseExtensions
                 message.Title,
                 message.Content.SanitizeRichText(),
                 message.Level.Key,
-                message.StartsAt,
-                message.EndsAt);
+                message.StartsAt.ToNullable(),
+                message.EndsAt.ToNullable());
     }
 }

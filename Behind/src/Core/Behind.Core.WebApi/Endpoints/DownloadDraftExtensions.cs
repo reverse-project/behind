@@ -14,7 +14,7 @@ public static class DownloadDraftExtensions
             var displayName = (request.DisplayName ?? string.Empty).Trim();
             var source = string.IsNullOrWhiteSpace(request.Slug) ? displayName : request.Slug;
 
-            return source.ToSlug(DownloadFolder.MaxSlugLength).Bind(slug =>
+            return source.ToOption().ToSlug(DownloadFolder.MaxSlugLength).Bind(slug =>
                 displayName.Length == 0
                     ? None
                     : Some(new IDownloadFolderCommands.FolderDraft(slug, displayName)));

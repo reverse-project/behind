@@ -561,6 +561,6 @@ public sealed class AuditLogEntryLabelsTests : IDisposable
 
         Assert.Equal(unknown.ToString(), labels.Label(unknown.ToString()));
         Assert.Equal("plain", labels.Label("plain"));
-        Assert.Null(labels.LabelOrNull(null));
+        Assert.True(labels.Label(((string?)null).ToOption()).Match(() => true, _ => false));
     }
 }

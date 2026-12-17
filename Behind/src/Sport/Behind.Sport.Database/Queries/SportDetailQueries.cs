@@ -77,7 +77,8 @@ public sealed class SportDetailQueries(
                     .Select(group => new SeasonTeam(
                         group.Key,
                         group.First().TeamName,
-                        found.Find(group.Key)?.LogoId is { } logo ? SportFileTypes.TeamImage(logo) : null,
+                        found.Find(group.Key).Bind(team => team.LogoId.ToOption())
+                            .Match<string?>(() => null, logo => SportFileTypes.TeamImage(logo)),
                         group.Count()))
                     .OrderBy(team => team.Name, StringComparer.CurrentCultureIgnoreCase)
                     .ToList());
@@ -163,22 +164,32 @@ public sealed class SportDetailQueries(
         var rosterTeams = await _lookups.Teams(roster.Values.Select(membership => membership.TeamId), cancellationToken);
 
         return rows
-            .Select((row, index) => new LeaderboardEntry(
-                rows.TakeWhile(other => other.Entity.Value != row.Entity.Value).Count() + 1,
-                row.Entity.SubjectId,
-                scope == StatScope.Player
-                    ? playersById.Find(row.Entity.SubjectId)?.FullName ?? string.Empty
-                    : teamsById.Find(row.Entity.SubjectId)?.Name ?? string.Empty,
-                playersById.Find(row.Entity.SubjectId)?.FirstName,
-                playersById.Find(row.Entity.SubjectId)?.LastName,
-                scope,
-                roster.GetValueOrDefault(row.Entity.SubjectId)?.TeamId,
-                rosterTeams.Find(roster.GetValueOrDefault(row.Entity.SubjectId)?.TeamId)?.Name,
-                roster.GetValueOrDefault(row.Entity.SubjectId)?.PictureId is { } picture
-                    ? SportFileTypes.PlayerImage(picture)
-                    : null,
-                teamsById.Find(row.Entity.SubjectId)?.LogoId is { } logo ? SportFileTypes.TeamImage(logo) : null,
-                row.Entity.Value))
+            .Select(row =>
+            {
+                var player = playersById.Find(row.Entity.SubjectId);
+                var team = teamsById.Find(row.Entity.SubjectId);
+                var membership = roster.TryGetValue(row.Entity.SubjectId, out var found)
+                    ? Some(found)
+                    : None;
+                var rosterTeam = membership.Bind(value => rosterTeams.Find(value.TeamId));
+
+                return new LeaderboardEntry(
+                    rows.TakeWhile(other => other.Entity.Value != row.Entity.Value).Count() + 1,
+                    row.Entity.SubjectId,
+                    scope == StatScope.Player
+                        ? player.Map(value => value.FullName).GetOrElse(string.Empty)
+                        : team.Map(value => value.Name).GetOrElse(string.Empty),
+                    player.Match<string?>(() => null, value => value.FirstName),
+                    player.Match<string?>(() => null, value => value.LastName),
+                    scope,
+                    membership.Map(value => value.TeamId).ToNullable(),
+                    rosterTeam.Match<string?>(() => null, value => value.Name),
+                    membership.Bind(value => value.PictureId.ToOption())
+                        .Match<string?>(() => null, picture => SportFileTypes.PlayerImage(picture)),
+                    team.Bind(value => value.LogoId.ToOption())
+                        .Match<string?>(() => null, logo => SportFileTypes.TeamImage(logo)),
+                    row.Entity.Value);
+            })
             .ToList();
     }
 

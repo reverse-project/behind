@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Common.Scheduling;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -8,7 +9,8 @@ public sealed class CronExpressionConverter() : ValueConverter<CronExpression, s
     text => FromText(text))
 {
     public static CronExpression FromText(string text) =>
-        CronExpression.Parse(text).Match(
-            errors => throw new FormatException(string.Join("; ", errors.Select(error => error.Message))),
+        CronExpression.Parse(text.ToOption()).Match(
+            errors => throw new FormatException(string.Join(
+                "; ", errors.Select(error => error.Message.GetOrElse(string.Empty)))),
             expression => expression);
 }

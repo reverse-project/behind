@@ -4,7 +4,7 @@ public class AccessTokenTests
 {
     private static readonly User TestUser = new GuestUser(None);
 
-    // ── Create() ──────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Create_NonceIsNotEmpty()
@@ -36,7 +36,7 @@ public class AccessTokenTests
         Assert.Equal(TestUser, token.User);
     }
 
-    // ── Create(user, duration) ────────────────────────────────────────────
+
 
     [Fact]
     public void Create_WithDuration_ExpiresAtEqualsIssuedAtPlusDuration()
@@ -53,7 +53,7 @@ public class AccessTokenTests
         Assert.NotEqual(Guid.Empty, token.Nonce.Nonce);
     }
 
-    // ── Create(user, issuedAt, duration) ──────────────────────────────────
+
 
     [Fact]
     public void Create_WithIssuedAt_UsesProvidedIssuedAt()
@@ -72,7 +72,7 @@ public class AccessTokenTests
         Assert.Equal(issuedAt + duration, token.ExpiresAt);
     }
 
-    // ── CreateExisting ────────────────────────────────────────────────────
+
 
     [Fact]
     public void CreateExisting_PreservesNonce()
@@ -102,7 +102,7 @@ public class AccessTokenTests
         Assert.Equal(TestUser, token.User);
     }
 
-    // ── Uniqueness ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void TwoSuccessiveCreates_HaveDifferentNonces()
@@ -117,7 +117,7 @@ public class RefreshTokenTests
 {
     private static readonly User TestUser = new GuestUser(None);
 
-    // ── Create() ──────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Create_NonceIsNotEmpty()
@@ -149,7 +149,7 @@ public class RefreshTokenTests
         Assert.Equal(TestUser, token.User);
     }
 
-    // ── Create(user, duration) ────────────────────────────────────────────
+
 
     [Fact]
     public void Create_WithDuration_ExpiresAtEqualsIssuedAtPlusDuration()
@@ -159,7 +159,7 @@ public class RefreshTokenTests
         Assert.Equal(token.IssuedAt + duration, token.ExpiresAt);
     }
 
-    // ── Create(user, issuedAt, duration) ──────────────────────────────────
+
 
     [Fact]
     public void Create_WithIssuedAt_UsesProvidedIssuedAt()
@@ -178,7 +178,7 @@ public class RefreshTokenTests
         Assert.Equal(issuedAt + duration, token.ExpiresAt);
     }
 
-    // ── CreateExisting ────────────────────────────────────────────────────
+
 
     [Fact]
     public void CreateExisting_PreservesNonce()
@@ -200,7 +200,7 @@ public class RefreshTokenTests
         Assert.Equal(issuedAt + duration, token.ExpiresAt);
     }
 
-    // ── Uniqueness ────────────────────────────────────────────────────────
+
 
     [Fact]
     public void TwoSuccessiveCreates_HaveDifferentNonces()

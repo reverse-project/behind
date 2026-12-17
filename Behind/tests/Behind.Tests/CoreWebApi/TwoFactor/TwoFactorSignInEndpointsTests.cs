@@ -89,19 +89,26 @@ public sealed class TwoFactorSignInEndpointsTests : IAsyncLifetime
 
         public Task<IResult> Complete(
             Guid userId,
-            MagicLinkFunction? function,
-            IReadOnlyList<string>? recoveryCodes,
+            Option<MagicLinkFunction> function,
+            Option<IReadOnlyList<string>> recoveryCodes,
             HttpContext httpContext,
-            TwoFactorTicket? ticket = null)
+            Option<TwoFactorTicket> ticket = default)
         {
             if (Reject)
             {
                 return Task.FromResult<IResult>(Results.Unauthorized());
             }
 
-            Completed.Add((userId, function, recoveryCodes));
+            Completed.Add((
+                userId,
+                function.Match<MagicLinkFunction?>(() => null, value => value),
+                recoveryCodes.Match<IReadOnlyList<string>?>(() => null, value => value)));
 
-            return Task.FromResult(Results.Json(new { signedIn = true, recoveryCodes }));
+            return Task.FromResult(Results.Json(new
+            {
+                signedIn = true,
+                recoveryCodes = recoveryCodes.Match<IReadOnlyList<string>?>(() => null, value => value)
+            }));
         }
     }
 
@@ -208,7 +215,8 @@ public sealed class TwoFactorSignInEndpointsTests : IAsyncLifetime
         TwoFactorStage stage = TwoFactorStage.Verify,
         MagicLinkFunction? function = null,
         string? ceremony = null)
-        => _bed.Tickets.Seal(_bed.Tickets.Create(_user.Id, stage, function, ceremony) with { Nonce = _nonce });
+        => _bed.Tickets.Seal(
+            _bed.Tickets.Create(_user.Id, stage, function.ToOption(), ceremony.ToOption()) with { Nonce = _nonce });
 
     private Task<HttpResponseMessage> Post(string route, object body) =>
         _client.PostAsJsonAsync($"{TwoFactorRoutesExtensions.SignInRoute}/{route}", body);

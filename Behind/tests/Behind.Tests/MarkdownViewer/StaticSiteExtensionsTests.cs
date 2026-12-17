@@ -1,5 +1,7 @@
+using Behind.Common;
 using Behind.MarkdownViewer.Domain;
 using Behind.MarkdownViewer.WebApi.StaticSite;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.MarkdownViewer;
 
@@ -18,7 +20,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     [Fact]
     public async Task Generate_WritesAPagePerDocumentAndCopiesTheAssets()
     {
-        var site = await _bed.Generation.Generate(null, CancellationToken.None);
+        var site = await _bed.Generation.Generate(None, CancellationToken.None);
 
         Assert.Equal(new GeneratedSite(_bed.Output, 2, 1, 0), site);
         Assert.True(_bed.OutputExists("README.html"));
@@ -33,7 +35,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     [Fact]
     public async Task Generate_WritesTheStyleAndTheManifest()
     {
-        await _bed.Generation.Generate(null, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
 
         Assert.Equal(StaticSiteStyle.Css, _bed.ReadOutput(StaticSiteExtensions.StyleFile));
         string[] expected =
@@ -47,7 +49,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     [Fact]
     public async Task Generate_RendersTheLayoutWithRelativeLinks()
     {
-        await _bed.Generation.Generate(null, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
 
         var home = _bed.ReadOutput("README.html");
         var setup = _bed.ReadOutput("guide/setup.html");
@@ -70,7 +72,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     [Fact]
     public async Task Generate_RedirectsTheIndexToTheDefaultDocument()
     {
-        await _bed.Generation.Generate(null, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
 
         Assert.Contains("url=README.html", _bed.ReadOutput("index.html"));
     }
@@ -80,7 +82,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     {
         File.Delete(Path.Combine(_bed.Source, "README.md"));
 
-        await _bed.Generation.Generate(null, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
 
         Assert.Contains("url=guide/setup.html", _bed.ReadOutput("index.html"));
     }
@@ -90,7 +92,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     {
         _bed.With("index.md", "# Start");
 
-        await _bed.Generation.Generate(null, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
 
         Assert.Contains("<title>Start - Docs</title>", _bed.ReadOutput("index.html"));
     }
@@ -101,7 +103,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
         Directory.Delete(_bed.Source, true);
         Directory.CreateDirectory(_bed.Source);
 
-        var site = await _bed.Generation.Generate(null, CancellationToken.None);
+        var site = await _bed.Generation.Generate(None, CancellationToken.None);
 
         Assert.Equal(new GeneratedSite(_bed.Output, 0, 0, 0), site);
         Assert.False(_bed.OutputExists("index.html"));
@@ -111,10 +113,10 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     [Fact]
     public async Task Generate_RemovesTheFilesOfDeletedDocumentsAndEmptyDirectories()
     {
-        await _bed.Generation.Generate(null, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
         File.Delete(Path.Combine(_bed.Source, "guide", "setup.md"));
 
-        var site = await _bed.Generation.Generate(null, CancellationToken.None);
+        var site = await _bed.Generation.Generate(None, CancellationToken.None);
 
         Assert.Equal(1, site.Removed);
         Assert.False(_bed.OutputExists("guide/setup.html"));
@@ -128,8 +130,8 @@ public sealed class StaticSiteExtensionsTests : IDisposable
         Directory.CreateDirectory(_bed.Output);
         File.WriteAllText(Path.Combine(_bed.Output, "CNAME"), "docs.example.com");
 
-        await _bed.Generation.Generate(null, CancellationToken.None);
-        await _bed.Generation.Generate(null, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
 
         Assert.Equal("docs.example.com", _bed.ReadOutput("CNAME"));
     }
@@ -142,7 +144,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
         Directory.CreateDirectory(_bed.Output);
         File.WriteAllLines(Path.Combine(_bed.Output, StaticSiteExtensions.ManifestFile), ["../outside.txt", ""]);
 
-        var site = await _bed.Generation.Generate(null, CancellationToken.None);
+        var site = await _bed.Generation.Generate(None, CancellationToken.None);
 
         Assert.Equal(0, site.Removed);
         Assert.True(File.Exists(outside));
@@ -151,10 +153,10 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     [Fact]
     public async Task Generate_OverwritesPreviousPages()
     {
-        await _bed.Generation.Generate(null, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
         _bed.With("README.md", "# Changed");
 
-        await _bed.Generation.Generate(null, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
 
         Assert.Contains("<title>Changed - Docs</title>", _bed.ReadOutput("README.html"));
     }
@@ -162,7 +164,8 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     [Fact]
     public async Task Generate_RunsConcurrentRequestsOneAfterTheOther()
     {
-        var sites = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => _bed.Generation.Generate(null, CancellationToken.None)));
+        var sites = await Task.WhenAll(
+            Enumerable.Range(0, 4).Select(_ => _bed.Generation.Generate(None, CancellationToken.None)));
 
         Assert.All(sites, site => Assert.Equal(2, site.Pages));
         Assert.True(_bed.OutputExists("README.html"));
@@ -173,7 +176,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     {
         _bed.With("a b/<c>.md", "# Tom & <Jerry>");
 
-        await _bed.Generation.Generate(null, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
 
         var home = _bed.ReadOutput("README.html");
         Assert.Contains("href=\"a%20b/%3Cc%3E.html\"", home);
@@ -194,7 +197,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     {
         using var bed = Localized();
 
-        var site = await bed.Generation.Generate("en-US", CancellationToken.None);
+        var site = await bed.Generation.Generate(Some("en-US"), CancellationToken.None);
 
         Assert.Equal(new GeneratedSite(bed.Output, 4, 2, 0), site);
         Assert.True(bed.OutputExists("en-US/README.html"));
@@ -212,7 +215,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     {
         using var bed = Localized();
 
-        await bed.Generation.Generate("en-US", CancellationToken.None);
+        await bed.Generation.Generate(Some("en-US"), CancellationToken.None);
 
         var home = bed.ReadOutput("en-US/README.html");
         var setup = bed.ReadOutput("en-US/guide/setup.html");
@@ -236,7 +239,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     {
         using var bed = Localized();
 
-        await bed.Generation.Generate("hu-HU", CancellationToken.None);
+        await bed.Generation.Generate(Some("hu-HU"), CancellationToken.None);
 
         var index = bed.ReadOutput("index.html");
         Assert.Contains("\"hu-HU\"", index);
@@ -245,10 +248,15 @@ public sealed class StaticSiteExtensionsTests : IDisposable
         Assert.Contains("href=\"en-US/index.html\"", index);
     }
 
-    [Theory]
-    [InlineData(null, "de-DE")]
-    [InlineData("xx-XX", "de-DE")]
-    public async Task Generate_WithLocaleFolders_FallsBackToTheFirstLocaleForTheRoot(string? defaultLocale, string expected)
+    [Fact]
+    public Task Generate_WithLocaleFolders_FallsBackToTheFirstLocaleWhenNoDefaultIsConfigured() =>
+        AssertRootFallsBackToFirstLocale(None, "de-DE");
+
+    [Fact]
+    public Task Generate_WithLocaleFolders_FallsBackToTheFirstLocaleWhenDefaultIsUnknown() =>
+        AssertRootFallsBackToFirstLocale(Some("xx-XX"), "de-DE");
+
+    private async Task AssertRootFallsBackToFirstLocale(Option<string> defaultLocale, string expected)
     {
         using var bed = Localized();
 
@@ -261,10 +269,10 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     public async Task Generate_WithLocaleFolders_RemovesTheFilesOfADeletedLocale()
     {
         using var bed = Localized();
-        await bed.Generation.Generate("en-US", CancellationToken.None);
+        await bed.Generation.Generate(Some("en-US"), CancellationToken.None);
         Directory.Delete(Path.Combine(bed.Source, "hu-HU"), true);
 
-        var site = await bed.Generation.Generate("en-US", CancellationToken.None);
+        var site = await bed.Generation.Generate(Some("en-US"), CancellationToken.None);
 
         Assert.Equal(3, site.Removed);
         Assert.False(Directory.Exists(Path.Combine(bed.Output, "hu-HU")));
@@ -274,7 +282,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     [Fact]
     public async Task Generate_WithoutLocaleFolders_HasNoSwitcherAndNoLanguageAttributeOfALocale()
     {
-        await _bed.Generation.Generate(null, CancellationToken.None);
+        await _bed.Generation.Generate(None, CancellationToken.None);
 
         var home = _bed.ReadOutput("README.html");
         Assert.DoesNotContain("class=\"languages\"", home);
@@ -286,7 +294,7 @@ public sealed class StaticSiteExtensionsTests : IDisposable
     {
         using var bed = Localized();
 
-        await bed.Generation.Generate("en-US", CancellationToken.None);
+        await bed.Generation.Generate(Some("en-US"), CancellationToken.None);
 
         var shared = bed.ReadOutput("README.html");
         var english = bed.ReadOutput("en-US/README.html");

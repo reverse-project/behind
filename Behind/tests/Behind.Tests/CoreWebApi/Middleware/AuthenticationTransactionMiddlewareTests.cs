@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Behind.Tests.CoreWebApi.Middleware;
 
@@ -32,7 +33,8 @@ public sealed class AuthenticationTransactionMiddlewareTests : IAsyncLifetime
         builder.Services.AddScoped<IUnitOfWork>(_ => new TransactionDatabase(
             new DbContextOptionsBuilder().UseSqlite("Data Source=:memory:").Options));
         var captcha = Substitute.For<ICaptchaService>();
-        captcha.Verify(Arg.Any<CaptchaResponse?>()).Returns(call => call.Arg<CaptchaResponse?>()?.Answer == "valid");
+        captcha.Verify(Arg.Any<Option<CaptchaResponse>>())
+            .Returns(call => call.Arg<Option<CaptchaResponse>>().Match(() => false, response => response.Answer == "valid"));
         builder.Services.AddSingleton(captcha);
         application = builder.Build();
         application.UseMiddleware<AuthenticationTransactionMiddleware>();
@@ -66,6 +68,15 @@ public sealed class AuthenticationTransactionMiddlewareTests : IAsyncLifetime
                 });
                 return Results.Json(new { accessToken = "committed" });
             })
+            .RequireAuthenticationTransaction();
+        application.MapGet("/plain", (HttpContext context) =>
+                context.Features.Get<AuthenticationTransaction>() is null ? Results.NoContent() : Results.Conflict());
+        application.MapGet("/concurrency", ThrowWrappedConcurrency)
+            .RequireAuthenticationTransaction(StatusCodes.Status412PreconditionFailed);
+        application.MapGet("/concurrency/{sqlState}", ThrowWrappedPostgresConcurrency)
+            .RequireAuthenticationTransaction(StatusCodes.Status412PreconditionFailed);
+        application.MapGet("/subaccount-conflict/{family}", ThrowWrappedFamilyConflict)
+            .WithMetadata(new SubaccountTransactionMetadata())
             .RequireAuthenticationTransaction();
         await application.StartAsync();
         var address = application.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!
@@ -123,6 +134,60 @@ public sealed class AuthenticationTransactionMiddlewareTests : IAsyncLifetime
         Assert.Equal(0, committed);
         Assert.Equal(1, rolledBack);
     }
+
+    [Fact]
+    public async Task RequestsWithoutTransactionMetadataPassThrough()
+    {
+        var response = await client.GetAsync("/plain");
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task WrappedConcurrencyFailureUsesEndpointSpecificStatus()
+    {
+        var response = await client.GetAsync("/concurrency");
+        Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("postgres")]
+    [InlineData("sqlite-unique")]
+    [InlineData("sqlite-busy")]
+    [InlineData("sqlite-trigger")]
+    public async Task SubaccountConflictFamiliesUseConcurrencyStatus(string family)
+    {
+        var response = await client.GetAsync($"/subaccount-conflict/{family}");
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("40001")]
+    [InlineData("40P01")]
+    public async Task WrappedPostgresConcurrencyFailuresUseEndpointSpecificStatus(string sqlState)
+    {
+        var response = await client.GetAsync($"/concurrency/{sqlState}");
+        Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+    }
+
+    private static IResult ThrowWrappedConcurrency() =>
+        throw new InvalidOperationException("wrapped concurrency failure", new DbUpdateConcurrencyException());
+
+    private static IResult ThrowWrappedPostgresConcurrency(string sqlState) =>
+        throw new InvalidOperationException("wrapped postgres concurrency failure",
+            new PostgresException("serialization failure", "ERROR", "ERROR", sqlState));
+
+    private static IResult ThrowWrappedFamilyConflict(string family) =>
+        throw new InvalidOperationException("wrapped subaccount conflict", family switch
+        {
+            "postgres" => new PostgresException("Subaccounts allow only one level", "ERROR", "ERROR", "P0001"),
+            "sqlite-unique" => new DbUpdateException("duplicate subaccount",
+                new Microsoft.Data.Sqlite.SqliteException(
+                    "UNIQUE constraint failed: Subaccounts.PrimaryUserId, Subaccounts.UserId", 19, 1555)),
+            "sqlite-busy" => new Microsoft.Data.Sqlite.SqliteException("database is locked", 5, 5),
+            "sqlite-trigger" => new Microsoft.Data.Sqlite.SqliteException(
+                "Subaccounts allow only one level", 19, 1811),
+            _ => throw new ArgumentOutOfRangeException(nameof(family))
+        });
 
     private sealed class TransactionDatabase(DbContextOptions options) : DbContext(options), IUnitOfWork
     {

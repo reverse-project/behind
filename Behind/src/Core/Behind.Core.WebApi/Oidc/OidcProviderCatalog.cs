@@ -1,20 +1,32 @@
+using Behind.Common;
 using Behind.Core.Common.Configuration;
 using Microsoft.Extensions.Options;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Oidc;
 
 public sealed class OidcProviderCatalog
 {
-    private readonly IOptionsMonitor<AccountsConfiguration>? accounts;
+    private readonly Option<IOptionsMonitor<AccountsConfiguration>> accounts;
+    private readonly OidcConfiguration configuration;
+    private readonly Option<IOptionsMonitor<OidcConfiguration>> configurationMonitor;
 
-    public OidcConfiguration Configuration { get; }
-    public IReadOnlyList<OidcProviderConfiguration> Providers { get; }
-    public bool IsEnabled => accounts?.CurrentValue.Oidc ?? true;
+    public OidcConfiguration Configuration => configurationMonitor.Match(
+        () => configuration,
+        monitor => monitor.CurrentValue);
+    public IReadOnlyList<OidcProviderConfiguration> Providers =>
+        Configuration.Providers.Where(provider => provider.Enabled).ToArray();
+    public bool IsEnabled => accounts.Match(
+        () => true,
+        monitor => monitor.CurrentValue.Oidc);
 
-    public OidcProviderCatalog(OidcConfiguration configuration, IOptionsMonitor<AccountsConfiguration>? accounts = null)
+    public OidcProviderCatalog(OidcConfiguration configuration,
+        Option<IOptionsMonitor<AccountsConfiguration>> accounts = default,
+        Option<IOptionsMonitor<OidcConfiguration>> configurationMonitor = default)
     {
         this.accounts = accounts;
-        Configuration = configuration;
+        this.configurationMonitor = configurationMonitor;
+        this.configuration = configuration;
         var failures = new List<string>();
         if (configuration.TicketLifetime <= TimeSpan.Zero
             || configuration.AuthenticationTimeout <= TimeSpan.Zero || configuration.MaxPendingTickets <= 0)
@@ -35,6 +47,12 @@ public sealed class OidcProviderCatalog
             if (!provider.Enabled)
             {
                 continue;
+            }
+
+            if (OidcProviderCatalog.Scheme(provider.Id) is OidcExtensions.CookieScheme
+                or OidcExtensions.TemplateScheme)
+            {
+                failures.Add($"OIDC provider '{provider.Id}' collides with an internal authentication scheme.");
             }
 
             if (!Uri.TryCreate(provider.Authority, UriKind.Absolute, out var authority)
@@ -60,11 +78,12 @@ public sealed class OidcProviderCatalog
             throw new OptionsValidationException(OidcConfiguration.SectionName, typeof(OidcConfiguration), failures);
         }
 
-        Providers = configuration.Providers.Where(provider => provider.Enabled).ToArray();
     }
 
-    public OidcProviderConfiguration? Find(string id) =>
-        IsEnabled ? Providers.SingleOrDefault(provider => string.Equals(provider.Id, id, StringComparison.Ordinal)) : null;
+    public Option<OidcProviderConfiguration> Find(string id) =>
+        IsEnabled
+            ? Providers.SingleOrDefault(provider => string.Equals(provider.Id, id, StringComparison.Ordinal)).ToOption()
+            : None;
 
     public static string Scheme(string id) => $"Behind.Oidc.{id}";
     public static string CallbackPath(string id) => $"/sign/in/oidc/callback/{id}";

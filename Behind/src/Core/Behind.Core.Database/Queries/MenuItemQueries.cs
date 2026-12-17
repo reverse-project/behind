@@ -52,8 +52,8 @@ public sealed class MenuItemQueries(AbstractCoreContext context) : IMenuItemQuer
                                && item.Kind == MenuItemKind.Link),
             cancellationToken);
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
     private IQueryable<MenuItem> Matching(Guid menuId, Option<string> search, DeletionState state)
     {

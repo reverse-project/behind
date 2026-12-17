@@ -20,7 +20,7 @@ public sealed class ProfileEmailEndpointsTests
 {
     private static readonly Guid SessionId = Guid.NewGuid();
     private static readonly Guid UserId = Guid.NewGuid();
-    private static readonly IEmailQueries.Address Address = new(Guid.NewGuid(), "new@test.com", null);
+    private static readonly IEmailQueries.Address Address = new(Guid.NewGuid(), "new@test.com", None);
     private readonly IEmailCommands _commands = Substitute.For<IEmailCommands>();
     private readonly IEmailQueries _emails = Substitute.For<IEmailQueries>();
     private readonly IEmailSender<ApplicationUser> _sender = Substitute.For<IEmailSender<ApplicationUser>>();
@@ -37,8 +37,8 @@ public sealed class ProfileEmailEndpointsTests
         _manager.FindByIdAsync(UserId.ToString()).Returns(_user);
         _manager.GenerateUserTokenAsync(_user, Arg.Any<string>(), Arg.Any<string>()).Returns("token");
         _emails.Addresses(UserId, Arg.Any<CancellationToken>()).Returns(new[] { Address });
-        _commands.SaveAddress(UserId, Arg.Any<Guid?>(), Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(new IEmailCommands.AddressResult(IEmailCommands.AddressStatus.Saved, Address));
+        _commands.SaveAddress(UserId, Arg.Any<Option<Guid>>(), Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(new IEmailCommands.AddressResult(IEmailCommands.AddressStatus.Saved, Some(Address)));
     }
 
     private static HttpContext SignedIn()
@@ -77,7 +77,7 @@ public sealed class ProfileEmailEndpointsTests
         var result = await ProfileEmailEndpoints.Get(SignedIn(), Sessions(), _emails, _manager,
             Options.Create(new SecurityConfiguration()), NullLogger<ProfileEmailEndpoints>.Instance);
         var response = Assert.IsType<JsonHttpResult<ProfileEmailEndpoints.AddressesResponse>>(result).Value!;
-        Assert.Equal(Address, Assert.Single(response.Items));
+        Assert.Equal(ProfileEmailEndpoints.AddressResponse.From(Address), Assert.Single(response.Items));
         Assert.True(response.ConfirmationRequired);
     }
 
@@ -87,7 +87,7 @@ public sealed class ProfileEmailEndpointsTests
         var response = Assert.IsType<Created<ProfileEmailEndpoints.SavedAddress>>(await Save()).Value!;
         Assert.True(response.ConfirmationRequired);
         Assert.True(response.EmailSent);
-        await _commands.Received(1).SaveAddress(UserId, null, "new@test.com", true, Arg.Any<CancellationToken>());
+        await _commands.Received(1).SaveAddress(UserId, None, "new@test.com", true, Arg.Any<CancellationToken>());
         await _manager.Received(1).GenerateUserTokenAsync(_user,
             _manager.Options.Tokens.EmailConfirmationTokenProvider, Address.ConfirmationPurpose);
         await _sender.Received(1).SendConfirmationLinkAsync(_user, Address.Value,
@@ -100,7 +100,7 @@ public sealed class ProfileEmailEndpointsTests
         var response = Assert.IsType<Ok<ProfileEmailEndpoints.SavedAddress>>(await Save(false, Address.Id)).Value!;
         Assert.False(response.ConfirmationRequired);
         Assert.False(response.EmailSent);
-        await _commands.Received(1).SaveAddress(UserId, Address.Id, "new@test.com", false, Arg.Any<CancellationToken>());
+        await _commands.Received(1).SaveAddress(UserId, Some(Address.Id), "new@test.com", false, Arg.Any<CancellationToken>());
         await _sender.DidNotReceiveWithAnyArgs().SendConfirmationLinkAsync(default!, default!, default!);
     }
 
@@ -112,7 +112,7 @@ public sealed class ProfileEmailEndpointsTests
         var response = Assert.IsType<Created<ProfileEmailEndpoints.SavedAddress>>(await Save()).Value!;
         Assert.True(response.ConfirmationRequired);
         Assert.False(response.EmailSent);
-        Assert.Equal(Address, response.Address);
+        Assert.Equal(ProfileEmailEndpoints.AddressResponse.From(Address), response.Address);
         Assert.Equal(503, Assert.IsType<StatusCodeHttpResult>(await Resend()).StatusCode);
     }
 
@@ -148,7 +148,7 @@ public sealed class ProfileEmailEndpointsTests
     [InlineData(IEmailCommands.AddressStatus.NotFound, typeof(NotFound))]
     public async Task Save_MapsDatabaseRejectionsWithoutSendingMail(IEmailCommands.AddressStatus status, Type expected)
     {
-        _commands.SaveAddress(UserId, Arg.Any<Guid?>(), Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        _commands.SaveAddress(UserId, Arg.Any<Option<Guid>>(), Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(new IEmailCommands.AddressResult(status));
         Assert.IsType(expected, await Save(id: Address.Id));
         await _sender.DidNotReceiveWithAnyArgs().SendConfirmationLinkAsync(default!, default!, default!);

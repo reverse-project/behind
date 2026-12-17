@@ -14,7 +14,7 @@ public static class MenuDraftExtensions
         {
             var title = (request.Title ?? string.Empty).Trim();
 
-            return (request.Name ?? string.Empty).ToSlug(Menu.MaxNameLength).Bind(name =>
+            return request.Name.ToOption().ToSlug(Menu.MaxNameLength).Bind(name =>
                 title.Length == 0 ? None : Some(new IMenuCommands.MenuDraft(name, title)));
         }
     }
@@ -24,13 +24,13 @@ public static class MenuDraftExtensions
         public Option<IMenuItemCommands.MenuItemDraft> ToDraft()
         {
             var title = (request.Title ?? string.Empty).Trim();
-            var url = (request.Url ?? string.Empty).Trim();
+            var url = request.Url.Trim().ToOption();
 
             return title.Length == 0 || !url.IsSafeMenuUrl
                 ? None
                 : Some(new IMenuItemCommands.MenuItemDraft(
                     title,
-                    url,
+                    url.GetOrElse(string.Empty),
                     request.Target,
                     request.Kind,
                     request.Position,

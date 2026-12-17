@@ -8,5 +8,5 @@ public sealed record StaticLibrary(
     IReadOnlyList<MarkdownPage> Pages,
     IReadOnlyList<MarkdownSection> Sections)
 {
-    public string Prefix => Workspace.LocaleCode is { } code ? code + "/" : string.Empty;
+    public string Prefix => Workspace.LocaleCode.Match(() => string.Empty, code => code + "/");
 }

@@ -2,7 +2,7 @@ namespace Behind.Tests.Common;
 
 public class EnumerableExtensionsTests
 {
-    // ── Head ───────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Head_NonEmptyList_ReturnsSomeOfFirst()
@@ -30,7 +30,7 @@ public class EnumerableExtensionsTests
         Assert.Equal(none, result);
     }
 
-    // ── Find ───────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Find_ElementExists_ReturnsSome()
@@ -57,7 +57,7 @@ public class EnumerableExtensionsTests
         Assert.Equal(none, result);
     }
 
-    // ── FirstOr ────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void FirstOr_NonEmpty_ReturnsFirst()
@@ -73,7 +73,7 @@ public class EnumerableExtensionsTests
         Assert.Equal(-1, list.FirstOr(-1));
     }
 
-    // ── Map ────────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Map_TransformsAllElements()
@@ -90,7 +90,7 @@ public class EnumerableExtensionsTests
         Assert.Empty(result);
     }
 
-    // ── Bind ───────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Bind_FlatMapsElements()
@@ -107,7 +107,7 @@ public class EnumerableExtensionsTests
         Assert.Empty(result);
     }
 
-    // ── Append ─────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Append_AddsElementsToEnd()
@@ -124,7 +124,7 @@ public class EnumerableExtensionsTests
         Assert.Equal(new[] { 1, 2 }, result);
     }
 
-    // ── Match ──────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void Match_EmptyList_CallsEmptyFunc()
@@ -157,14 +157,14 @@ public class EnumerableExtensionsTests
         Assert.Equal(0, tailCount);
     }
 
-    // ── ForEach ────────────────────────────────────────────────────────────
+
 
     [Fact]
     public void ForEach_RunsActionForEachElement()
     {
         var captured = new List<int>();
         var list = new[] { 1, 2, 3 };
-        list.ForEach(x => captured.Add(x)).ToList(); // materialise to trigger execution
+        list.ForEach(x => captured.Add(x)).ToList();
         Assert.Equal(new[] { 1, 2, 3 }, captured);
     }
 
@@ -181,5 +181,38 @@ public class EnumerableExtensionsTests
     {
         var result = new[] { 1, 2, 3 }.ForEach(_ => { }).ToList();
         Assert.Equal(3, result.Count);
+    }
+
+    [Fact]
+    public void Return_WrapsAValueInOneElementEnumerable()
+    {
+        var returned = EnumerableExtensions.Return<int>()(42).ToList();
+        Assert.Equal(new[] { 42 }, returned);
+    }
+
+    [Fact]
+    public void Flatten_CombinesNestedSequences()
+    {
+        var result = new[] { new[] { 1, 2 }, new[] { 3 } }.Flatten();
+        Assert.Equal(new[] { 1, 2, 3 }, result);
+    }
+
+    [Fact]
+    public void Bind_WithOptionSkipsNoneAndMapsSome()
+    {
+        var result = new[] { 1, 2, 3 }
+            .Bind(value => value % 2 == 0 ? Some(value * 10) : None)
+            .ToList();
+        Assert.Equal(new[] { 20 }, result);
+    }
+
+    [Fact]
+    public void SelectMany_WithOptionsProjectsOnlySomeValues()
+    {
+        var result = new[] { 1, 2, 3 }.SelectMany(
+            value => value % 2 == 0 ? Some(value * 10) : None,
+            (value, matched) => $"{value}:{matched}")
+            .ToList();
+        Assert.Equal(new[] { "2:20" }, result);
     }
 }

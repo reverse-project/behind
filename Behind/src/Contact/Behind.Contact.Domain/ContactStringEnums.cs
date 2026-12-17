@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.Serialization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Behind.Common;
 
 namespace Behind.Contact.Domain;
 
@@ -52,15 +53,17 @@ public static class ContactStringEnum
             : throw new ArgumentOutOfRangeException(nameof(value), value, $"Unknown {typeof(TEnum).Name} value.");
 
     public static TEnum Parse<TEnum>(string token) where TEnum : struct, Enum =>
-        TryParse(token, out TEnum value)
+        TryParse(token.ToOption(), out TEnum value)
             ? value
             : throw new FormatException($"Unknown {typeof(TEnum).Name} value '{token}'.");
 
-    public static bool TryParse<TEnum>(string? token, out TEnum value) where TEnum : struct, Enum
+    public static bool TryParse<TEnum>(Option<string> token, out TEnum value) where TEnum : struct, Enum
     {
         foreach (var candidate in Enum.GetValues<TEnum>())
         {
-            if (string.Equals(ToToken(candidate), token, StringComparison.Ordinal))
+            if (token.Match(
+                    () => false,
+                    text => string.Equals(ToToken(candidate), text, StringComparison.Ordinal)))
             {
                 value = candidate;
                 return true;
@@ -100,7 +103,7 @@ public sealed class ContactStringEnumJsonConverter<TEnum> : JsonConverter<TEnum>
     public override TEnum Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType != JsonTokenType.String
-            || !ContactStringEnum.TryParse(reader.GetString(), out TEnum value))
+            || !ContactStringEnum.TryParse(reader.GetString().ToOption(), out TEnum value))
         {
             throw new JsonException($"Expected a valid {typeof(TEnum).Name} string.");
         }

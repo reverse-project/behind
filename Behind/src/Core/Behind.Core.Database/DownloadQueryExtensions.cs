@@ -3,6 +3,7 @@ using Behind.Common.Database;
 using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database;
 
@@ -45,16 +46,16 @@ internal static class DownloadQueryExtensions
     {
         public IReadOnlyList<DownloadFolderRow> Reachable()
         {
-            var byParent = rows.ToLookup(row => row.ParentId);
+            var byParent = rows.ToLookup(row => row.ParentId.ToOption());
 
-            return Descend(byParent, null).ToList();
+            return Descend(byParent, None).ToList();
         }
 
         public IReadOnlySet<Guid> DescendantKeysOf(Guid folderId, CancellationToken cancellationToken = default)
         {
-            var byParent = rows.ToLookup(row => row.ParentId);
+            var byParent = rows.ToLookup(row => row.ParentId.ToOption());
 
-            return Descend(byParent, folderId, cancellationToken).Select(row => row.Key).ToHashSet();
+            return Descend(byParent, Some(folderId), cancellationToken).Select(row => row.Key).ToHashSet();
         }
 
         public IReadOnlyList<DownloadFolderRow> InDisplayOrder() =>
@@ -118,20 +119,20 @@ internal static class DownloadQueryExtensions
                     files[row.FileId].FileName,
                     files[row.FileId].ContentType,
                     files[row.FileId].Length,
-                    users.GetValueOrDefault(row.UploadedById, row.UploadedById.ToUserLabel(null)),
+                    users.GetValueOrDefault(row.UploadedById, row.UploadedById.ToUserLabel(None)),
                     times.TryGetValue(row.Key, out var time) ? time.CreatedAt : FunctionalExtensions.None)
                 { UploadedById = row.UploadedById })
                 .ToList();
         }
     }
 
-    private static IEnumerable<DownloadFolderRow> Descend(ILookup<Guid?, DownloadFolderRow> byParent, Guid? parent, CancellationToken cancellationToken = default)
+    private static IEnumerable<DownloadFolderRow> Descend(
+        ILookup<Option<Guid>, DownloadFolderRow> byParent,
+        Option<Guid> parent,
+        CancellationToken cancellationToken = default)
     {
         var visited = new HashSet<Guid>();
-        if (parent is { } key)
-        {
-            visited.Add(key);
-        }
+        parent.Match(() => false, visited.Add);
         var pending = new Stack<DownloadFolderRow>(byParent[parent]);
         while (pending.TryPop(out var row))
         {

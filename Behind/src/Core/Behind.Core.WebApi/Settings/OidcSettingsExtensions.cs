@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Core.Common.Configuration;
 
@@ -93,12 +94,19 @@ public static class OidcSettingsExtensions
 
         public JsonObject MergeOidcSettings(OidcConfiguration configuration)
         {
-            var original = root.FindProperty("Security") as JsonObject;
-            var oidc = original?.FindProperty("Oidc") as JsonObject;
-            var result = oidc?.DeepClone().AsObject() ?? new JsonObject();
-            var providers = oidc?.FindProperty("Providers") as JsonArray;
-            var previous = (providers ?? []).OfType<JsonObject>().ToDictionary(
-                provider => provider.FindProperty("Id")?.GetValue<string>() ?? string.Empty,
+            var original = root.FindProperty("Security").Bind(node => (node as JsonObject).ToOption());
+            var oidc = original
+                .Bind(security => security.FindProperty("Oidc"))
+                .Bind(node => (node as JsonObject).ToOption());
+            var result = oidc.Map(node => node.DeepClone().AsObject()).GetOrElse(new JsonObject());
+            var providers = oidc
+                .Bind(node => node.FindProperty("Providers"))
+                .Bind(node => (node as JsonArray).ToOption())
+                .GetOrElse(new JsonArray());
+            var previous = providers.OfType<JsonObject>().ToDictionary(
+                provider => provider.FindProperty("Id")
+                    .Map(node => node.GetValue<string>())
+                    .GetOrElse(string.Empty),
                 StringComparer.Ordinal);
             var serialized = JsonSerializer.SerializeToNode(configuration, WriteOptions)!.AsObject();
             var mergedProviders = new JsonArray();
@@ -126,8 +134,9 @@ public static class OidcSettingsExtensions
 
     extension(JsonObject container)
     {
-        private JsonNode? FindProperty(string name) =>
-            container.FirstOrDefault(property => string.Equals(property.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+        private Option<JsonNode> FindProperty(string name) =>
+            container.FirstOrDefault(property => string.Equals(property.Key, name, StringComparison.OrdinalIgnoreCase))
+                .Value.ToOption();
 
         private void ReplaceProperty(string name, JsonNode? value)
         {

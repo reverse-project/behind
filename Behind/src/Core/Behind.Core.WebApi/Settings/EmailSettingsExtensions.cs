@@ -31,7 +31,7 @@ public static class EmailSettingsExtensions
                 .GetSection(EmailConfiguration.SectionName)
                 .GetOptionAware<EmailConfiguration>();
 
-            return bound is null ? None : Some(bound);
+            return bound;
         }
 
         public Task WriteEmailConfigurationAsync(EmailConfiguration configuration, CancellationToken cancellationToken = default) =>
@@ -121,8 +121,8 @@ public static class EmailSettingsExtensions
             {
                 NoAuthentication.TypeName => Some<Authentication>(new NoAuthentication()),
                 BasicAuthentication.TypeName when !string.IsNullOrWhiteSpace(smtp.Username)
-                    && !string.IsNullOrEmpty(smtp.Password.OrElse(storedPassword)) =>
-                    Some<Authentication>(new BasicAuthentication(smtp.Username.Trim(), smtp.Password.OrElse(storedPassword))),
+                    && !string.IsNullOrEmpty(smtp.Password.ToOption().OrElse(storedPassword)) =>
+                    Some<Authentication>(new BasicAuthentication(smtp.Username.Trim(), smtp.Password.ToOption().OrElse(storedPassword))),
                 _ => None
             };
 
@@ -136,8 +136,9 @@ public static class EmailSettingsExtensions
         }
     }
 
-    extension(string? value)
+    extension(Option<string> value)
     {
-        private string OrElse(string fallback) => string.IsNullOrEmpty(value) ? fallback : value;
+        private string OrElse(string fallback) =>
+            value.Match(() => fallback, text => string.IsNullOrEmpty(text) ? fallback : text);
     }
 }

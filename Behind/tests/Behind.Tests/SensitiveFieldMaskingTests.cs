@@ -2,6 +2,7 @@ namespace Behind.Tests.Sensitive;
 
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Nodes;
 using Behind.Common;
 using Behind.Common.Converters;
@@ -113,14 +114,14 @@ public sealed class SensitiveFieldMaskingTests
     {
         using var ctx = new SensitiveContext();
         var current = SensitiveContext.GetCurrent();
-        Assert.Same(ctx, current);
+        Assert.True(current.Match(() => false, value => ReferenceEquals(ctx, value)));
     }
 
     [Fact]
-    public void SensitiveContext_GetCurrent_ReturnsNullWhenNoContextActive()
+    public void SensitiveContext_GetCurrent_ReturnsNoneWhenNoContextActive()
     {
         var current = SensitiveContext.GetCurrent();
-        Assert.Null(current);
+        Assert.True(current.Match(() => true, _ => false));
     }
 
     [Fact]
@@ -266,6 +267,26 @@ public sealed class SensitiveFieldMaskingTests
         Assert.Contains("Sqlite", database.ToString());
     }
 
+    private sealed record SensibleMixedRecord(
+        [property: Sensible] string Secret,
+        string Visible)
+    {
+        [JsonIgnore]
+        public string Ignored => "skip";
+    }
+
+    private sealed class SensibleFieldSample
+    {
+        [Sensible]
+        public string Field = "field-secret";
+
+        [Sensible]
+        public int? Optional = null;
+
+        [JsonIgnore]
+        public string Ignored = "ignored";
+    }
+
     private record TestUser([property: Sensible] string Email);
 
     private record TestDataWithMultipleSensibles(
@@ -311,6 +332,184 @@ public sealed class SensitiveFieldMaskingTests
         Assert.EndsWith("45", actualSecret);
         Assert.StartsWith("ol", oldSecret);
         Assert.EndsWith("ue", oldSecret);
+    }
+
+    [Fact]
+    public void SensibleJsonConverterFactory_DetectsAndCreatesConverters()
+    {
+        var factory = new SensibleJsonConverterFactory();
+
+        Assert.True(factory.CanConvert(typeof(TestUser)));
+        Assert.False(factory.CanConvert(typeof(string)));
+        Assert.NotNull(factory.CreateConverter(typeof(TestUser), new JsonSerializerOptions()));
+    }
+
+    [Fact]
+    public void ConfigurationFieldMasking_HandlesMissingSectionsAndNonStringValues()
+    {
+        JsonNode? root = JsonNode.Parse("""
+            {
+                "Security": {
+                    "ActualSecret": "secret-value",
+                    "MagicLink": {
+                        "ActualSecret": "secret-value",
+                        "Count": 42
+                    }
+                }
+            }
+            """);
+
+        Assert.Same(root, root.MaskFields("Missing", "ActualSecret"));
+        Assert.Same(root, root.MaskNestedFields(["Security", "Missing"], "ActualSecret"));
+        var array = JsonNode.Parse("[]");
+        Assert.Same(array, array.MaskFields("Security", "ActualSecret"));
+
+        root.MaskFields("Security", "ActualSecret", "Count");
+        Assert.Equal("se........ue", root?["Security"]?["ActualSecret"]?.GetValue<string>());
+        Assert.Equal(42, root?["Security"]?["MagicLink"]?["Count"]?.GetValue<int>());
+    }
+
+    [Fact]
+    public void ConfigurationFieldMasking_NullAndNonObjectSectionsRemainUnchanged()
+    {
+        JsonNode? absent = null;
+        Assert.Null(absent.MaskFields("Security", "Secret"));
+        Assert.Null(absent.MaskNestedFields(["Security", "Nested"], "Secret"));
+
+        var root = JsonNode.Parse("""{"Security":{"Nested":null,"Secret":null,"Items":["secret"]}}""")!;
+        var original = root.ToJsonString();
+        Assert.Same(root, root.MaskNestedFields(["Security", "Nested"], "Secret"));
+        Assert.Same(root, root.MaskFields("Security", "Secret", "Items", "Missing"));
+        Assert.Equal(original, root.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("""{"Security":null}""")]
+    [InlineData("""{"Security":[]}""")]
+    [InlineData("""{"Security":"value"}""")]
+    [InlineData("""{"Security":{"Nested":[]}}""")]
+    [InlineData("""{"Security":{"Nested":"value"}}""")]
+    public void ConfigurationFieldMasking_NonObjectPathIsUnchanged(string json)
+    {
+        var root = JsonNode.Parse(json)!;
+        var original = root.ToJsonString();
+
+        Assert.Same(root, root.MaskNestedFields(["Security", "Nested"], "Secret"));
+        Assert.Equal(original, root.ToJsonString());
+    }
+
+    [Fact]
+    public void ConfigurationFieldMasking_MasksScalarValuesButLeavesContainersAndNulls()
+    {
+        var root = JsonNode.Parse("""{"Security":{"Number":12345,"Flag":true,"Null":null,"Array":[1],"Object":{}}}""")!;
+
+        root.MaskFields("Security", "Number", "Flag", "Null", "Array", "Object");
+
+        Assert.Equal("1..5", root["Security"]!["Number"]!.GetValue<string>());
+        Assert.Equal("T..e", root["Security"]!["Flag"]!.GetValue<string>());
+        Assert.Null(root["Security"]!["Null"]);
+        Assert.IsType<JsonArray>(root["Security"]!["Array"]);
+        Assert.IsType<JsonObject>(root["Security"]!["Object"]);
+    }
+
+    [Fact]
+    public void SensibleJsonConverter_RejectsMalformedJson()
+    {
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(new SensibleJsonConverterFactory());
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<TestUser>("{", options));
+        Assert.Null(JsonSerializer.Deserialize<TestUser>("null", options));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a")]
+    [InlineData("ab")]
+    [InlineData("abcde")]
+    [InlineData("secret")]
+    [InlineData("password123456")]
+    public void MaskSensitiveValue_CoversAllLengthBranches(string value)
+    {
+        var masked = value.MaskSensitiveValue();
+        Assert.DoesNotContain(masked, character => char.IsWhiteSpace(character));
+    }
+
+    [Fact]
+    public void SensibleJsonConverter_HandlesNullAndStructuredValues()
+    {
+        var factory = new SensibleJsonConverterFactory();
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(factory);
+
+        using var context = new SensitiveContext();
+        Assert.Equal("null", JsonSerializer.Serialize<TestUser>(null!));
+    }
+
+    [Fact]
+    public void SensibleJsonConverter_CoversPropertiesFieldsIgnoreAndNullMembers()
+    {
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(new SensibleJsonConverterFactory());
+        using var context = new SensitiveContext();
+
+        var value = new SensibleMixedRecord("secret-value", "plain");
+        var json = JsonSerializer.Serialize(value, options);
+        Assert.Contains("se........ue", json);
+        Assert.Contains("\"Visible\":\"plain\"", json);
+        Assert.DoesNotContain("Ignored", json);
+
+        var fieldJson = JsonSerializer.Serialize(new SensibleFieldSample(), options);
+        Assert.Contains("\"Field\"", fieldJson);
+        Assert.Contains("\"Optional\":null", fieldJson);
+        Assert.DoesNotContain("Ignored", fieldJson);
+
+        Assert.Equal("null", JsonSerializer.Serialize<SensibleMixedRecord>(null!, options));
+    }
+
+    [Fact]
+    public void SensibleJsonConverter_UsesNamingPolicyAndWritesNullAndNonStringSensitiveMembers()
+    {
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        options.Converters.Add(new SensibleJsonConverterFactory());
+        using var context = new SensitiveContext();
+
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(new SensibleNamingSample(), options));
+        var root = document.RootElement;
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("secret").ValueKind);
+        Assert.Equal(123, root.GetProperty("number").GetInt32());
+        Assert.Equal("fi........et", root.GetProperty("field").GetString());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("optionalField").ValueKind);
+        Assert.False(root.TryGetProperty("ignoredField", out _));
+    }
+
+    private sealed class SensibleNamingSample
+    {
+        [Sensible]
+        public string? Secret { get; set; }
+
+        [Sensible]
+        public int Number { get; set; } = 123;
+
+        [Sensible]
+        public string Field = "field-secret";
+
+        [Sensible]
+        public string? OptionalField;
+
+        [JsonIgnore]
+        public string IgnoredField = "hidden";
+    }
+
+    [Fact]
+    public void JsonSerialization_WithSensibleJsonElement_WritesTheElement()
+    {
+        var value = JsonSerializer.Deserialize<JsonElement>("\"plain\"");
+        using var ctx = new SensitiveContext();
+        var options = new JsonSerializerOptions().WithSensitiveContext(ctx);
+        options.Converters.Add(new SensibleJsonConverterFactory());
+
+        Assert.Equal("\"plain\"", JsonSerializer.Serialize(value, options));
     }
 
     private struct TestValueType

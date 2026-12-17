@@ -17,7 +17,7 @@ public static class MarkdownViewerRoutesExtensions
                 .Produces(500);
 
             application.MapGet("/markdownviewer/documents/{**path}", MarkdownViewerEndpoints.Page)
-                .Produces<MarkdownPage>()
+                .Produces<MarkdownPageResponse>()
                 .Produces(404)
                 .Produces(500);
 

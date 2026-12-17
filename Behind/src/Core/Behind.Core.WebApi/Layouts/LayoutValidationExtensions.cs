@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Behind.Common;
 using Behind.Common.Modules;
 using Behind.Common.WebApi;
 using Behind.Core.Domain;
@@ -22,9 +23,10 @@ public static partial class LayoutValidationExtensions
     [GeneratedRegex(@"\A(?:[-_a-zA-Z][-_a-zA-Z0-9]*(?: +[-_a-zA-Z][-_a-zA-Z0-9]*)*)?\z", RegexOptions.CultureInvariant)]
     private static partial Regex CssClasses();
 
-    extension(string? value)
+    extension(Option<string> value)
     {
-        private bool IsValidCssClass => value is { Length: <= 500 } && CssClasses().IsMatch(value);
+        private bool IsValidCssClass =>
+            value.Match(() => false, text => text.Length <= 500 && CssClasses().IsMatch(text));
     }
 
     extension(LayoutWidget widget)
@@ -72,7 +74,7 @@ public static partial class LayoutValidationExtensions
                         || !badgeIds.Add(badge.Id) || badge.Text is null || badge.Text.Length > 200
                         || badge.Image is null || badge.Image.Length > 200
                         || string.IsNullOrWhiteSpace(badge.Text)
-                        || badge.Link is null || !badge.Link.IsSafeCarouselLink
+                        || badge.Link is null || !badge.Link.ToOption().IsSafeCarouselLink
                         || badge.Link.Any(character => char.IsControl(character) || character == '\\')
                         || badge.Position is not ("top-left" or "top-right" or "bottom-left" or "bottom-right")
                         || badge.Width is < 40 or > 600
@@ -88,7 +90,7 @@ public static partial class LayoutValidationExtensions
                 {
                     if (section is null || section.Rows is < 1 or > 12 || section.Columns is < 1 or > 12
                         || section.Width is not ("site" or "wide" or "full")
-                        || !section.CssClass.IsValidCssClass
+                        || !section.CssClass.ToOption().IsValidCssClass
                         || section.Overlap is < 0 or > 2000 || section.Layer is < -100 or > 100
                         || section.Widgets is null || section.Widgets.Count > 100)
                     {
@@ -101,7 +103,7 @@ public static partial class LayoutValidationExtensions
                             || !widgetIds.Add(widget.Id) || string.IsNullOrEmpty(widget.Type) || widget.Type.Length > 100
                             || requireInstalledWidgets && !supported.Contains(widget.Type)
                             || widget.Title is null || widget.Title.Length > 200 || widget.Menu is null || widget.Menu.Length > 200
-                            || !widget.CssClass.IsValidCssClass
+                            || !widget.CssClass.ToOption().IsValidCssClass
                             || widget.Content is null || widget.Content.Length > 100_000
                             || widget.Editor is not ("html" or "richtext") || widget.Limit is < 1 or > 50
                             || widget.Layer is < -100 or > 100

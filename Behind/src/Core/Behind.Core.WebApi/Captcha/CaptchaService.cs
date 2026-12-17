@@ -34,23 +34,21 @@ public sealed class CaptchaService : ICaptchaService
         return new CaptchaChallenge(ticket.Seal(_key), ImagePrefix + Convert.ToBase64String(code.ToCaptchaImage()));
     }
 
-    public bool Verify(CaptchaResponse? response)
-    {
-        if (response is null)
-        {
-            return false;
-        }
-
-        var now = _timeProvider.GetUtcNow();
-
-        Forget(now);
-
-        return CaptchaTicket.Open(response.Id, _key).Match(
+    public bool Verify(Option<CaptchaResponse> response) =>
+        response.Match(
             () => false,
-            ticket => ticket.Expires > now
-                      && _consumed.TryAdd(response.Id, ticket.Expires)
-                      && ticket.Accepts(response.Answer));
-    }
+            challenge =>
+            {
+                var now = _timeProvider.GetUtcNow();
+
+                Forget(now);
+
+                return CaptchaTicket.Open(challenge.Id, _key).Match(
+                    () => false,
+                    ticket => ticket.Expires > now
+                              && _consumed.TryAdd(challenge.Id, ticket.Expires)
+                              && ticket.Accepts(challenge.Answer));
+            });
 
     private void Forget(DateTimeOffset now)
     {

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Behind.Common;
 using Behind.Common.Logging;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Common.Configuration;
@@ -16,9 +17,15 @@ namespace Behind.Core.WebApi.Endpoints;
 public sealed class ProfileEmailEndpoints
 {
     public sealed record AddressRequest([property: Required, EmailAddress, MaxLength(255)] string Email);
-    public sealed record AddressesResponse(IReadOnlyList<IEmailQueries.Address> Items, bool ConfirmationRequired);
+    public sealed record AddressResponse(Guid Id, string Value, DateTimeOffset? ConfirmedAt)
+    {
+        public static AddressResponse From(IEmailQueries.Address address) =>
+            new(address.Id, address.Value, address.ConfirmedAt.ToNullable());
+    }
+
+    public sealed record AddressesResponse(IReadOnlyList<AddressResponse> Items, bool ConfirmationRequired);
     public sealed record Failure(string Code);
-    public sealed record SavedAddress(IEmailQueries.Address Address, bool ConfirmationRequired, bool EmailSent);
+    public sealed record SavedAddress(AddressResponse Address, bool ConfirmationRequired, bool EmailSent);
 
     [Authorize]
     [IgnoreETag]
@@ -27,7 +34,8 @@ public sealed class ProfileEmailEndpoints
         UserManager<ApplicationUser> manager, IOptions<SecurityConfiguration> security,
         ILogger<ProfileEmailEndpoints> logger) =>
         ForSession(httpContext, sessions, manager, logger, async user =>
-            Results.Json(new AddressesResponse(await emails.Addresses(user.Id, httpContext.RequestAborted),
+            Results.Json(new AddressesResponse((await emails.Addresses(user.Id, httpContext.RequestAborted))
+                    .Select(AddressResponse.From).ToArray(),
                 security.Value.EmailConfirmation)));
 
     [Authorize]
@@ -40,25 +48,30 @@ public sealed class ProfileEmailEndpoints
         ForSession(httpContext, sessions, manager, logger, async user =>
         {
             var required = security.Value.EmailConfirmation;
-            var result = await commands.SaveAddress(user.Id, id, request.Email, required, httpContext.RequestAborted);
+            var result = await commands.SaveAddress(user.Id, id.ToOption(), request.Email, required, httpContext.RequestAborted);
 
-            if (result.Address is not { } address)
-            {
-                logger.LogWarning("Email change of user {UserId} rejected: {Status}", () => [user.Id, result.Status]);
-                return result.Status == IEmailCommands.AddressStatus.NotFound
-                    ? Results.NotFound()
-                    : Results.Conflict(new Failure("emailInUse"));
-            }
+            return await result.Address.Match(
+                () =>
+                {
+                    logger.LogWarning("Email change of user {UserId} rejected: {Status}", () => [user.Id, result.Status]);
+                    IResult rejection = result.Status == IEmailCommands.AddressStatus.NotFound
+                        ? Results.NotFound()
+                        : Results.Conflict(new Failure("emailInUse"));
 
-            var needsConfirmation = required && address.ConfirmedAt is null;
-            var sent = needsConfirmation
-                && await manager.SendAddressConfirmation(user, address, sender, configuration, logger);
-            logger.LogInformation("User {UserId} saved email {EmailId}", () => [user.Id, address.Id]);
-            var response = new SavedAddress(address, needsConfirmation, sent);
+                    return Task.FromResult(rejection);
+                },
+                async address =>
+                {
+                    var needsConfirmation = required && address.ConfirmedAt.IsNone();
+                    var sent = needsConfirmation
+                        && await manager.SendAddressConfirmation(user, address, sender, configuration, logger);
+                    logger.LogInformation("User {UserId} saved email {EmailId}", () => [user.Id, address.Id]);
+                    var response = new SavedAddress(AddressResponse.From(address), needsConfirmation, sent);
 
-            return id is null
-                ? Results.Created("/profile/emails", response)
-                : Results.Ok(response);
+                    return id is null
+                        ? Results.Created("/profile/emails", response)
+                        : Results.Ok(response);
+                });
         });
 
     [Authorize]
@@ -95,7 +108,7 @@ public sealed class ProfileEmailEndpoints
                 return Results.NotFound();
             }
 
-            if (address.ConfirmedAt is not null)
+            if (!address.ConfirmedAt.IsNone())
             {
                 return Results.NoContent();
             }

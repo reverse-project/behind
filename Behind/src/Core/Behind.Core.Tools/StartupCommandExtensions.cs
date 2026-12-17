@@ -1,4 +1,5 @@
 using System.CommandLine;
+using Behind.Common.Modules;
 
 namespace Behind.Core.Tools;
 
@@ -6,7 +7,7 @@ public static class StartupCommandExtensions
 {
     extension(RootCommand root)
     {
-        public RootCommand AddStartupCommands()
+        public RootCommand AddStartupCommands(ModuleCatalog catalog)
         {
             var dataDirectory = new Option<string>("--data-directory", "-d")
             {
@@ -15,7 +16,7 @@ public static class StartupCommandExtensions
             };
             var configDirectory = new Option<string>("--config-directory", "-c")
             {
-                Description = "Directory where appsettings.json, security.json, database.json, backend.json, caching.json, frontend.json, email.json, forum.json and markdownviewer.json are generated",
+                Description = "Directory where core and installed module configuration files are generated",
                 DefaultValueFactory = _ => "."
             };
             var issuer = new Option<string>("--issuer")
@@ -68,7 +69,7 @@ public static class StartupCommandExtensions
                     arguments.GetValue(force),
                     arguments.GetValue(skipExisting),
                     arguments.GetRequiredValue(frontendUrl)
-                ).Run(Console.Out);
+                ) { Modules = catalog }.Run(Console.Out);
             });
 
             root.Add(new Command("startup", "Startup configuration related tools") { create });

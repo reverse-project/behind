@@ -54,7 +54,7 @@ public class MagicLinkCredentialTests
     [InlineData("a.b.c.d")]
     [InlineData("not-a-guid.random.hash")]
     public void TryParse_Malformed_ReturnsNone(string? token) =>
-        Assert.Equal(None, MagicLinkCredential.TryParse(token));
+        Assert.Equal(None, MagicLinkCredential.TryParse(token.ToOption()));
 
     [Fact]
     public void IsSignedBy_OldSecretAmongValidSecrets_IsAccepted()

@@ -11,13 +11,20 @@ public sealed class MarkdownWorkspaceTests : IDisposable
     private static IReadOnlyList<string> Errors<T>(Validation<T> validation) =>
         validation.Match(errors => errors.Select(error => error.ToString()).ToList(), _ => []);
 
+    [Fact]
+    public void ForViewing_WithoutASourceDirectory_IsInvalid()
+    {
+        var configuration = _bed.Configuration with { SourceDirectory = None };
+
+        Assert.Equal([MarkdownWorkspaceErrors.SourceNotConfigured], Errors(configuration.ForViewing(_bed.Root)));
+    }
+
     [Theory]
-    [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void ForViewing_WithoutASourceDirectory_IsInvalid(string? source)
+    public void ForViewing_WithABlankSourceDirectory_IsInvalid(string source)
     {
-        var configuration = _bed.Configuration with { SourceDirectory = source };
+        var configuration = _bed.Configuration with { SourceDirectory = Some(source) };
 
         Assert.Equal([MarkdownWorkspaceErrors.SourceNotConfigured], Errors(configuration.ForViewing(_bed.Root)));
     }
@@ -25,7 +32,7 @@ public sealed class MarkdownWorkspaceTests : IDisposable
     [Fact]
     public void ForViewing_WithAMissingSourceDirectory_IsInvalid()
     {
-        var configuration = _bed.Configuration with { SourceDirectory = Path.Combine(_bed.Root, "missing") };
+        var configuration = _bed.Configuration with { SourceDirectory = Some(Path.Combine(_bed.Root, "missing")) };
 
         Assert.Equal([MarkdownWorkspaceErrors.SourceMissing], Errors(configuration.ForViewing(_bed.Root)));
     }
@@ -33,7 +40,7 @@ public sealed class MarkdownWorkspaceTests : IDisposable
     [Fact]
     public void ForViewing_ResolvesRelativeDirectoriesAgainstTheRoot()
     {
-        var configuration = _bed.Configuration with { SourceDirectory = "docs", OutputDirectory = "site" };
+        var configuration = _bed.Configuration with { SourceDirectory = Some("docs"), OutputDirectory = Some("site") };
 
         var workspace = configuration.ForViewing(_bed.Root).GetOrElse(() => throw new InvalidOperationException());
 
@@ -44,7 +51,7 @@ public sealed class MarkdownWorkspaceTests : IDisposable
     [Fact]
     public void ForViewing_DoesNotNeedAnOutputDirectory()
     {
-        var configuration = _bed.Configuration with { OutputDirectory = null };
+        var configuration = _bed.Configuration with { OutputDirectory = None };
 
         var workspace = configuration.ForViewing(_bed.Root).GetOrElse(() => throw new InvalidOperationException());
 
@@ -54,7 +61,7 @@ public sealed class MarkdownWorkspaceTests : IDisposable
     [Fact]
     public void ForViewing_FallsBackToTheDefaultTitleAndDocument()
     {
-        var configuration = _bed.Configuration with { Title = " ", DefaultDocument = null };
+        var configuration = _bed.Configuration with { Title = Some(" "), DefaultDocument = None };
 
         var workspace = configuration.ForViewing(_bed.Root).GetOrElse(() => throw new InvalidOperationException());
 
@@ -65,7 +72,7 @@ public sealed class MarkdownWorkspaceTests : IDisposable
     [Fact]
     public void ForViewing_NormalizesTheDefaultDocument()
     {
-        var configuration = _bed.Configuration with { Title = " Guide ", DefaultDocument = "\\guide\\index.md" };
+        var configuration = _bed.Configuration with { Title = Some(" Guide "), DefaultDocument = Some("\\guide\\index.md") };
 
         var workspace = configuration.ForViewing(_bed.Root).GetOrElse(() => throw new InvalidOperationException());
 
@@ -76,7 +83,7 @@ public sealed class MarkdownWorkspaceTests : IDisposable
     [Fact]
     public void ForGeneration_WithoutAnOutputDirectory_IsInvalid()
     {
-        var configuration = _bed.Configuration with { OutputDirectory = null };
+        var configuration = _bed.Configuration with { OutputDirectory = None };
 
         Assert.Equal([MarkdownWorkspaceErrors.OutputNotConfigured], Errors(configuration.ForGeneration(_bed.Root)));
     }
@@ -84,7 +91,7 @@ public sealed class MarkdownWorkspaceTests : IDisposable
     [Fact]
     public void ForGeneration_WithoutASourceDirectory_ReportsTheSource()
     {
-        var configuration = _bed.Configuration with { SourceDirectory = null };
+        var configuration = _bed.Configuration with { SourceDirectory = None };
 
         Assert.Equal([MarkdownWorkspaceErrors.SourceNotConfigured], Errors(configuration.ForGeneration(_bed.Root)));
     }
@@ -95,7 +102,7 @@ public sealed class MarkdownWorkspaceTests : IDisposable
     [InlineData(".")]
     public void ForGeneration_WhenTheDirectoriesContainEachOther_IsInvalid(string output)
     {
-        var configuration = _bed.Configuration with { OutputDirectory = output };
+        var configuration = _bed.Configuration with { OutputDirectory = Some(output) };
 
         Assert.Equal([MarkdownWorkspaceErrors.OutputOverlapsSource], Errors(configuration.ForGeneration(_bed.Root)));
     }
@@ -103,7 +110,7 @@ public sealed class MarkdownWorkspaceTests : IDisposable
     [Fact]
     public void ForGeneration_WithSiblingDirectoriesSharingAPrefix_IsValid()
     {
-        var configuration = _bed.Configuration with { OutputDirectory = "docs-site" };
+        var configuration = _bed.Configuration with { OutputDirectory = Some("docs-site") };
 
         var generation = configuration.ForGeneration(_bed.Root).GetOrElse(() => throw new InvalidOperationException());
 

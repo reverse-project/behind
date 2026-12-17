@@ -4,7 +4,7 @@ namespace Behind.Core.Domain;
 
 public static class VfsFileExtensions
 {
-    extension(string? fileName)
+    extension(Option<string> fileName)
     {
         public string ToVfsFileName(string fallback) =>
             fileName.ToSafeFileName(fallback, VfsFile.MaxFileNameLength);

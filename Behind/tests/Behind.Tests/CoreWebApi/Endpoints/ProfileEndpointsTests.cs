@@ -19,7 +19,7 @@ public class ProfileEndpointsTests
     {
         var identity = new ModuleIdentity(SessionQueries(valid));
 
-        Assert.Equal(valid ? (Guid?)UserId : null, await identity.UserId(SignedIn()));
+        Assert.Equal(valid ? Some(UserId) : None, await identity.UserId(SignedIn()));
     }
 
     private static readonly Guid SessionId = Guid.NewGuid();

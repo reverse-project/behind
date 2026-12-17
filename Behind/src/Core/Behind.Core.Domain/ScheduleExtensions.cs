@@ -52,7 +52,7 @@ public static class ScheduleExtensions
         public string Key => JsonNamingPolicy.CamelCase.ConvertName(email.ToString());
     }
 
-    extension(string? key)
+    extension(Option<string> key)
     {
         public Option<ScheduleNotification> ToScheduleNotification() => Lookup(Notifications, key);
 
@@ -62,11 +62,15 @@ public static class ScheduleExtensions
 
         public Option<ScheduleRunEmail> ToScheduleRunEmail() => Lookup(RunEmails, key);
 
+    }
+
+    extension(string address)
+    {
         public bool IsScheduleEmailAddress =>
-            !string.IsNullOrWhiteSpace(key)
-            && key.Length <= ScheduleParticipant.MaxValueLength
-            && MailAddress.TryCreate(key.Trim(), out var address)
-            && string.Equals(address.Address, key.Trim(), StringComparison.OrdinalIgnoreCase);
+            !string.IsNullOrWhiteSpace(address)
+            && address.Length <= ScheduleParticipant.MaxValueLength
+            && MailAddress.TryCreate(address.Trim(), out var parsed)
+            && string.Equals(parsed.Address, address.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     extension(ScheduleParticipant participant)
@@ -139,29 +143,34 @@ public static class ScheduleExtensions
             schedule.Enabled ? schedule.Cron.Next(moment) : None;
     }
 
-    public static ScheduleParticipants ParseScheduleParticipants(string? json) =>
-        string.IsNullOrWhiteSpace(json)
-            ? ScheduleParticipants.Empty
-            : new ScheduleParticipants(
-                (ParseValidated<List<ParticipantJson?>>(json, "schedule-participants-1.0.0") ?? [])
-                .Select(item => item ?? throw new FormatException("A participant entry is missing."))
-                .Select(item => item.Kind.ToScheduleParticipantKind().Match(
-                    () => throw new FormatException($"Unknown participant kind '{item.Kind}'."),
-                    kind => new ScheduleParticipant(kind, item.Value ?? string.Empty)))
-                .ToList());
+    public static ScheduleParticipants ParseScheduleParticipants(Option<string> json) =>
+        json.Match(
+            () => ScheduleParticipants.Empty,
+            value => string.IsNullOrWhiteSpace(value)
+                ? ScheduleParticipants.Empty
+                : new ScheduleParticipants(
+                    ParseValidated<List<ParticipantJson?>>(value, "schedule-participants-1.0.0").GetOrElse([])
+                    .Select(item => item ?? throw new FormatException("A participant entry is missing."))
+                    .Select(item => item.Kind.ToOption().ToScheduleParticipantKind().Match(
+                        () => throw new FormatException($"Unknown participant kind '{item.Kind}'."),
+                        kind => new ScheduleParticipant(kind, item.Value ?? string.Empty)))
+                    .ToList()));
 
-    public static ScheduleParameters ParseScheduleParameters(string? json) =>
-        string.IsNullOrWhiteSpace(json)
-            ? ScheduleParameters.Empty
-            : new ScheduleParameters(
-                ParseValidated<Dictionary<string, string>>(json, "schedule-parameters-1.0.0")
-                ?? new Dictionary<string, string>());
+    public static ScheduleParameters ParseScheduleParameters(Option<string> json) =>
+        json.Match(
+            () => ScheduleParameters.Empty,
+            value => string.IsNullOrWhiteSpace(value)
+                ? ScheduleParameters.Empty
+                : new ScheduleParameters(
+                    ParseValidated<Dictionary<string, string>>(value, "schedule-parameters-1.0.0")
+                        .GetOrElse(new Dictionary<string, string>())));
 
-    private static T? ParseValidated<T>(string json, string schema)
+    private static Option<T> ParseValidated<T>(string json, string schema)
     {
         var node = JsonNode.Parse(json);
         JsonSchemas.Validate(schema, node);
-        return node.Deserialize<T>(SerializerOptions);
+        var parsed = node.Deserialize<T>(SerializerOptions);
+        return parsed is null ? None : Some(parsed);
     }
 
     private static string ValidatedJson<T>(string schema, T value)
@@ -171,8 +180,8 @@ public static class ScheduleExtensions
         return node!.ToJsonString();
     }
 
-    private static Option<T> Lookup<T>(IReadOnlyDictionary<string, T> values, string? key) =>
-        key is not null && values.TryGetValue(key.Trim(), out var value) ? Some(value) : None;
+    private static Option<T> Lookup<T>(IReadOnlyDictionary<string, T> values, Option<string> key) =>
+        key.Bind(text => values.TryGetValue(text.Trim(), out var value) ? Some(value) : None);
 
     private sealed record ParticipantJson(string Kind, string? Value);
 }

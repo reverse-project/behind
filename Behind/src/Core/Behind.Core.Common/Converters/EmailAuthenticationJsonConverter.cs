@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Behind.Common;
 using Behind.Core.Common.Configuration;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Common.Converters;
 
@@ -17,7 +19,7 @@ public sealed class EmailAuthenticationJsonConverter : JsonConverter<Authenticat
         return reader.TokenType switch
         {
             JsonTokenType.String => reader.GetString() is { } type ? (Authentication?)TypeConverter.ConvertFrom(type) : null,
-            JsonTokenType.StartObject => ReadObject(ref reader),
+            JsonTokenType.StartObject => ReadObject(ref reader).Match<Authentication?>(() => null, value => value),
             _ => null
         };
     }
@@ -36,18 +38,20 @@ public sealed class EmailAuthenticationJsonConverter : JsonConverter<Authenticat
         writer.WriteEndObject();
     }
 
-    private static Authentication? ReadObject(ref Utf8JsonReader reader)
+    private static Option<Authentication> ReadObject(ref Utf8JsonReader reader)
     {
         using var document = JsonDocument.ParseValue(ref reader);
         var root = document.RootElement;
 
-        return root.TryGetProperty(TypeProperty, out var type) && type.GetString() is { } kind
-            ? TypeConverter.ConvertFrom(kind) switch
-            {
-                BasicAuthentication => new BasicAuthentication(Text(root, UsernameProperty), Text(root, PasswordProperty)),
-                var converted => (Authentication?)converted
-            }
-            : null;
+        if (!root.TryGetProperty(TypeProperty, out var type) || type.GetString() is not { } kind)
+        {
+            return None;
+        }
+
+        return TypeConverter.ConvertFrom(kind).ToOption().Bind(converted =>
+            Some<Authentication>(converted is BasicAuthentication
+                ? new BasicAuthentication(Text(root, UsernameProperty), Text(root, PasswordProperty))
+                : (Authentication)converted));
     }
 
     private static string Text(JsonElement root, string name) =>

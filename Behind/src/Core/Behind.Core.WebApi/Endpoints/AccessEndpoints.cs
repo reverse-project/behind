@@ -95,8 +95,8 @@ public sealed class AccessEndpoints
         httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
 
         var users = await queries.ListPending(
-            Flipper.Create(page, pageSize, DefaultPageSize, MaxPageSize),
-            search.ToSearchTerm(ManagedListExtensions.MaxSearchLength),
+            Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+            search.ToOption().ToSearchTerm(ManagedListExtensions.MaxSearchLength),
             httpContext.RequestAborted);
 
         return Results.Json(new PendingUsersResponse(users.ToPageResponse(user => user.ToResponse())));

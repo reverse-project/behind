@@ -20,7 +20,10 @@ public sealed class DisciplineCommands(ISportContext context) : SportCommands<Di
             var locale = locales.ContentLocaleSpecified
                 ? locales.SelectedContentLocale
                 : await locales.FindContentLocale(nameof(Discipline), key, cancellationToken);
-            rows = locales.InContentLocale(rows, nameof(Discipline), locale);
+            rows = locales.InContentLocale(
+                rows,
+                nameof(Discipline),
+                locale);
         }
         return Reject(
             await rows

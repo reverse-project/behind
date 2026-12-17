@@ -9,9 +9,9 @@ namespace Behind.Core.Database;
 public sealed class ModulePrincipals(AbstractCoreContext context) : IModulePrincipals
 {
     public async Task<IReadOnlyList<IModulePrincipals.Principal>> FindAsync(
-        string? search, int limit, CancellationToken cancellationToken)
+        Option<string> search, int limit, CancellationToken cancellationToken)
     {
-        var term = (search ?? string.Empty).Trim().ToLowerInvariant();
+        var term = search.Match(() => string.Empty, value => value.Trim().ToLowerInvariant());
         var users = ActiveUsers()
             .Where(user => term.Length == 0 || user.DisplayName.ToLower().Contains(term))
             .Select(user => new { Id = EF.Property<Guid>(user, "Id"), Kind = "user", Name = user.DisplayName });

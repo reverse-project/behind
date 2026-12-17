@@ -1,5 +1,7 @@
 using System.Runtime.Versioning;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Behind.Common;
 using Behind.Common.Configuration;
 
 namespace Behind.Tests.Common;
@@ -54,6 +56,16 @@ public sealed class JsonConfigurationFileExtensionsTests : IDisposable
         await file.SetJsonValuesAsync(new Dictionary<string, string?> { ["A:B:C"] = "value" });
 
         Assert.Equal("value", (string?)Read(file)["A"]!["B"]!["C"]);
+    }
+
+    [Fact]
+    public async Task SetJsonValuesAsync_ReplacesNonContainerIntermediateValue()
+    {
+        var file = FileWith("""{ "A": "replace me" }""");
+
+        await file.SetJsonValuesAsync(new Dictionary<string, string?> { ["A:B"] = "value" });
+
+        Assert.Equal("value", (string?)Read(file)["A"]!["B"]);
     }
 
     [Fact]
@@ -117,6 +129,16 @@ public sealed class JsonConfigurationFileExtensionsTests : IDisposable
     }
 
     [Fact]
+    public async Task SetJsonNodesAsync_OutOfRangeArrayIndexLeavesTheArrayUnchanged()
+    {
+        var file = FileWith("""{ "A": { "List": ["x", "y"] } }""");
+
+        await file.SetJsonNodesAsync(new Dictionary<string, JsonNode?> { ["A:List:2"] = JsonValue.Create("z") });
+
+        Assert.Equal(["x", "y"], Read(file)["A"]!["List"]!.AsArray().Select(item => (string?)item));
+    }
+
+    [Fact]
     public async Task ReadJsonAsync_ListsEveryLeafWithItsPath()
     {
         var file = FileWith("""{ "A": { "B": "x", "C": [1, { "D": true }] }, "E": null }""");
@@ -127,14 +149,51 @@ public sealed class JsonConfigurationFileExtensionsTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadJsonAsync_ArrayNullsAreSkippedWhileOtherLeavesKeepTheirPaths()
+    {
+        var file = FileWith("""{ "Items": [null, "value", { "Name": "item" }] }""");
+
+        var fields = (await file.ReadJsonAsync()).Fields();
+
+        Assert.Equal(["Items:1", "Items:2:Name"], fields.Select(field => field.Path));
+    }
+
+    [Fact]
+    public async Task ReadJsonAsync_MissingFileThrows()
+    {
+        var file = new FileInfo(Path.Combine(_directory, "missing.json"));
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => file.ReadJsonAsync());
+    }
+
+    [Fact]
+    public async Task ReadJsonAsync_MalformedJsonThrows()
+    {
+        var file = FileWith("{ not json");
+
+        await Assert.ThrowsAnyAsync<JsonException>(() => file.ReadJsonAsync());
+    }
+
+    [Fact]
     public async Task FindValue_ReturnsTheLeafOrNothing()
     {
         var root = await FileWith("""{ "A": { "B": "x" } }""").ReadJsonAsync();
 
-        Assert.Equal("x", root.FindValue("A:B")!.GetValue<string>());
-        Assert.Null(root.FindValue("A:Missing"));
-        Assert.Null(root.FindValue("A"));
-        Assert.Null(root.FindValue("Missing:Deeper"));
+        Assert.Equal("x", root.FindValue("A:B").Match(() => string.Empty, value => value.GetValue<string>()));
+        Assert.True(root.FindValue("A:Missing").IsNone());
+        Assert.True(root.FindValue("A").IsNone());
+        Assert.True(root.FindValue("Missing:Deeper").IsNone());
+    }
+
+    [Fact]
+    public async Task FindValue_FollowsValidArrayIndicesAndRejectsInvalidIndices()
+    {
+        var root = await FileWith("""{ "Items": ["first", { "Name": "second" }] }""").ReadJsonAsync();
+
+        Assert.Equal("first", root.FindValue("Items:0").Match(() => "", value => value.GetValue<string>()));
+        Assert.Equal("second", root.FindValue("Items:1:Name").Match(() => "", value => value.GetValue<string>()));
+        Assert.True(root.FindValue("Items:2").IsNone());
+        Assert.True(root.FindValue("Items:not-an-index").IsNone());
     }
 
     [Fact]

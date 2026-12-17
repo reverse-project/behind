@@ -93,32 +93,39 @@ beállításokat a `caching.json` fájlba, a kapcsolatot a `ConnectionStrings` a
 memóriaalapú működés marad; a `startup create --skip-existing` létrehozza az új
 fájlt, majd újraindítás szükséges.
 
-A Compose példánál új telepítés és frissítés esetén is futtassa az előkészítést
+A Compose példánál új telepítés és frissítés esetén is hozza létre a konfigurációt
 a webes konténer indítása előtt:
 
 ```bash
 cd Behind/examples/container-compose
-bash setup.sh
-docker compose run --rm core-database-migrator
+docker compose --profile init run --rm core-tools
+docker compose --profile init run --rm web-database-migrator
 docker compose up -d web
 ```
 
-Podman használatakor a `bash setup.sh podman` és `podman compose` parancsokat
-használja. Az előkészítés a tools konténerben futtatja a
-`startup create --skip-existing` parancsot, megőrzi a meglévő konfigurációt,
-létrehozza a hiányzó fájlokat, majd ellenőrzi, hogy minden konfigurációs útvonal
-szabályos fájl. Ha valamelyik útvonal már könyvtár, tartalmának ellenőrzése után
-helyezze át, majd futtassa újra az előkészítést. A többi szolgáltatás indítása
-előtt futtassa az előkészítést: a fájlok bind csatolásai máskülönben könyvtárakat
-hozhatnak létre a hiányzó gazdagép-útvonalakon.
+Podman használatakor a `docker compose` helyett a `podman compose` parancsot
+használja. A tools konténer a `startup create --skip-existing` parancsot futtatja,
+megőrzi a meglévő konfigurációt és létrehozza a hiányzó fájlokat. Ha valamelyik
+konfigurációs útvonal már könyvtár, tartalmának ellenőrzése után helyezze át,
+majd futtassa újra a tools konténert. A többi szolgáltatás előtt futtassa a tools
+konténert: hiányzó konfigurációs fájloknál a bind csatolás hibával leáll, nem
+hoz létre könyvtárat.
 
 ### Rendszerkövetelmények
 
-- **Operációs rendszer**: Windows 10+, Ubuntu 20.04+, macOS 11+ (csak fejlesztéshez)
-- **RAM**: legalább 8 GB, 16 GB ajánlott
-- **.NET SDK**: 11.0 (telepítse dev containerrel vagy manuálisan)
-- **Git**: 2.25+
-- **Docker**: 20.10+ (opcionális, konténerizált fejlesztéshez)
+| Követelmény | Konténerek futtatása | Fejlesztés |
+|---|---|---|
+| RAM | Konténerenként 500 MB | Legalább 8 GB, 16 GB ajánlott |
+| CPU | Konténerenként 1 mag | Nincs megadott rögzített minimum |
+| Operációs rendszer | Linux-konténerek x64 vagy ARM64 architektúrán | Windows 10+, Ubuntu 20.04+, macOS 11+ |
+| .NET SDK | Nem szükséges; a konténerek önálló futtatókörnyezetet tartalmaznak | 11.0.101 vagy újabb, a repository `global.json` fájljával kompatibilis verzió |
+| Git | Nem szükséges | 2.25+ |
+| Konténermotor | Docker vagy Podman Compose szolgáltatóval | Docker 20.10+ vagy Podman konténerizált fejlesztéshez |
+
+A konténerek erőforrásigénye nem tartalmazza a gazdagép operációs rendszerét,
+a konténermotort és a külön adatbázis- vagy gyorsítótár-szolgáltatásokat.
+A fejlesztési követelmények az alkalmazás építésére és tesztelésére vonatkoznak,
+nem a közzétett konténerek futtatására.
 
 ### Fejlesztői környezet
 
@@ -164,7 +171,6 @@ dotnet build Behind.slnx
 ```
 Behind/
 ├── src/
-│   ├── Aspire/              # Szolgáltatás-orkesztráció
 │   ├── Common/              # Megosztott könyvtárak
 │   │   ├── Behind.Common
 │   │   ├── Behind.Common.Database
@@ -232,7 +238,7 @@ dotnet test tests/Behind.Tests/Behind.Tests.csproj \
 dotnet test tests/Behind.Tests/Behind.Tests.csproj
 ```
 
-A lefedettséget alapértelmezés szerint a `coverlet.msbuild` gyűjti, a generált kódot (EF Core migrációk, az `obj/` alatti Roslyn source generator kimenet, valamint a `[GeneratedCode]`/`[CompilerGenerated]` attribútumú típusok) pedig automatikusan kizárja. A lefedettség beállításait lásd a [Behind.Tests.csproj](../../../tests/Behind.Tests/Behind.Tests.csproj) fájlban.
+A lefedettséget alapértelmezés szerint a `coverlet.msbuild` gyűjti, a generált kódot (EF Core migrációk, az `obj/` alatti Roslyn source generator kimenet, valamint a `[GeneratedCode]`/`[CompilerGenerated]` attribútumú típusok) pedig automatikusan kizárja. A teljes tesztkészlet futtatása legalább 95% összesített áglefedettséget követel meg; a szűrt futtatásokra ez a küszöb nem vonatkozik. A lefedettség beállításait lásd a [Behind.Tests.csproj](../../../tests/Behind.Tests/Behind.Tests.csproj) fájlban.
 
 **Megjegyzés:** Ha a Test Explorer lefedettségi nézete elavult generált fájlokat mutat, zárja be és nyissa meg újra a VS Code-ot, vagy futtassa a `dotnet clean` parancsot a build gyorsítótár törléséhez.
 
@@ -328,19 +334,7 @@ dotnet run \
 # Application runs at https://localhost:5001
 ```
 
-### 2. lehetőség: Aspire-orkesztráció (ajánlott)
-
-```bash
-cd Behind/src/Aspire
-
-# Run Aspire dashboard and services
-dotnet run --project Behind.AppHost/Behind.AppHost.csproj
-
-# Services coordinated automatically via Aspire
-# Dashboard at http://localhost:18888
-```
-
-### 3. lehetőség: Docker
+### 2. lehetőség: Docker
 
 ```bash
 # Build Docker image

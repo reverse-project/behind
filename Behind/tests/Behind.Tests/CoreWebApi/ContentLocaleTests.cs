@@ -55,8 +55,8 @@ public sealed class ContentLocaleTests : IDisposable
         context.VfsFiles.Add(file);
         var fileId = Guid.NewGuid();
         context.Entry(file).StampVersionedKey(fileId, 1);
-        await context.StageContentLocale(nameof(Site), hungarian, "hu-HU");
-        await context.StageContentLocale(nameof(Site), english, "en-US");
+        await context.StageContentLocale(nameof(Site), hungarian, "hu-HU".ToOption());
+        await context.StageContentLocale(nameof(Site), english, "en-US".ToOption());
         await context.SaveChangesAsync();
         return (neutral, hungarian, english, childId, fileId);
 
@@ -91,6 +91,76 @@ public sealed class ContentLocaleTests : IDisposable
         await Invoke(context, http);
 
         Assert.Equal(StatusCodes.Status400BadRequest, http.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task MultipleHeaderLocalesAreRejected()
+    {
+        await using var context = factory.CreateContext();
+        var http = new DefaultHttpContext();
+        http.Request.Headers[ContentLocaleMiddleware.Header] = new[] { "hu-HU", "en-US" };
+
+        await Invoke(context, http);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, http.Response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null, null, true, null)]
+    [InlineData("HU-hu", null, true, "hu-HU")]
+    [InlineData(null, "?contentLocale=en-US", true, "en-US")]
+    [InlineData("hu-HU", "?contentLocale=hu-HU", true, "hu-HU")]
+    [InlineData("hu-HU", "?contentLocale=HU-hu", false, null)]
+    [InlineData("hu-HU,en-US", null, false, null)]
+    [InlineData("", null, false, null)]
+    [InlineData(null, "?contentLocale=", false, null)]
+    [InlineData("xx-XX", null, false, null)]
+    [InlineData(null, "?contentLocale=not%20a%20locale", false, null)]
+    [InlineData(null, "?contentLocale=en-US&contentLocale=en-US", false, null)]
+    public void LocaleSelectionHandlesMissingMatchingAndConflictingInputs(
+        string? header, string? query, bool valid, string? expected)
+    {
+        var http = new DefaultHttpContext();
+        if (header is not null)
+        {
+            http.Request.Headers[ContentLocaleMiddleware.Header] = header;
+        }
+        if (query is not null)
+        {
+            http.Request.QueryString = new QueryString(query);
+        }
+        LocaleInfo[] available = [new("hu-HU", "Hungarian"), new("en-US", "English")];
+
+        Assert.Equal((valid, expected), ContentLocaleMiddleware.SelectLocale(http, available));
+    }
+
+    [Fact]
+    public void LocaleSelectionRejectsRepeatedIdenticalHeaders()
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Headers[ContentLocaleMiddleware.Header] = new[] { "hu-HU", "hu-HU" };
+
+        Assert.Equal((false, (string?)null),
+            ContentLocaleMiddleware.SelectLocale(http, [new("hu-HU", "Hungarian")]));
+    }
+
+    [Fact]
+    public async Task InvalidMultipleHeadersShortCircuitWithoutCallingNext()
+    {
+        await using var context = factory.CreateContext();
+        var http = new DefaultHttpContext();
+        http.Request.Headers[ContentLocaleMiddleware.Header] = new[] { "hu-HU", "en-US" };
+        var called = false;
+        var middleware = new ContentLocaleMiddleware(_ =>
+        {
+            called = true;
+            return Task.CompletedTask;
+        });
+
+        await middleware.InvokeAsync(http, context, Locales(), Authorization());
+
+        Assert.Equal(StatusCodes.Status400BadRequest, http.Response.StatusCode);
+        Assert.False(called);
     }
 
     [Theory]
@@ -129,9 +199,9 @@ public sealed class ContentLocaleTests : IDisposable
     {
         await Seed();
         await using var context = factory.CreateContext();
-        var localized = await context.InContentLocale(context.Sites, nameof(Site), "hu-HU")
+        var localized = await context.InContentLocale(context.Sites, nameof(Site), "hu-HU".ToOption())
             .Select(site => site.Title).ToArrayAsync();
-        var unlocalized = await context.InContentLocale(context.Sites, nameof(Site), null)
+        var unlocalized = await context.InContentLocale(context.Sites, nameof(Site), ((string?)null).ToOption())
             .Select(site => site.Title).ToArrayAsync();
 
         Assert.Contains("Neutral", localized);
@@ -141,11 +211,74 @@ public sealed class ContentLocaleTests : IDisposable
     }
 
     [Fact]
+    public async Task FindContentLocaleReturnsMissingAndCurrentAssignmentsWithoutAddingARevision()
+    {
+        var ids = await Seed();
+        await using var context = factory.CreateContext();
+
+        Assert.Equal(Some("hu-HU"), await context.FindContentLocale(nameof(Site), ids.Hungarian));
+        Assert.Equal(None, await context.FindContentLocale(nameof(Site), ids.Neutral));
+        Assert.Equal(None, await context.FindContentLocale(nameof(Site), Guid.NewGuid()));
+
+        var assignmentCount = await context.ContentLocales.CountAsync();
+        await context.StageContentLocale(nameof(Site), ids.Hungarian, "hu-HU".ToOption());
+        await context.SaveChangesAsync();
+
+        Assert.Equal(assignmentCount, await context.ContentLocales.CountAsync());
+    }
+
+    [Fact]
+    public async Task FindContentLocaleUsesLatestRevisionAndNeutralAssignmentIsIdempotent()
+    {
+        var ids = await Seed();
+        await using var context = factory.CreateContext();
+        await context.StageContentLocale(nameof(Site), ids.Hungarian, "en-US".ToOption());
+        await context.SaveChangesAsync();
+        Assert.Equal(Some("en-US"), await context.FindContentLocale(nameof(Site), ids.Hungarian));
+
+        await context.StageContentLocale(nameof(Site), ids.Hungarian, ((string?)null).ToOption());
+        await context.SaveChangesAsync();
+        Assert.Equal(None, await context.FindContentLocale(nameof(Site), ids.Hungarian));
+        var count = await context.ContentLocales.CountAsync();
+
+        await context.StageContentLocale(nameof(Site), ids.Hungarian, ((string?)null).ToOption());
+        await context.SaveChangesAsync();
+
+        Assert.Equal(count, await context.ContentLocales.CountAsync());
+    }
+
+    [Fact]
+    public async Task ContentLocaleExtensionsExposeLocalizedTypesAndCheckItemsAndSlugConflicts()
+    {
+        var ids = await Seed();
+        await using var context = factory.CreateContext();
+
+        Assert.Contains(typeof(Site), context.LocalizedContentTypes);
+        Assert.Contains(typeof(SiteSection), context.LocalizedContentTypes);
+        Assert.Equal(SiteConfiguration.SiteIdProperty, context.ContentKeyProperty(typeof(Site)));
+        Assert.True(await context.ContentItemExists(typeof(Site), ids.Hungarian));
+        Assert.True(await context.ContentItemExists(typeof(SiteSection), ids.Child));
+        Assert.False(await context.ContentItemExists(typeof(Site), Guid.NewGuid()));
+        Assert.False(await context.HasContentLocaleSlugConflict(
+            typeof(SiteSection), ids.Child, "hu-HU".ToOption()));
+
+        var duplicate = new Site("Duplicate", "hungarian", "", DateTimeOffset.UtcNow);
+        context.Sites.Add(duplicate);
+        var duplicateId = Guid.NewGuid();
+        context.Entry(duplicate).Property<Guid>(SiteConfiguration.SiteIdProperty).CurrentValue = duplicateId;
+        context.Entry(duplicate).Property<long>(SiteConfiguration.VersionProperty).CurrentValue = 1;
+        await context.SaveChangesAsync();
+
+        Assert.True(await context.HasContentLocaleSlugConflict(
+            typeof(Site), duplicateId, "hu-HU".ToOption()));
+    }
+
+    [Fact]
     public async Task ExplicitlyLocalizedChildStillRequiresVisibleParent()
     {
         var ids = await Seed();
         await using var context = factory.CreateContext();
-        await context.StageContentLocale(nameof(SiteSection), ids.Child, "en-US");
+        await context.StageContentLocale(nameof(SiteSection), ids.Child, "en-US".ToOption());
         await context.SaveChangesAsync();
         var http = new DefaultHttpContext();
         http.Request.Headers[ContentLocaleMiddleware.Header] = "en-US";
@@ -161,7 +294,7 @@ public sealed class ContentLocaleTests : IDisposable
         var carousel = new Carousel(5);
         context.Carousels.Add(carousel);
         context.Entry(carousel).StampVersionedKey(ids.Hungarian, 1);
-        await context.StageContentLocale(nameof(Carousel), ids.Hungarian, "en-US");
+        await context.StageContentLocale(nameof(Carousel), ids.Hungarian, "en-US".ToOption());
         await context.SaveChangesAsync();
         var http = new DefaultHttpContext();
         http.Request.Headers[ContentLocaleMiddleware.Header] = "hu-HU";
@@ -175,9 +308,9 @@ public sealed class ContentLocaleTests : IDisposable
     {
         var ids = await Seed();
         await using var context = factory.CreateContext();
-        await context.StageContentLocale(nameof(SiteSection), ids.Child, "en-US");
+        await context.StageContentLocale(nameof(SiteSection), ids.Child, "en-US".ToOption());
         await context.SaveChangesAsync();
-        await context.StageContentLocale(nameof(SiteSection), ids.Child, null);
+        await context.StageContentLocale(nameof(SiteSection), ids.Child, ((string?)null).ToOption());
         await context.SaveChangesAsync();
         var http = new DefaultHttpContext();
         http.Request.Headers[ContentLocaleMiddleware.Header] = "hu-HU";
@@ -247,7 +380,7 @@ public sealed class ContentLocaleTests : IDisposable
         Assert.IsType<NoContent>(await ContentLocaleEndpoints.Save(request with { Locale = null },
             http, context, Locales(), Authorization(true), []));
         Assert.Equal(2, await context.ContentLocales.CountAsync(item => item.EntityId == ids.Neutral));
-        Assert.Null(await context.FindContentLocale(nameof(Site), ids.Neutral));
+        Assert.Equal(None, await context.FindContentLocale(nameof(Site), ids.Neutral));
     }
 
     [Fact]
@@ -261,6 +394,26 @@ public sealed class ContentLocaleTests : IDisposable
         var json = JsonSerializer.SerializeToElement(value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.Equal(JsonValueKind.Null, json.GetProperty("locale").ValueKind);
         Assert.Equal("hu-HU", json.GetProperty("effectiveLocale").GetString());
+    }
+
+    [Fact]
+    public async Task AssignmentReadDistinguishesMissingNeutralAndExplicitLocale()
+    {
+        var ids = await Seed();
+        await using var context = factory.CreateContext();
+        var missing = await ContentLocaleEndpoints.Get(nameof(Site), Guid.NewGuid(),
+            EndpointContext(), context, Authorization(true), []);
+        Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(missing).StatusCode);
+
+        foreach (var (id, expected) in new[] { (ids.Neutral, (string?)null), (ids.Hungarian, "hu-HU") })
+        {
+            var result = await ContentLocaleEndpoints.Get(nameof(Site), id,
+                EndpointContext(), context, Authorization(true), []);
+            var json = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(result).Value,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Assert.Equal(expected, json.GetProperty("locale").GetString());
+            Assert.Equal(expected, json.GetProperty("effectiveLocale").GetString());
+        }
     }
 
     [Fact]
@@ -294,15 +447,15 @@ public sealed class ContentLocaleTests : IDisposable
         await using var context = factory.CreateContext();
         var commands = new RouteAliasCommands(context);
         context.ContentLocaleSpecified = true;
-        context.SelectedContentLocale = "hu-HU";
+        context.SelectedContentLocale = "hu-HU".ToOption();
         var hungarian = Assert.IsType<RouteAliasSaveResult.Saved>(
             await commands.Create(new("shared", "#/news")));
-        context.SelectedContentLocale = "en-US";
+        context.SelectedContentLocale = "en-US".ToOption();
         var english = Assert.IsType<RouteAliasSaveResult.Saved>(
             await commands.Create(new("shared", "#/articles")));
         Assert.IsType<RouteAliasSaveResult.AliasTaken>(await commands.Create(new("shared", "#/galleries")));
-        Assert.Equal("hu-HU", await context.FindContentLocale(nameof(RouteAlias), hungarian.Id.Key));
-        Assert.Equal("en-US", await context.FindContentLocale(nameof(RouteAlias), english.Id.Key));
+        Assert.Equal(Some("hu-HU"), await context.FindContentLocale(nameof(RouteAlias), hungarian.Id.Key));
+        Assert.Equal(Some("en-US"), await context.FindContentLocale(nameof(RouteAlias), english.Id.Key));
     }
 
     [Fact]
@@ -313,23 +466,24 @@ public sealed class ContentLocaleTests : IDisposable
         var commands = new SiteCommands(context, versions, TimeProvider.System,
             Substitute.For<IVfsCommands>(), Substitute.For<ICarouselCommands>());
         context.ContentLocaleSpecified = true;
-        context.SelectedContentLocale = "hu-HU";
+        context.SelectedContentLocale = "hu-HU".ToOption();
         var draft = new ISiteCommands.SiteSectionDraft(SiteSectionTheme.Normal, "Child", "Body", None, "",
             SiteSectionImagePosition.Left);
-        var first = Assert.IsType<SiteSaveResult.Saved>(await commands.Create("Hungarian", "shared", "", false, false, [draft]));
+        var first = Assert.IsType<SiteSaveResult.Saved>(await commands.Create(
+            "Hungarian", "shared", "", false, false, Some<IReadOnlyList<ISiteCommands.SiteSectionDraft>>([draft])));
         var section = await context.SiteSections.SingleAsync();
         var child = context.Entry(section).Property<Guid>(VersionedColumns.Key).CurrentValue;
-        await context.StageContentLocale(nameof(SiteSection), child, "hu-HU");
+        await context.StageContentLocale(nameof(SiteSection), child, "hu-HU".ToOption());
         await context.SaveChangesAsync();
         Assert.IsType<SiteSaveResult.Saved>(await commands.SaveVersion(first.Id.Key, "Updated", "shared", "", false,
-            false, [draft with { Id = child }]));
+            false, Some<IReadOnlyList<ISiteCommands.SiteSectionDraft>>([draft with { Id = child }])));
         Assert.Equal(2, await context.SiteSections.CountAsync(item => EF.Property<Guid>(item, VersionedColumns.Key) == child));
-        Assert.Equal("hu-HU", await context.FindContentLocale(nameof(SiteSection), child));
-        context.SelectedContentLocale = "en-US";
+        Assert.Equal(Some("hu-HU"), await context.FindContentLocale(nameof(SiteSection), child));
+        context.SelectedContentLocale = "en-US".ToOption();
         Assert.IsType<SiteSaveResult.Saved>(await commands.Create("English", "shared", "", false));
         Assert.IsType<SiteSaveResult.SlugTaken>(await commands.Create("Conflict", "shared", "", false));
         Assert.IsType<SiteSaveResult.UnknownImage>(await commands.Create("Foreign child", "foreign", "", false,
-            false, [draft with { Id = child }]));
+            false, Some<IReadOnlyList<ISiteCommands.SiteSectionDraft>>([draft with { Id = child }])));
     }
 
     [Fact]
@@ -338,9 +492,9 @@ public sealed class ContentLocaleTests : IDisposable
         await using var context = factory.CreateContext();
         var commands = new DownloadFolderCommands(context, Substitute.For<IVfsCommands>());
         context.ContentLocaleSpecified = true;
-        context.SelectedContentLocale = "hu-HU";
+        context.SelectedContentLocale = "hu-HU".ToOption();
         Assert.IsType<DownloadFolderSaveResult.Saved>(await commands.Create(None, new("shared", "Hungarian")));
-        context.SelectedContentLocale = "en-US";
+        context.SelectedContentLocale = "en-US".ToOption();
         Assert.IsType<DownloadFolderSaveResult.Saved>(await commands.Create(None, new("shared", "English")));
         Assert.IsType<DownloadFolderSaveResult.SlugTaken>(await commands.Create(None, new("shared", "Duplicate")));
     }
@@ -354,20 +508,55 @@ public sealed class ContentLocaleTests : IDisposable
         }
         await using var context = factory.CreateAuditedContext(Behind.Core.Database.Auditing.AuditActor.Autonomous);
         var contentId = Guid.NewGuid();
-        await context.StageContentLocale(nameof(Site), contentId, "hu-HU");
+        await context.StageContentLocale(nameof(Site), contentId, "hu-HU".ToOption());
         await context.SaveChangesAsync();
         var key = await context.ContentLocales.Select(item => EF.Property<Guid>(item, VersionedColumns.Key)).SingleAsync();
         await context.MarkSoftDeletedAsync(context.ContentLocales.OfKey(key));
         await context.SaveChangesAsync();
         Assert.Empty(await context.ContentLocales.ToListAsync());
-        await context.StageContentLocale(nameof(Site), contentId, "hu-HU");
+        await context.StageContentLocale(nameof(Site), contentId, "hu-HU".ToOption());
         await context.SaveChangesAsync();
-        Assert.Equal("hu-HU", await context.FindContentLocale(nameof(Site), contentId));
+        Assert.Equal(Some("hu-HU"), await context.FindContentLocale(nameof(Site), contentId));
         using var scope = context.SoftDelete.IncludeDeleted();
         Assert.Equal(2, await context.ContentLocales.CountAsync());
         await context.MarkRestoredAsync(context.ContentLocales.OfKey(key));
         await context.SaveChangesAsync();
         Assert.Equal(2, await context.ContentLocales.CountAsync());
+    }
+
+    [Theory]
+    [InlineData("hu-HU")]
+    [InlineData("en-US")]
+    [InlineData(null)]
+    public async Task StagingAfterDeletedAssignmentCreatesNewRevision(string? locale)
+    {
+        await using (var seed = factory.CreateContext())
+        {
+            await seed.EnsureBuiltInUsersAsync();
+        }
+
+        var contentId = Guid.NewGuid();
+        await using var context = factory.CreateAuditedContext(Behind.Core.Database.Auditing.AuditActor.Autonomous);
+        await context.StageContentLocale(nameof(Site), contentId, "hu-HU".ToOption());
+        await context.SaveChangesAsync();
+        var key = await context.ContentLocales.Select(item => EF.Property<Guid>(item, VersionedColumns.Key)).SingleAsync();
+        await context.MarkSoftDeletedAsync(context.ContentLocales.OfKey(key));
+        await context.SaveChangesAsync();
+
+        await context.StageContentLocale(nameof(Site), contentId, locale.ToOption());
+        await context.SaveChangesAsync();
+
+        Assert.Equal(locale.ToOption(), await context.FindContentLocale(nameof(Site), contentId));
+        using (context.SoftDelete.IncludeDeleted())
+        {
+            var revisions = await context.ContentLocales.OfKey(key)
+                .OrderBy(item => EF.Property<long>(item, VersionedColumns.Version))
+                .Select(item => new { Version = EF.Property<long>(item, VersionedColumns.Version), item.Locale })
+                .ToArrayAsync();
+            Assert.Equal(2, revisions.Length);
+            Assert.Equal((1L, "hu-HU"), (revisions[0].Version, revisions[0].Locale));
+            Assert.Equal((2L, locale), (revisions[1].Version, revisions[1].Locale));
+        }
     }
 
     [Fact]

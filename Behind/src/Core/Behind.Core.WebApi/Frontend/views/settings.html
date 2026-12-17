@@ -349,7 +349,7 @@
         <form class="mb-4" data-bind="with: oidc, submit: $root.saveOidc, visible: $root.isOidcSelected">
             <fieldset data-bind="enable: loaded() && $root.canEdit()">
                 <legend class="h5" data-bind="t: 'settings.oidc.title'">OpenID Connect</legend>
-                <p class="text-body-secondary" data-bind="t: 'settings.oidc.restart'">Enable or disable OpenID Connect in backend.json under Backend › Accounts › Oidc. Provider changes require a restart.</p>
+                <p class="text-body-secondary" data-bind="t: 'settings.oidc.restart'">Enable or disable OpenID Connect in backend.json under Backend › Accounts › Oidc. Provider changes reload without a restart.</p>
                 <div data-bind="foreach: providers">
                     <fieldset class="border rounded p-3 mb-3">
                         <legend class="float-none w-auto h6 px-2" data-bind="text: displayName() || id() || $root.text('settings.oidc.provider')"></legend>

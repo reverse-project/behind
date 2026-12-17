@@ -174,4 +174,49 @@ public sealed class ScheduleCommandsTests : IDisposable
         Assert.Empty(await _bed.WithScheduleRunQueriesAsync(queries => queries.Running()));
         Assert.Equal(["Created"], await _bed.ActionsAsync("ScheduleRun", run));
     }
+
+    [Fact]
+    public async Task RunCreate_TruncatesScheduleNameActionAndSummary()
+    {
+        var scheduleId = await _bed.CreateScheduleAsync();
+        var draft = ScheduleRunDraft(scheduleId, Start) with
+        {
+            ScheduleName = new string('n', Schedule.MaxNameLength + 1),
+            Action = new string('a', Schedule.MaxActionLength + 1),
+            Summary = new string('s', ScheduleRun.MaxSummaryLength + 1)
+        };
+        var runId = await _bed.CreateScheduleRunAsync(draft);
+
+        await using var context = _bed.Read();
+        var stored = await context.ScheduleRuns.OfKey(runId).SingleAsync();
+
+        Assert.Equal(Schedule.MaxNameLength, stored.ScheduleName.Length);
+        Assert.Equal(Schedule.MaxActionLength, stored.Action.Length);
+        Assert.Equal(ScheduleRun.MaxSummaryLength, stored.Summary.Length);
+    }
+
+    [Fact]
+    public async Task RunCreate_RejectsInvalidDraftValuesWithoutPersisting()
+    {
+        var scheduleId = await _bed.CreateScheduleAsync();
+        var valid = ScheduleRunDraft(scheduleId, Start);
+        var invalidDrafts = new[]
+        {
+            valid with { ScheduleId = Guid.Empty },
+            valid with { Recipients = -1 },
+            valid with { Link = Some(new string('l', ScheduleRun.MaxLinkLength + 1)) },
+            valid with { Status = (ScheduleRunStatus)int.MaxValue },
+            valid with { Email = (ScheduleRunEmail)int.MaxValue }
+        };
+
+        foreach (var draft in invalidDrafts)
+        {
+            var result = await _bed.WithScheduleRunCommandsAsync(commands => commands.Create(draft));
+
+            Assert.Equal(ScheduleRunCommands.InvalidReason, Assert.IsType<VersionedSaveResult.Rejected>(result).Reason);
+        }
+
+        await using var context = _bed.Read();
+        Assert.Empty(await context.ScheduleRuns.ToListAsync());
+    }
 }

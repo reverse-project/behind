@@ -18,6 +18,27 @@ namespace Behind.Tests.CoreWebApi.Mcp;
 public sealed class ServiceUserEndpointsTests
 {
     [Fact]
+    public async Task CreateRejectsDuplicateAndUpdateReportsStaleVersion()
+    {
+        var (context, gate, access) = Actor();
+        var store = Substitute.For<IServiceUserStore>();
+        var security = Options.Create(new SecurityConfiguration());
+        store.Create("agent", default).Returns(None);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ServiceUserEndpoints.Create(new("agent"), context, gate, store, security, default)).StatusCode);
+
+        var id = Guid.NewGuid();
+        store.Find(id, default).Returns(Some(new ServiceUserEntry(id, 1, new ServiceUser("agent", "hash", true))));
+        access.GetUserAccess(id, default).Returns(UserAccess.Empty);
+        store.SetEnabled(id, 1, false, default).Returns(false);
+        Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ServiceUserEndpoints.Update(id, new(1, false), context, gate, store, access, security, default)).StatusCode);
+        store.SetEnabled(id, 1, false, default).Returns(true);
+        Assert.Equal(204, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ServiceUserEndpoints.Update(id, new(1, false), context, gate, store, access, security, default)).StatusCode);
+    }
+
+    [Fact]
     public async Task BackgroundAuthorizationUsesCurrentAccountStatusBansAndEffectiveGrants()
     {
         var id = Guid.NewGuid();
@@ -131,6 +152,43 @@ public sealed class ServiceUserEndpointsTests
         Assert.False(list.Value!.CanManage);
         Assert.False(list.Value.CanDelete);
         Assert.True(list.Value.IsDeveloper);
+    }
+
+    [Fact]
+    public async Task GetMissingAndUpdateInvalidVersionsCoverNotFoundAndBadRequestBranches()
+    {
+        var (context, gate, access) = Actor();
+        var id = Guid.NewGuid();
+        var store = Substitute.For<IServiceUserStore>();
+        store.Find(id, default).Returns(None);
+
+        Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ServiceUserEndpoints.Get(id, context, store, default)).StatusCode);
+
+        var badVersion = await ServiceUserEndpoints.Update(id, new UpdateServiceUserRequest(0, true),
+            context, gate, store, access, Options.Create(new SecurityConfiguration()), default);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(badVersion).StatusCode);
+
+        var invalidName = await ServiceUserEndpoints.Create(new CreateServiceUserRequest(" "),
+            context, gate, store, Options.Create(new SecurityConfiguration()), default);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(invalidName).StatusCode);
+    }
+
+    [Fact]
+    public async Task RestoreAndHardDeleteReadOnlyBranchesReturnForbidden()
+    {
+        var (context, gate, _) = Actor(developer: true);
+        var id = Guid.NewGuid();
+        var store = Substitute.For<IServiceUserStore>();
+        var security = Options.Create(new SecurityConfiguration { ReadOnlyConfiguration = true });
+
+        var restore = await ServiceUserEndpoints.Restore(id, new ServiceUserVersionRequest(1),
+            context, gate, store, security, default);
+        var hardDelete = await ServiceUserEndpoints.HardDelete(id, new ServiceUserVersionRequest(1),
+            context, gate, store, security, default);
+
+        Assert.Equal(403, Assert.IsAssignableFrom<IStatusCodeHttpResult>(restore).StatusCode);
+        Assert.Equal(403, Assert.IsAssignableFrom<IStatusCodeHttpResult>(hardDelete).StatusCode);
     }
 
     [Fact]

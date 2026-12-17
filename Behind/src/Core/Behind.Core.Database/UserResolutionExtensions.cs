@@ -1,3 +1,4 @@
+using Behind.Common;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -8,7 +9,7 @@ public static class UserResolutionExtensions
 {
     extension(Guid userId)
     {
-        public User ToUser(string? displayName, IEnumerable<string> emails)
+        public User ToUser(Option<string> displayName, IEnumerable<string> emails)
         {
             var emailList = emails.ToList();
 
@@ -16,12 +17,17 @@ public static class UserResolutionExtensions
                 ? new SystemUser(None)
                 : userId == DomainConstants.GuestUserId
                     ? new GuestUser(None)
-                    : displayName is null
-                        ? new UnknownUser(userId)
-                        : new HumanUser { DisplayName = displayName, Emails = emailList.Select(value => new Email(value)).ToList(), PersistedId = userId };
+                    : displayName.Match<User>(
+                        () => new UnknownUser(userId),
+                        value => new HumanUser
+                        {
+                            DisplayName = value,
+                            Emails = emailList.Select(email => new Email(email)).ToList(),
+                            PersistedId = userId
+                        });
         }
 
-        public User ToUser(string? displayName, IEnumerable<string> emails, IReadOnlyDictionary<Guid, string> services) =>
+        public User ToUser(Option<string> displayName, IEnumerable<string> emails, IReadOnlyDictionary<Guid, string> services) =>
             services.TryGetValue(userId, out var name)
                 ? new ServiceUser(name, string.Empty, false)
                 : userId.ToUser(displayName, emails);

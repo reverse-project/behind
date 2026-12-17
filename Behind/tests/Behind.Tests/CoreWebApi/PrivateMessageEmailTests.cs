@@ -1,4 +1,5 @@
 using System.Net.Mail;
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
@@ -13,9 +14,15 @@ namespace Behind.Tests.CoreWebApi;
 
 public sealed class PrivateMessageEmailTests : IDisposable
 {
+    private static Guid MessageId(PrivateMessageStore.Result result) =>
+        result.Id.Match(() => throw new InvalidOperationException("Expected a message identifier."), id => id);
+
     private readonly TestDbContextFactory _factory = new();
 
     public void Dispose() => _factory.Dispose();
+
+    private static T Value<T>(Option<T> option) =>
+        option.Match(() => throw new InvalidOperationException("Expected an option value."), value => value);
 
     private static async Task<Guid> User(AbstractCoreContext context, string email, bool confirmed = true)
     {
@@ -51,9 +58,10 @@ public sealed class PrivateMessageEmailTests : IDisposable
         await context.Set<Dictionary<string, object>>("UserRoles").AddAsync(new() { ["UserId"] = member, ["RoleId"] = roleId });
         await context.SaveChangesAsync();
         var store = new PrivateMessageStore(context);
-        var id = (await store.Create(author, "Secret subject", "Secret content", [visible, unconfirmed], [roleId], [hidden], [],
-            true, false, true)).Id!.Value;
-        var initial = Assert.Single((await store.Find(author, id))!.Messages).Id;
+        var created = await store.Create(author, "Secret subject", "Secret content", [visible, unconfirmed], [roleId], [hidden], [],
+            true, false, true);
+        var id = MessageId(created);
+        var initial = Assert.Single(Value(await store.Find(author, id)).Messages).Id;
         var deliveries = await new PrivateMessageEmailStore(context).Pending(default);
         Assert.Equal(3, deliveries.Count);
         Assert.Equal(new[] { "hidden@example.test", "role@example.test", "visible@example.test" },
@@ -65,7 +73,7 @@ public sealed class PrivateMessageEmailTests : IDisposable
         Assert.Equal(author, hiddenReply.UserId);
         Assert.True((await store.Leave(member, id)).Succeeded);
         Assert.True((await store.Reply(visible, id, "Public reply")).Succeeded);
-        var latestMessage = (await store.Find(author, id))!.Messages.Last().Id;
+        var latestMessage = Value(await store.Find(author, id)).Messages.Last().Id;
         var publicAudience = (await new PrivateMessageEmailStore(context).Pending(default))
             .Where(delivery => delivery.MessageId == latestMessage).Select(delivery => delivery.UserId).Order().ToArray();
         Assert.Equal(new[] { author, hidden }.Order().ToArray(), publicAudience);
@@ -77,8 +85,8 @@ public sealed class PrivateMessageEmailTests : IDisposable
         await using var context = _factory.CreateAuditedContext(AuditActor.Anonymous);
         var author = await User(context, "author@example.test");
         var recipient = await User(context, "recipient@example.test");
-        var id = (await new PrivateMessageStore(context).Create(author, "Secret subject", "Secret content", [recipient],
-            [], [], [], true, false)).Id!.Value;
+        var id = MessageId(await new PrivateMessageStore(context).Create(author, "Secret subject", "Secret content", [recipient],
+            [], [], [], true, false));
         var sender = Substitute.For<IModuleEmailSender>();
         var dispatcher = Dispatcher(context, sender);
         await dispatcher.Deliver(default);
@@ -136,7 +144,7 @@ public sealed class PrivateMessageEmailTests : IDisposable
         var author = await User(context, "author@example.test");
         var recipient = await User(context, "recipient@example.test");
         var store = new PrivateMessageStore(context);
-        var id = (await store.Create(author, "Chat", "Body", [recipient], [], [], [], true, false)).Id!.Value;
+        var id = MessageId(await store.Create(author, "Chat", "Body", [recipient], [], [], [], true, false));
         var sender = Substitute.For<IModuleEmailSender>();
         await Dispatcher(context, sender, url).Deliver(default);
         Assert.Single(await new PrivateMessageEmailStore(context).Pending(default));
@@ -155,7 +163,7 @@ public sealed class PrivateMessageEmailTests : IDisposable
         var recipient = await User(context, "recipient@example.test");
         var other = await User(context, "other@example.test");
         var store = new PrivateMessageStore(context);
-        var id = (await store.Create(author, "System", "Body", [recipient, other], [], [], [], true, true, true)).Id!.Value;
+        var id = MessageId(await store.Create(author, "System", "Body", [recipient, other], [], [], [], true, true, true));
         var sender = Substitute.For<IModuleEmailSender>();
         sender.SendEmailAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new SmtpException(SmtpStatusCode.MailboxBusy)));

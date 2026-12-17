@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Behind.Common;
 
 namespace Behind.Core.Domain.Converters;
 
@@ -9,7 +10,7 @@ public sealed class ScheduleParametersJsonConverter : JsonConverter<SchedulePara
     {
         using var document = JsonDocument.ParseValue(ref reader);
 
-        return ScheduleExtensions.ParseScheduleParameters(document.RootElement.GetRawText());
+        return ScheduleExtensions.ParseScheduleParameters(document.RootElement.GetRawText().ToOption());
     }
 
     public override void Write(Utf8JsonWriter writer, ScheduleParameters value, JsonSerializerOptions options)

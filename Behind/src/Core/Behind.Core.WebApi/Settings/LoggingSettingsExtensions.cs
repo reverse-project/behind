@@ -18,8 +18,9 @@ public static class LoggingSettingsExtensions
         {
             var root = await file.ReadJsonAsync(cancellationToken);
 
-            return root.FindNode(MinimumLevelConfiguration.SectionPath)?.Deserialize<MinimumLevelConfiguration>()
-                   ?? MinimumLevelConfiguration.Empty;
+            return root.FindNode(MinimumLevelConfiguration.SectionPath)
+                .Bind(node => node.Deserialize<MinimumLevelConfiguration>().ToOption())
+                .GetOrElse(MinimumLevelConfiguration.Empty);
         }
 
         public Task WriteMinimumLevelAsync(MinimumLevelConfiguration configuration, CancellationToken cancellationToken = default) =>
@@ -71,16 +72,16 @@ public static class LoggingSettingsExtensions
         public Option<MinimumLevelConfiguration> ToConfiguration()
         {
             var overrides = request.Overrides
-                .Select(item => (Source: item.Source?.Trim() ?? string.Empty, Level: item.Level.ToLevel()))
+                .Select(item => (Source: item.Source?.Trim() ?? string.Empty, Level: item.Level.ToOption().ToLevel()))
                 .ToList();
 
-            var isValid = IsValidDefault(request.Default)
+            var isValid = IsValidDefault(request.Default.ToOption())
                           && overrides.All(item => item.Source != string.Empty && item.Level != None)
                           && overrides.Select(item => item.Source).Distinct(StringComparer.OrdinalIgnoreCase).Count() == overrides.Count;
 
             return isValid
                 ? Some(new MinimumLevelConfiguration(
-                    request.Default.ToLevel(),
+                    request.Default.ToOption().ToLevel(),
                     overrides.ToDictionary(
                         item => item.Source,
                         item => item.Level.Match(() => default, level => level))))
@@ -90,16 +91,21 @@ public static class LoggingSettingsExtensions
 
     extension(JsonObject root)
     {
-        private JsonNode? FindNode(string path) =>
-            path.Split(':').Aggregate((JsonNode?)root, (current, segment) => (current as JsonObject)?[segment]);
+        private Option<JsonNode> FindNode(string path) =>
+            path.Split(':').Aggregate(
+                Some<JsonNode>(root),
+                (current, segment) => current.Bind(node =>
+                    node is JsonObject container ? container[segment].ToOption() : None));
     }
 
-    extension(string? value)
+    extension(Option<string> value)
     {
         private Option<LogEventLevel> ToLevel() =>
             MinimumLevelConfiguration.TryParseLevel(value, out var level) ? Some(level) : None;
     }
 
-    private static bool IsValidDefault(string? value) =>
-        string.IsNullOrWhiteSpace(value) || MinimumLevelConfiguration.TryParseLevel(value, out _);
+    private static bool IsValidDefault(Option<string> value) =>
+        value.Match(
+            () => true,
+            text => string.IsNullOrWhiteSpace(text) || MinimumLevelConfiguration.TryParseLevel(text.ToOption(), out _));
 }

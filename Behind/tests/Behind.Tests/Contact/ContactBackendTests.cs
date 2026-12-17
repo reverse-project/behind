@@ -10,6 +10,7 @@ using Behind.Core.Database.Auditing;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.EmailSender;
 using Behind.Contact.Database.Commands;
+using Behind.Contact.Database.Converters;
 using Behind.Contact.Database.Postgres;
 using Behind.Contact.Database.Sqlite;
 using Behind.Contact.Domain;
@@ -32,6 +33,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.Contact;
 
@@ -475,7 +477,7 @@ public sealed class ContactBackendTests : IDisposable
         Assert.True(await commands.Delete(deletedId));
         var label = known.ToUserLabel("Administrator");
         _users.Find(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<IModuleUsers.Profile>>([new(known, label, null)]));
+            .Returns(Task.FromResult<IReadOnlyList<IModuleUsers.Profile>>([new(known, label, None)]));
         using var cancellation = new CancellationTokenSource();
         var http = new DefaultHttpContext { RequestAborted = cancellation.Token };
         var auth = Substitute.For<IAuthorizationService>();
@@ -485,7 +487,7 @@ public sealed class ContactBackendTests : IDisposable
         var response = await ContactEndpoints.ManageRequests(http, context, auth, order, _users);
         var page = Assert.IsType<PageResponse<ContactRequestResponse>>(((IValueHttpResult)response).Value);
         Assert.Equal(label, Assert.Single(page.Items, item => item.Id == first).ReadByName);
-        Assert.Equal(missing.ToUserLabel(null), Assert.Single(page.Items, item => item.Id == missingId).ReadByName);
+        Assert.Equal(missing.ToUserLabel(None), Assert.Single(page.Items, item => item.Id == missingId).ReadByName);
         Assert.Null(Assert.Single(page.Items, item => item.Name == "Unread").ReadByName);
         await _users.Received(1).Find(Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2 && ids.Contains(known) && ids.Contains(missing)), cancellation.Token);
 
@@ -494,7 +496,7 @@ public sealed class ContactBackendTests : IDisposable
         Assert.Equal(known, item.ReadBy);
         Assert.Equal(label, item.ReadByName);
         var deleted = await ContactEndpoints.ManageRequest(deletedId, http, context, auth, order, _users, true);
-        Assert.Equal(missing.ToUserLabel(null), Assert.IsType<ContactRequestResponse>(((IValueHttpResult)deleted).Value).ReadByName);
+        Assert.Equal(missing.ToUserLabel(None), Assert.IsType<ContactRequestResponse>(((IValueHttpResult)deleted).Value).ReadByName);
 
         _users.ClearReceivedCalls();
         await ContactEndpoints.ManageRequests(http, context, auth, order, _users, unreadOnly: true);
@@ -514,7 +516,7 @@ public sealed class ContactBackendTests : IDisposable
         var reader = Guid.NewGuid();
         var readerLabel = reader.ToUserLabel("Administrator");
         _users.Find(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<IModuleUsers.Profile>>([new(reader, readerLabel, null)]));
+            .Returns(Task.FromResult<IReadOnlyList<IModuleUsers.Profile>>([new(reader, readerLabel, None)]));
         await commands.Create(new ContactRequest(form, "Help", "", "Ada", "ada@example.org", "Question", "Test message", ContactFieldValues.Empty, "notRequested", null));
         await commands.Create(new ContactRequest(form, "Help", "", "Bob", "bob@example.org", "Question", "Test message", ContactFieldValues.Empty, "notRequested", reader));
         var builder = WebApplication.CreateSlimBuilder();
@@ -560,8 +562,8 @@ public sealed class ContactBackendTests : IDisposable
         var order = new ModuleCreationOrder(context);
         var missing = Guid.NewGuid();
         var times = await order.CreatedAtAsync<ContactRequest>([saved.Id.Key, saved.Id.Key, missing]);
-        Assert.Equal(audit.Timestamp, times[saved.Id.Key]);
-        Assert.Null(times[missing]);
+        Assert.Equal(Some(audit.Timestamp), times[saved.Id.Key]);
+        Assert.Equal(None, times[missing]);
         Assert.Empty(await order.CreatedAtAsync<ContactRequest>([]));
         var http = new DefaultHttpContext();
         var auth = Substitute.For<IAuthorizationService>();
@@ -695,6 +697,262 @@ public sealed class ContactBackendTests : IDisposable
     }
 
     [Fact]
+    public void ContactJsonAndStringEnumConvertersRejectMalformedAndUnknownValues()
+    {
+        var factory = new ContactJsonArrayConverterFactory();
+        Assert.True(factory.CanConvert(typeof(ContactSubjects)));
+        Assert.True(factory.CanConvert(typeof(ContactFieldSchema)));
+        Assert.True(factory.CanConvert(typeof(ContactFieldValues)));
+        Assert.False(factory.CanConvert(typeof(string)));
+        Assert.NotNull(factory.CreateConverter(typeof(ContactSubjects), new System.Text.Json.JsonSerializerOptions()));
+
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactSubjects>("{}"));
+        Assert.Null(System.Text.Json.JsonSerializer.Deserialize<ContactFieldSchema>("null"));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactFieldType>("42"));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactDeliveryStatus>("\"unknown\""));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactSubjectMode>("\"unexpected\""));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ContactStringEnum.ToToken((ContactSubjectMode)999));
+        Assert.Throws<InvalidOperationException>(() =>
+            factory.CreateConverter(typeof(string), new System.Text.Json.JsonSerializerOptions()));
+
+        var converter = Assert.IsType<ContactStringEnumTypeConverter<ContactFieldType>>(
+            TypeDescriptor.GetConverter(typeof(ContactFieldType)));
+        Assert.True(converter.CanConvertFrom(null, typeof(string)));
+        Assert.True(converter.CanConvertTo(null, typeof(string)));
+        Assert.False(converter.CanConvertFrom(null, typeof(int)));
+        Assert.False(converter.CanConvertTo(null, typeof(int)));
+        Assert.Equal("textarea", converter.ConvertToInvariantString(ContactFieldType.Textarea));
+        Assert.Equal(ContactFieldType.Email, converter.ConvertFromInvariantString("email"));
+        Assert.Throws<FormatException>(() => converter.ConvertFromInvariantString("unknown"));
+        Assert.Throws<NotSupportedException>(() => converter.ConvertFrom(null, null, 42));
+        Assert.Throws<NotSupportedException>(() =>
+            converter.ConvertTo(null, null, ContactFieldType.Text, typeof(int)));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            converter.ConvertToInvariantString((ContactFieldType)999));
+    }
+
+    [Fact]
+    public void ContactJsonValuesRejectInvalidArrayItemsAndNullTypeConverterValues()
+    {
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactSubjects>("["));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactFieldValues>("{}"));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactSubjects>("[1]"));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactFieldSchema>("""[{"type":"unknown"}]"""));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactFieldValues>("""[{"value":123}]"""));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            TypeDescriptor.GetConverter(typeof(ContactFieldValues)).ConvertFromInvariantString("null"));
+
+        var converter = TypeDescriptor.GetConverter(typeof(ContactFieldValues));
+        Assert.Throws<NotSupportedException>(() => converter.ConvertFrom(null, null, 42));
+        Assert.Throws<NotSupportedException>(() =>
+            converter.ConvertTo(null, null, ContactFieldValues.Empty, typeof(int)));
+        Assert.Throws<NotSupportedException>(() =>
+            converter.ConvertTo(null, null, ContactFieldValues.Empty, typeof(Guid)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ContactValidationRejectsInvalidCollectionsAndFieldLimits(bool freeText)
+    {
+        var form = Form() with
+        {
+            SubjectMode = freeText ? "freeText" : "choices",
+            Subjects = freeText ? ["Unexpected"] : []
+        };
+        Assert.False(ContactValidation.Valid(form));
+        Assert.False(ContactValidation.Valid(Form() with { Description = new string('d', 2001) }));
+
+        Assert.False(ContactValidation.Valid(Form() with
+        {
+            Fields = [new("bad key", "Name", ContactFieldType.Text, false, 50)]
+        }));
+        Assert.False(ContactValidation.Valid(Form() with
+        {
+            Fields = [new("key", " ", ContactFieldType.Text, false, 50)]
+        }));
+        Assert.False(ContactValidation.Valid(Form() with
+        {
+            Fields = [new("key", "Name", ContactFieldType.Text, false, 2001)]
+        }));
+        Assert.False(ContactValidation.Valid(Form() with
+        {
+            Subjects = Enumerable.Range(0, 31).Select(i => $"Subject {i}").ToArray()
+        }));
+    }
+
+    [Fact]
+    public void ContactValidationCoversSubmissionHeadersRequiredFieldsAndEmailFields()
+    {
+        var fields = new[]
+        {
+            new ContactField("required", "Required", ContactFieldType.Text, true, 4),
+            new ContactField("email", "Email", ContactFieldType.Email, false, 320)
+        };
+        var form = Draft(Form() with { Fields = fields, Subjects = ["Question"] });
+
+        var validSubmission = Submission() with
+        {
+            Fields = new() { ["required"] = "okay", ["email"] = "person@example.org" }
+        };
+        Assert.True(ContactValidation.Valid(validSubmission, form, out _));
+        Assert.True(ContactValidation.Valid(Submission() with { Fields = new() { ["required"] = "okay" } }, form, out var missingOptional));
+        Assert.Equal("", Assert.Single(missingOptional, value => value.Key == "email").Value);
+
+        var invalidSubmissions = new[]
+        {
+            validSubmission with { Fields = null! },
+            validSubmission with { Name = new string('n', 201) },
+            validSubmission with { Email = "Display Name <person@example.org>" },
+            validSubmission with { Subject = " " },
+            validSubmission with { Message = "" },
+            validSubmission with { Message = new string('m', 10_001) },
+            validSubmission with { Fields = new() { ["required"] = " ", ["email"] = "person@example.org" } },
+            validSubmission with { Fields = new() { ["required"] = "longer", ["email"] = "person@example.org" } },
+            validSubmission with { Fields = new() { ["required"] = "okay", ["email"] = "not-an-email" } }
+        };
+
+        foreach (var submission in invalidSubmissions)
+        {
+            Assert.False(ContactValidation.Valid(submission, form, out var values));
+            Assert.Empty(values);
+        }
+    }
+
+    [Fact]
+    public void ContactValidationRejectsNullInvalidAndDuplicateSchemaEntries()
+    {
+        Assert.False(ContactValidation.Valid(Form() with { Name = " " }));
+        Assert.False(ContactValidation.Valid(Form() with { Name = new string('n', 201) }));
+        Assert.False(ContactValidation.Valid(Form() with { Subjects = ["Question", "Question"] }));
+        Assert.False(ContactValidation.Valid(Form() with { Fields = [null!] }));
+        Assert.False(ContactValidation.Valid(Form() with { Fields = [new("9key", "Label", ContactFieldType.Text, false, 1)] }));
+        Assert.False(ContactValidation.Valid(Form() with { Fields = [new("key", "Label", (ContactFieldType)999, false, 1)] }));
+
+        var draft = Draft(Form());
+        Assert.Throws<InvalidOperationException>(() => ContactValidation.Schema(draft with
+        {
+            Subjects = new ContactSubjects(default)
+        }));
+        Assert.Throws<InvalidOperationException>(() => ContactValidation.Schema(draft with
+        {
+            Fields = new ContactFieldSchema(default)
+        }));
+        Assert.Throws<InvalidOperationException>(() => ContactValidation.Values(new ContactFieldValues(default)));
+        Assert.Throws<InvalidOperationException>(() => ContactValidation.Values(
+            ContactFieldValues.From([null!])));
+    }
+
+    [Fact]
+    public void ContactStringEnumsRoundTripEveryTokenAndRejectNonCanonicalTokens()
+    {
+        Assert.Equal(
+            ["freeText", "choices"],
+            Enum.GetValues<ContactSubjectMode>().Select(ContactStringEnum.ToToken).ToArray());
+        Assert.Equal(
+            ["text", "textarea", "email", "boolean"],
+            Enum.GetValues<ContactFieldType>().Select(ContactStringEnum.ToToken).ToArray());
+        Assert.Equal(
+            ["notRequested", "sending", "sent", "failed"],
+            Enum.GetValues<ContactDeliveryStatus>().Select(ContactStringEnum.ToToken).ToArray());
+        Assert.False(ContactStringEnum.TryParse<ContactFieldType>(None, out _));
+        Assert.False(ContactStringEnum.TryParse<ContactFieldType>("Text".ToOption(), out _));
+        Assert.Throws<FormatException>(() => ContactStringEnum.Parse<ContactFieldType>("Text"));
+        Assert.Equal(ContactDeliveryStatus.Failed,
+            System.Text.Json.JsonSerializer.Deserialize<ContactDeliveryStatus>("\"failed\""));
+        Assert.Equal("\"boolean\"", System.Text.Json.JsonSerializer.Serialize(ContactFieldType.Boolean));
+    }
+
+    [Theory]
+    [InlineData("[true]")]
+    [InlineData("[{}]")]
+    [InlineData("[\"ok\", 1]")]
+    [InlineData("\"subject\"")]
+    public void SubjectArraysRejectMalformedShapes(string json)
+    {
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactSubjects>(json));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            TypeDescriptor.GetConverter(typeof(ContactSubjects)).ConvertFromInvariantString(json));
+    }
+
+    [Theory]
+    [InlineData("""[{"key":42}]""")]
+    [InlineData("""[{"required":"true"}]""")]
+    [InlineData("""[{"type":"Text"}]""")]
+    [InlineData("""[{"maxLength":false}]""")]
+    [InlineData("[[]]")]
+    public void FieldSchemaArraysRejectMalformedItems(string json) =>
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactFieldSchema>(json));
+
+    [Theory]
+    [InlineData("""[{"key":true}]""")]
+    [InlineData("""[{"label":[]}]""")]
+    [InlineData("""[{"value":{}}]""")]
+    [InlineData("[false]")]
+    public void FieldValueArraysRejectMalformedItems(string json) =>
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<ContactFieldValues>(json));
+
+    [Fact]
+    public void ContactArrayDatabaseConvertersRoundTripAndRejectCorruptValues()
+    {
+        var subjects = new ContactJsonValueConverter<ContactSubjects, string>();
+        var fields = new ContactJsonValueConverter<ContactFieldSchema, ContactField>();
+        var values = new ContactJsonValueConverter<ContactFieldValues, ContactValue>();
+        var subjectValue = ContactSubjects.From(["Question", "Other"]);
+        var fieldValue = ContactFieldSchema.From([new("email", "Email", ContactFieldType.Email, true, 320)]);
+        var submittedValue = ContactFieldValues.From([new("email", "Email", "a@example.org")]);
+
+        Assert.Equal(subjectValue.Items.ToArray(), Assert.IsType<ContactSubjects>(subjects.ConvertFromProvider(subjects.ConvertToProvider(subjectValue))).Items.ToArray());
+        Assert.Equal(fieldValue.Items.ToArray(), Assert.IsType<ContactFieldSchema>(fields.ConvertFromProvider(fields.ConvertToProvider(fieldValue))).Items.ToArray());
+        Assert.Equal(submittedValue.Items.ToArray(), Assert.IsType<ContactFieldValues>(values.ConvertFromProvider(values.ConvertToProvider(submittedValue))).Items.ToArray());
+        Assert.Throws<System.Text.Json.JsonException>(() => subjects.ConvertFromProvider("[1]"));
+        Assert.Throws<System.Text.Json.JsonException>(() => fields.ConvertFromProvider("""[{"type":"bogus"}]"""));
+        Assert.Throws<System.Text.Json.JsonException>(() => values.ConvertFromProvider("""[{"value":false}]"""));
+    }
+
+    [Fact]
+    public void EnumConvertersRoundTripEveryValueAndRejectInvalidInput()
+    {
+        CheckEnumConverters<ContactSubjectMode>();
+        CheckEnumConverters<ContactFieldType>();
+        CheckEnumConverters<ContactDeliveryStatus>();
+    }
+
+    private static void CheckEnumConverters<TEnum>() where TEnum : struct, Enum
+    {
+        var database = new ContactStringEnumValueConverter<TEnum>();
+        var descriptor = TypeDescriptor.GetConverter(typeof(TEnum));
+        foreach (var value in Enum.GetValues<TEnum>())
+        {
+            var token = ContactStringEnum.ToToken(value);
+            Assert.Equal(value, ContactStringEnum.Parse<TEnum>(token));
+            Assert.Equal(value, descriptor.ConvertFromInvariantString(token));
+            Assert.Equal(value, database.ConvertFromProvider(database.ConvertToProvider(value)));
+            var json = System.Text.Json.JsonSerializer.Serialize(value);
+            Assert.Equal(value, System.Text.Json.JsonSerializer.Deserialize<TEnum>(json));
+        }
+
+        Assert.Throws<FormatException>(() => database.ConvertFromProvider("INVALID"));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<TEnum>("null"));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            System.Text.Json.JsonSerializer.Deserialize<TEnum>("true"));
+    }
+
+    [Fact]
     public void RawEditor_MasksSensitiveColumns()
     {
         using var context = Context();
@@ -739,7 +997,7 @@ public sealed class ContactBackendTests : IDisposable
 
     private sealed class Identity(Guid id) : IModuleIdentity
     {
-        public Task<Guid?> UserId(HttpContext httpContext) => Task.FromResult<Guid?>(id);
+        public Task<Option<Guid>> UserId(HttpContext httpContext) => Task.FromResult(Some(id));
     }
 
     private sealed class BlockingSender : IModuleEmailSender

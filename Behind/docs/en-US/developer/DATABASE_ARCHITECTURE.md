@@ -38,7 +38,12 @@ menu visibility references and permission distinctions are preserved. No survivo
 or automatic merge policy is assumed.
 
 OIDC retries remain limited to the named uniqueness and serialization/deadlock
-conflicts, with bounded attempts.
+conflicts, with bounded attempts for standalone role synchronization. During OIDC
+ticket redemption, account linking, account creation and role synchronization
+participate in the request's authentication transaction without committing it
+independently. Failed redemption rolls back these changes and releases the ticket
+reservation; conflicts propagate to the request transaction rather than retrying
+inside an already active transaction.
 
 The replaced development-only role migrations are no longer part of the migration
 history. If they were already applied, back up the database and use the previous
@@ -127,7 +132,7 @@ This document covers the database layer design, Entity Framework Core patterns, 
 Behind uses **Entity Framework Core 11.0.0-rc.3.26522.148** as the ORM with support for multiple database backends:
 
 - **SQLite 3.53.3** - Default for development (`SQLitePCLRaw.lib.e_sqlite3` 3.53.3)
-- **PostgreSQL** - Via Aspire orchestration for advanced deployments
+- **PostgreSQL** - Supported for local and deployment environments
 - **Other databases** - Potentially supported through EF Core providers
 
 ## DbContext Architecture

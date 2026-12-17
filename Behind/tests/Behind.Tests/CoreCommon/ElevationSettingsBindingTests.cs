@@ -14,7 +14,10 @@ public class ElevationSettingsBindingTests
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 
-        return configuration.GetSection("Security").GetOptionAware<SecurityConfiguration>()!;
+        return configuration.GetSection("Security").GetOptionAware<SecurityConfiguration>()
+            .Match(
+                () => throw new InvalidOperationException("Security configuration should be bound."),
+                value => value);
     }
 
     [Fact]

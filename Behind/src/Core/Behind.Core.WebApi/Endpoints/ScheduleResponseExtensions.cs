@@ -60,10 +60,10 @@ public static class ScheduleResponseExtensions
                 run.Action,
                 run.ScheduledFor,
                 run.StartedAt,
-                run.FinishedAt,
+                run.FinishedAt.ToNullable(),
                 run.Status.Key,
                 run.Summary,
-                run.Link,
+                run.Link.Match<string?>(() => null, link => link),
                 run.Email.Key,
                 run.Recipients,
                 state == DeletionState.Deleted);
@@ -81,10 +81,10 @@ public static class ScheduleResponseExtensions
                         parameter.LabelKey,
                         parameter.Kind.ToString().ToLowerInvariant(),
                         parameter.Required,
-                        parameter.DefaultValue,
+                        parameter.DefaultValue.Match<string?>(() => null, value => value),
                         parameter.Placeholders,
-                        parameter.Minimum,
-                        parameter.Maximum))
+                        parameter.Minimum.Match<int?>(() => null, value => value),
+                        parameter.Maximum.Match<int?>(() => null, value => value)))
                     .ToList());
     }
 
@@ -94,7 +94,7 @@ public static class ScheduleResponseExtensions
             cron.Match(
                 errors => new ScheduleCronResponse(
                     false,
-                    string.Join("; ", errors.Select(error => error.Message)),
+                    string.Join("; ", errors.Select(error => error.Message.GetOrElse(string.Empty))),
                     null,
                     []),
                 expression => new ScheduleCronResponse(

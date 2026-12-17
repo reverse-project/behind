@@ -6,20 +6,22 @@ using Behind.Common.Converters;
 
 public static class JsonSerializationExtensions
 {
-    public static JsonSerializerOptions WithSensitiveContext(
-        this JsonSerializerOptions options,
-        SensitiveContext? context)
+    extension(JsonSerializerOptions options)
     {
-        if (context is null || !context.IsActive)
+        public JsonSerializerOptions WithSensitiveContext(
+            SensitiveContext? context)
         {
+            if (context is null || !context.IsActive)
+            {
+                return options;
+            }
+
+            if (!options.Converters.OfType<SensibleJsonConverterFactory>().Any())
+            {
+                options.Converters.Add(new SensibleJsonConverterFactory());
+            }
+
             return options;
         }
-
-        if (!options.Converters.OfType<SensibleJsonConverterFactory>().Any())
-        {
-            options.Converters.Add(new SensibleJsonConverterFactory());
-        }
-
-        return options;
     }
 }

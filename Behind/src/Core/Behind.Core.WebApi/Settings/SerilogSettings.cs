@@ -25,7 +25,7 @@ public static class SerilogSettings
     public static IEnumerable<KnownSettings.Field> Fields(JsonObject root)
     {
         var serilog = KnownSettings.FindNode(root, "Serilog");
-        if (serilog is not null and not JsonObject)
+        if (serilog.Match(() => false, value => value is not JsonObject))
         {
             yield break;
         }
@@ -34,9 +34,11 @@ public static class SerilogSettings
         {
             var path = KnownSettings.ActualPath(root, name);
             var current = KnownSettings.FindNode(root, path);
-            if (current is null or JsonArray)
+            if (current.Match(() => true, value => value is JsonArray))
             {
-                var value = current ?? KnownSettings.FindNode(Defaults.Value, name) ?? new JsonArray();
+                var value = current
+                    .OrElse(() => KnownSettings.FindNode(Defaults.Value, name))
+                    .GetOrElse(new JsonArray());
                 yield return new KnownSettings.Field(path, value.DeepClone());
             }
         }
@@ -54,7 +56,7 @@ public static class SerilogSettings
         }
 
         var secrets = new Dictionary<string, List<JsonValue>>(StringComparer.OrdinalIgnoreCase);
-        CollectSecrets(existing, string.Empty, secrets);
+        CollectSecrets(existing.ToOption(), string.Empty, secrets);
         var ambiguous = false;
         var parsed = JsonNode.Parse(incoming.GetRawText())!;
         var result = Transform(parsed, string.Empty, (path, scalar) =>
@@ -125,60 +127,68 @@ public static class SerilogSettings
 
     private static Option<JsonValue> SamePositionSecret(JsonNode existing, JsonNode incoming, string path)
     {
-        JsonNode? before = existing;
-        JsonNode? after = incoming;
+        var before = Some<JsonNode>(existing);
+        var after = Some<JsonNode>(incoming);
         foreach (var segment in path.Split(':'))
         {
-            if (before is JsonObject beforeObject && after is JsonObject afterObject)
+            var next = before.Bind(beforeNode => after.Bind(afterNode =>
             {
-                before = beforeObject.FirstOrDefault(pair =>
-                    string.Equals(pair.Key, segment, StringComparison.OrdinalIgnoreCase)).Value;
-                after = afterObject.FirstOrDefault(pair =>
-                    string.Equals(pair.Key, segment, StringComparison.OrdinalIgnoreCase)).Value;
-            }
-            else if (before is JsonArray beforeArray && after is JsonArray afterArray
-                && int.TryParse(segment, out var index) && index >= 0
-                && index < beforeArray.Count && index < afterArray.Count
-                && SameUniqueIdentity(beforeArray, afterArray, index))
-            {
-                before = beforeArray[index];
-                after = afterArray[index];
-            }
-            else
+                if (beforeNode is JsonObject beforeObject && afterNode is JsonObject afterObject)
+                {
+                    return Some((
+                        Before: beforeObject.FirstOrDefault(pair =>
+                            string.Equals(pair.Key, segment, StringComparison.OrdinalIgnoreCase)).Value.ToOption(),
+                        After: afterObject.FirstOrDefault(pair =>
+                            string.Equals(pair.Key, segment, StringComparison.OrdinalIgnoreCase)).Value.ToOption()));
+                }
+                if (beforeNode is JsonArray beforeArray && afterNode is JsonArray afterArray
+                    && int.TryParse(segment, out var index) && index >= 0
+                    && index < beforeArray.Count && index < afterArray.Count
+                    && SameUniqueIdentity(beforeArray, afterArray, index))
+                {
+                    return Some((
+                        Before: beforeArray[index].ToOption(),
+                        After: afterArray[index].ToOption()));
+                }
+                return None;
+            }));
+            if (!next.Match(
+                    () => false,
+                    pair =>
+                    {
+                        before = pair.Before;
+                        after = pair.After;
+                        return true;
+                    }))
             {
                 return None;
             }
         }
-        return before is JsonValue value ? Some(value) : None;
+        return before.Bind(node => node is JsonValue value ? Some(value) : None);
     }
 
     private static bool SameUniqueIdentity(JsonArray before, JsonArray after, int index)
     {
-        var name = EntryName(before[index]);
+        var name = EntryName(before[index].ToOption());
         return name.Match(
             () => false,
-            beforeName => EntryName(after[index]).Match(
+            beforeName => EntryName(after[index].ToOption()).Match(
                 () => false,
                 afterName => string.Equals(beforeName, afterName, StringComparison.OrdinalIgnoreCase)
-                    && before.Count(item => EntryName(item).Match(
+                    && before.Count(item => EntryName(item.ToOption()).Match(
                         () => false,
                         candidate => string.Equals(beforeName, candidate, StringComparison.OrdinalIgnoreCase))) == 1
-                    && after.Count(item => EntryName(item).Match(
+                    && after.Count(item => EntryName(item.ToOption()).Match(
                         () => false,
                         candidate => string.Equals(beforeName, candidate, StringComparison.OrdinalIgnoreCase))) == 1));
     }
 
-    private static Option<string> EntryName(JsonNode? node)
-    {
-        if (node is not JsonObject obj)
-        {
-            return None;
-        }
-        var name = obj.FirstOrDefault(pair => string.Equals(pair.Key, "Name", StringComparison.OrdinalIgnoreCase)).Value;
-        return name is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
-            ? Some(text)
-            : None;
-    }
+    private static Option<string> EntryName(Option<JsonNode> node) =>
+        node.Bind(value => (value as JsonObject).ToOption())
+            .Bind(obj => obj.FirstOrDefault(pair =>
+                string.Equals(pair.Key, "Name", StringComparison.OrdinalIgnoreCase)).Value.ToOption())
+            .Bind(name => name is JsonValue value && value.TryGetValue<string>(out var text)
+                && !string.IsNullOrWhiteSpace(text) ? Some(text) : None);
 
     private static bool IsSensitiveMask(string text)
     {
@@ -198,32 +208,37 @@ public static class SerilogSettings
             && text[2..^2].All(character => character == '.');
     }
 
-    private static void CollectSecrets(JsonNode? node, string path, Dictionary<string, List<JsonValue>> secrets)
+    private static void CollectSecrets(Option<JsonNode> node, string path, Dictionary<string, List<JsonValue>> secrets)
     {
-        switch (node)
-        {
-            case JsonObject obj:
-                foreach (var (key, value) in obj)
+        node.Match(
+            () => { },
+            value =>
+            {
+                switch (value)
                 {
-                    CollectSecrets(value, Join(path, key), secrets);
+                    case JsonObject obj:
+                        foreach (var (key, child) in obj)
+                        {
+                            CollectSecrets(child.ToOption(), Join(path, key), secrets);
+                        }
+                        break;
+                    case JsonArray array:
+                        for (var index = 0; index < array.Count; index++)
+                        {
+                            CollectSecrets(array[index].ToOption(), Join(path, index.ToString()), secrets);
+                        }
+                        break;
+                    case JsonValue scalar when path.IsSensitiveConfigurationPath:
+                        var name = path.Split(':')[^1];
+                        if (!secrets.TryGetValue(name, out var values))
+                        {
+                            values = [];
+                            secrets.Add(name, values);
+                        }
+                        values.Add(scalar);
+                        break;
                 }
-                break;
-            case JsonArray array:
-                for (var index = 0; index < array.Count; index++)
-                {
-                    CollectSecrets(array[index], Join(path, index.ToString()), secrets);
-                }
-                break;
-            case JsonValue value when path.IsSensitiveConfigurationPath:
-                var name = path.Split(':')[^1];
-                if (!secrets.TryGetValue(name, out var values))
-                {
-                    values = [];
-                    secrets.Add(name, values);
-                }
-                values.Add(value);
-                break;
-        }
+            });
     }
 
     private static JsonNode Transform(JsonNode node, string path, Func<string, JsonValue, JsonNode> transform) =>

@@ -12,7 +12,8 @@ public sealed class MessageCommands(AbstractCoreContext context)
     public const string InvalidScheduleReason = "invalid-schedule";
 
     protected override Message Build(IMessageCommands.MessageDraft draft) =>
-        new(draft.Name.Trim(), draft.Title.Trim(), draft.Content, draft.Level, draft.StartsAt, draft.EndsAt);
+        new(draft.Name.Trim(), draft.Title.Trim(), draft.Content, draft.Level,
+            draft.StartsAt.ToNullable(), draft.EndsAt.ToNullable());
 
     protected override Task<Option<string>> Validate(
         Guid key,

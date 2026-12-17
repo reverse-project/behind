@@ -2,14 +2,43 @@ using Behind.Common.Database.Raw;
 using Behind.Core.Database;
 using Behind.Core.Database.Auditing;
 using Behind.Core.WebApi.Endpoints;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using System.Security.Claims;
 
 namespace Behind.Tests.CoreWebApi;
 
 public sealed class ContentAgeOptionTests : IDisposable
 {
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    public async Task NamesAcceptValidSurrogatePairsAndRejectUnpairedSurrogates(int sample, bool valid)
+    {
+        var name = sample switch
+        {
+            0 => "Valid 😀 name",
+            1 => "bad" + '\udc00',
+            2 => "bad" + '\ud800',
+            _ => "bad" + '\ud800' + "x"
+        };
+        await using var context = _factory.CreateAuditedContext(Actor);
+        var result = await ContentAgeOptionEndpoints.Create(new(18, name), new DefaultHttpContext(), context);
+        if (valid)
+        {
+            Assert.Equal(name, Assert.IsType<Created<ContentAgeOptionEndpoints.AgeOptionResponse>>(result).Value!.Name);
+        }
+        else
+        {
+            Assert.IsType<BadRequest>(result);
+        }
+    }
+
     private readonly TestDbContextFactory _factory = new();
     private static readonly AuditActor Actor = AuditActor.Anonymous;
 
@@ -131,6 +160,112 @@ public sealed class ContentAgeOptionTests : IDisposable
         {
             Assert.False(await read.IsActiveContentAgeOption(18));
         }
+    }
+
+    [Fact]
+    public async Task AuthorizedListRequiresTheAppropriateGrantsForActiveAndDeletedOptions()
+    {
+        var deleted = await Create(18);
+        var active = await Create(12);
+        await using (var context = _factory.CreateAuditedContext(Actor))
+        {
+            Assert.IsType<NoContent>(await ContentAgeOptionEndpoints.Delete(deleted, new DefaultHttpContext(), context));
+        }
+
+        await using (var context = _factory.CreateContext())
+        {
+            Assert.Equal(StatusCodes.Status403Forbidden,
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.StatusCodeHttpResult>(
+                    await ContentAgeOptionEndpoints.ListAuthorized(new DefaultHttpContext(), context, Authorization())).StatusCode);
+            Assert.Equal(StatusCodes.Status403Forbidden,
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.StatusCodeHttpResult>(
+                    await ContentAgeOptionEndpoints.ListAuthorized(new DefaultHttpContext(), context,
+                        Authorization("ContentAge.Manage"), true)).StatusCode);
+        }
+
+        await using (var context = _factory.CreateContext())
+        {
+            var result = Assert.IsType<JsonHttpResult<ContentAgeOptionEndpoints.AgeOptionListResponse>>(
+                await ContentAgeOptionEndpoints.ListAuthorized(new DefaultHttpContext(), context,
+                    Authorization("ContentRestriction.Write")));
+            Assert.Equal(active, Assert.Single(result.Value!.Items).Id);
+        }
+
+        await using (var context = _factory.CreateContext())
+        {
+            var http = new DefaultHttpContext();
+            var result = Assert.IsType<JsonHttpResult<ContentAgeOptionEndpoints.AgeOptionListResponse>>(
+                await ContentAgeOptionEndpoints.ListAuthorized(http, context,
+                    Authorization("ContentAge.Manage", "RawDatabase.Manage"), true));
+            Assert.Equal(deleted, Assert.Single(result.Value!.Items).Id);
+            Assert.Equal("no-store", http.Response.Headers.CacheControl);
+        }
+    }
+
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(6, 6)]
+    [InlineData(19, 1555)]
+    [InlineData(19, 2067)]
+    public async Task MutationTranslatesNestedSqliteConflictsAndClearsTrackedChanges(int errorCode, int extendedErrorCode)
+    {
+        await using var context = _factory.CreateAuditedContext(Actor);
+        var result = await ContentAgeOptionEndpoints.ExecuteMutation(context, default, () =>
+        {
+            context.ContentAgeOptions.Add(new ContentAgeOption(new(Guid.NewGuid(), 1), 18, "18"));
+            throw new DbUpdateException("conflict",
+                new Microsoft.Data.Sqlite.SqliteException("conflict", errorCode, extendedErrorCode));
+        });
+
+        Assert.IsType<Conflict>(result);
+        Assert.Empty(context.ChangeTracker.Entries());
+    }
+
+    [Theory]
+    [InlineData("40001")]
+    [InlineData("40P01")]
+    [InlineData("23505")]
+    public async Task MutationTranslatesNestedPostgresConflicts(string sqlState)
+    {
+        await using var context = _factory.CreateAuditedContext(Actor);
+        var result = await ContentAgeOptionEndpoints.ExecuteMutation(context, default,
+            () => Task.FromException<IResult>(new DbUpdateException("conflict",
+                new PostgresException("conflict", "ERROR", "ERROR", sqlState))));
+
+        Assert.IsType<Conflict>(result);
+        Assert.Empty(context.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task MutationDoesNotSwallowUnrecognizedFailures()
+    {
+        await using var context = _factory.CreateAuditedContext(Actor);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ContentAgeOptionEndpoints.ExecuteMutation(context, default,
+                () => Task.FromException<IResult>(new InvalidOperationException("unexpected"))));
+    }
+
+    [Theory]
+    [InlineData("sqlite")]
+    [InlineData("postgres")]
+    [InlineData("update-without-inner")]
+    public async Task MutationDoesNotTranslateUnrecognizedDatabaseFailures(string family)
+    {
+        await using var context = _factory.CreateAuditedContext(Actor);
+        Exception exception = family switch
+        {
+            "sqlite" => new DbUpdateException("unexpected",
+                new Microsoft.Data.Sqlite.SqliteException("foreign key constraint failed", 19, 787)),
+            "postgres" => new DbUpdateException("unexpected",
+                new PostgresException("foreign key constraint failed", "ERROR", "ERROR", "23503")),
+            _ => new DbUpdateException("unexpected")
+        };
+
+        var thrown = await Assert.ThrowsAsync<DbUpdateException>(() =>
+            ContentAgeOptionEndpoints.ExecuteMutation(context, default,
+                () => Task.FromException<IResult>(exception)));
+
+        Assert.Same(exception, thrown);
     }
 
     [Fact]
@@ -306,5 +441,14 @@ public sealed class ContentAgeOptionTests : IDisposable
         var restriction = new ContentRestriction(new VersionedKey<Guid>(key, version), nameof(News), key, age);
         context.ContentRestrictions.Add(restriction);
         context.Entry(restriction).StampVersionedKey(key, version);
+    }
+
+    private static IAuthorizationService Authorization(params string[] grants)
+    {
+        var authorization = Substitute.For<IAuthorizationService>();
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), Arg.Any<string>())
+            .Returns(call => grants.Contains(call.ArgAt<string>(2))
+                ? AuthorizationResult.Success() : AuthorizationResult.Failed());
+        return authorization;
     }
 }

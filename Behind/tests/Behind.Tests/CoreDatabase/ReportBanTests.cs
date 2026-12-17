@@ -18,7 +18,7 @@ public sealed class ReportBanTests : IDisposable
         var userId = await DatabaseSeedHelper.SeedHumanUserAsync(context, "reported@example.test");
         var moderatorId = await DatabaseSeedHelper.SeedHumanUserAsync(context, "moderator@example.test");
         var expires = new DateTimeOffset(2026, 11, 14, 12, 0, 0, TimeSpan.Zero);
-        await new WallOfShameCommands(context).BanUntil(userId, moderatorId, new Reason("Misconduct"), expires);
+        await new WallOfShameCommands(context).BanUntil(userId, moderatorId, new Reason("Misconduct"), Some(expires));
         var queries = new WallOfShameQueries(context);
         Assert.True((await queries.FindActiveBan(userId, expires.AddTicks(-1))).Match(() => false, _ => true));
         Assert.False((await queries.FindActiveBan(userId, expires)).Match(() => false, _ => true));
@@ -30,7 +30,7 @@ public sealed class ReportBanTests : IDisposable
         await using var context = _factory.CreateContext();
         var userId = await DatabaseSeedHelper.SeedHumanUserAsync(context, "reported@example.test");
         var moderatorId = await DatabaseSeedHelper.SeedHumanUserAsync(context, "moderator@example.test");
-        await new WallOfShameCommands(context).BanUntil(userId, moderatorId, new Reason("Misconduct"), null);
+        await new WallOfShameCommands(context).BanUntil(userId, moderatorId, new Reason("Misconduct"), None);
         Assert.True((await new WallOfShameQueries(context).FindActiveBan(userId,
             new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero))).Match(() => false, _ => true));
     }

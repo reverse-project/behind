@@ -30,6 +30,9 @@ public sealed class PublicProfileEndpointsTests : IDisposable
 
     private UserProfiles Profiles(AbstractCoreContext context) => new(context, Substitute.For<IModuleFiles>());
 
+    private static T Value<T>(Option<T> option) =>
+        option.Match(() => throw new InvalidOperationException("Expected an option value."), value => value);
+
     private Task<IResult> GetProfile(Guid id, HttpContext http, AbstractCoreContext context) =>
         PublicProfileEndpoints.Get(id, http, Profiles(context), Gate(), _users, _access,
             new EmailQueries(context), new TwoFactorQueries(context), Clock);
@@ -58,8 +61,8 @@ public sealed class PublicProfileEndpointsTests : IDisposable
     public void Labels_HashTheEntireNormalizedUuid(string? name, string expected)
     {
         var id = Guid.Parse("019a7821-1234-7000-8000-012345678901");
-        Assert.Equal(expected, id.ToUserLabel(name));
-        Assert.NotEqual(id.ToUserLabel(name), Guid.Parse("019a7821-1234-7000-8000-012345678902").ToUserLabel(name));
+        Assert.Equal(expected, id.ToUserLabel(name.ToOption()));
+        Assert.NotEqual(id.ToUserLabel(name.ToOption()), Guid.Parse("019a7821-1234-7000-8000-012345678902").ToUserLabel(name.ToOption()));
     }
 
     [Theory]
@@ -67,7 +70,7 @@ public sealed class PublicProfileEndpointsTests : IDisposable
     [InlineData("ffffffff-ffff-ffff-ffff-ffffffffffff", "user#93trmt2d")]
     public void Labels_UseEightLowercaseAlphanumericCharacters(string id, string expected)
     {
-        Assert.Equal(expected, Guid.Parse(id).ToUserLabel(null));
+        Assert.Equal(expected, Guid.Parse(id).ToUserLabel(None));
     }
 
     [Fact]
@@ -109,24 +112,24 @@ public sealed class PublicProfileEndpointsTests : IDisposable
         await using (var context = _factory.CreateContext())
         {
             var profiles = Profiles(context);
-            Assert.Equal(new UserProfiles.Details(null, true), await profiles.GetDetails(id, default));
-            Assert.Null((await profiles.GetPublic(id, default))!.PrimaryEmail);
+            Assert.Equal(new UserProfiles.Details(None, true), Value(await profiles.GetDetails(id, default)));
+            Assert.Equal(None, Value(await profiles.GetPublic(id, default)).PrimaryEmail);
             Assert.True(await profiles.SetDetails(id, new(new DateOnly(2000, 2, 29), false), default));
         }
 
         await using (var context = _factory.CreateContext())
         {
             var profiles = Profiles(context);
-            Assert.Equal(new UserProfiles.Details(new DateOnly(2000, 2, 29), false), await profiles.GetDetails(id, default));
-            Assert.Equal("private@test.com", (await profiles.GetPublic(id, default))!.PrimaryEmail);
+            Assert.Equal(new UserProfiles.Details(Some(new DateOnly(2000, 2, 29)), false), Value(await profiles.GetDetails(id, default)));
+            Assert.Equal(Some("private@test.com"), Value(await profiles.GetPublic(id, default)).PrimaryEmail);
             var moduleProfile = Assert.Single(await profiles.Find([id]));
             Assert.Equal(id.ToUserLabel("Test User"), moduleProfile.DisplayName);
             var json = JsonSerializer.Serialize(moduleProfile);
             Assert.DoesNotContain("private@test.com", json);
             Assert.DoesNotContain("Birthday", json);
-            Assert.True(await profiles.SetDetails(id, new(null, true), default));
-            Assert.Null((await profiles.GetPublic(id, default))!.PrimaryEmail);
-            Assert.Null(await profiles.GetPublic(Guid.NewGuid(), default));
+            Assert.True(await profiles.SetDetails(id, new(None, true), default));
+            Assert.Equal(None, Value(await profiles.GetPublic(id, default)).PrimaryEmail);
+            Assert.True((await profiles.GetPublic(Guid.NewGuid(), default)).IsNone());
         }
     }
 
@@ -166,9 +169,9 @@ public sealed class PublicProfileEndpointsTests : IDisposable
             new(null, null), http, _sessions, profiles, Clock));
         Assert.IsType<NoContent>(await PublicProfileEndpoints.SetDetails(
             new(new DateOnly(1990, 1, 2), false), http, _sessions, profiles, Clock));
-        var result = Assert.IsType<JsonHttpResult<UserProfiles.Details>>(
+        var result = Assert.IsType<JsonHttpResult<PublicProfileEndpoints.DetailsResponse>>(
             await PublicProfileEndpoints.GetDetails(http, _sessions, profiles));
-        Assert.Equal(new UserProfiles.Details(new DateOnly(1990, 1, 2), false), result.Value);
+        Assert.Equal(new PublicProfileEndpoints.DetailsResponse(new DateOnly(1990, 1, 2), false), result.Value);
         Assert.Equal("no-store", http.Response.Headers.CacheControl);
         Assert.True(context.Model.FindEntityType(typeof(HumanUser))!
             .FindProperty(nameof(HumanUser.Birthday))!.PropertyInfo!.IsDefined(typeof(SensibleAttribute), true));
@@ -300,8 +303,16 @@ public sealed class PublicProfileEndpointsTests : IDisposable
         Assert.Equal(new DateOnly(1980, 5, 6), details.Birthday);
         Assert.True(details.HideEmail);
         Assert.Collection(details.Emails.OrderBy(email => email.Value),
-            email => { Assert.Equal("first@test.com", email.Value); Assert.Equal(Now, email.ConfirmedAt); },
-            email => { Assert.Equal("second@test.com", email.Value); Assert.Null(email.ConfirmedAt); });
+            email =>
+            {
+                Assert.Equal("first@test.com", email.Value);
+                Assert.Equal(Now, email.ConfirmedAt);
+            },
+            email =>
+            {
+                Assert.Equal("second@test.com", email.Value);
+                Assert.Null(email.ConfirmedAt);
+            });
         Assert.Equal(["News.Read"], details.EffectiveGrants);
         Assert.Equal(["News.Read"], details.DirectGrants);
         Assert.Equal(["News.Write"], details.DirectRestrictions);
@@ -359,12 +370,12 @@ public sealed class PublicProfileEndpointsTests : IDisposable
 
         await using var read = _factory.CreateContext();
         var profiles = Profiles(read);
-        Assert.Equal(Now, (await profiles.GetManagementProfile(id, default))!.UpdatedAt);
+        Assert.Equal(Some(Now), Value(await profiles.GetManagementProfile(id, default)).UpdatedAt);
         var ban = Assert.Single(await profiles.GetBans(id, Now, default));
-        Assert.Equal(Now.AddDays(-1), ban.ExpiresAt);
+        Assert.Equal(Some(Now.AddDays(-1)), ban.ExpiresAt);
         Assert.False(ban.Active);
         Assert.False(ban.Removed);
-        Assert.Null(ban.RemovedAt);
+        Assert.Equal(None, ban.RemovedAt);
     }
 
     [Fact]
@@ -395,6 +406,68 @@ public sealed class PublicProfileEndpointsTests : IDisposable
         Assert.DoesNotContain("credential-secret", json);
         Assert.DoesNotContain("public-key-data", json);
         Assert.DoesNotContain("Private name", json);
+    }
+
+    [Fact]
+    public async Task PublicProfile_AuthenticatedWithoutSessionGetsOnlyThePublicView()
+    {
+        await using var context = _factory.CreateContext();
+        var id = await DatabaseSeedHelper.SeedHumanUserAsync(context, "private@test.com");
+        var http = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "Signed in")], "test"))
+        };
+
+        var profile = Assert.IsType<JsonHttpResult<PublicProfileEndpoints.ProfileResponse>>(
+            await GetProfile(id, http, context)).Value!;
+
+        Assert.False(profile.Permissions.CanModerate);
+        Assert.False(profile.Permissions.CanImpersonate);
+        Assert.False(profile.Permissions.CanSendPrivateMessage);
+        Assert.Null(profile.Email);
+        Assert.Null(profile.Moderation);
+        Assert.Equal("no-store", http.Response.Headers.CacheControl);
+    }
+
+    [Fact]
+    public async Task ProfileManagementRequiresGrantAndExistingManagedTarget()
+    {
+        await using var context = _factory.CreateContext();
+        var target = await DatabaseSeedHelper.SeedHumanUserAsync(context);
+        var actor = Guid.NewGuid();
+        var http = SignedIn(actor);
+
+        _access.GetUserAccess(actor, Arg.Any<CancellationToken>()).Returns(UserAccess.Empty);
+        var publicOnly = Assert.IsType<JsonHttpResult<PublicProfileEndpoints.ProfileResponse>>(
+            await GetProfile(target, http, context)).Value!;
+        Assert.Null(publicOnly.Ban);
+        Assert.Null(publicOnly.Moderation);
+        await _users.DidNotReceiveWithAnyArgs().TryFindUser(default, default, default, default);
+
+        _access.GetUserAccess(actor, Arg.Any<CancellationToken>())
+            .Returns(new UserAccess([], [new Grant("User.Manage")], []));
+        _users.TryFindUser(target, DeletionState.Active, Now, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Option<IUserManagementQueries.ManagedUser>>(None));
+        var missingManagedRecord = Assert.IsType<JsonHttpResult<PublicProfileEndpoints.ProfileResponse>>(
+            await GetProfile(target, http, context)).Value!;
+        Assert.Null(missingManagedRecord.Ban);
+        Assert.Null(missingManagedRecord.Moderation);
+    }
+
+    [Fact]
+    public async Task OwnDetailsReturnUnauthorizedWhenTheSessionOrProfileIsMissing()
+    {
+        await using var context = _factory.CreateContext();
+        var profiles = Profiles(context);
+        var anonymous = new DefaultHttpContext();
+        Assert.IsType<UnauthorizedHttpResult>(await PublicProfileEndpoints.SetDetails(
+            new(new DateOnly(1990, 1, 1), false), anonymous, _sessions, profiles, Clock));
+
+        var nonexistentUser = SignedIn(Guid.NewGuid());
+        Assert.IsType<UnauthorizedHttpResult>(await PublicProfileEndpoints.GetDetails(
+            nonexistentUser, _sessions, profiles));
+        Assert.IsType<UnauthorizedHttpResult>(await PublicProfileEndpoints.SetDetails(
+            new(new DateOnly(1990, 1, 1), false), nonexistentUser, _sessions, profiles, Clock));
     }
 
     [Fact]

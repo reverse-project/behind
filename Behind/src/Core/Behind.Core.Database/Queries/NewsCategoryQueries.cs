@@ -67,8 +67,8 @@ public sealed class NewsCategoryQueries(AbstractCoreContext context) : INewsCate
     private static INewsCategoryQueries.NewsCategoryListing ToListing(CategoryRow row) =>
         new(new VersionedKey<Guid>(row.Key, row.Version), row.Name, row.HeaderImageId.ToOption());
 
-    private IDisposable? Scope(DeletionState state) =>
-        state == DeletionState.Deleted ? context.SoftDelete.IncludeDeleted() : null;
+    private IDisposable Scope(DeletionState state) =>
+        context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
 
     private IQueryable<NewsCategory> Matching(Option<string> search, DeletionState state)
     {

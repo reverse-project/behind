@@ -1,10 +1,11 @@
+using Behind.Common;
 using Behind.Common.Database;
 
 namespace Behind.Core.Database;
 
 public interface ICarouselCommands
 {
-    public sealed record CarouselSlideDraft(Guid ImageId, string Caption, string LinkUrl, Guid? Id = null);
+    public sealed record CarouselSlideDraft(Guid ImageId, string Caption, string LinkUrl, Option<Guid> Id = default);
 
     public sealed record CarouselDraft(int IntervalSeconds, IReadOnlyList<CarouselSlideDraft> Slides);
 

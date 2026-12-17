@@ -1,9 +1,13 @@
+using Behind.Common;
+using Behind.Core.Common.Configuration;
 using System.Security.Cryptography;
 using System.Text;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Oidc;
 
-public sealed record OidcTicket(OidcIdentity Identity, string FlowId, byte[] BrowserProof, DateTimeOffset Expires);
+public sealed record OidcTicket(OidcIdentity Identity, string FlowId, byte[] BrowserProof, DateTimeOffset Expires,
+    string ConfigurationHash, OidcProviderConfiguration Provider);
 
 public sealed class OidcTicketStore(OidcProviderCatalog catalog, TimeProvider timeProvider)
 {
@@ -13,7 +17,8 @@ public sealed class OidcTicketStore(OidcProviderCatalog catalog, TimeProvider ti
 
     private readonly HashSet<string> reserved = new(StringComparer.Ordinal);
 
-    public string Issue(OidcIdentity identity, string flowId, string browserProof)
+    public string Issue(OidcIdentity identity, string flowId, string browserProof,
+        Option<string> configurationHash = default)
     {
         lock (gate)
         {
@@ -21,6 +26,19 @@ public sealed class OidcTicketStore(OidcProviderCatalog catalog, TimeProvider ti
             {
                 throw new InvalidOperationException("OIDC sign-in is globally disabled.");
             }
+
+            var provider = catalog.Find(identity.ProviderId);
+            if (!provider.Match(
+                    () => false,
+                    value => configurationHash.Match(
+                        () => true,
+                        hash => hash == OidcExtensions.Hash(value))))
+            {
+                throw new InvalidOperationException("The OIDC provider is unavailable or has changed.");
+            }
+            var providerConfiguration = provider.Match(
+                () => throw new InvalidOperationException("The OIDC provider is unavailable."),
+                value => value);
 
             var now = timeProvider.GetUtcNow();
             foreach (var expired in tickets.Where(pair => pair.Value.Expires <= now && !reserved.Contains(pair.Key)).Select(pair => pair.Key).ToArray())
@@ -35,41 +53,59 @@ public sealed class OidcTicketStore(OidcProviderCatalog catalog, TimeProvider ti
 
             var code = RandomNumberGenerator.GetHexString(32);
             tickets.Add(code, new OidcTicket(identity, flowId, Hash(browserProof),
-                now + catalog.Configuration.TicketLifetime));
+                now + catalog.Configuration.TicketLifetime, OidcExtensions.Hash(providerConfiguration), providerConfiguration));
             return code;
         }
     }
 
-    public OidcTicket? Redeem(string code, Func<string, string?> browserProof)
+    public Option<OidcTicket> Redeem(string code, Func<string, Option<string>> browserProof)
     {
-        using var reservation = Reserve(code, browserProof);
-        reservation?.Commit();
-        return reservation?.Ticket;
+        return Reserve(code, browserProof).Match(
+            () => None,
+            reservation =>
+            {
+                using (reservation)
+                {
+                    reservation.Commit();
+                    return Some(reservation.Ticket);
+                }
+            });
     }
 
-    public Reservation? Reserve(string code, Func<string, string?> browserProof)
+    public Option<Reservation> Reserve(string code, Func<string, Option<string>> browserProof)
     {
         lock (gate)
         {
             if (reserved.Contains(code) || !tickets.TryGetValue(code, out var ticket))
             {
-                return null;
+                return None;
             }
 
             if (ticket.Expires <= timeProvider.GetUtcNow())
             {
                 tickets.Remove(code);
-                return null;
+                return None;
+            }
+
+            var provider = catalog.Find(ticket.Identity.ProviderId);
+            if (!provider.Match(
+                    () => false,
+                    value => OidcExtensions.Hash(value) == ticket.ConfigurationHash))
+            {
+                tickets.Remove(code);
+                return None;
             }
 
             var proof = browserProof(ticket.FlowId);
-            if (proof is null || !CryptographicOperations.FixedTimeEquals(ticket.BrowserProof, Hash(proof)))
+            if (!proof.Match(
+                    () => false,
+                    value => CryptographicOperations.FixedTimeEquals(ticket.BrowserProof, Hash(value))))
             {
-                return null;
+                return None;
             }
 
             reserved.Add(code);
-            return new Reservation(this, code, ticket);
+            return Some(new Reservation(this, code, ticket));
         }
     }
 

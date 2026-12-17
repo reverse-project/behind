@@ -64,14 +64,20 @@ public sealed class ScheduleService(
             }
         }
 
-        // Failed minutes stay pending for the next tick; accepted starts are remembered so they are not repeated.
-        if (!failed)
-        {
-            _last = minutes[^1];
-            _accepted.Clear();
-        }
+        CompleteCatchUpIfNoStartFailed(failed, minutes[^1]);
 
         return started;
+    }
+
+    private void CompleteCatchUpIfNoStartFailed(bool startFailed, DateTimeOffset latestMinute)
+    {
+        if (startFailed)
+        {
+            return;
+        }
+
+        _last = latestMinute;
+        _accepted.Clear();
     }
 
     public override async Task StopAsync(CancellationToken cancellationToken)

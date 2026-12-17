@@ -4,9 +4,9 @@ public static class UserLabelExtensions
 {
     extension(Guid id)
     {
-        public string ToUserLabel(string? displayName)
+        public string ToUserLabel(Option<string> displayName)
         {
-            var name = displayName?.Trim();
+            var name = displayName.Map(value => value.Trim()).GetOrElse(string.Empty);
             var hash = 14695981039346656037ul;
             foreach (var character in id.ToString("N"))
             {

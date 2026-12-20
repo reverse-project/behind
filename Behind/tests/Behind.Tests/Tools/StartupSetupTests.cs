@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Behind.Common.Configuration;
+using Behind.Common.Database.Modules;
 using Behind.Common.Converters;
 using Behind.Common.Logging;
 using Behind.Common.Modules;
@@ -17,6 +18,7 @@ using Behind.Web;
 using Behind.Web.Tools;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.Tools;
@@ -47,6 +49,7 @@ public sealed class StartupSetupTests : IDisposable
     private string ForumPath => Path.Combine(ConfigDirectory, "forum.json");
 
     private string MarkdownViewerPath => Path.Combine(ConfigDirectory, "markdownviewer.json");
+    private string DatabaseMigratorPath => Path.Combine(ConfigDirectory, "databasemigrator.json");
 
     private string CertificatePath => Path.Combine(DataDirectory, "dataprotection.pfx");
 
@@ -94,6 +97,7 @@ public sealed class StartupSetupTests : IDisposable
         Assert.True(File.Exists(AppSettingsPath));
         Assert.True(File.Exists(ForumPath));
         Assert.True(File.Exists(MarkdownViewerPath));
+        Assert.True(File.Exists(DatabaseMigratorPath));
         using var certificate = CertificatePath.LoadCertificate(Password);
         Assert.True(certificate.HasPrivateKey);
         Assert.True(Directory.Exists(Path.Combine(DataDirectory, "DataProtection-Keys")));
@@ -209,6 +213,7 @@ public sealed class StartupSetupTests : IDisposable
                         CoreModule.Descriptor,
                         Behind.Contact.WebApi.ContactModule.Descriptor,
                         Behind.Forum.WebApi.ForumModule.Descriptor,
+                        Behind.DatabaseMigrator.WebApi.DatabaseMigratorModule.Descriptor,
                         Behind.MarkdownViewer.WebApi.MarkdownViewerModule.Descriptor,
                         Behind.Quotes.WebApi.QuotesModule.Descriptor,
                         Behind.Sport.WebApi.SportModule.Descriptor
@@ -219,6 +224,19 @@ public sealed class StartupSetupTests : IDisposable
         ];
 
         Assert.Equal(expected, Directory.GetFiles(ConfigDirectory).Select(Path.GetFileName).Order());
+    }
+
+    [Fact]
+    public void Run_GeneratesDatabaseMigratorConfigurationFromItsModuleDescriptor()
+    {
+        Request().Run(TextWriter.Null);
+
+        var configuration = Load(DatabaseMigratorPath);
+        Assert.Equal("SourceConnection", configuration["DatabaseMigrator:SourceKey"]);
+        Assert.Equal("TargetConnection", configuration["DatabaseMigrator:TargetKey"]);
+        Assert.Equal("Sqlite", configuration["DatabaseMigrator:SourceProvider"]);
+        Assert.Equal("Sqlite", configuration["DatabaseMigrator:TargetProvider"]);
+        Assert.Equal("False", configuration["DatabaseMigrator:IncrementalEnabled"]);
     }
 
     [Fact]
@@ -237,6 +255,20 @@ public sealed class StartupSetupTests : IDisposable
     }
 
     [Fact]
+    public async Task WebHost_RegistersMigratorsForItsDatabaseModules()
+    {
+        Request().Run(TextWriter.Null);
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = ConfigDirectory });
+        builder.AddWeb();
+        await using var application = builder.Build();
+        await using var scope = application.Services.CreateAsyncScope();
+
+        Assert.Equal(
+            ["contact", "forum", "quotes", "sport"],
+            scope.ServiceProvider.GetServices<IModuleMigrator>().Select(migrator => migrator.Module).Order());
+    }
+
+    [Fact]
     public void Run_BackendFileBindsToTheDefaultsOfEveryBackendSection()
     {
         Request().Run(new StringWriter());
@@ -245,6 +277,7 @@ public sealed class StartupSetupTests : IDisposable
         var optionalModules = new[]
         {
             Behind.Contact.WebApi.ContactModule.Descriptor,
+            Behind.DatabaseMigrator.WebApi.DatabaseMigratorModule.Descriptor,
             Behind.Forum.WebApi.ForumModule.Descriptor,
             Behind.MarkdownViewer.WebApi.MarkdownViewerModule.Descriptor,
             Behind.Quotes.WebApi.QuotesModule.Descriptor,

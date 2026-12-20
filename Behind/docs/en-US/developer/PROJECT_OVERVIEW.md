@@ -9,6 +9,9 @@ the validator. The field's regular default is used by Settings. An optional
 startup-default factory receives the data-directory path and is used only when
 the bundled host generates startup files; Markdown Viewer uses it for its
 `docs` and `docs-site` paths.
+String fields can declare `Choices` for fixed options or `ConnectionStringKeys`
+to select names from the effective `ConnectionStrings` configuration without
+disclosing connection values. Their validators still govern saved values.
 
 ## Shared notifications
 

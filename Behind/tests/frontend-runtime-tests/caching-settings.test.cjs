@@ -36,7 +36,7 @@ test("caching tab edits provider and key without resubmitting its masked connect
         this.canSave = ko.observable(true);
     }
     const dependencies = {
-        ko, "models/settings": settings, "models/session": session, "models/i18n": { t: key => key },
+        ko, "models/settings": settings, "models/session": session, "models/i18n": { t: key => key, tOr: (key, fallback) => fallback },
         "viewmodels/emailsettings": Editor, "viewmodels/loggingsettings": Editor,
         "viewmodels/opentelemetrysettings": Editor, "viewmodels/forwardedheaderssettings": Editor, "viewmodels/oidcsettings": Editor
     };

@@ -1544,6 +1544,7 @@
     "menu.item.sessions": "Munkamenetek",
     "menu.item.administration": "Adminisztráció",
     "administration.pages.rawDatabase": "Nyers adatbázis",
+    "schedules.databaseMigrator.incremental": "Inkrementális adatbázis-migráció futtatása",
     "rawDatabase.title": "Nyers adatbázis",
     "rawDatabase.back": "Vissza az adminisztrációhoz",
     "rawDatabase.signInToUse": "a nyers adatbázis szerkesztő használatához.",

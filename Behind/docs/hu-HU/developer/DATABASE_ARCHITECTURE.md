@@ -1,5 +1,44 @@
 # Adatbázis-architektúra
 
+## Adatbázisok közötti átvitel
+
+Az adminisztrációs migrátor forrás- és célszolgáltatóját a futó alkalmazás
+szolgáltatójától függetlenül lehet kiválasztani. Mindkét szolgáltató
+modulspecifikus migrációs kontextusát regisztrálni kell minden webes gazdában.
+Eltérő szolgáltatók között a legfrissebb migrációk automatikus összehangolása
+csak akkor történik meg, ha a forrás teljes migrációs előzménye ismert a futó
+alkalmazás számára; régebbi előzményekhez kifejezett
+`MigrationEquivalences` vagy előzetes frissítés szükséges. Ha a célban hiányzik
+egy forrásoszlop, az átvitel leáll. A teljes átvitel lecseréli a cél sorait,
+ezért készítsünk mentést mindkét adatbázisról, és állítsuk le először az
+egyidejű írásokat. A sémaösszehangolás az adatmásolási tranzakció előtt fut.
+A növekményes leképezés sorszámoszlopának megváltoztatásakor kifejezetten
+vissza kell állítani az adott táblához mentett ellenőrzőpontot a folytatás előtt.
+
+## Adatbázis-migrátor kizárásai
+
+A `databasemigrator.json` fájl `DatabaseMigrator` szakaszában az
+`ExcludedMigrationHistories` és az `ExcludedTables` listákban kifejezetten
+felsorolhatók azoknak a moduloknak a migrációs előzményei és táblái,
+amelyek adatait nem szabad másolni. A modul migrációs előzményét és minden
+hozzá tartozó táblát külön kell felsorolni;
+egyik lista sem következik a másikból. A kizárt táblák érintetlenül maradnak
+a célban, és nem használhatók növekményes leképezésekben. Az ismeretlen
+előzmények továbbra is hibát okoznak, kivéve, ha kifejezetten kizárták őket.
+A Core és a verziókezelés migrációs előzményei nem zárhatók ki. Ezek a
+beállítások hiányos másolatot eredményeznek, és alapértelmezésben üres listák.
+
+Teljes másoláskor a gyermektáblák törlése megelőzi a szülőtáblákét, a
+beszúrás pedig a szülőtáblákkal kezdődik, és csak utána következnek a
+gyermektáblák. A másolás megkezdése előtt leáll a folyamat, ha a céltáblák
+között körkörös idegenkulcs-függőség van, vagy ha egy nem másolt céltábla
+egy lecserélendő táblára hivatkozik. A forrástábláknak céltábláknak kell
+megfelelniük, nem nézeteknek. Kivétel a támogatott régi `ServiceUsers` tábla:
+ennek aktuális rekordjai a `ServiceUserVersions` táblába másolódnak, a
+megfelelő `ActiveVersions` bejegyzésekkel együtt. A már meglévő, ütköző
+verzióbejegyzések miatt a másolás meghiúsul. Azok a régebbi verziók, amelyeket
+a régi tábla nem őrzött meg, nem állíthatók helyre.
+
 ## Értesítések tárolása
 
 A `Notification`, `NotificationReceipt`, `WebPushSubscription`, `WebPushDelivery`

@@ -22,14 +22,20 @@ public sealed class SettingsEndpoints
         ConfigurationFileCatalog catalog,
         LocaleCatalog locales,
         IOptions<SecurityConfiguration> security,
+        IConfiguration configuration,
         CancellationToken cancellationToken)
     {
         var available = await locales.ListAsync(cancellationToken);
+        var connectionKeys = configuration.GetSection("ConnectionStrings").GetChildren()
+            .Where(connection => !string.IsNullOrWhiteSpace(connection.Value))
+            .Select(connection => connection.Key)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         var files = await Task.WhenAll(
             catalog.Files.Select(file => catalog.EditorOf(file).Match(
-                () => file.ToSettingsFile(available, catalog.ModuleKeys, cancellationToken, catalog.ModuleConfigurationFields),
+                () => file.ToSettingsFile(available, catalog.ModuleKeys, cancellationToken, catalog.ModuleConfigurationFields, connectionKeys),
                 async editor => editor == ConfigurationFileCatalog.LoggingEditor
-                    ? (await file.ToSettingsFile(available, catalog.ModuleKeys, cancellationToken, catalog.ModuleConfigurationFields)) with { Editor = editor }
+                    ? (await file.ToSettingsFile(available, catalog.ModuleKeys, cancellationToken, catalog.ModuleConfigurationFields, connectionKeys)) with { Editor = editor }
                     : new SettingsFileResponse(file.Name, [], editor))));
 
         return Results.Json(new SettingsResponse(security.Value.ReadOnlyConfiguration, files));

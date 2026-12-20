@@ -15,6 +15,18 @@ namespace Behind.Tests.Sites;
 public sealed class SiteToolsTests
 {
     [Theory]
+    [InlineData("fse", "Sport")]
+    [InlineData("rpdothu", "Contact")]
+    public void ToolCatalogsIncludeDatabaseMigratorAndSiteModule(string site, string siteModule)
+    {
+        var catalog = site == "fse" ? FseToolsModules.Catalog : RpDotHuToolsModules.Catalog;
+
+        Assert.Contains(catalog.Modules, module => module.Key == "core");
+        Assert.Contains(catalog.Modules, module => module.Key == "database-migrator");
+        Assert.Contains(catalog.Modules, module => module.Key == siteModule.ToLowerInvariant());
+    }
+
+    [Theory]
     [InlineData("fse")]
     [InlineData("rpdothu")]
     public async Task ToolsGenerateConfigurationForInstalledSiteModules(string site)

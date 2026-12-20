@@ -1544,6 +1544,7 @@
     "menu.item.sessions": "Sessions",
     "menu.item.administration": "Administration",
     "administration.pages.rawDatabase": "Raw database",
+    "schedules.databaseMigrator.incremental": "Run incremental database migration",
     "rawDatabase.title": "Raw database",
     "rawDatabase.back": "Back to administration",
     "rawDatabase.signInToUse": "to use the raw database editor.",

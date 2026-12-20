@@ -22,6 +22,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/DatabaseMigrator/Behind.DatabaseMigrator.Domain/Behind.DatabaseMigrator.Domain.csproj" />
+    <ProjectReference Include="../../src/DatabaseMigrator/Behind.DatabaseMigrator.WebApi/Behind.DatabaseMigrator.WebApi.csproj" />
     <ProjectReference Include="../../src/Web/Behind.Web/Behind.Web.csproj" />
     <ProjectReference Include="../../src/Web/Behind.Web.Tools/Behind.Web.Tools.csproj" />
     <ProjectReference Include="../../src/Contact/Behind.Contact.WebApi/Behind.Contact.WebApi.csproj" />

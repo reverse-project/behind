@@ -42,7 +42,7 @@ define(["ko", "models/settings", "models/session", "models/i18n", "viewmodels/em
             return option.value === field.value;
         });
 
-        return known || field.value === "" ? options : options.concat([{ value: field.value, label: field.value }]);
+        return known ? options : options.concat([{ value: field.value, label: field.value }]);
     };
 
     var requestValue = function (field, value) {

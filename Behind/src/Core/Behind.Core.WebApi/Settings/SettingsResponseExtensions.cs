@@ -16,7 +16,8 @@ public static class SettingsResponseExtensions
             IReadOnlyList<LocaleInfo> locales,
             IReadOnlyList<string>? moduleKeys = null,
             CancellationToken cancellationToken = default,
-            IReadOnlyList<ModuleConfigurationField>? moduleFields = null)
+            IReadOnlyList<ModuleConfigurationField>? moduleFields = null,
+            IReadOnlyList<string>? connectionKeys = null)
         {
             var root = await file.ReadJsonAsync(cancellationToken);
             var known = KnownSettings.Fields(root, file.Name, moduleKeys ?? [], moduleFields);
@@ -34,11 +35,35 @@ public static class SettingsResponseExtensions
                         && !field.Path.StartsWith("Backend:Modules:", StringComparison.OrdinalIgnoreCase)
                         && !OidcSettingsExtensions.IsOidcPath(file.Name, field.Path)
                         && !ForwardedHeadersSettings.IsManagedPath(field.Path))
-                        .Select(field => field.ToResponse(file.Name, locales)),
+                        .Select(field => field.ToResponse(file.Name, locales).WithModuleOptions(file.Name, moduleFields, connectionKeys)),
                     ..known.Where(field => !OidcSettingsExtensions.IsOidcPath(file.Name, field.Path)
                         && !ForwardedHeadersSettings.IsManagedPath(field.Path))
-                        .Select(field => field.ToResponse(file.Name, locales))
+                        .Select(field => field.ToResponse(file.Name, locales).WithModuleOptions(file.Name, moduleFields, connectionKeys))
                 ]);
+        }
+    }
+
+    extension(SettingsFieldResponse response)
+    {
+        private SettingsFieldResponse WithModuleOptions(
+            string file,
+            IReadOnlyList<ModuleConfigurationField>? fields,
+            IReadOnlyList<string>? connectionKeys)
+        {
+            var field = fields?.FirstOrDefault(candidate =>
+                string.Equals(candidate.File, file, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(candidate.Path, response.Path, StringComparison.OrdinalIgnoreCase));
+            if (field is null)
+            {
+                return response;
+            }
+
+            var choices = field.ConnectionStringKeys
+                ? (connectionKeys ?? []).ToOption()
+                : field.Choices;
+            return choices.Match(
+                () => response,
+                values => response with { Options = [..values.Select(value => new SettingsOption(value, value))] });
         }
     }
 

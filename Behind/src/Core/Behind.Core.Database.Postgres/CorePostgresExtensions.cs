@@ -32,6 +32,8 @@ public static class CorePostgresExtensions
         public WebApplicationBuilder RegisterPostgres<TContext>(WebApplicationBuilder builder)
             where TContext : AbstractCoreContext
         {
+            builder.Services.AddTransferMigrationProvider<CoreContextPostgres, VersioningContextPostgres, PostgresCoreDatabaseMigrator>(
+                "Npgsql.EntityFrameworkCore.PostgreSQL", PostgresProviderOptions);
             database.RegisterProvider<PostgresProvider>(
                 builder.Services,
                 builder.Configuration,
@@ -67,6 +69,24 @@ public static class CorePostgresExtensions
             ModuleDescriptor module)
             where TContext : DbContext
         {
+            database.RegisterProvider<PostgresProvider>(
+                builder.Services,
+                builder.Configuration,
+                services => services.AddModuleMigrationDatabase<TContext>(
+                    module,
+                    builder.Configuration,
+                    PostgresProviderOptions));
+
+            return builder;
+        }
+
+        public WebApplicationBuilder RegisterPostgresModule<TContext>(
+            WebApplicationBuilder builder,
+            ModuleDescriptor module)
+            where TContext : DbContext
+        {
+            builder.Services.AddTransferModuleMigrationProvider<TContext>(
+                "Npgsql.EntityFrameworkCore.PostgreSQL", module, PostgresProviderOptions);
             database.RegisterProvider<PostgresProvider>(
                 builder.Services,
                 builder.Configuration,

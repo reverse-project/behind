@@ -37,6 +37,8 @@ using Behind.Core.WebApi.Settings;
 using Behind.Core.WebApi.Layouts;
 using Behind.Core.WebApi.Mcp;
 using Behind.Core.WebApi.WebPush;
+using Behind.DatabaseMigrator.Domain;
+using Behind.DatabaseMigrator.WebApi;
 using Behind.Common.Database.Modules;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -232,6 +234,7 @@ public static class WebApiExtensions
         WebApplicationBuilder AddServices()
         {
             builder.Services.AddSingleton<ILayoutService, LayoutService>();
+            builder.Services.AddScoped<IDatabaseMigrationOperation, DatabaseMigratorOperation>();
             builder.Services.AddScoped<Behind.Common.Database.Modules.IModuleCreationOrder, ModuleCreationOrder>();
             builder.Services.AddScoped<IAuditLogEntryQueries, AuditLogEntryQueries>();
             builder.Services.AddScoped<IUserQueries, UserQueries>();
@@ -314,6 +317,7 @@ public static class WebApiExtensions
             builder.Services.AddScoped<IScheduleParticipantQueries, ScheduleParticipantQueries>();
             builder.Services.AddScoped<IScheduledAction, SessionCleanupScheduledAction>();
             builder.Services.AddScoped<IScheduledAction, VfsCleanupScheduledAction>();
+            builder.Services.AddScoped<IScheduledAction, DatabaseMigratorScheduledAction>();
             builder.Services.AddSingleton<IScheduleRunner, ScheduleRunner>();
             builder.Services.AddHostedService<ScheduleService>();
             builder.Services.AddScoped<IAccessSettingsQueries, AccessSettingsQueries>();
@@ -362,6 +366,7 @@ public static class WebApiExtensions
                 .AddEmail()
                 .AddServices()
                 .AddSecurity()
+                .AddDatabaseMigrator()
                 .AddFrontend();
         }
     }
@@ -1108,6 +1113,7 @@ public static class WebApiExtensions
             application.MapContentRestrictionEndpoints();
             application.MapContentAgeOptionEndpoints();
             application.MapContentLocaleEndpoints();
+            application.UseDatabaseMigrator();
 
             application.MapGet("/users/profiles/{id:guid}", PublicProfileEndpoints.Get)
                 .WithSummary("Read a public profile and the current actor's moderation permissions.")

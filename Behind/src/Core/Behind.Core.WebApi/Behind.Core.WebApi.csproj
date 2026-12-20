@@ -17,6 +17,7 @@
       <ProjectReference Include="..\Behind.Core.Common\Behind.Core.Common.csproj" />
       <ProjectReference Include="..\Behind.Core.Database.Postgres\Behind.Core.Database.Postgres.csproj" />
       <ProjectReference Include="..\Behind.Core.Database.Sqlite\Behind.Core.Database.Sqlite.csproj" />
+      <ProjectReference Include="..\..\DatabaseMigrator\Behind.DatabaseMigrator.WebApi\Behind.DatabaseMigrator.WebApi.csproj" />
     </ItemGroup>
 
     <ItemGroup>

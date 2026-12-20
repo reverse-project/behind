@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Behind.DatabaseMigrator.Domain/Behind.DatabaseMigrator.Domain.csproj" />
+    <ProjectReference Include="../../Common/Behind.Common/Behind.Common.csproj" />
+    <ProjectReference Include="../../Common/Behind.Common.WebApi/Behind.Common.WebApi.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" />
+    <EmbeddedResource Include="Frontend/**/*" />
+  </ItemGroup>
+</Project>

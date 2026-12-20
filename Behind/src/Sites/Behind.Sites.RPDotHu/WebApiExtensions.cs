@@ -4,6 +4,8 @@ using Behind.Common.Configuration;
 using Behind.Common.Logging;
 using Behind.Common.WebApi;
 using Behind.Contact.WebApi;
+using Behind.Contact.Database.Sqlite;
+using Behind.Contact.Database.Postgres;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database.Postgres;
 using Behind.Core.Database.Sqlite;
@@ -33,6 +35,8 @@ public static class WebApiExtensions
                 .GetOptionAware<DatabaseConfiguration>().GetOrElse(new DatabaseConfiguration());
             database.RegisterSqlite<RpDotHuContextSqlite>(builder);
             database.RegisterPostgres<RpDotHuContextPostgres>(builder);
+            database.RegisterSqliteModule<ContactContextSqlite>(builder, ContactModule.Descriptor);
+            database.RegisterPostgresModule<ContactContextPostgres>(builder, ContactModule.Descriptor);
 
             return builder;
         }

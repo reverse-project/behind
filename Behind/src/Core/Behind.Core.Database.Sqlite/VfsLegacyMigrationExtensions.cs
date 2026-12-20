@@ -33,15 +33,36 @@ public static class VfsLegacyMigrationExtensions
     {
         public async Task MigrateWithVfsAsync(IContentStore store, CancellationToken cancellationToken = default)
         {
-            var pending = await context.Database.GetPendingMigrationsAsync(cancellationToken);
+            var latest = context.Database.GetMigrations().LastOrDefault();
+            if (latest is not null)
+            {
+                await context.MigrateToWithVfsAsync(store, latest, cancellationToken);
+            }
+        }
 
-            if (pending.Contains(LegacyDropped))
+        public async Task MigrateToWithVfsAsync(
+            IContentStore store,
+            string targetMigration,
+            CancellationToken cancellationToken = default)
+        {
+            var migrations = context.Database.GetMigrations().ToList();
+            var targetIndex = migrations.FindIndex(migration =>
+                string.Equals(migration, targetMigration, StringComparison.Ordinal));
+            if (targetIndex < 0)
+            {
+                throw new InvalidOperationException($"Target migration {targetMigration} was not found.");
+            }
+
+            var legacyIndex = migrations.FindIndex(migration =>
+                string.Equals(migration, LegacyDropped, StringComparison.Ordinal));
+            var pending = await context.Database.GetPendingMigrationsAsync(cancellationToken);
+            if (legacyIndex <= targetIndex && pending.Contains(LegacyDropped))
             {
                 await context.GetService<IMigrator>().MigrateAsync(FilesAdded, cancellationToken);
                 await context.MoveLegacyImagesAsync(store, cancellationToken);
             }
 
-            await context.Database.MigrateAsync(cancellationToken);
+            await context.GetService<IMigrator>().MigrateAsync(targetMigration, cancellationToken);
         }
 
         private async Task MoveLegacyImagesAsync(IContentStore store, CancellationToken cancellationToken)

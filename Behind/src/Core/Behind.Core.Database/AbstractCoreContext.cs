@@ -13,7 +13,8 @@ using Microsoft.Extensions.Logging;
 namespace Behind.Core.Database;
 
 public partial class AbstractCoreContext(DbContextOptions options, ModuleCatalog modules)
-    : DbContext(options), IUnitOfWork, IModuleContext, IModuleModelContext, IContentRestrictionContext, IContentLocaleStore
+    : DbContext(options), IUnitOfWork, IModuleContext, IModuleModelContext, IContentRestrictionContext, IContentLocaleStore,
+        IContentRestrictionStore
 {
     protected AbstractCoreContext(DbContextOptions options) : this(options, ModuleCatalog.Empty)
     {
@@ -51,6 +52,10 @@ public partial class AbstractCoreContext(DbContextOptions options, ModuleCatalog
     Task IContentLocaleStore.StageContentLocale(
         string entityType, Guid entityId, Option<string> locale, CancellationToken cancellationToken) =>
         this.StageContentLocale(entityType, entityId, locale, cancellationToken);
+
+    Task<Option<int>> IContentRestrictionStore.StageCopyContentRestriction(
+        string entityType, Guid sourceId, Guid targetId, CancellationToken cancellationToken) =>
+        this.StageCopyContentRestriction(entityType, sourceId, targetId, cancellationToken);
 
     IQueryable<TEntity> IContentLocaleStore.InContentLocale<TEntity>(
         IQueryable<TEntity> source, string entityType, Option<string> locale) =>

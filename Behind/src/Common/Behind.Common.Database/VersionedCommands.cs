@@ -15,6 +15,8 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
 
     protected abstract TEntity Build(TDraft draft);
 
+    protected virtual bool ClearTrackerOnVersionConflict => true;
+
     protected virtual Task<Option<string>> Validate(
         Guid key,
         TDraft draft,
@@ -180,7 +182,10 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
         }
         catch (DbUpdateException)
         {
-            Database.ChangeTracker.Clear();
+            if (ClearTrackerOnVersionConflict)
+            {
+                Database.ChangeTracker.Clear();
+            }
 
             return new VersionedSaveResult.VersionConflict();
         }

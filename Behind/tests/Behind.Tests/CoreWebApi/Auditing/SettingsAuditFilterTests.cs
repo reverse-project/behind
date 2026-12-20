@@ -143,6 +143,45 @@ public sealed class SettingsAuditFilterTests : IDisposable
     }
 
     [Fact]
+    public async Task OrdinalRoleMappingKeyChangesRecordTheGenericFieldWithoutValues()
+    {
+        await File.WriteAllTextAsync(PathOf("security.json"), """
+            {"Security":{"Oidc":{"Providers":[{"Id":"company","RoleMappings":{"writers":["Editor"]}}]}}}
+            """);
+        var oidc = new OidcSettings
+        {
+            Providers =
+            [
+                new OidcProviderSettings
+                {
+                    Id = "company",
+                    DisplayName = "Company",
+                    Authority = "https://example.test",
+                    ClientId = "client",
+                    RoleMappings = new(StringComparer.Ordinal) { ["Writers"] = ["Editor"] }
+                }
+            ]
+        };
+
+        Assert.IsType<NoContent>(await Invoke("security.json", oidc, () =>
+        {
+            File.WriteAllText(PathOf("security.json"), """
+                {"Security":{"Oidc":{"Providers":[{"Id":"company","RoleMappings":{"Writers":["Editor"]}}]}}}
+                """);
+            return Task.FromResult<IResult>(Results.NoContent());
+        }));
+
+        var row = Assert.Single(await Rows());
+        var differences = Assert.IsType<AuditLogEntry.Updated>(row.Entry.Action).Differences;
+        var difference = Assert.Single(differences,
+            item => item.PropertyName == "Security:Oidc:Providers:*:RoleMappings");
+        Assert.Null(difference.OldValue);
+        Assert.Null(difference.NewValue);
+        Assert.DoesNotContain(differences, item => item.PropertyName.Contains("writers", StringComparison.OrdinalIgnoreCase)
+            || item.PropertyName.Contains("Writers", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AuditFailureIsExplicitAfterFileWasWritten()
     {
         await using var database = factory.CreateAuditedContext(Actor);

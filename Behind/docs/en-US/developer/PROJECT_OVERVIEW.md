@@ -270,6 +270,8 @@ A module describes everything the application needs to integrate it in one immut
 | Settings | `ConfigurationFiles`, `ConfigurationFields` | existing module files get Settings tabs; descriptor fields supply defaults and validate updates even when the module is disabled |
 | Database | `Database` | entity configurations, soft delete and read-only raw tables of the flattened DbContext |
 
+Settings resolves field and section labels from `settings.fields.<path>` and `settings.sections.<section>` locale keys, replacing colons with dots and preserving case. Missing keys retain the existing labels; disabled modules' frontend locales are unavailable.
+
 `GET /modules` (open, like `/about`) publishes the routes, administration pages and styles to the frontend, and `ModuleCatalog.Create` validates the contributions at startup (key and area patterns, duplicate grant areas, routes and menu item ids, controllers and styles under `modules/<key>/`); `AccessCatalog.From` additionally rejects areas and menu item ids already used by Core and administration pages that need an unknown grant.
 
 See `.github/skills/add-module/SKILL.md` for the full checklist and `DATABASE_ARCHITECTURE.md` for the flattened database and the migrations.

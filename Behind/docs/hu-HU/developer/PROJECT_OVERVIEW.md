@@ -273,6 +273,8 @@ A modul egyetlen megváltoztathatatlan `ModuleDescriptor` objektumban (`Behind.C
 | Beállítások | `ConfigurationFiles`, `ConfigurationFields` | a meglévő modulfájlok fület kapnak a Beállítások oldalon; a leíró mezői adják az alapértékeket és ellenőrzik a módosításokat akkor is, ha a modul le van tiltva |
 | Adatbázis | `Database` | az egybeolvasztott DbContext entitáskonfigurációi, soft delete-je és csak olvasható nyers táblái |
 
+A Beállítások a mezők és szakaszok címkéit a `settings.fields.<path>` és `settings.sections.<section>` nyelvi kulcsokból olvassa; a kettőspontokat pontokra cseréli, a kis- és nagybetűket megőrzi. Hiányzó kulcs esetén a meglévő címkét használja; a letiltott modulok frontend-fordításai nem érhetők el.
+
 A `GET /modules` (nyílt, akárcsak az `/about`) közzéteszi az útvonalakat, az adminisztrációs oldalakat és a stílusokat a frontend számára, a `ModuleCatalog.Create` pedig indításkor ellenőrzi a hozzájárulásokat (kulcs- és területminták, ismétlődő hozzáférési területek, útvonalak és menüelem-azonosítók, a `modules/<key>/` alatti vezérlők és stílusok); az `AccessCatalog.From` emellett elutasítja a Core által már használt területeket és menüelem-azonosítókat, valamint az ismeretlen hozzáférést igénylő adminisztrációs oldalakat.
 
 A teljes ellenőrzőlistát a `.github/skills/add-module/SKILL.md` fájlban, az egybeolvasztott adatbázist és a migrációkat pedig a `DATABASE_ARCHITECTURE.md` fájlban találja.

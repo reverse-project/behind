@@ -8,10 +8,24 @@ define(["ko", "models/settings", "models/session", "models/i18n", "viewmodels/em
         return path.substring(path.lastIndexOf(separator) + 1);
     };
 
+    var settingsLocaleKey = function (kind, path) {
+        return "settings." + kind + "." + path.split(separator).join(".");
+    };
+
     var sectionOf = function (path) {
         var index = path.lastIndexOf(separator);
 
-        return index < 0 ? i18n.t("settings.general") : path.substring(0, index).split(separator).join(" \u203A ");
+        if (index < 0) {
+            return i18n.t("settings.general");
+        }
+
+        var section = path.substring(0, index);
+        return i18n.tOr(settingsLocaleKey("sections", section), section.split(separator).join(" \u203A "));
+    };
+
+    var sectionKeyOf = function (path) {
+        var index = path.lastIndexOf(separator);
+        return index < 0 ? "" : path.substring(0, index);
     };
 
     var initialValue = function (field) {
@@ -304,9 +318,10 @@ define(["ko", "models/settings", "models/session", "models/i18n", "viewmodels/em
                 "backend:mcp:allowedorigins": "settings.serviceUsers.origins"
             };
             var label = labels[field.path.toLowerCase()];
+            var fallback = label ? i18n.t(label) : lastSegment(field.path);
             var row = {
                 path: field.path,
-                label: label ? i18n.t(label) : lastSegment(field.path),
+                label: i18n.tOr(settingsLocaleKey("fields", field.path), fallback),
                 type: field.type,
                 sensitive: field.sensitive,
                 editable: field.editable,
@@ -423,12 +438,13 @@ define(["ko", "models/settings", "models/session", "models/i18n", "viewmodels/em
 
             fields.forEach(function (field) {
                 var title = sectionOf(field.path);
+                var key = sectionKeyOf(field.path);
                 var section = sections.filter(function (item) {
-                    return item.title === title;
+                    return item.key === key;
                 })[0];
 
                 if (!section) {
-                    section = { title: title, fields: [] };
+                    section = { key: key, title: title, fields: [] };
                     sections.push(section);
                 }
 

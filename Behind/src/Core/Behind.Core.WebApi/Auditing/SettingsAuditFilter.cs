@@ -197,6 +197,14 @@ public sealed class SettingsAuditFilter(
             var keys = pair.Key.Split(':');
             return keys.Length >= parts.Length && parts.Select((part, index) =>
                 part == "*" || string.Equals(part, keys[index], StringComparison.OrdinalIgnoreCase)).All(match => match);
-        }).Select(pair => KeyValuePair.Create(pair.Key, pair.Value));
+        }).Select(pair =>
+        {
+            var keys = pair.Key.Split(':');
+            var projected = keys.Select((key, index) =>
+                index < parts.Length && parts[index] != "*"
+                    ? parts[index]
+                    : key);
+            return KeyValuePair.Create(string.Join(':', projected), pair.Value);
+        }).OrderBy(pair => pair.Key, StringComparer.Ordinal);
     }
 }

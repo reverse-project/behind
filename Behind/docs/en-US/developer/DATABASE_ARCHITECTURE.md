@@ -11,6 +11,8 @@ history known to the running application; older histories need explicit
 the target stops the transfer. Full transfers replace target rows, so back up
 both databases and stop concurrent writes first. Schema alignment runs before
 the data-copy transaction.
+Changing an incremental mapping's sequence column requires explicitly resetting
+that table's saved checkpoint before resuming.
 
 ## Database migrator exclusions
 

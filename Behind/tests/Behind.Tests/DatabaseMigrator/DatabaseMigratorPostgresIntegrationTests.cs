@@ -1,4 +1,5 @@
 using Behind.Common.Database.Modules;
+using System.Data.Common;
 using Behind.Common.Storage;
 using Behind.Contact.Database.Postgres;
 using Behind.Contact.Database.Sqlite;
@@ -343,7 +344,34 @@ public sealed class DatabaseMigratorPostgresIntegrationTests
                 return;
             }
 
-            await operation.ExecuteAsync(new Progress<MigrationProgress>(_ => { }), incremental, CancellationToken.None);
+            var progress = new List<MigrationProgress>();
+            await operation.ExecuteAsync(new InlineProgress(progress.Add), incremental, CancellationToken.None);
+            if (incremental)
+            {
+                Assert.Equal(1, progress[^1].RowsCopied);
+                await using DbConnection target = postgresTarget
+                    ? new NpgsqlConnection(postgresConnectionString)
+                    : new SqliteConnection(sqliteConnectionString);
+                await target.OpenAsync();
+                await using var checkpoint = target.CreateCommand();
+                checkpoint.CommandText = """
+                    UPDATE "BehindDatabaseMigratorIncrementalState" SET "LastSequence" = 0 WHERE "TableName" = 'Items'
+                    """;
+                await checkpoint.ExecuteNonQueryAsync();
+                await operation.ExecuteAsync(new InlineProgress(progress.Add), true, CancellationToken.None);
+                Assert.Equal(0, progress[^1].RowsCopied);
+                checkpoint.CommandText = """
+                    SELECT "LastSequence" FROM "BehindDatabaseMigratorIncrementalState" WHERE "TableName" = 'Items'
+                    """;
+                Assert.Equal(1L, await checkpoint.ExecuteScalarAsync());
+                settings.CurrentValue.Returns(settings.CurrentValue with
+                {
+                    IncrementalMappings = [new("Items", "Enabled")]
+                });
+                var error = await Assert.ThrowsAsync<DatabaseMigrationException>(() =>
+                    operation.ExecuteAsync(new InlineProgress(_ => { }), true, CancellationToken.None));
+                Assert.Contains("reset the checkpoint", error.Message);
+            }
             if (postgresTarget)
             {
                 await using var target = new NpgsqlConnection(postgresConnectionString);
@@ -372,10 +400,16 @@ public sealed class DatabaseMigratorPostgresIntegrationTests
                 Assert.True(reader.IsDBNull(3));
                 Assert.Equal("2001-02-03", reader.GetString(4));
             }
+
         }
         finally
         {
             File.Delete(path);
         }
+    }
+
+    private sealed class InlineProgress(Action<MigrationProgress> report) : IProgress<MigrationProgress>
+    {
+        public void Report(MigrationProgress value) => report(value);
     }
 }

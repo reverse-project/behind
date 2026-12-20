@@ -3,7 +3,7 @@
     "version": "1.0.5",
     "date": "2026-12-17",
     "changes": [
-      { "type": "added", "text": "Administration database migrator supports full and incremental copying between SQLite and PostgreSQL independently of the application's provider, with progress, abort, sequence tracking and Settings selectors." },
+      { "type": "added", "text": "Administration database migrator supports full and incremental copying between SQLite and PostgreSQL, with safe sequence tracking, accurate progress, localized status, scheduled cancellation and Settings selectors." },
       { "type": "fixed", "text": "Forum post queries apply the requested topic filter in public and management modes while keeping unfiltered management listings complete." },
       { "type": "fixed", "text": "Menu editing enforces the name length limit, and schedules accept repeated participants after normalization." },
       { "type": "fixed", "text": "Settings displays module-provided translations for configuration field and section labels, falling back to existing labels when unavailable." },

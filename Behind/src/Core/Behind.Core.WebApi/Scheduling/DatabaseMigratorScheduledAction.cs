@@ -30,30 +30,24 @@ public sealed class DatabaseMigratorScheduledAction(DatabaseMigrationService mig
         ScheduledActionInvocation invocation,
         CancellationToken cancellationToken)
     {
-        if (!migrator.TryStartIncremental())
-        {
-            return new ScheduledActionResult(false, "Database migration is already running.", None);
-        }
-
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            var progress = migrator.Progress;
-            if (progress.State == MigrationState.Succeeded)
+        return await migrator.TryStartIncremental(cancellationToken).Match(
+            () => Task.FromResult(new ScheduledActionResult(false, "Database migration is already running.", None)),
+            async completion =>
             {
-                return new ScheduledActionResult(true,
-                    $"Copied {progress.RowsCopied} incremental database row(s).", None);
-            }
+                var (progress, cancelled) = await completion;
+                if (cancelled)
+                {
+                    return new ScheduledActionResult(false, "Database migration was cancelled.", None);
+                }
 
-            if (progress.State is MigrationState.Aborted or MigrationState.Failed)
-            {
-                return progress.State == MigrationState.Aborted
-                    ? new ScheduledActionResult(false, "Database migration was aborted.", None)
-                    : new ScheduledActionResult(false, "Database migration failed.", None);
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
-        }
-
-        return new ScheduledActionResult(false, "Database migration was cancelled.", None);
+                return progress.State switch
+                {
+                    MigrationState.Succeeded => new ScheduledActionResult(
+                        true, $"Copied {progress.RowsCopied} incremental database row(s).", None),
+                    MigrationState.Aborted => new ScheduledActionResult(
+                        false, "Database migration was aborted.", None),
+                    _ => new ScheduledActionResult(false, "Database migration failed.", None)
+                };
+            });
     }
 }

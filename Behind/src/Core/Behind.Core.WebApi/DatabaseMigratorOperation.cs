@@ -428,8 +428,7 @@ public sealed class DatabaseMigratorOperation(
 
             var columns = await ReadColumnsAsync(config.SourceProvider, source, table, cancellationToken);
             var targetColumns = await ReadColumnsAsync(config.TargetProvider, target, table, cancellationToken);
-            if (config.SourceProvider != config.TargetProvider
-                && columns.Except(targetColumns, StringComparer.Ordinal).Any())
+            if (columns.Except(targetColumns, StringComparer.Ordinal).Any())
             {
                 throw new DatabaseMigrationException($"The target table {table} is missing source columns.");
             }
@@ -734,8 +733,7 @@ public sealed class DatabaseMigratorOperation(
             var lastSequence = await ReadLastSequenceAsync(config, target, transaction, mapping, cancellationToken);
             var columns = await ReadColumnsAsync(config.SourceProvider, source, mapping.Table, cancellationToken);
             var targetColumns = await ReadColumnsAsync(config.TargetProvider, target, mapping.Table, cancellationToken);
-            if (config.SourceProvider != config.TargetProvider
-                && columns.Except(targetColumns, StringComparer.Ordinal).Any())
+            if (columns.Except(targetColumns, StringComparer.Ordinal).Any())
             {
                 throw new DatabaseMigrationException($"The target table {mapping.Table} is missing source columns.");
             }
@@ -769,7 +767,7 @@ public sealed class DatabaseMigratorOperation(
             while (await reader.ReadAsync(cancellationToken))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await InsertIgnoringDuplicatesAsync(config.TargetProvider, target, transaction,
+                copied += await InsertIgnoringDuplicatesAsync(config.TargetProvider, target, transaction,
                     mapping.Table, sharedColumns, targetTypes, reader, cancellationToken);
                 var sequenceIndex = Array.FindIndex(sharedColumns, column =>
                     string.Equals(column, mapping.SequenceColumn, StringComparison.Ordinal));
@@ -782,7 +780,6 @@ public sealed class DatabaseMigratorOperation(
                     }
                 }
 
-                copied++;
                 progress.Report(new MigrationProgress(MigrationState.Running,
                     $"incremental:{mapping.Table}", copied));
             }
@@ -821,10 +818,20 @@ public sealed class DatabaseMigratorOperation(
         parameter.Value = mapping.Table;
         command.Parameters.Add(parameter);
         command.CommandText =
-            $"SELECT \"LastSequence\" FROM {Quote(config.TargetProvider, IncrementalStateTable)} "
+            $"SELECT \"SequenceColumn\", \"LastSequence\" FROM {Quote(config.TargetProvider, IncrementalStateTable)} "
             + $"WHERE \"TableName\" = {parameter.ParameterName}";
-        var value = await command.ExecuteScalarAsync(cancellationToken);
-        return value is null ? "0" : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "0";
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return "0";
+        }
+        if (!string.Equals(reader.GetString(0), mapping.SequenceColumn, StringComparison.Ordinal))
+        {
+            throw new DatabaseMigrationException(
+                $"The saved sequence column for {mapping.Table} differs from the current mapping; reset the checkpoint before continuing.");
+        }
+        return Convert.ToString(reader.GetValue(1), CultureInfo.InvariantCulture)
+            ?? throw new DatabaseMigrationException($"The saved sequence for {mapping.Table} is invalid.");
     }
 
     private async Task WriteLastSequenceAsync(
@@ -885,7 +892,7 @@ public sealed class DatabaseMigratorOperation(
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private async Task InsertIgnoringDuplicatesAsync(
+    private async Task<int> InsertIgnoringDuplicatesAsync(
         DatabaseMigratorProvider provider,
         DbConnection target,
         DbTransaction transaction,
@@ -911,11 +918,9 @@ public sealed class DatabaseMigratorOperation(
         }
 
         var columnNames = string.Join(", ", columns.Select(column => Quote(provider, column)));
-        command.CommandText = provider == DatabaseMigratorProvider.Sqlite
-            ? $"INSERT OR IGNORE INTO {Quote(provider, table)} ({columnNames}) VALUES ({string.Join(", ", values)})"
-            : $"INSERT INTO {Quote(provider, table)} ({columnNames}) VALUES ({string.Join(", ", values)}) "
-              + "ON CONFLICT DO NOTHING";
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        command.CommandText = $"INSERT INTO {Quote(provider, table)} ({columnNames}) VALUES ({string.Join(", ", values)}) "
+            + "ON CONFLICT DO NOTHING";
+        return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static object TransferValue(DbDataReader reader, int index, string table, string column, string? targetType)

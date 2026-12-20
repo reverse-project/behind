@@ -42,7 +42,7 @@ public sealed class DatabaseMigratorOperationTests
             var progress = new List<MigrationProgress>();
 
             await operation.ExecuteAsync(
-                new Progress<MigrationProgress>(progress.Add),
+                new InlineProgress(progress.Add),
                 incremental: false,
                 CancellationToken.None);
 
@@ -197,6 +197,139 @@ public sealed class DatabaseMigratorOperationTests
             operation.ExecuteAsync(new Progress<MigrationProgress>(_ => { }), true, CancellationToken.None));
 
         Assert.Contains("excluded table", exception.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MigrationRejectsMissingSourceColumnsBeforeChangingTarget(bool incremental)
+    {
+        var sourcePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-source.db");
+        var targetPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-target.db");
+        try
+        {
+            await CreateDatabase(sourcePath, ["source"]);
+            await CreateDatabase(targetPath, ["target"]);
+            await ExecuteSql(sourcePath, "ALTER TABLE Items ADD COLUMN Extra TEXT");
+            await using var versioningContext = CreateVersioningContext(targetPath);
+            var (operation, _) = CreateOperation(sourcePath, targetPath,
+                new DatabaseMigratorConfiguration
+                {
+                    SourceKey = "Source",
+                    TargetKey = "Target",
+                    IncrementalEnabled = true,
+                    IncrementalMappings = [new("Items", "Id")]
+                }, versioningContext);
+
+            var error = await Assert.ThrowsAsync<DatabaseMigrationException>(() =>
+                operation.ExecuteAsync(new InlineProgress(_ => { }), incremental, CancellationToken.None));
+
+            Assert.Contains("missing source columns", error.Message);
+            Assert.Equal(["target"], await ReadValues(targetPath));
+        }
+        finally
+        {
+            File.Delete(sourcePath);
+            File.Delete(targetPath);
+        }
+    }
+
+    [Fact]
+    public async Task IncrementalMigrationCountsInsertedRowsAndRejectsChangedSequenceColumn()
+    {
+        var sourcePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-source.db");
+        var targetPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-target.db");
+        try
+        {
+            await CreateDatabase(sourcePath, ["new", "duplicate"]);
+            await CreateDatabase(targetPath, []);
+            await ExecuteSql(targetPath, "INSERT INTO Items (Id, Value) VALUES (2, 'existing')");
+            await ExecuteSql(sourcePath, "ALTER TABLE Items ADD COLUMN Alternative INTEGER NOT NULL DEFAULT 10");
+            await ExecuteSql(targetPath, "ALTER TABLE Items ADD COLUMN Alternative INTEGER NOT NULL DEFAULT 10");
+            await using var versioningContext = CreateVersioningContext(targetPath);
+            var settings = new DatabaseMigratorConfiguration
+            {
+                SourceKey = "Source",
+                TargetKey = "Target",
+                IncrementalEnabled = true,
+                IncrementalMappings = [new("Items", "Id")]
+            };
+            var (operation, _) = CreateOperation(sourcePath, targetPath, settings, versioningContext);
+            var progress = new List<MigrationProgress>();
+
+            await operation.ExecuteAsync(new InlineProgress(progress.Add), true, CancellationToken.None);
+            Assert.Equal(1, progress[^1].RowsCopied);
+            Assert.Equal(["new", "existing"], await ReadValues(targetPath));
+            Assert.Equal(2L, await ReadScalar(targetPath,
+                "SELECT LastSequence FROM BehindDatabaseMigratorIncrementalState WHERE TableName = 'Items'"));
+
+            await operation.ExecuteAsync(new InlineProgress(progress.Add), true, CancellationToken.None);
+            Assert.Equal(0, progress[^1].RowsCopied);
+
+            var (changed, _) = CreateOperation(sourcePath, targetPath,
+                settings with { IncrementalMappings = [new("Items", "Alternative")] }, versioningContext);
+            var error = await Assert.ThrowsAsync<DatabaseMigrationException>(() =>
+                changed.ExecuteAsync(new InlineProgress(_ => { }), true, CancellationToken.None));
+            Assert.Contains("reset the checkpoint", error.Message);
+            Assert.Equal(2L, await ReadScalar(targetPath,
+                "SELECT LastSequence FROM BehindDatabaseMigratorIncrementalState WHERE TableName = 'Items'"));
+        }
+        finally
+        {
+            File.Delete(sourcePath);
+            File.Delete(targetPath);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("invalid")]
+    public async Task IncrementalMigrationRollsBackOnNonUniqueConstraintFailures(string? value)
+    {
+        var sourcePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-source.db");
+        var targetPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-target.db");
+        try
+        {
+            await CreateDatabase(sourcePath, []);
+            await CreateDatabase(targetPath, []);
+            await ExecuteSql(sourcePath, """
+                CREATE TABLE Events (Id INTEGER PRIMARY KEY, Sequence INTEGER NOT NULL, Value TEXT);
+                INSERT INTO Events VALUES (1, 1, 'valid');
+                """);
+            await using (var source = new SqliteConnection($"Data Source={sourcePath}"))
+            {
+                await source.OpenAsync();
+                await using var command = source.CreateCommand();
+                command.CommandText = "INSERT INTO Events VALUES (2, 2, $value)";
+                command.Parameters.AddWithValue("$value", (object?)value ?? DBNull.Value);
+                await command.ExecuteNonQueryAsync();
+            }
+            await ExecuteSql(targetPath, """
+                CREATE TABLE Events (Id INTEGER PRIMARY KEY, Sequence INTEGER NOT NULL, Value TEXT NOT NULL CHECK (Value != 'invalid'));
+                CREATE TABLE BehindDatabaseMigratorIncrementalState (TableName TEXT NOT NULL PRIMARY KEY, SequenceColumn TEXT NOT NULL, LastSequence INTEGER NOT NULL);
+                INSERT INTO BehindDatabaseMigratorIncrementalState VALUES ('Events', 'Sequence', 0);
+                """);
+            await using var versioningContext = CreateVersioningContext(targetPath);
+            var (operation, _) = CreateOperation(sourcePath, targetPath,
+                new DatabaseMigratorConfiguration
+                {
+                    SourceKey = "Source",
+                    TargetKey = "Target",
+                    IncrementalEnabled = true,
+                    IncrementalMappings = [new("Events", "Sequence")]
+                }, versioningContext);
+
+            await Assert.ThrowsAsync<SqliteException>(() =>
+                operation.ExecuteAsync(new InlineProgress(_ => { }), true, CancellationToken.None));
+            Assert.Equal(0L, await ReadScalar(targetPath, "SELECT COUNT(*) FROM Events"));
+            Assert.Equal(0L, await ReadScalar(targetPath,
+                "SELECT LastSequence FROM BehindDatabaseMigratorIncrementalState WHERE TableName = 'Events'"));
+        }
+        finally
+        {
+            File.Delete(sourcePath);
+            File.Delete(targetPath);
+        }
     }
 
     [Fact]
@@ -551,6 +684,29 @@ public sealed class DatabaseMigratorOperationTests
                 $"Data Source={path}",
                 sqlite => sqlite.MigrationsHistoryTable(VersioningContextSqlite.MigrationsHistoryTable))
             .Options);
+
+    private sealed class InlineProgress(Action<MigrationProgress> report) : IProgress<MigrationProgress>
+    {
+        public void Report(MigrationProgress value) => report(value);
+    }
+
+    private static async Task ExecuteSql(string path, string sql)
+    {
+        await using var connection = new SqliteConnection($"Data Source={path}");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<object?> ReadScalar(string path, string sql)
+    {
+        await using var connection = new SqliteConnection($"Data Source={path}");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return await command.ExecuteScalarAsync();
+    }
 
     private static async Task CreateLegacyServiceUserDatabases(string sourcePath, string targetPath)
     {

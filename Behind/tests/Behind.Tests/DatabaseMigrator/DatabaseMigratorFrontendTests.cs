@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Diagnostics;
 using Behind.Common.Modules;
 using Behind.Core.WebApi;
+using Behind.DatabaseMigrator.Domain;
 using Behind.DatabaseMigrator.WebApi;
 
 namespace Behind.Tests.DatabaseMigrator;
@@ -27,6 +28,16 @@ public sealed class DatabaseMigratorFrontendTests
         Assert.Equal(JsonValueKind.Object, messages.ValueKind);
         Assert.False(string.IsNullOrWhiteSpace(messages.GetProperty("databaseMigrator.title").GetString()));
         Assert.False(string.IsNullOrWhiteSpace(messages.GetProperty("databaseMigrator.started").GetString()));
+        foreach (var state in Enum.GetNames<MigrationState>())
+        {
+            Assert.False(string.IsNullOrWhiteSpace(messages.GetProperty($"databaseMigrator.state.{state}").GetString()));
+        }
+        foreach (var stage in new[] { "starting", "open-connections", "align-migrations", "full-copy", "incremental-copy", "complete" })
+        {
+            Assert.False(string.IsNullOrWhiteSpace(messages.GetProperty($"databaseMigrator.stage.{stage}").GetString()));
+        }
+        Assert.Contains("{0}", messages.GetProperty("databaseMigrator.copyTable").GetString());
+        Assert.Contains("{0}", messages.GetProperty("databaseMigrator.incrementalTable").GetString());
         foreach (var name in new[] { "SourceKey", "TargetKey", "SourceProvider", "TargetProvider" })
         {
             Assert.False(string.IsNullOrWhiteSpace(messages.GetProperty($"settings.fields.DatabaseMigrator.{name}").GetString()));

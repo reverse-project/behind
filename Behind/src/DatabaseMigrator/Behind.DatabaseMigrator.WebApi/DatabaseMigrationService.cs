@@ -32,33 +32,42 @@ public sealed class DatabaseMigrationService(
 
     public bool TryStart()
     {
-        return TryStart(false);
+        return TryStart(false, CancellationToken.None).AsEnumerable().Any();
     }
 
-    public bool TryStartIncremental()
+    public Option<Task<(MigrationProgress Progress, bool Cancelled)>> TryStartIncremental(CancellationToken cancellationToken)
     {
-        return TryStart(true);
+        return TryStart(true, cancellationToken).Match(
+            () => None,
+            run => Some(run.Completion.Task));
     }
 
-    private bool TryStart(bool incremental)
+    private Option<Run> TryStart(bool incremental, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             if (_stopping || _current.AsEnumerable().Any())
             {
-                return false;
+                return None;
             }
 
-            var run = new Run(new CancellationTokenSource(), incremental);
+            var cancellation = cancellationToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+                : new CancellationTokenSource();
+            var run = new Run(
+                cancellation,
+                cancellationToken,
+                incremental,
+                new MigrationProgress(MigrationState.Queued, string.Empty, 0));
             if (!_runs.Writer.TryWrite(run))
             {
                 run.Cancellation.Dispose();
-                return false;
+                return None;
             }
 
             _current = Some(run);
-            _progress = new MigrationProgress(MigrationState.Queued, string.Empty, 0);
-            return true;
+            _progress = run.Progress;
+            return Some(run);
         }
     }
 
@@ -135,22 +144,29 @@ public sealed class DatabaseMigrationService(
             if (_current.AsEnumerable().Any(current => ReferenceEquals(current, run))
                 && _progress.State != MigrationState.Aborting)
             {
-                _progress = progress with { State = MigrationState.Running };
+                run.Progress = progress with { State = MigrationState.Running };
+                _progress = run.Progress;
             }
         }
     }
 
     private void Finish(Run run, MigrationState state, Option<string> error = default)
     {
+        MigrationProgress finishedProgress;
+        bool cancelled;
         lock (_gate)
         {
+            finishedProgress = run.Progress with { State = state, Error = error };
+            cancelled = state == MigrationState.Aborted && run.CallerCancellation.IsCancellationRequested;
+            run.Progress = finishedProgress;
             if (_current.AsEnumerable().Any(current => ReferenceEquals(current, run)))
             {
-                _progress = _progress with { State = state, Error = error };
+                _progress = finishedProgress;
                 _current = None;
             }
         }
 
+        run.Completion.TrySetResult((finishedProgress, cancelled));
         run.Cancellation.Dispose();
     }
 
@@ -165,7 +181,23 @@ public sealed class DatabaseMigrationService(
         }
     }
 
-    private sealed record Run(CancellationTokenSource Cancellation, bool Incremental);
+    private sealed class Run(
+        CancellationTokenSource cancellation,
+        CancellationToken callerCancellation,
+        bool incremental,
+        MigrationProgress progress)
+    {
+        public CancellationTokenSource Cancellation { get; } = cancellation;
+
+        public CancellationToken CallerCancellation { get; } = callerCancellation;
+
+        public bool Incremental { get; } = incremental;
+
+        public MigrationProgress Progress { get; set; } = progress;
+
+        public TaskCompletionSource<(MigrationProgress Progress, bool Cancelled)> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class ProgressReporter(Action<MigrationProgress> report) : IProgress<MigrationProgress>
     {

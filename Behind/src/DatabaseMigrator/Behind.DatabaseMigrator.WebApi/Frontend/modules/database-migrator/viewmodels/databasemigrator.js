@@ -1,4 +1,4 @@
-define(["ko", "models/session", "modules/database-migrator/models/databasemigrator"], function (ko, session, migrator) {
+define(["ko", "models/session", "models/i18n", "modules/database-migrator/models/databasemigrator"], function (ko, session, i18n, migrator) {
     return function DatabaseMigratorViewModel() {
         var self = this;
         var pollTimer = null;
@@ -14,6 +14,21 @@ define(["ko", "models/session", "modules/database-migrator/models/databasemigrat
         self.message = ko.observable("");
         self.error = ko.observable("");
         self.busy = ko.observable(false);
+        self.stateLabel = ko.pureComputed(function () {
+            return i18n.tOr("databaseMigrator.state." + self.state(), self.state());
+        });
+        self.stageLabel = ko.pureComputed(function () {
+            var stage = self.stage();
+            if (stage.indexOf("copy:") === 0) {
+                return i18n.tOr("databaseMigrator.copyTable", stage, [stage.substring(5)]);
+            }
+            if (stage.indexOf("incremental:") === 0) {
+                return i18n.tOr("databaseMigrator.incrementalTable", stage, [stage.substring(12)]);
+            }
+            return stage
+                ? i18n.tOr("databaseMigrator.stage." + stage, stage)
+                : "";
+        });
         self.running = ko.pureComputed(function () {
             return ["Queued", "Running", "Aborting"].indexOf(self.state()) >= 0;
         });
@@ -75,6 +90,8 @@ define(["ko", "models/session", "modules/database-migrator/models/databasemigrat
                 window.clearTimeout(pollTimer);
             }
             self.canManage.dispose();
+            self.stateLabel.dispose();
+            self.stageLabel.dispose();
             self.running.dispose();
         };
 

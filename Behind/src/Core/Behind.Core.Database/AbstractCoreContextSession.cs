@@ -2,6 +2,7 @@ using Behind.Common;
 using Behind.Common.Database;
 using static Behind.Common.FunctionalExtensions;
 using Behind.Core.Domain;
+using Behind.Core.Database.DataTransferObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
@@ -70,8 +71,10 @@ public partial class AbstractCoreContext : IRepository<Session, Guid>
         var userAgentKey = await GetOrAddUserAgentKeyAsync(valid.UserAgent, cancellationToken);
         await Sessions.AddAsync(valid, cancellationToken);
         Entry(valid).Property("UserAgentId").CurrentValue = userAgentKey;
-        Entry(valid).Property<Guid?>("FamilyPrimaryId").CurrentValue = valid.FamilyPrimaryUserId.ToNullable();
-        Entry(valid).Property<Guid?>("FamilyManagerId").CurrentValue = valid.FamilyManagerUserId.ToNullable();
+        Entry(valid).Property<Guid?>("FamilyPrimaryId").CurrentValue =
+            valid.FamilyPrimaryUser.Map(ResolveUserKey).ToNullable();
+        Entry(valid).Property<Guid?>("FamilyManagerId").CurrentValue =
+            valid.FamilyManagerUser.Map(ResolveUserKey).ToNullable();
     }
 
     void IRepository<Session, Guid>.Update(Session aggregate) =>
@@ -117,12 +120,18 @@ public partial class AbstractCoreContext : IRepository<Session, Guid>
         Option<User> impersonator = impersonatorId.HasValue
             ? await TryResolveUserAsync(impersonatorId.Value, cancellationToken)
             : None;
+        Option<User> familyPrimary = familyPrimaryId.HasValue
+            ? await TryResolveUserAsync(familyPrimaryId.Value, cancellationToken)
+            : None;
+        Option<User> familyManager = familyManagerId.HasValue
+            ? await TryResolveUserAsync(familyManagerId.Value, cancellationToken)
+            : None;
 
         return session with
         {
             User = user,
-            FamilyPrimaryUserId = familyPrimaryId.HasValue ? Some(familyPrimaryId.Value) : None,
-            FamilyManagerUserId = familyManagerId.HasValue ? Some(familyManagerId.Value) : None,
+            FamilyPrimaryUser = familyPrimary,
+            FamilyManagerUser = familyManager,
             Impersonator = impersonator,
             UserAgent = new UserAgent(userAgent),
             AccessToken = session.AccessToken with { User = user },
@@ -147,12 +156,12 @@ public partial class AbstractCoreContext : IRepository<Session, Guid>
 
     private async Task<Option<User>> TryResolveUserAsync(Guid userId, CancellationToken cancellationToken)
     {
-        if (userId == DomainConstants.SystemUserId)
+        if (userId == BuiltInEntityIds.SystemUserId)
         {
             return Some<User>(new SystemUser(None));
         }
 
-        if (userId == DomainConstants.GuestUserId)
+        if (userId == BuiltInEntityIds.GuestUserId)
         {
             return Some<User>(new GuestUser(None));
         }
@@ -208,19 +217,19 @@ public partial class AbstractCoreContext : IRepository<Session, Guid>
     private Guid ResolveUserKey(User user) =>
         user switch
         {
-            SystemUser => DomainConstants.SystemUserId,
-            GuestUser => DomainConstants.GuestUserId,
+            SystemUser => BuiltInEntityIds.SystemUserId,
+            GuestUser => BuiltInEntityIds.GuestUserId,
             UnknownUser unknown => unknown.Id,
-            HumanUser human => human.PersistedId ?? FindHumanUserKey(human),
+            HumanUser human => GetKey(human),
             _ => throw new ArgumentException("The user cannot invalidate a session.", nameof(user))
         };
 
     private Guid FindHumanUserKey(HumanUser human)
     {
-        var values = human.Emails.Select(email => email.Value).ToList();
+        var values = human.Emails.Select(email => email.Value.ToLowerInvariant()).ToList();
 
         return Emails
-                   .Where(email => values.Contains(email.Value))
+                   .Where(email => values.Contains(email.Value.ToLower()))
                    .Select(email => (Guid?)EF.Property<Guid>(email, "UserId"))
                    .FirstOrDefault()
                ?? throw new InvalidOperationException("The user does not exist.");

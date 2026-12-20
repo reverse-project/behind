@@ -23,7 +23,7 @@ public sealed class ForumAuditLabelSource(IForumContext context, IModuleUsers us
                 post.Title == "" ? post.Body : post.Title))
             .ToListAsync(cancellationToken);
         var rules = await context.ForumUserModerations.LatestOf(context.ForumUserModerations).OfKeys(ids)
-            .Select(rule => new { Key = EF.Property<Guid>(rule, VersionedColumns.Key), rule.UserId })
+            .Select(rule => new { Key = EF.Property<Guid>(rule, VersionedColumns.Key), UserId = EF.Property<Guid>(rule, "UserId") })
             .ToListAsync(cancellationToken);
         var profiles = await users.Find(rules.Select(rule => rule.UserId).ToArray(), cancellationToken);
 

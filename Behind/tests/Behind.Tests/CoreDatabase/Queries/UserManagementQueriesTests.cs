@@ -26,7 +26,7 @@ public sealed class UserManagementQueriesTests : IDisposable
     private async Task AssignAsync(Guid userId, BuiltInRole role)
     {
         await using var ctx = _factory.CreateContext();
-        await new RoleCommands(ctx, AccessCatalog.Core).AssignBuiltIn(userId, role);
+        await new RoleCommands(ctx, BuiltInAccessPersistence.Core).AssignBuiltIn(userId, role);
     }
 
     private async Task<PagedResult<IUserManagementQueries.ManagedUser>> ListAsync(
@@ -35,7 +35,8 @@ public sealed class UserManagementQueriesTests : IDisposable
         Option<string> letter = default)
     {
         await using var ctx = _factory.CreateContext();
-        return await new UserManagementQueries(ctx).ListUsers(flipper ?? new Flipper(1, 50), search, letter, DeletionState.Active, Now);
+        return await new UserManagementQueries(ctx).ListUsers(
+            new ListRequest(flipper ?? new Flipper(1, 50), search, letter), DeletionState.Active, Now);
     }
 
     private async Task<IReadOnlyList<string>> LettersAsync(Option<string> search = default)
@@ -214,11 +215,12 @@ public sealed class UserManagementQueriesTests : IDisposable
 
         await using var ctx = _factory.CreateContext();
         var queries = new UserManagementQueries(ctx);
-        var users = Items(await queries.ListUsers(new Flipper(1, 50), None, None, DeletionState.Active, Now));
+        var users = Items(await queries.ListUsers(
+            new ListRequest(new Flipper(1, 50), None, None), DeletionState.Active, Now));
 
         Assert.Equal(["Real"], users.Select(user => user.DisplayName));
-        Assert.Equal(None, await queries.TryFindUser(DomainConstants.SystemUserId, DeletionState.Active, Now));
-        Assert.Equal(None, await queries.TryFindUser(DomainConstants.GuestUserId, DeletionState.Active, Now));
+        Assert.Equal(None, await queries.TryFindUser(BuiltInEntityIds.SystemUserId, DeletionState.Active, Now));
+        Assert.Equal(None, await queries.TryFindUser(BuiltInEntityIds.GuestUserId, DeletionState.Active, Now));
     }
 
     [Fact]
@@ -250,7 +252,7 @@ public sealed class UserManagementQueriesTests : IDisposable
         await using var ctx = _factory.CreateContext();
         using var scope = ctx.SoftDelete.IncludeDeleted();
         var users = Items(await new UserManagementQueries(ctx)
-            .ListUsers(new Flipper(1, 50), None, None, DeletionState.Active, Now));
+            .ListUsers(new ListRequest(new Flipper(1, 50), None, None), DeletionState.Active, Now));
 
         Assert.Equal(["Kept"], users.Select(user => user.DisplayName));
     }
@@ -264,7 +266,7 @@ public sealed class UserManagementQueriesTests : IDisposable
 
         await using var ctx = _factory.CreateContext();
         var users = Items(await new UserManagementQueries(ctx)
-            .ListUsers(new Flipper(1, 50), None, None, DeletionState.Deleted, Now));
+            .ListUsers(new ListRequest(new Flipper(1, 50), None, None), DeletionState.Deleted, Now));
 
         var user = Assert.Single(users);
         Assert.Equal("Removed", user.DisplayName);
@@ -280,7 +282,7 @@ public sealed class UserManagementQueriesTests : IDisposable
 
         await using var ctx = _factory.CreateContext();
         var queries = new UserManagementQueries(ctx);
-        await queries.ListUsers(new Flipper(1, 50), None, None, DeletionState.Deleted, Now);
+        await queries.ListUsers(new ListRequest(new Flipper(1, 50), None, None), DeletionState.Deleted, Now);
 
         Assert.False(ctx.SoftDelete.IncludesDeleted);
     }
@@ -298,9 +300,11 @@ public sealed class UserManagementQueriesTests : IDisposable
 
         await using var verify = _factory.CreateContext();
         var queries = new UserManagementQueries(verify);
-        Assert.Equal(["Back"], Items(await queries.ListUsers(new Flipper(1, 50), None, None, DeletionState.Active, Now))
+        Assert.Equal(["Back"], Items(await queries.ListUsers(
+                new ListRequest(new Flipper(1, 50), None, None), DeletionState.Active, Now))
             .Select(user => user.DisplayName));
-        Assert.Empty(Items(await queries.ListUsers(new Flipper(1, 50), None, None, DeletionState.Deleted, Now)));
+        Assert.Empty(Items(await queries.ListUsers(
+            new ListRequest(new Flipper(1, 50), None, None), DeletionState.Deleted, Now)));
     }
 
     [Fact]

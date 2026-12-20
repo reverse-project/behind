@@ -29,7 +29,7 @@ public sealed class ScheduleEndpoints
         [property: Required, MaxLength(ScheduleParticipant.MaxValueLength)] string? Value);
 
     public sealed record SaveScheduleRequest(
-        [property: Required, MaxLength(Schedule.MaxNameLength * 2)] string Name,
+        [property: Required, MaxLength(Schedule.MaxNameLength)] string Name,
         [property: Required, MaxLength(Schedule.MaxCronLength)] string Cron,
         [property: Required, MaxLength(Schedule.MaxActionLength)] string Action,
         Dictionary<string, string?>? Parameters,
@@ -58,9 +58,10 @@ public sealed class ScheduleEndpoints
             {
                 var now = clock.GetUtcNow();
                 var schedules = await queries.List(
-                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
-                    query.Search,
-                    query.Letter,
+                    new ListRequest(
+                        Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+                        query.Search,
+                        query.Letter),
                     query.State,
                     httpContext.RequestAborted);
 

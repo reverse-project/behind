@@ -1,4 +1,5 @@
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Auditing;
 using Behind.Forum.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -37,9 +38,10 @@ internal static class ContentRestrictionStoreTestCases
     private static ContentRestriction Add(
         AbstractCoreContext context, string type, Guid entityId, int age, Guid key, long version = 1)
     {
-        var restriction = new ContentRestriction(new(key, version), type, entityId, age);
+        var restriction = new ContentRestriction(type, age);
         context.ContentRestrictions.Add(restriction);
         context.Entry(restriction).StampVersionedKey(key, version);
+        context.Entry(restriction).Property<Guid>(ContentRestrictionConfiguration.EntityIdProperty).CurrentValue = entityId;
         return restriction;
     }
 
@@ -66,10 +68,11 @@ internal static class ContentRestrictionStoreTestCases
             entry => entry.State == EntityState.Added);
         Assert.NotEqual(sourceKey, staged.VersionedId.Key);
         Assert.Equal(1, staged.VersionedId.Version);
-        Assert.Equal(target, staged.Entity.EntityId);
+        Assert.Equal(target, staged.Property<Guid>(ContentRestrictionConfiguration.EntityIdProperty).CurrentValue);
         Assert.Equal(age, staged.Entity.MinimumAge);
         var auditKey = $"{staged.VersionedId.Key}:1";
-        Assert.False(await context.ContentRestrictions.AnyAsync(item => item.EntityId == target));
+        Assert.False(await context.ContentRestrictions.AnyAsync(item =>
+            EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty) == target));
         Assert.False(await context.AuditLogEntries.AnyAsync(item =>
             item.EntityName == nameof(ContentRestriction) && item.EntityKey == auditKey));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Copy(context, source, target));
@@ -83,7 +86,8 @@ internal static class ContentRestrictionStoreTestCases
         Assert.Equal(TimeSpan.Zero, audit.Timestamp.Offset);
         Assert.Equal(actor.UserId, context.Entry(audit).Property<Guid?>("UserId").CurrentValue.ToOption());
         Assert.Equal(actor.BehalfOfId, context.Entry(audit).Property<Guid?>("BehalfOfId").CurrentValue.ToOption());
-        Assert.Equal(1, await context.ContentRestrictions.CountAsync(item => item.EntityId == target));
+        Assert.Equal(1, await context.ContentRestrictions.CountAsync(item =>
+            EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty) == target));
         context.ChangeTracker.Clear();
     }
 
@@ -146,8 +150,9 @@ internal static class ContentRestrictionStoreTestCases
         var source = Guid.NewGuid();
         var category = new ForumBoardCategory("Restricted category");
         context.Add(category).StampVersionedKey(parent, 1);
-        var board = new ForumBoard("Child board", "", null, parent);
+        var board = new ForumBoard("Child board", "", null) { Category = Some(category) };
         context.Add(board).StampVersionedKey(source, 1);
+        context.Entry(board).Property<Guid?>("CategoryId").CurrentValue = parent;
         Add(context, nameof(ForumBoardCategory), parent, 18, Guid.NewGuid());
         await context.SaveChangesAsync();
         Assert.Contains(source, await context.InheritContentRestrictions([parent]));
@@ -244,7 +249,8 @@ internal static class ContentRestrictionStoreTestCases
 
         context.ChangeTracker.Clear();
         Assert.False(await context.ContentRestrictions.IgnoreQueryFilters().AnyAsync(item =>
-            item.EntityId == source || item.EntityId == target));
+            EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty) == source
+            || EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty) == target));
         Assert.False(await context.AuditLogEntries.AnyAsync(item =>
             item.EntityName == nameof(ContentRestriction)
             && (item.EntityKey == $"{sourceKey}:1" || item.EntityKey == $"{targetKey}:1")));

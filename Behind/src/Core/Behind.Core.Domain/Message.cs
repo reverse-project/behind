@@ -1,5 +1,3 @@
-using Behind.Common;
-
 namespace Behind.Core.Domain;
 
 public enum MessageLevel
@@ -11,7 +9,6 @@ public enum MessageLevel
 }
 
 public sealed record Message(
-    VersionedKey<Guid> Id,
     string Name,
     string Title,
     string Content,
@@ -25,14 +22,4 @@ public sealed record Message(
     public const int MaxContentLength = 100_000;
     public const int MaxLevelLength = 16;
 
-    public Message(
-        string name,
-        string title,
-        string content,
-        MessageLevel level,
-        DateTimeOffset? startsAt,
-        DateTimeOffset? endsAt)
-        : this(new VersionedKey<Guid>(Guid.Empty), name, title, content, level, startsAt, endsAt)
-    {
-    }
 }

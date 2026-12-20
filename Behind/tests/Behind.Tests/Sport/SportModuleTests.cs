@@ -93,14 +93,14 @@ public sealed class SportModuleTests : IDisposable
     public void Access_GivesAdministratorsEverythingAndUsersRead()
     {
         var catalog = Access();
-        IReadOnlyList<string> Grants(Guid roleId) =>
-            catalog.FindRole(roleId).Match(() => [], role => role.Grants.Select(grant => grant.Grant.Name).ToList());
+        IReadOnlyList<string> Grants(string roleName) =>
+            catalog.FindRole(roleName).Match(() => [], role => role.Grants.Select(grant => grant.Grant.Name).ToList());
 
         Assert.All(
             [SportModuleNames.ReadGrant, SportModuleNames.WriteGrant, SportModuleNames.DeleteGrant, "Sport.Manage"],
-            grant => Assert.Contains(grant, Grants(BuiltInAccess.Administrators.Id)));
-        Assert.Contains(SportModuleNames.ReadGrant, Grants(BuiltInAccess.Users.Id));
-        Assert.DoesNotContain(SportModuleNames.WriteGrant, Grants(BuiltInAccess.Users.Id));
+            grant => Assert.Contains(grant, Grants(BuiltInAccess.Administrators.Role.Name)));
+        Assert.Contains(SportModuleNames.ReadGrant, Grants(BuiltInAccess.Users.Role.Name));
+        Assert.DoesNotContain(SportModuleNames.WriteGrant, Grants(BuiltInAccess.Users.Role.Name));
     }
 
     [Fact]

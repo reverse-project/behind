@@ -65,7 +65,7 @@ public sealed class UnknownUserRepositoryTests : IDisposable
         var sessionId = await DatabaseSeedHelper.SeedSessionAsync(
             seed,
             session,
-            DomainConstants.SystemUserId,
+            BuiltInEntityIds.SystemUserId,
             invalidatedById: userId,
             invalidatedAt: DateTimeOffset.UtcNow);
 

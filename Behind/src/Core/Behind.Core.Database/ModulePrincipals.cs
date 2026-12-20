@@ -45,8 +45,8 @@ public sealed class ModulePrincipals(AbstractCoreContext context) : IModulePrinc
 
     private IQueryable<HumanUser> ActiveUsers() =>
         context.Users.InDeletionState(context, AbstractCoreContext.DeletionRecorded, DeletionState.Active)
-            .Where(user => EF.Property<Guid>(user, "Id") != DomainConstants.SystemUserId
-                && EF.Property<Guid>(user, "Id") != DomainConstants.GuestUserId);
+            .Where(user => EF.Property<Guid>(user, "Id") != BuiltInEntityIds.SystemUserId
+                && EF.Property<Guid>(user, "Id") != BuiltInEntityIds.GuestUserId);
 
     private IQueryable<ServiceUser> ActiveServiceUsers() =>
         context.ServiceUsers.InDeletionState(context, AbstractCoreContext.DeletionRecorded, DeletionState.Active)

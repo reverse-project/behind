@@ -7,23 +7,33 @@ namespace Behind.Sport.Database.Commands;
 
 public sealed class StatTypeCommands(ISportContext context) : SportCommands<StatType, StatTypeDraft>(context)
 {
-    protected override StatType Build(StatTypeDraft draft) =>
-        new(draft.DisciplineId, draft.Name, draft.Abbreviation, draft.Scope, draft.HigherIsBetter);
+    private Discipline? _discipline;
 
-    protected override Task<Option<string>> Validate(
+    protected override StatType Build(StatTypeDraft draft)
+    {
+        var entity = new StatType(draft.Name, draft.Abbreviation, draft.Scope, draft.HigherIsBetter)
+        {
+            Discipline = _discipline!
+        };
+        return WithShadow(entity, "DisciplineId", draft.DisciplineId);
+    }
+
+    protected override async Task<Option<string>> Validate(
         Guid key,
         StatTypeDraft draft,
-        CancellationToken cancellationToken) =>
-        FirstRejection(
-            async () => Reject(
-                (await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken)).IsNone(),
-                SportRejections.UnknownReference),
+        CancellationToken cancellationToken)
+    {
+        var discipline = await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken);
+        _discipline = discipline.Match(() => null, value => value);
+        return await FirstRejection(
+            () => Task.FromResult(Reject(discipline.IsNone(), SportRejections.UnknownReference)),
             async () => Reject(
                 await ScopeChangesUsedStats(key, draft, cancellationToken),
                 SportRejections.Mismatch));
+    }
 
     protected override Task<bool> IsReferenced(Guid key, CancellationToken cancellationToken) =>
-        IsReferencedBy(Sport.Stats, stat => stat.StatTypeId == key, cancellationToken);
+        IsReferencedBy(Sport.Stats, stat => EF.Property<Guid>(stat, "StatTypeId") == key, cancellationToken);
 
     private async Task<bool> ScopeChangesUsedStats(
         Guid key,
@@ -33,6 +43,6 @@ public sealed class StatTypeCommands(ISportContext context) : SportCommands<Stat
         var current = await Active(Sport.StatTypes, key, cancellationToken);
 
         return current.Match(() => false, existing => existing.Scope != draft.Scope)
-               && await Sport.ActiveLatest(Sport.Stats).AnyAsync(stat => stat.StatTypeId == key, cancellationToken);
+               && await Sport.ActiveLatest(Sport.Stats).AnyAsync(stat => EF.Property<Guid>(stat, "StatTypeId") == key, cancellationToken);
     }
 }

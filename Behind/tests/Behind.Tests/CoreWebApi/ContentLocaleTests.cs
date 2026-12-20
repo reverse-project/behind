@@ -51,8 +51,8 @@ public sealed class ContentLocaleTests : IDisposable
         var childId = Guid.NewGuid();
         context.Entry(child).StampVersionedKey(childId, 1);
         context.Entry(child).Property<Guid>(SiteSectionConfiguration.SiteIdProperty).CurrentValue = hungarian;
-        var file = new VfsFile(VfsTypes.Sites, "image.png", "image/png", 1, hungarian);
-        context.VfsFiles.Add(file);
+        var file = new VfsFile(VfsTypes.Sites, "image.png", "image/png", 1);
+        context.AddVfsFile(file, Some(hungarian));
         var fileId = Guid.NewGuid();
         context.Entry(file).StampVersionedKey(fileId, 1);
         await context.StageContentLocale(nameof(Site), hungarian, "hu-HU".ToOption());
@@ -373,13 +373,14 @@ public sealed class ContentLocaleTests : IDisposable
         var ids = await Seed();
         await using var context = factory.CreateContext();
         var http = EndpointContext();
-        var request = new ContentLocaleEndpoints.SaveRequest(nameof(Site), ids.Neutral, "hu-HU");
+        var request = new ContentLocaleSaveRequest(nameof(Site), ids.Neutral, "hu-HU");
         var forbidden = await ContentLocaleEndpoints.Save(request, http, context, Locales(), Authorization(), []);
         Assert.Equal(403, Assert.IsAssignableFrom<IStatusCodeHttpResult>(forbidden).StatusCode);
         Assert.IsType<NoContent>(await ContentLocaleEndpoints.Save(request, http, context, Locales(), Authorization(true), []));
         Assert.IsType<NoContent>(await ContentLocaleEndpoints.Save(request with { Locale = null },
             http, context, Locales(), Authorization(true), []));
-        Assert.Equal(2, await context.ContentLocales.CountAsync(item => item.EntityId == ids.Neutral));
+        Assert.Equal(2, await context.ContentLocales.CountAsync(item =>
+            EF.Property<Guid>(item, ContentLocaleConfiguration.EntityIdProperty) == ids.Neutral));
         Assert.Equal(None, await context.FindContentLocale(nameof(Site), ids.Neutral));
     }
 
@@ -421,7 +422,7 @@ public sealed class ContentLocaleTests : IDisposable
     {
         var ids = await Seed();
         await using var context = factory.CreateContext();
-        var request = new ContentLocaleEndpoints.QueryRequest(
+        var request = new ContentLocaleQueryRequest(
             [new(nameof(Site), ids.Hungarian), new(nameof(SiteSection), ids.Child), new(nameof(Site), Guid.NewGuid())]);
         var result = await ContentLocaleEndpoints.Query(request, EndpointContext(), context, Authorization(true), []);
         var value = Assert.IsAssignableFrom<IValueHttpResult>(result).Value;
@@ -476,14 +477,14 @@ public sealed class ContentLocaleTests : IDisposable
         await context.StageContentLocale(nameof(SiteSection), child, "hu-HU".ToOption());
         await context.SaveChangesAsync();
         Assert.IsType<SiteSaveResult.Saved>(await commands.SaveVersion(first.Id.Key, "Updated", "shared", "", false,
-            false, Some<IReadOnlyList<ISiteCommands.SiteSectionDraft>>([draft with { Id = child }])));
+            false, Some<IReadOnlyList<ISiteCommands.SiteSectionDraft>>([draft with { Id = Some(child) }])));
         Assert.Equal(2, await context.SiteSections.CountAsync(item => EF.Property<Guid>(item, VersionedColumns.Key) == child));
         Assert.Equal(Some("hu-HU"), await context.FindContentLocale(nameof(SiteSection), child));
         context.SelectedContentLocale = "en-US".ToOption();
         Assert.IsType<SiteSaveResult.Saved>(await commands.Create("English", "shared", "", false));
         Assert.IsType<SiteSaveResult.SlugTaken>(await commands.Create("Conflict", "shared", "", false));
         Assert.IsType<SiteSaveResult.UnknownImage>(await commands.Create("Foreign child", "foreign", "", false,
-            false, Some<IReadOnlyList<ISiteCommands.SiteSectionDraft>>([draft with { Id = child }])));
+            false, Some<IReadOnlyList<ISiteCommands.SiteSectionDraft>>([draft with { Id = Some(child) }])));
     }
 
     [Fact]
@@ -564,9 +565,10 @@ public sealed class ContentLocaleTests : IDisposable
     {
         await using var context = factory.CreateContext();
         var id = Guid.NewGuid();
-        var assignment = new ContentLocale(new(id, 1), nameof(Site), Guid.NewGuid(), "hu-HU");
+        var assignment = new ContentLocale(nameof(Site), "hu-HU");
         context.ContentLocales.Add(assignment);
         context.Entry(assignment).StampVersionedKey(id, 1);
+        context.Entry(assignment).Property<Guid>(ContentLocaleConfiguration.EntityIdProperty).CurrentValue = Guid.NewGuid();
         await context.SaveChangesAsync();
         Assert.Contains(context.RawTables, table => table.Name == "ContentLocales");
         var labels = await context.ResolveAuditLabelsAsync([id], []);

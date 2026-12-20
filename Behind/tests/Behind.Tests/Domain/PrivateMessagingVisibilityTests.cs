@@ -1,4 +1,6 @@
 using Behind.Core.Domain;
+using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 
 namespace Behind.Tests.Domain;
 

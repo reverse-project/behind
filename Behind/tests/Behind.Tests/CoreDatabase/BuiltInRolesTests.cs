@@ -26,14 +26,14 @@ public sealed class BuiltInRolesTests : IDisposable
     {
         await using (var seed = _factory.CreateContext())
         {
-            await seed.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+            await seed.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
         }
 
         await using var ctx = _factory.CreateContext();
         var found = await new RoleQueries(ctx).GetRoleByName(DomainConstants.AdministratorsRole);
 
         var administrators = Found(found);
-        Assert.Equal(BuiltInAccess.Administrators.Id, administrators.Id);
+        Assert.Equal(BuiltInAccessPersistence.Administrators.Id, administrators.Id);
         Assert.Equal(ExpectedGrantNames(BuiltInAccess.Administrators), GrantNames(administrators.Role));
     }
 
@@ -42,14 +42,14 @@ public sealed class BuiltInRolesTests : IDisposable
     {
         await using (var seed = _factory.CreateContext())
         {
-            await seed.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+            await seed.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
         }
 
         await using var ctx = _factory.CreateContext();
         var found = await new RoleQueries(ctx).GetRoleByName(DomainConstants.UsersRole);
 
         var users = Found(found);
-        Assert.Equal(BuiltInAccess.Users.Id, users.Id);
+        Assert.Equal(BuiltInAccessPersistence.Users.Id, users.Id);
         Assert.Equal(ExpectedGrantNames(BuiltInAccess.Users), GrantNames(users.Role));
     }
 
@@ -69,14 +69,14 @@ public sealed class BuiltInRolesTests : IDisposable
     {
         await using (var seed = _factory.CreateContext())
         {
-            await seed.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+            await seed.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
         }
 
         await using var ctx = _factory.CreateContext();
         var found = await new RoleQueries(ctx).GetRoleByName(DomainConstants.DevelopersRole);
 
         var developers = Found(found);
-        Assert.Equal(BuiltInAccess.Developers.Id, developers.Id);
+        Assert.Equal(BuiltInAccessPersistence.Developers.Id, developers.Id);
         Assert.Contains("Configuration.Read", GrantNames(developers.Role));
         Assert.Contains("RawDatabase.Manage", GrantNames(developers.Role));
         Assert.Equal(ExpectedGrantNames(BuiltInAccess.Developers), GrantNames(developers.Role));
@@ -86,22 +86,22 @@ public sealed class BuiltInRolesTests : IDisposable
     public async Task EnsureBuiltInRoles_KeepsGrantEditsMadeToABuiltInRole()
     {
         await using var ctx = _factory.CreateContext();
-        await ctx.EnsureBuiltInRolesAsync(AccessCatalog.Core);
-        var configurationRead = BuiltInAccess.Grants.Single(grant => grant.Grant.Name == "Configuration.Read");
-        var userRead = BuiltInAccess.Grants.Single(grant => grant.Grant.Name == "User.Read");
+        await ctx.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
+        var configurationRead = BuiltInAccessPersistence.Grants.Single(grant => grant.Grant.Grant.Name == "Configuration.Read");
+        var userRead = BuiltInAccessPersistence.Grants.Single(grant => grant.Grant.Grant.Name == "User.Read");
         var roleGrants = ctx.Set<Dictionary<string, object>>("RoleGrants");
         await roleGrants.AddAsync(new Dictionary<string, object>
         {
-            ["RoleId"] = BuiltInAccess.Users.Id,
+            ["RoleId"] = BuiltInAccessPersistence.Users.Id,
             ["GrantId"] = configurationRead.Id
         });
         roleGrants.RemoveRange(await roleGrants
-            .Where(roleGrant => EF.Property<Guid>(roleGrant, "RoleId") == BuiltInAccess.Users.Id
+            .Where(roleGrant => EF.Property<Guid>(roleGrant, "RoleId") == BuiltInAccessPersistence.Users.Id
                                 && EF.Property<Guid>(roleGrant, "GrantId") == userRead.Id)
             .ToListAsync());
         await ctx.SaveChangesAsync();
 
-        await ctx.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await ctx.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
 
         var users = Found(await new RoleQueries(ctx).GetRoleByName(DomainConstants.UsersRole));
         Assert.Contains("Configuration.Read", GrantNames(users.Role));
@@ -113,15 +113,15 @@ public sealed class BuiltInRolesTests : IDisposable
     {
         await using (var seed = _factory.CreateContext())
         {
-            await seed.EnsureBuiltInRolesAsync(AccessCatalog.Core);
-            var sessionRead = BuiltInAccess.Grants.Single(grant => grant.Grant.Name == "Session.Read");
+            await seed.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
+            var sessionRead = BuiltInAccessPersistence.Grants.Single(grant => grant.Grant.Grant.Name == "Session.Read");
             await seed.Grants
                 .Where(grant => EF.Property<Guid>(grant, "Id") == sessionRead.Id)
                 .ExecuteDeleteAsync();
         }
 
         await using var ctx = _factory.CreateContext();
-        await ctx.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await ctx.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
 
         var users = Found(await new RoleQueries(ctx).GetRoleByName(DomainConstants.UsersRole));
         Assert.Equal(ExpectedGrantNames(BuiltInAccess.Users), GrantNames(users.Role));
@@ -132,8 +132,8 @@ public sealed class BuiltInRolesTests : IDisposable
     {
         await using var ctx = _factory.CreateContext();
 
-        await ctx.EnsureBuiltInRolesAsync(AccessCatalog.Core);
-        await ctx.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await ctx.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
+        await ctx.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
 
         var names = await ctx.Restrictions.Select(restriction => restriction.Name).ToListAsync();
         Assert.Equal(BuiltInAccess.GrantNames.Order().ToList(), names.Order().ToList());
@@ -144,8 +144,8 @@ public sealed class BuiltInRolesTests : IDisposable
     {
         await using var ctx = _factory.CreateContext();
 
-        await ctx.EnsureBuiltInRolesAsync(AccessCatalog.Core);
-        await ctx.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await ctx.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
+        await ctx.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
 
         Assert.Equal(3, await ctx.Roles.CountAsync());
         Assert.Equal(BuiltInAccess.Grants.Count, await ctx.Grants.CountAsync());
@@ -158,9 +158,9 @@ public sealed class BuiltInRolesTests : IDisposable
         Guid userId;
         await using (var seed = _factory.CreateContext())
         {
-            await seed.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+            await seed.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
             userId = await DatabaseSeedHelper.SeedHumanUserAsync(seed, "elevated@test.com");
-            await new RoleCommands(seed, AccessCatalog.Core).AssignBuiltIn(userId, BuiltInAccess.Administrators);
+            await new RoleCommands(seed, BuiltInAccessPersistence.Core).AssignBuiltIn(userId, BuiltInAccess.Administrators);
         }
 
         await using var ctx = _factory.CreateContext();
@@ -175,9 +175,9 @@ public sealed class BuiltInRolesTests : IDisposable
     public async Task AssignBuiltIn_CalledTwice_AssignsOnce()
     {
         await using var ctx = _factory.CreateContext();
-        await ctx.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await ctx.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
         var userId = await DatabaseSeedHelper.SeedHumanUserAsync(ctx, "twice@test.com");
-        var commands = new RoleCommands(ctx, AccessCatalog.Core);
+        var commands = new RoleCommands(ctx, BuiltInAccessPersistence.Core);
 
         await commands.AssignBuiltIn(userId, BuiltInAccess.Administrators);
         await commands.AssignBuiltIn(userId, BuiltInAccess.Administrators);
@@ -190,7 +190,7 @@ public sealed class BuiltInRolesTests : IDisposable
     {
         await using var ctx = _factory.CreateContext();
         var userId = await DatabaseSeedHelper.SeedHumanUserAsync(ctx, "unseeded@test.com");
-        var commands = new RoleCommands(ctx, AccessCatalog.Core);
+        var commands = new RoleCommands(ctx, BuiltInAccessPersistence.Core);
 
         await commands.AssignBuiltIn(userId, BuiltInAccess.Administrators);
 
@@ -203,10 +203,10 @@ public sealed class BuiltInRolesTests : IDisposable
     {
         await using var ctx = _factory.CreateContext();
         await ctx.EnsureBuiltInUsersAsync();
-        await ctx.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await ctx.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
         var first = await DatabaseSeedHelper.SeedHumanUserAsync(ctx, "first@test.com");
         var second = await DatabaseSeedHelper.SeedHumanUserAsync(ctx, "second@test.com");
-        await new RoleCommands(ctx, AccessCatalog.Core).AssignBuiltIn(second, BuiltInAccess.Users);
+        await new RoleCommands(ctx, BuiltInAccessPersistence.Core).AssignBuiltIn(second, BuiltInAccess.Users);
 
         await ctx.EnsureUsersHaveUsersRoleAsync();
         await ctx.EnsureUsersHaveUsersRoleAsync();
@@ -222,7 +222,7 @@ public sealed class BuiltInRolesTests : IDisposable
     {
         await using (var seed = _factory.CreateContext())
         {
-            await seed.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+            await seed.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
         }
 
         await using var ctx = _factory.CreateContext();
@@ -238,14 +238,14 @@ public sealed class BuiltInRolesTests : IDisposable
     {
         await using (var seed = _factory.CreateContext())
         {
-            await seed.EnsureBuiltInRolesAsync(AccessCatalog.Core);
-            await new RoleCommands(seed, AccessCatalog.Core).SetDeveloper(BuiltInAccess.Administrators.Id, true);
-            await new RoleCommands(seed, AccessCatalog.Core).SetDeveloper(BuiltInAccess.Developers.Id, false);
+            await seed.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
+            await new RoleCommands(seed, BuiltInAccessPersistence.Core).SetDeveloper(BuiltInAccessPersistence.Administrators.Id, true);
+            await new RoleCommands(seed, BuiltInAccessPersistence.Core).SetDeveloper(BuiltInAccessPersistence.Developers.Id, false);
         }
 
         await using (var repair = _factory.CreateContext())
         {
-            await repair.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+            await repair.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
         }
 
         await using var ctx = _factory.CreateContext();

@@ -1,4 +1,5 @@
 using Behind.Quotes.Database;
+using Behind.Quotes.Domain;
 
 namespace Behind.Tests.Quotes;
 
@@ -30,7 +31,7 @@ public sealed class QuoteQueriesTests : IDisposable
     public async Task List_ShowsOnlyTheLatestVersionOfEveryQuote()
     {
         var key = await _bed.CreateAsync("Old", "Ada");
-        await _bed.WithCommandsAsync(commands => commands.Update(key, new IQuoteCommands.QuoteDraft("New", "Ada")));
+        await _bed.WithCommandsAsync(commands => commands.Update(key, new QuoteDraft("New", "Ada")));
 
         var listed = await _bed.ListAsync();
 
@@ -72,7 +73,9 @@ public sealed class QuoteQueriesTests : IDisposable
         await SeedAsync();
 
         var page = await _bed.WithQueriesAsync(queries =>
-            queries.List(new Flipper(2, 3), None, None, DeletionState.Active));
+            queries.List(
+                new ListRequest(new Flipper(2, 3), None, None),
+                DeletionState.Active));
 
         Assert.Equal(4, page.Total);
         Assert.Equal(2, page.Page);
@@ -85,7 +88,9 @@ public sealed class QuoteQueriesTests : IDisposable
     public async Task List_WithoutQuotesHasNoResults()
     {
         var page = await _bed.WithQueriesAsync(queries =>
-            queries.List(new Flipper(1, 10), None, None, DeletionState.Active));
+            queries.List(
+                new ListRequest(new Flipper(1, 10), None, None),
+                DeletionState.Active));
 
         Assert.Equal(0, page.Total);
         Assert.Equal(None, page.Results);
@@ -107,7 +112,9 @@ public sealed class QuoteQueriesTests : IDisposable
     {
         await SeedAsync();
 
-        var letters = await _bed.WithQueriesAsync(queries => queries.GetLetters(None, DeletionState.Active));
+        var letters = await _bed.WithQueriesAsync(queries => queries.GetLetters(
+            new ListRequest(new Flipper(1, 10), None, None),
+            DeletionState.Active));
 
         Assert.Equal(["A", "B", "#"], letters);
     }
@@ -121,9 +128,13 @@ public sealed class QuoteQueriesTests : IDisposable
 
         Assert.Equal(
             ["B"],
-            await _bed.WithQueriesAsync(queries => queries.GetLetters(Some("bob"), DeletionState.Active)));
+            await _bed.WithQueriesAsync(queries => queries.GetLetters(
+                new ListRequest(new Flipper(1, 10), Some("bob"), None),
+                DeletionState.Active)));
         Assert.Equal(
             ["Z"],
-            await _bed.WithQueriesAsync(queries => queries.GetLetters(None, DeletionState.Deleted)));
+            await _bed.WithQueriesAsync(queries => queries.GetLetters(
+                new ListRequest(new Flipper(1, 10), None, None),
+                DeletionState.Deleted)));
     }
 }

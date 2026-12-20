@@ -157,7 +157,7 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
                     .HasAnnotation("Behind:SoftDeletable", true);
             });
 
-        modelBuilder.Entity("Behind.Core.Domain.AuditLogEntry", b =>
+        modelBuilder.Entity("Behind.Core.Database.Aggregates.AuditLogEntry", b =>
             {
                 b.Property<Guid>("Id")
                     .ValueGeneratedOnAdd()
@@ -1413,7 +1413,7 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
                 b.HasAnnotation("Behind:SoftDeletable", true);
             });
 
-        modelBuilder.Entity("Behind.Core.Domain.ServiceUserVersion", b =>
+        modelBuilder.Entity("Behind.Core.Database.DataTransferObjects.ServiceUserVersion", b =>
             {
                 b.Property<Guid>("Key")
                     .HasColumnType("uuid");
@@ -2255,7 +2255,7 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Behind.Core.Domain.AuditLogEntry", b =>
+        modelBuilder.Entity("Behind.Core.Database.Aggregates.AuditLogEntry", b =>
             {
                 b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()

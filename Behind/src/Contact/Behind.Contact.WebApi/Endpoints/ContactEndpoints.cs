@@ -18,6 +18,14 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Contact.WebApi.Endpoints;
 
+public sealed record SaveContactForm(long? Version, string Name, string Description, string? Recipient, string SubjectMode, string[] Subjects, ContactField[] Fields);
+public sealed record SubmitContactRequest(string Name, string Email, string Subject, string Message, Dictionary<string, string> Fields);
+public sealed record ContactFormResponse(Guid Id, long Version, string Name, string Description, string SubjectMode, string[] Subjects, ContactField[] Fields);
+public sealed record ManagedContactForm(Guid Id, long Version, string Name, string Description, string Recipient, string SubjectMode, string[] Subjects, ContactField[] Fields, bool IsDeleted);
+public sealed record ContactRequestResponse(Guid Id, long Version, Guid FormId, string FormName, string Recipient, string Name, string Email, string Subject, string Message, ContactValue[] Fields, string DeliveryStatus, Guid? ReadBy, bool IsDeleted, DateTimeOffset? CreatedAt, string? ReadByName);
+public sealed record SetReadRequest(bool Read);
+public sealed record ContactReceipt(string DeliveryStatus);
+
 public static class ContactEndpoints
 {
     private static ContactFormResponse Public(Keyed<ContactForm> x)
@@ -32,14 +40,14 @@ public static class ContactEndpoints
         return new(x.Key, x.Version, schema.Name, schema.Description, x.Entity.Recipient, ContactStringEnum.ToToken(x.Entity.SubjectMode), schema.Subjects, schema.Fields, deleted);
     }
 
-    private static ContactRequestResponse Managed(Keyed<ContactRequest> x, bool deleted, Option<DateTimeOffset> createdAt, IReadOnlyDictionary<Guid, string> readers) =>
-        new(x.Key, x.Version, x.Entity.FormId, x.Entity.FormName, x.Entity.Recipient, x.Entity.Name, x.Entity.Email, x.Entity.Subject, x.Entity.Message, ContactValidation.Values(x.Entity.Fields), ContactStringEnum.ToToken(x.Entity.DeliveryStatus), x.Entity.ReadBy, deleted,
+    private static ContactRequestResponse Managed(ContactRequestRow x, bool deleted, Option<DateTimeOffset> createdAt, IReadOnlyDictionary<Guid, string> readers) =>
+        new(x.Key, x.Version, x.FormId, x.Entity.FormName, x.Entity.Recipient, x.Entity.Name, x.Entity.Email, x.Entity.Subject, x.Entity.Message, ContactValidation.Values(x.Entity.Fields), ContactStringEnum.ToToken(x.Entity.DeliveryStatus), x.ReadBy, deleted,
             createdAt.Match<DateTimeOffset?>(() => null, value => value),
-            x.Entity.ReadBy is { } reader ? readers.GetValueOrDefault(reader, reader.ToUserLabel(None)) : null);
+            x.ReadBy is { } reader ? readers.GetValueOrDefault(reader, reader.ToUserLabel(None)) : null);
 
-    private static async Task<IReadOnlyDictionary<Guid, string>> Readers(IReadOnlyCollection<Keyed<ContactRequest>> rows, IModuleUsers users, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyDictionary<Guid, string>> Readers(IReadOnlyCollection<ContactRequestRow> rows, IModuleUsers users, CancellationToken cancellationToken)
     {
-        var ids = rows.Where(row => row.Entity.ReadBy.HasValue).Select(row => row.Entity.ReadBy!.Value).Distinct().ToArray();
+        var ids = rows.Where(row => row.ReadBy.HasValue).Select(row => row.ReadBy!.Value).Distinct().ToArray();
         if (ids.Length == 0)
         {
             return new Dictionary<Guid, string>();
@@ -76,8 +84,8 @@ public static class ContactEndpoints
             return Results.BadRequest();
         }
         var deliveryRequested = form.Entity.Recipient.Length > 0;
-        var draft = new ContactRequest(id, form.Entity.Name, form.Entity.Recipient, request.Name, request.Email, request.Subject, request.Message, ContactFieldValues.From(fields), deliveryRequested ? ContactDeliveryStatus.Failed : ContactDeliveryStatus.NotRequested, null);
-        var saved = await commands.Create(draft, CancellationToken.None);
+        var draft = new ContactRequest(form.Entity.Name, form.Entity.Recipient, request.Name, request.Email, request.Subject, request.Message, ContactFieldValues.From(fields), deliveryRequested ? ContactDeliveryStatus.Failed : ContactDeliveryStatus.NotRequested) { Form = Some(form.Entity) };
+        var saved = await commands.Create(id, draft, CancellationToken.None);
         if (saved is not VersionedSaveResult.Saved created)
         {
             return saved.ToResult();
@@ -160,7 +168,7 @@ public static class ContactEndpoints
             var query = context.InDeletionState(context.ContactRequests, filter.State).LatestOf(context.ContactRequests);
             if (unreadOnly)
             {
-                query = query.Where(request => request.ReadBy == null);
+                query = query.Where(request => EF.Property<Guid?>(request, "ReadBy") == null);
             }
             query = filter.Search.Map(term => term.ToLowerInvariant()).Match(
                 () => query,
@@ -170,7 +178,7 @@ public static class ContactEndpoints
                     || request.Message.ToLower().Contains(term)
                     || request.FormName.ToLower().Contains(term)));
             var total = await query.LongCountAsync(http.RequestAborted);
-            var rows = await flipper.Apply(order.NewestFirst(query)).ToKeyedAsync(http.RequestAborted);
+            var rows = await flipper.Apply(order.NewestFirst(query)).WithPersistenceDetails().ToListAsync(http.RequestAborted);
             var times = await order.CreatedAtAsync<ContactRequest>(rows.Select(row => row.Key).ToArray(), http.RequestAborted);
             var readers = await Readers(rows, users, http.RequestAborted);
             return Results.Ok(flipper.ToPage(total, rows).ToPageResponse(row =>
@@ -182,7 +190,8 @@ public static class ContactEndpoints
         http.WithDeletionState(auth, deleted, async state =>
         {
             using var scope = context.SoftDelete.IncludeDeleted(deleted);
-            var row = (await context.InDeletionState(context.ContactRequests, state).LatestOf(context.ContactRequests).OfKey(id).ToKeyedAsync(http.RequestAborted)).FirstOrDefault();
+            var row = await context.InDeletionState(context.ContactRequests, state).LatestOf(context.ContactRequests)
+                .OfKey(id).WithPersistenceDetails().FirstOrDefaultAsync(http.RequestAborted);
             if (row is null)
             {
                 return Results.NotFound();
@@ -201,7 +210,7 @@ public static class ContactEndpoints
             return Results.Unauthorized();
         }
         var userId = user.Match(() => throw new InvalidOperationException(), value => value);
-        var result = await Change(id, context, commands, row => row with { ReadBy = request.Read ? userId : null });
+        var result = await Change(id, context, commands, row => row, request.Read ? userId : null, true);
         return result switch
         {
             MutationResult.Changed => Results.NoContent(),
@@ -240,7 +249,13 @@ public static class ContactEndpoints
     private enum MutationResult { Changed, Missing, Conflict }
     private enum DeliveryResult { Sent, Failed, Uncertain, Missing, Conflict }
 
-    private static async Task<MutationResult> Change(Guid id, IContactContext context, ContactRequestCommands commands, Func<ContactRequest, ContactRequest?> update)
+    private static async Task<MutationResult> Change(
+        Guid id,
+        IContactContext context,
+        ContactRequestCommands commands,
+        Func<ContactRequest, ContactRequest?> update,
+        Guid? readBy = null,
+        bool updateReadBy = false)
     {
         await using var transaction = await DatabaseTransactions.BeginSerializable(context, CancellationToken.None);
         var current = await Current(id, context, CancellationToken.None);
@@ -254,7 +269,7 @@ public static class ContactEndpoints
         {
             return MutationResult.Conflict;
         }
-        await commands.SaveExpected(id, row.Version, next, CancellationToken.None);
+        await commands.SaveExpected(id, row.Version, next, readBy, updateReadBy, CancellationToken.None);
         await transaction.CommitAsync(CancellationToken.None);
         return MutationResult.Changed;
     }

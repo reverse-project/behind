@@ -141,7 +141,10 @@ public sealed class SportTestBed : IDisposable
         Option<string> letter = default)
     {
         var page = await WithQueriesAsync<TListing, PagedResult<TListing>>(queries => queries.List(
-            new ListRequest(new Flipper(1, 100), search, letter, state, filter ?? SportFilter.Empty)));
+            new SportListRequest(
+                new ListRequest(new Flipper(1, 100), search, letter),
+                state,
+                filter ?? SportFilter.Empty)));
 
         return page.Results.Match(() => (IReadOnlyList<TListing>)[], items => items.ToList());
     }

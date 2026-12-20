@@ -27,7 +27,7 @@ public sealed class GalleryQueriesTests : IDisposable
     {
         await using var ctx = _bed.Read();
 
-        return await new GalleryQueries(ctx).ListManaged(FirstPage, search, letter, state);
+        return await new GalleryQueries(ctx).ListManaged(new ListRequest(FirstPage, search, letter), state);
     }
 
     private async Task<Option<T>> QueryAsync<T>(Func<GalleryQueries, Task<Option<T>>> action)

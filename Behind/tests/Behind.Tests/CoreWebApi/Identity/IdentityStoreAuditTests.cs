@@ -37,7 +37,7 @@ public sealed class IdentityStoreAuditTests : IDisposable
             new UserCommands(context),
             new UserApprovalQueries(context),
             new UserApprovalCommands(context),
-            new RoleCommands(context, AccessCatalog.Core),
+            new RoleCommands(context, BuiltInAccessPersistence.Core),
             NullLogger<IdentityStore>.Instance);
 
     private CoreContextSqlite Audited() => _factory.CreateAuditedContext(AuditActor.ForUser(_actorId));
@@ -201,10 +201,10 @@ public sealed class IdentityStoreAuditTests : IDisposable
 
         var guest = new GuestUser(None);
         var mappedGuest = guest.ToApplicationUser(Guid.NewGuid());
-        Assert.Equal(DomainConstants.GuestUserId, mappedGuest.Id);
+        Assert.Equal(BuiltInEntityIds.GuestUserId, mappedGuest.Id);
         Assert.Equal("Guest", mappedGuest.DisplayName);
         var system = new SystemUser(None).ToApplicationUser(Guid.NewGuid());
-        Assert.Equal(DomainConstants.SystemUserId, system.Id);
+        Assert.Equal(BuiltInEntityIds.SystemUserId, system.Id);
         Assert.Equal("System", system.DisplayName);
         Assert.Throws<ArgumentException>(() => new UnknownUser(Guid.NewGuid()).ToApplicationUser(id));
 

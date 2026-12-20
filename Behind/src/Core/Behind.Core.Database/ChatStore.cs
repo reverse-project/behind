@@ -1,6 +1,7 @@
 using System.Data;
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -18,9 +19,9 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
         {
             Id = EF.Property<Guid>(message, VersionedColumns.Key),
             Version = EF.Property<long>(message, VersionedColumns.Version),
-            AuthorId = message.AuthorId,
+            AuthorId = EF.Property<Guid>(message, ChatMessageConfiguration.AuthorIdProperty),
             Text = message.Text,
-            ReplyToId = message.ReplyToId,
+            ReplyToId = EF.Property<Guid?>(message, ChatMessageConfiguration.ReplyToIdProperty),
             IsAnonymous = message.IsAnonymous,
             CreatedAt = context.AuditLogEntries
                 .Where(audit => audit.EntityName == nameof(ChatMessage)
@@ -75,7 +76,7 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
         }
 
         var id = Guid.CreateVersion7();
-        var result = await Save(new ChatMessage(new(id, 1), authorId, text, replyTo, isAnonymous), cancellationToken);
+        var result = await Save(new ChatMessage(text, isAnonymous), id, 1, authorId, replyTo, cancellationToken);
 
         if (result.Status == IChatStore.SaveStatus.Saved)
         {
@@ -93,8 +94,8 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
             .Select(message => new
             {
                 Version = EF.Property<long>(message, VersionedColumns.Version),
-                message.AuthorId,
-                message.ReplyToId,
+                AuthorId = EF.Property<Guid>(message, ChatMessageConfiguration.AuthorIdProperty),
+                ReplyToId = EF.Property<Guid?>(message, ChatMessageConfiguration.ReplyToIdProperty),
                 message.IsAnonymous
             })
             .SingleOrDefaultAsync(cancellationToken);
@@ -126,8 +127,8 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
             return new(IChatStore.SaveStatus.Conflict);
         }
 
-        var result = await Save(new ChatMessage(new(id, version + 1), authorId, text, found.ReplyToId,
-            isAnonymous.Match(() => found.IsAnonymous, value => value)), cancellationToken);
+        var result = await Save(new ChatMessage(text, isAnonymous.Match(() => found.IsAnonymous, value => value)),
+            id, version + 1, authorId, found.ReplyToId, cancellationToken);
 
         if (result.Status == IChatStore.SaveStatus.Saved)
         {
@@ -146,23 +147,32 @@ public sealed class ChatStore(AbstractCoreContext context, TimeProvider timeProv
         return deleted > 0;
     }
 
-    private async Task<IChatStore.SaveResult> Save(ChatMessage message, CancellationToken cancellationToken)
+    private async Task<IChatStore.SaveResult> Save(
+        ChatMessage message,
+        Guid id,
+        long version,
+        Guid authorId,
+        Guid? replyToId,
+        CancellationToken cancellationToken)
     {
         await context.ChatMessages.AddAsync(message, cancellationToken);
-        context.Entry(message).StampVersionedKey(message.Id.Key, message.Id.Version);
-        if (message.Id.Version == 1 && !context.SelectedContentLocale.IsNone())
+        var entry = context.Entry(message);
+        entry.StampVersionedKey(id, version);
+        entry.Property<Guid>(ChatMessageConfiguration.AuthorIdProperty).CurrentValue = authorId;
+        entry.Property<Guid?>(ChatMessageConfiguration.ReplyToIdProperty).CurrentValue = replyToId;
+        if (version == 1 && !context.SelectedContentLocale.IsNone())
         {
-            await context.StageContentLocale(nameof(ChatMessage), message.Id.Key, context.SelectedContentLocale, cancellationToken);
+            await context.StageContentLocale(nameof(ChatMessage), id, context.SelectedContentLocale, cancellationToken);
         }
 
         try
         {
             await context.SaveChangesAsync(cancellationToken);
-            return new(IChatStore.SaveStatus.Saved, message.Id.Key);
+            return new(IChatStore.SaveStatus.Saved, id);
         }
         catch (DbUpdateException exception)
         {
-            logger.LogWarning(exception, "Chat message {MessageId} version {Version} could not be saved.", message.Id.Key, message.Id.Version);
+            logger.LogWarning(exception, "Chat message {MessageId} version {Version} could not be saved.", id, version);
             context.ChangeTracker.Clear();
             return new(IChatStore.SaveStatus.Conflict);
         }

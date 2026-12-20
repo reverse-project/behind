@@ -18,7 +18,7 @@ public sealed class RouteAliasEndpoints
     public const int MaxPageSize = ManagedListExtensions.MaxPageSize;
 
     public sealed record SaveRouteAliasRequest(
-        [property: Required, MaxLength(RouteAlias.MaxAliasLength * 2)] string Alias,
+        [property: Required, MaxLength(RouteAlias.MaxAliasLength)] string Alias,
         [property: Required, MaxLength(RouteAlias.MaxTargetLength)] string Target) : ContentLocaleDraft;
 
     [IgnoreETag]
@@ -55,9 +55,10 @@ public sealed class RouteAliasEndpoints
             async query =>
             {
                 var aliases = await queries.List(
-                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
-                    query.Search,
-                    query.Letter,
+                    new ListRequest(
+                        Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+                        query.Search,
+                        query.Letter),
                     query.State,
                     httpContext.RequestAborted);
 

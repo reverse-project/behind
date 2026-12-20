@@ -33,7 +33,7 @@ public sealed class RoleManagementStoreTests : IDisposable
     private async Task<T> WithCommandsAsync<T>(Func<RoleCommands, Task<T>> action)
     {
         await using var ctx = _factory.CreateAuditedContext(_actor);
-        return await action(new RoleCommands(ctx, AccessCatalog.Core));
+        return await action(new RoleCommands(ctx, BuiltInAccessPersistence.Core));
     }
 
     private async Task<IReadOnlyList<string>> NamesAsync(
@@ -43,7 +43,7 @@ public sealed class RoleManagementStoreTests : IDisposable
         Flipper? flipper = null)
     {
         await using var ctx = _factory.CreateContext();
-        var page = await new RoleQueries(ctx).PageRoles(flipper ?? FirstPage, search ?? None, letter ?? None, state);
+        var page = await new RoleQueries(ctx).PageRoles(new ListRequest(flipper ?? FirstPage, search ?? None, letter ?? None), state);
 
         return page.Results.Match(() => (IReadOnlyList<string>)[], roles => roles.Select(role => role.Role.Name).ToList());
     }
@@ -57,7 +57,7 @@ public sealed class RoleManagementStoreTests : IDisposable
         }
 
         await using var ctx = _factory.CreateContext();
-        var page = await new RoleQueries(ctx).PageRoles(new Flipper(2, 3), None, None, DeletionState.Active);
+        var page = await new RoleQueries(ctx).PageRoles(new ListRequest(new Flipper(2, 3), None, None), DeletionState.Active);
 
         Assert.Equal(4, page.Total);
         Assert.Equal(2, page.PageCount);

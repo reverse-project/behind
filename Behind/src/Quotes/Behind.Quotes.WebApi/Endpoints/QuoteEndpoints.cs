@@ -12,14 +12,26 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Quotes.WebApi.Endpoints;
 
+public sealed record SaveQuoteRequest(
+    [property: Required, MaxLength(Quote.MaxTextLength)] string Text,
+    [property: Required, MaxLength(Quote.MaxAuthorLength)] string Author);
+
+public sealed record QuoteItem(Guid Id, string Text, string Author);
+
+public sealed record QuotesResponse(PageResponse<QuoteItem> Quotes);
+
+public sealed record ManagedQuote(Guid Id, string Text, string Author, bool IsDeleted);
+
+public sealed record QuoteManageResponse(PageResponse<ManagedQuote> Quotes, IReadOnlyList<string> Letters);
+
+public sealed record QuoteSavedResponse(Guid Id, long Version);
+
+public sealed record QuoteConflictResponse(string Reason);
+
 public static class QuoteEndpoints
 {
     public const int DefaultPageSize = ManagedListExtensions.DefaultPageSize;
     public const int MaxPageSize = ManagedListExtensions.MaxPageSize;
-
-    public sealed record SaveQuoteRequest(
-        [property: Required, MaxLength(Quote.MaxTextLength)] string Text,
-        [property: Required, MaxLength(Quote.MaxAuthorLength)] string Author);
 
     [IgnoreETag]
     public static async Task<IResult> List(
@@ -30,12 +42,11 @@ public static class QuoteEndpoints
     {
         httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
 
-        var quotes = await queries.List(
+        var request = new ListRequest(
             Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
             None,
-            None,
-            DeletionState.Active,
-            httpContext.RequestAborted);
+            None);
+        var quotes = await queries.List(request, DeletionState.Active, httpContext.RequestAborted);
 
         return Results.Json(new QuotesResponse(quotes.ToPageResponse(quote => quote.ToItem())));
     }
@@ -57,14 +68,13 @@ public static class QuoteEndpoints
             deleted,
             async query =>
             {
-                var quotes = await queries.List(
+                var request = new ListRequest(
                     Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
                     query.Search,
-                    query.Letter,
-                    query.State,
-                    httpContext.RequestAborted);
+                    query.Letter);
+                var quotes = await queries.List(request, query.State, httpContext.RequestAborted);
 
-                var letters = await queries.GetLetters(query.Search, query.State, httpContext.RequestAborted);
+                var letters = await queries.GetLetters(request, query.State, httpContext.RequestAborted);
 
                 return Results.Json(new QuoteManageResponse(
                     quotes.ToPageResponse(quote => quote.ToManaged(query.State)),

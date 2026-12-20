@@ -25,7 +25,7 @@ public sealed class ServiceUserStoreTests : IDisposable
     private async Task SeedRoles()
     {
         await using var context = _bed.Read();
-        await context.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
     }
 
     [Fact]
@@ -99,9 +99,9 @@ public sealed class ServiceUserStoreTests : IDisposable
             .Match(() => throw new InvalidOperationException(), value => value);
         var grant = BuiltInAccess.RawDatabaseManage.Grant.Name;
         var restriction = BuiltInAccess.Restrictions[0].Restriction.Name;
-        Assert.True(await store.SetAccess(credential.User.Id, 1, [BuiltInAccess.Users.Id],
+        Assert.True(await store.SetAccess(credential.User.Id, 1, [BuiltInAccessPersistence.Users.Id],
             new AccessSelection([grant], [restriction]), Token));
-        Assert.False(await store.SetAccess(credential.User.Id, 1, [BuiltInAccess.Users.Id],
+        Assert.False(await store.SetAccess(credential.User.Id, 1, [BuiltInAccessPersistence.Users.Id],
             new AccessSelection([], []), Token));
         Assert.Equal(2, (await store.Find(credential.User.Id, Token))
             .Match(() => 0, entry => entry.Version));

@@ -226,9 +226,9 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
     private static AuditSaveChangesInterceptor Auditing() =>
         new(() => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System);
 
-    private sealed class GenericQuotes(IModuleContext context) : VersionedCommands<Quote, IQuoteCommands.QuoteDraft>(context)
+    private sealed class GenericQuotes(IModuleContext context) : VersionedCommands<Quote, QuoteDraft>(context)
     {
-        protected override Quote Build(IQuoteCommands.QuoteDraft draft) => new(draft.Text, draft.Author);
+        protected override Quote Build(QuoteDraft draft) => new(draft.Text, draft.Author);
     }
 
     private sealed class BeforeInsert(Func<Task> action) : SaveChangesInterceptor

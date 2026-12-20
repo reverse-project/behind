@@ -239,7 +239,7 @@ public static class ServiceUserEndpoints
             var allRoles = await roles.ListRoles(cancellationToken);
             var chosen = allRoles.Where(role => roleIds.Contains(role.Id)).ToList();
             if (!actor.Catalog.IsValid(selection) || chosen.Count != roleIds.Count
-                || !roleIds.Contains(BuiltInAccess.Users.Id))
+                || !roleIds.Contains(BuiltInAccessPersistence.Users.Id))
             {
                 return TypedResults.BadRequest();
             }

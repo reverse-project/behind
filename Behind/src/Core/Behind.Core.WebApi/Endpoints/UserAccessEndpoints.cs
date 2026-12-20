@@ -61,7 +61,7 @@ public sealed class UserAccessEndpoints
 
                 if (!actor.Catalog.IsValid(selection)
                     || chosen.Count != roleIds.Count
-                    || !roleIds.Contains(BuiltInAccess.Users.Id))
+                    || !roleIds.Contains(BuiltInAccessPersistence.Users.Id))
                 {
                     return Results.BadRequest();
                 }

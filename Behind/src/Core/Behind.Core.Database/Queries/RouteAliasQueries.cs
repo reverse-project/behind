@@ -9,12 +9,13 @@ namespace Behind.Core.Database.Queries;
 public sealed class RouteAliasQueries(AbstractCoreContext context) : IRouteAliasQueries
 {
     public async Task<PagedResult<IRouteAliasQueries.RouteAliasListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Matching(search, state).InBucket(alias => alias.Alias, letter);
         var total = await matching.LongCountAsync(cancellationToken);
@@ -56,7 +57,7 @@ public sealed class RouteAliasQueries(AbstractCoreContext context) : IRouteAlias
     }
 
     private static IRouteAliasQueries.RouteAliasListing ToListing(RouteAliasRow row) =>
-        new(new VersionedKey<Guid>(row.Key, row.Version), row.Alias, row.Target);
+        new(row.Key.AtVersion(row.Version), row.Alias, row.Target);
 
     private IDisposable Scope(DeletionState state) =>
         context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);

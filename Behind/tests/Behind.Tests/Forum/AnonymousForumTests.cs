@@ -31,9 +31,9 @@ public sealed class AnonymousForumTests : IDisposable
         var board = await Board(context);
         var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         var topic = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
-            new ForumPost(board, null, _author, "Topic", "Message", PublicationState.Published, true))).Id.Key;
+            board, null, _author, new ForumPost("Topic", "Message", PublicationState.Published, true))).Id.Key;
         var reply = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
-            new ForumPost(board, topic, _author, "", "Reply", PublicationState.Published, true))).Id.Key;
+            board, topic, _author, new ForumPost("", "Reply", PublicationState.Published, true))).Id.Key;
         var users = Substitute.For<IModuleUsers>();
         users.Find(default!, default).ReturnsForAnyArgs(
             new[] { new IModuleUsers.Profile(_author, "Real author", Guid.NewGuid()) });
@@ -42,15 +42,15 @@ public sealed class AnonymousForumTests : IDisposable
         identity.UserId(http).Returns(owner ? Some(_author) : grant.Length > 0 ? Some(Guid.NewGuid()) : None);
         var authorization = new FakeAuthorizationService(grant);
         var queries = new ForumQueries(context);
-        var topics = Assert.IsType<Ok<ForumEndpoints.PostPage>>(await ForumEndpoints.Posts(
+        var topics = Assert.IsType<Ok<PostPage>>(await ForumEndpoints.Posts(
             http, queries, users, board, null, 1, authorization, identity)).Value!;
-        var replies = Assert.IsType<Ok<ForumEndpoints.PostPage>>(await ForumEndpoints.Posts(
+        var replies = Assert.IsType<Ok<PostPage>>(await ForumEndpoints.Posts(
             http, queries, users, board, topic, 1, authorization, identity)).Value!;
-        var widget = Assert.IsType<Ok<ForumEndpoints.PostPage>>(await ForumEndpoints.LatestWidgetPosts(
+        var widget = Assert.IsType<Ok<PostPage>>(await ForumEndpoints.LatestWidgetPosts(
             http, queries, users, new ModuleCreationOrder(context), 10, authorization, identity)).Value!;
-        var details = Assert.IsType<Ok<ForumEndpoints.PostResponse>>(await ForumEndpoints.GetPost(
+        var details = Assert.IsType<Ok<PostResponse>>(await ForumEndpoints.GetPost(
             reply, http, queries, users, authorization, identity)).Value!;
-        var managed = Assert.IsType<Ok<ForumEndpoints.PostPage>>(await ForumEndpoints.ManagePosts(
+        var managed = Assert.IsType<Ok<PostPage>>(await ForumEndpoints.ManagePosts(
             http, queries, users, authorization, 1, null)).Value!;
         var moderator = grant.Length > 0;
 
@@ -77,17 +77,17 @@ public sealed class AnonymousForumTests : IDisposable
         settings.CurrentValue.Returns(new ForumSettings());
         var queries = new ForumQueries(context);
         var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
-        var request = new ForumEndpoints.PostRequest(board, null, "Topic", "Hidden", true);
+        var request = new PostRequest(board, null, "Topic", "Hidden", true);
         Assert.IsType<UnauthorizedHttpResult>(await ForumEndpoints.CreatePost(
             request, http, identity, queries, commands, settings));
         Assert.Empty(await context.ForumPosts.ToListAsync());
         identity.UserId(http).Returns(Some(_author));
 
-        var result = Assert.IsType<Created<ForumEndpoints.PostSavedResponse>>(await ForumEndpoints.CreatePost(
+        var result = Assert.IsType<Created<PostSavedResponse>>(await ForumEndpoints.CreatePost(
             request, http, identity, queries, commands, settings));
         var stored = (await queries.Post(result.Value!.Id, default))
             .Match(() => throw new InvalidOperationException(), value => value).Entity;
-        Assert.True(stored.IsAnonymous);
+        Assert.True(stored.Post.IsAnonymous);
         Assert.Equal(_author, stored.AuthorId);
     }
 
@@ -100,14 +100,14 @@ public sealed class AnonymousForumTests : IDisposable
         var board = await Board(context);
         var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         Guid? topic = reply ? Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
-            new ForumPost(board, null, _author, "Parent", "Parent", PublicationState.Published))).Id.Key : null;
+            board, null, _author, new ForumPost("Parent", "Parent", PublicationState.Published))).Id.Key : null;
         var id = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
-            new ForumPost(board, topic, _author, "Topic", "Hidden", PublicationState.Published, true))).Id.Key;
+            board, topic, _author, new ForumPost("Topic", "Hidden", PublicationState.Published, true))).Id.Key;
         var http = new DefaultHttpContext();
         var identity = Substitute.For<IModuleIdentity>();
         var queries = new ForumQueries(context);
         var authorization = new FakeAuthorizationService();
-        var request = new ForumEndpoints.PostRequest(board, null, "Edited", "Public");
+        var request = new PostRequest(board, null, "Edited", "Public");
         identity.UserId(http).Returns(Some(Guid.NewGuid()));
         Assert.IsType<ForbidHttpResult>(await ForumEndpoints.UpdatePost(
             id, request, http, queries, commands, identity, authorization));
@@ -118,18 +118,18 @@ public sealed class AnonymousForumTests : IDisposable
             id, request, http, queries, commands, identity, authorization));
         var updated = (await queries.Post(id, default))
             .Match(() => throw new InvalidOperationException(), value => value);
-        Assert.True(updated.Entity.IsAnonymous);
+        Assert.True(updated.Entity.Post.IsAnonymous);
         Assert.Equal(_author, updated.Entity.AuthorId);
         Assert.Equal(2, updated.Version);
         var users = Substitute.For<IModuleUsers>();
         users.Find(default!, default).ReturnsForAnyArgs(
             new[] { new IModuleUsers.Profile(_author, "Real author", None) });
-        var hidden = Assert.IsType<Ok<ForumEndpoints.PostResponse>>(await ForumEndpoints.GetPost(
+        var hidden = Assert.IsType<Ok<PostResponse>>(await ForumEndpoints.GetPost(
             id, http, queries, users, authorization, identity)).Value!;
         Assert.Null(hidden.AuthorId);
         Assert.IsType<JsonHttpResult<VersionedSavedResponse>>(await ForumEndpoints.UpdatePost(
             id, request with { IsAnonymous = false }, http, queries, commands, identity, authorization));
-        var visible = Assert.IsType<Ok<ForumEndpoints.PostResponse>>(await ForumEndpoints.GetPost(
+        var visible = Assert.IsType<Ok<PostResponse>>(await ForumEndpoints.GetPost(
             id, http, queries, users, authorization, identity)).Value!;
         Assert.False(visible.IsAnonymous);
         Assert.Equal(_author, visible.AuthorId);

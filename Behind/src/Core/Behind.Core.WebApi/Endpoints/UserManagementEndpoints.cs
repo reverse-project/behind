@@ -60,9 +60,10 @@ public sealed class UserManagementEndpoints
                 var searchTerm = search.ToOption().ToSearchTerm(MaxSearchLength);
 
                 var users = await userQueries.ListUsers(
-                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
-                    searchTerm,
-                    letterFilter,
+                    new ListRequest(
+                        Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+                        searchTerm,
+                        letterFilter),
                     state,
                     timeProvider.GetUtcNow(),
                     httpContext.RequestAborted);
@@ -93,7 +94,9 @@ public sealed class UserManagementEndpoints
                 (actor, target) => actor.CanChange(managed, target),
                 async (actor, target, _) =>
                 {
-                    var found = await roleQueries.GetRoleById(managed.Role.Id, httpContext.RequestAborted);
+                    var found = await roleQueries.GetRoleById(
+                        BuiltInAccessPersistence.RoleId(managed.Role.Role.Name),
+                        httpContext.RequestAborted);
                     return await found.Match(
                         () => Task.FromResult<IResult>(Results.NotFound()),
                         async persisted =>

@@ -1,5 +1,6 @@
 using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Commands;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Database.Queries;
 using Behind.Tests.Helpers;
 using Microsoft.EntityFrameworkCore;

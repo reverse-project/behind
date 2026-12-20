@@ -1,5 +1,6 @@
 using Behind.Common.Database.Raw;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Auditing;
 using Behind.Core.WebApi.Endpoints;
 using Microsoft.AspNetCore.Authorization;
@@ -212,7 +213,7 @@ public sealed class ContentAgeOptionTests : IDisposable
         await using var context = _factory.CreateAuditedContext(Actor);
         var result = await ContentAgeOptionEndpoints.ExecuteMutation(context, default, () =>
         {
-            context.ContentAgeOptions.Add(new ContentAgeOption(new(Guid.NewGuid(), 1), 18, "18"));
+            context.ContentAgeOptions.Add(new ContentAgeOption(18, "18"));
             throw new DbUpdateException("conflict",
                 new Microsoft.Data.Sqlite.SqliteException("conflict", errorCode, extendedErrorCode));
         });
@@ -364,7 +365,7 @@ public sealed class ContentAgeOptionTests : IDisposable
         var id = await Create(18);
         await using (var context = _factory.CreateAuditedContext(Actor))
         {
-            var version = new ContentAgeOption(new VersionedKey<Guid>(id, 2), 18, "18");
+            var version = new ContentAgeOption(18, "18");
             context.ContentAgeOptions.Add(version);
             context.Entry(version).StampVersionedKey(id, 2);
             await context.SaveChangesAsync();
@@ -438,9 +439,10 @@ public sealed class ContentAgeOptionTests : IDisposable
 
     private static void AddRestriction(AbstractCoreContext context, Guid key, long version, int age)
     {
-        var restriction = new ContentRestriction(new VersionedKey<Guid>(key, version), nameof(News), key, age);
+        var restriction = new ContentRestriction(nameof(News), age);
         context.ContentRestrictions.Add(restriction);
         context.Entry(restriction).StampVersionedKey(key, version);
+        context.Entry(restriction).Property<Guid>(ContentRestrictionConfiguration.EntityIdProperty).CurrentValue = key;
     }
 
     private static IAuthorizationService Authorization(params string[] grants)

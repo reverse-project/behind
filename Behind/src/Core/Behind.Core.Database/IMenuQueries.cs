@@ -19,9 +19,7 @@ public interface IMenuQueries
     public sealed record MenuView(Guid Id, string Name, string Title, IReadOnlyList<MenuItemView> Items);
 
     Task<PagedResult<MenuListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default);
 

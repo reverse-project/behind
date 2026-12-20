@@ -6,6 +6,7 @@ using Behind.Common.WebApi;
 using Behind.Common.WebApi.Middleware;
 using Behind.Forum.Common;
 using Behind.Forum.Database;
+using Behind.Forum.Database.Commands;
 using Behind.Forum.Domain;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -15,49 +16,49 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Forum.WebApi.Endpoints;
 
+public sealed record BoardRequest(
+    [property: Required, MaxLength(200)] string Name,
+    [property: MaxLength(2000)] string? Description,
+    ModerationMode? Moderation,
+    Guid? CategoryId = null);
+
+public sealed record BoardCategoryRequest([property: Required, MaxLength(200)] string Name);
+
+public sealed record PostRequest(
+    Guid BoardId,
+    Guid? TopicId,
+    [property: MaxLength(200)] string? Title,
+    [property: Required, MaxLength(20000)] string Body,
+    bool? IsAnonymous = null);
+
+public sealed record ReviewRequest(PublicationState State);
+
+public sealed record UserRuleRequest(Guid UserId, ModerationMode Moderation);
+
+public sealed record PostResponse(
+    Guid Id, long Version, Guid BoardId, Guid? TopicId, Guid? AuthorId,
+    string Author, string? PictureUrl, string Title, string Body, PublicationState State,
+    bool IsAnonymous = false, bool CanEdit = false, bool CanDelete = false);
+
+public sealed record PostPage(long Total, int Index, long PageCount, IReadOnlyList<PostResponse> Items);
+
+public sealed record BoardDetails(
+    string Name, string Description, ModerationMode? Moderation, Guid? CategoryId);
+
+public sealed record BoardResponse(Guid Key, long Version, BoardDetails Entity);
+
+public sealed record BoardPage(long Total, int Index, long PageCount, IReadOnlyList<BoardResponse> Items);
+
+public sealed record BoardCategoryDetails(string Name);
+
+public sealed record BoardCategoryResponse(Guid Key, long Version, BoardCategoryDetails Entity);
+
+public sealed record BoardCategoryPage(long Total, int Index, long PageCount, IReadOnlyList<BoardCategoryResponse> Items);
+
+public sealed record PostSavedResponse(Guid Id, long Version, PublicationState State);
+
 public static class ForumEndpoints
 {
-    public sealed record BoardRequest(
-        [property: Required, MaxLength(200)] string Name,
-        [property: MaxLength(2000)] string? Description,
-        ModerationMode? Moderation,
-        Guid? CategoryId = null);
-
-    public sealed record BoardCategoryRequest([property: Required, MaxLength(200)] string Name);
-
-    public sealed record PostRequest(
-        Guid BoardId,
-        Guid? TopicId,
-        [property: MaxLength(200)] string? Title,
-        [property: Required, MaxLength(20000)] string Body,
-        bool? IsAnonymous = null);
-
-    public sealed record ReviewRequest(PublicationState State);
-
-    public sealed record UserRuleRequest(Guid UserId, ModerationMode Moderation);
-
-    public sealed record PostResponse(
-        Guid Id, long Version, Guid BoardId, Guid? TopicId, Guid? AuthorId,
-        string Author, string? PictureUrl, string Title, string Body, PublicationState State,
-        bool IsAnonymous = false, bool CanEdit = false, bool CanDelete = false);
-
-    public sealed record PostPage(long Total, int Index, long PageCount, IReadOnlyList<PostResponse> Items);
-
-    public sealed record BoardDetails(
-        string Name, string Description, ModerationMode? Moderation, Guid? CategoryId);
-
-    public sealed record BoardResponse(Guid Key, long Version, BoardDetails Entity);
-
-    public sealed record BoardPage(long Total, int Index, long PageCount, IReadOnlyList<BoardResponse> Items);
-
-    public sealed record BoardCategoryDetails(string Name);
-
-    public sealed record BoardCategoryResponse(Guid Key, long Version, BoardCategoryDetails Entity);
-
-    public sealed record BoardCategoryPage(long Total, int Index, long PageCount, IReadOnlyList<BoardCategoryResponse> Items);
-
-    public sealed record PostSavedResponse(Guid Id, long Version, PublicationState State);
-
     [IgnoreETag]
     public static async Task<IResult> Boards(
         HttpContext http, ForumQueries queries, IAuthorizationService authorization,
@@ -69,7 +70,7 @@ public static class ForumEndpoints
             return Results.Ok(new BoardPage(boards.Total, boards.Index, boards.PageCount,
                 boards.Items.Select(board => new BoardResponse(board.Key, board.Version,
                     new BoardDetails(
-                        board.Entity.Name, board.Entity.Description, board.Entity.Moderation, board.Entity.CategoryId)))
+                        board.Entity.Board.Name, board.Entity.Board.Description, board.Entity.Board.Moderation, board.Entity.CategoryId)))
                     .ToArray()));
         });
 
@@ -134,7 +135,7 @@ public static class ForumEndpoints
     [IgnoreETag]
     public static async Task<IResult> CreatePost(
         PostRequest request, HttpContext http, IModuleIdentity identity,
-        ForumQueries queries, IVersionedCommands<ForumPost> commands, IOptionsMonitor<ForumSettings> settings)
+        ForumQueries queries, ForumPostCommands commands, IOptionsMonitor<ForumSettings> settings)
     {
         var identityResult = await identity.UserId(http);
         if (identityResult.IsNone())
@@ -152,10 +153,12 @@ public static class ForumEndpoints
         var currentBoard = board.Match(() => throw new InvalidOperationException(), value => value);
 
         var state = settings.CurrentValue.InitialState(
-            currentBoard.Entity.Moderation.ToOption(), await queries.UserMode(userId, http.RequestAborted));
+            currentBoard.Entity.Board.Moderation.ToOption(), await queries.UserMode(userId, http.RequestAborted));
         var result = await commands.Create(
-            new ForumPost(request.BoardId, request.TopicId, userId,
-                request.TopicId.HasValue ? "" : request.Title ?? "", request.Body, state, request.IsAnonymous ?? false),
+            request.BoardId,
+            request.TopicId,
+            userId,
+            new ForumPost(request.TopicId.HasValue ? "" : request.Title ?? "", request.Body, state, request.IsAnonymous ?? false),
             http.RequestAborted);
 
         return result is VersionedSaveResult.Saved saved
@@ -175,7 +178,7 @@ public static class ForumEndpoints
             return Results.NotFound();
         }
         var currentPost = post.Match(() => throw new InvalidOperationException(), value => value);
-        if (currentPost.Entity.State != PublicationState.Published
+        if (currentPost.Entity.Post.State != PublicationState.Published
             || (await queries.Board(currentPost.Entity.BoardId, http.RequestAborted)).IsNone())
         {
             return Results.NotFound();
@@ -186,13 +189,13 @@ public static class ForumEndpoints
             var topic = await queries.Post(topicId, http.RequestAborted);
 
             if (topic.IsNone()
-                || topic.Match(() => throw new InvalidOperationException(), value => value).Entity.State != PublicationState.Published)
+                || topic.Match(() => throw new InvalidOperationException(), value => value).Entity.Post.State != PublicationState.Published)
             {
                 return Results.NotFound();
             }
         }
 
-        var page = await ToPage(new ForumQueries.Page<ForumPost>(1, 1, 1, [currentPost]), users, http.RequestAborted,
+        var page = await ToPage(new ForumQueryPage<ForumPostRow>(1, 1, 1, [currentPost]), users, http.RequestAborted,
             await CanModerate(http, authorization), identity is null ? null : (await identity.UserId(http)).ToNullable());
 
         return Results.Ok(page.Items[0]);
@@ -201,7 +204,7 @@ public static class ForumEndpoints
     [IgnoreETag]
     public static async Task<IResult> UpdatePost(
         Guid id, PostRequest request, HttpContext http, ForumQueries queries,
-        IVersionedCommands<ForumPost> commands, IModuleIdentity identity, IAuthorizationService authorization)
+        ForumPostCommands commands, IModuleIdentity identity, IAuthorizationService authorization)
     {
         var identityResult = await identity.UserId(http);
         if (identityResult.IsNone())
@@ -223,17 +226,17 @@ public static class ForumEndpoints
             return Results.Forbid();
         }
 
-        return (await commands.Update(id, currentPost.Version, currentPost.Entity with
+        return (await commands.UpdatePost(id, currentPost.Version, currentPost.Entity.Post with
         {
             Title = currentPost.Entity.TopicId.HasValue ? "" : request.Title ?? "",
             Body = request.Body,
-            IsAnonymous = request.IsAnonymous ?? currentPost.Entity.IsAnonymous
+            IsAnonymous = request.IsAnonymous ?? currentPost.Entity.Post.IsAnonymous
         }, http.RequestAborted)).ToResult();
     }
 
     [IgnoreETag]
     public static async Task<IResult> DeletePost(
-        Guid id, HttpContext http, ForumQueries queries, IVersionedCommands<ForumPost> commands,
+        Guid id, HttpContext http, ForumQueries queries, ForumPostCommands commands,
         IModuleIdentity identity, IAuthorizationService authorization)
     {
         var identityResult = await identity.UserId(http);
@@ -258,7 +261,7 @@ public static class ForumEndpoints
 
     [IgnoreETag]
     public static async Task<IResult> Review(
-        Guid id, ReviewRequest request, HttpContext http, ForumQueries queries, IVersionedCommands<ForumPost> commands)
+        Guid id, ReviewRequest request, HttpContext http, ForumQueries queries, ForumPostCommands commands)
     {
         if (!Enum.IsDefined(request.State))
         {
@@ -272,12 +275,12 @@ public static class ForumEndpoints
             return Results.NotFound();
         }
         var currentPost = post.Match(() => throw new InvalidOperationException(), value => value);
-        return (await commands.Update(id, currentPost.Version, currentPost.Entity with { State = request.State }, http.RequestAborted)).ToResult();
+        return (await commands.UpdatePost(id, currentPost.Version, currentPost.Entity.Post with { State = request.State }, http.RequestAborted)).ToResult();
     }
 
     [IgnoreETag]
     public static async Task<IResult> SaveBoard(
-        BoardRequest request, HttpContext http, IVersionedCommands<ForumBoard> commands,
+        BoardRequest request, HttpContext http, ForumBoardCommands commands,
         IOptionsMonitor<ForumSettings> settings, Guid? id = null)
     {
         if (request.Moderation is { } mode && !Enum.IsDefined(mode))
@@ -290,10 +293,8 @@ public static class ForumEndpoints
             return Results.Conflict(new { Reason = "boardOverridesDisabled" });
         }
 
-        var draft = new ForumBoard(request.Name, request.Description ?? "", request.Moderation, request.CategoryId);
-        var result = id.HasValue
-            ? await commands.Update(id.Value, draft, http.RequestAborted)
-            : await commands.Create(draft, http.RequestAborted);
+        var draft = new ForumBoard(request.Name, request.Description ?? "", request.Moderation);
+        var result = await commands.Save(id, draft, request.CategoryId, http.RequestAborted);
 
         return result.ToResult();
     }
@@ -329,13 +330,13 @@ public static class ForumEndpoints
         await http.WithDeletionState(authorization, deleted, async state =>
         {
             var rules = await queries.UserRules(Paging(page.ToOption()), state, http.RequestAborted);
-            var profiles = await users.Find(rules.Items.Select(rule => rule.Entity.UserId).ToArray(), http.RequestAborted);
+            var profiles = await users.Find(rules.Items.Select(rule => rule.Key).ToArray(), http.RequestAborted);
 
             return Results.Ok(new { rules.Total, rules.Index, rules.PageCount,
                 Items = rules.Items.Select(rule => new
                 {
-                    Id = rule.Key, rule.Version, rule.Entity.UserId, rule.Entity.Moderation,
-                    Name = profiles.FirstOrDefault(profile => profile.Id == rule.Entity.UserId)?.DisplayName ?? ""
+                    Id = rule.Key, rule.Version, UserId = rule.Key, rule.Entity.Moderation,
+                    Name = profiles.FirstOrDefault(profile => profile.Id == rule.Key)?.DisplayName ?? ""
                 }) });
         });
 
@@ -354,7 +355,7 @@ public static class ForumEndpoints
             return Results.BadRequest();
         }
 
-        var draft = new ForumUserModeration(request.UserId, request.Moderation);
+        var draft = new ForumUserModeration(request.Moderation);
 
         if (await commands.Ensure(request.UserId, draft, http.RequestAborted))
         {
@@ -373,21 +374,21 @@ public static class ForumEndpoints
             || await authorization.HoldsGrantAsync(http.User, ForumNames.Manage));
 
     private static async Task<PostPage> ToPage(
-        ForumQueries.Page<ForumPost> page, IModuleUsers users, CancellationToken cancellationToken,
+        ForumQueryPage<ForumPostRow> page, IModuleUsers users, CancellationToken cancellationToken,
         bool canModerate = false, Guid? viewer = null)
     {
-        var profiles = await users.Find(page.Items.Where(post => !post.Entity.IsAnonymous || canModerate)
+        var profiles = await users.Find(page.Items.Where(post => !post.Entity.Post.IsAnonymous || canModerate)
             .Select(post => post.Entity.AuthorId).Distinct().ToArray(), cancellationToken);
 
         return new PostPage(page.Total, page.Index, page.PageCount, page.Items.Select(row =>
         {
-            var post = row.Entity;
+            var post = row.Entity.Post;
             var hidden = post.IsAnonymous && !canModerate;
-            var profile = hidden ? null : profiles.FirstOrDefault(user => user.Id == post.AuthorId);
-            var canEdit = canModerate || viewer == post.AuthorId;
+            var profile = hidden ? null : profiles.FirstOrDefault(user => user.Id == row.Entity.AuthorId);
+            var canEdit = canModerate || viewer == row.Entity.AuthorId;
 
-            return new PostResponse(row.Key, row.Version, post.BoardId, post.TopicId, hidden ? null : post.AuthorId,
-                hidden ? "" : profile?.DisplayName ?? post.AuthorId.ToUserLabel(None),
+            return new PostResponse(row.Key, row.Version, row.Entity.BoardId, row.Entity.TopicId, hidden ? null : row.Entity.AuthorId,
+                hidden ? "" : profile?.DisplayName ?? row.Entity.AuthorId.ToUserLabel(None),
                 profile?.PictureId.Match<string?>(() => null, picture => $"/profile/images/{picture}"),
                 post.Title, post.Body, post.State, post.IsAnonymous, canEdit, canEdit);
         }).ToArray());

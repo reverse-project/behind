@@ -12,6 +12,13 @@ public abstract class SportCommands<TEntity, TDraft>(ISportContext context)
 {
     protected ISportContext Sport => context;
 
+    protected TEntity WithShadow<TEntity>(TEntity entity, string property, object? value)
+        where TEntity : class
+    {
+        Database.Entry(entity).Property(property).CurrentValue = value;
+        return entity;
+    }
+
     protected static Option<string> Reject(bool rejected, string reason) => rejected ? Some(reason) : None;
 
     protected static async Task<Option<string>> FirstRejection(params Func<Task<Option<string>>>[] checks)

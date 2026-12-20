@@ -19,7 +19,8 @@ public sealed class MenuItemQueriesTests : IDisposable
     {
         await using var ctx = _bed.Read();
 
-        return await new MenuItemQueries(ctx).ListOfMenu(menuId, flipper ?? new Flipper(1, 10), search, letter, state);
+        return await new MenuItemQueries(ctx).ListOfMenu(
+            menuId, new ListRequest(flipper ?? new Flipper(1, 10), search, letter), state);
     }
 
     private async Task<IReadOnlyList<IMenuItemQueries.MenuItemListing>> ListAsync(Guid menuId, DeletionState state) =>

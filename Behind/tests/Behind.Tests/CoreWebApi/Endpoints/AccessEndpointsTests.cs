@@ -15,7 +15,7 @@ public class AccessEndpointsTests
     private static readonly Guid SessionId = Guid.NewGuid();
     private static readonly Guid ActorId = Guid.NewGuid();
     private static readonly Guid TargetId = Guid.NewGuid();
-    private static readonly VersionedKey<Guid> SettingsId = new(AccessSettings.SingletonKey, 2);
+    private static readonly VersionedKey<Guid> SettingsId = new(AccessSettingsKeys.SingletonKey, 2);
 
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
 
@@ -226,7 +226,7 @@ public class AccessEndpointsTests
         var result = await AccessEndpoints.Save(Request(), new DefaultHttpContext(), _commands);
 
         Assert.Equal(
-            new NewsSavedResponse(AccessSettings.SingletonKey, 2),
+            new NewsSavedResponse(AccessSettingsKeys.SingletonKey, 2),
             Assert.IsType<JsonHttpResult<NewsSavedResponse>>(result).Value);
         await _commands.Received(1).Save(
             new IAccessSettingsCommands.AccessSettingsDraft(true, "Users", "Members only", true),

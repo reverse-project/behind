@@ -5,7 +5,7 @@ using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
-using Behind.Core.Domain;
+using Behind.Core.Database.DataTransferObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -57,7 +57,7 @@ public sealed class PrivateMessageEmailDispatcher(
         }
     }
 
-    private async Task<Option<PrivateMessageEmailDelivery>> Claim(Guid id, CancellationToken cancellationToken)
+    private async Task<Option<PrivateMessageEmailDeliveryDto>> Claim(Guid id, CancellationToken cancellationToken)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var found = await deliveries.Find(id, cancellationToken);
@@ -88,7 +88,7 @@ public sealed class PrivateMessageEmailDispatcher(
         return Some(claimed);
     }
 
-    private async Task Save(PrivateMessageEmailDelivery delivery, string status, CancellationToken cancellationToken)
+    private async Task Save(PrivateMessageEmailDeliveryDto delivery, string status, CancellationToken cancellationToken)
     {
         deliveries.Stage(delivery with { Id = new(delivery.Id.Key, delivery.Id.Version + 1), Status = status });
         await context.SaveChangesAsync(cancellationToken);

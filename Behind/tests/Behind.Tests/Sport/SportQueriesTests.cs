@@ -110,7 +110,14 @@ public sealed class SportQueriesTests : IDisposable
         Assert.Equal(["Bob"], (await _bed.ListAsync<PlayerListing>(filter: SportFilter.Empty with { Team = world.United, Season = world.Season })).Select(row => row.FirstName));
         Assert.Equal(["Ada"], (await _bed.ListAsync<PlayerListing>(filter: SportFilter.Empty with { Position = world.Goalie })).Select(row => row.FirstName));
         Assert.Equal(["Bob"], (await _bed.ListAsync<PlayerListing>(search: "ZED")).Select(row => row.FirstName));
-        Assert.Equal(["Z"], await _bed.WithQueriesAsync<PlayerListing, IReadOnlyList<string>>(queries => queries.GetLetters(new ListRequest(new Flipper(1, 10), "bob", None, DeletionState.Active, SportFilter.Empty))));
+        Assert.Equal(
+            ["Z"],
+            await _bed.WithQueriesAsync<PlayerListing, IReadOnlyList<string>>(
+                queries => queries.GetLetters(
+                    new SportListRequest(
+                        new ListRequest(new Flipper(1, 10), Some("bob"), None),
+                        DeletionState.Active,
+                        SportFilter.Empty))));
         Assert.Equal(["Ada"], (await _bed.ListAsync<PlayerListing>(letter: "L")).Select(row => row.FirstName));
     }
 
@@ -178,7 +185,10 @@ public sealed class SportQueriesTests : IDisposable
     {
         await using var context = _bed.Read();
         var queries = new DisciplineQueries(context);
-        var request = new ListRequest(new Flipper(1, 10), None, None, DeletionState.Deleted, SportFilter.Empty);
+        var request = new SportListRequest(
+            new ListRequest(new Flipper(1, 10), None, None),
+            DeletionState.Deleted,
+            SportFilter.Empty);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
@@ -192,7 +202,10 @@ public sealed class SportQueriesTests : IDisposable
     {
         await using var context = _bed.Read();
         var queries = new DisciplineQueries(context);
-        var request = new ListRequest(new Flipper(1, 10), None, None, DeletionState.Deleted, SportFilter.Empty);
+        var request = new SportListRequest(
+            new ListRequest(new Flipper(1, 10), None, None),
+            DeletionState.Deleted,
+            SportFilter.Empty);
         using var outer = context.SoftDelete.IncludeDeleted();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -314,10 +327,9 @@ public sealed class SportQueriesTests : IDisposable
     [Fact]
     public void SeasonRecencyPrefersStartThenEndThenMinimum()
     {
-        var discipline = Guid.NewGuid();
-        var start = new Season(discipline, "start", new DateOnly(2026, 1, 2), new DateOnly(2026, 12, 1));
-        var end = new Season(discipline, "end", null, new DateOnly(2025, 12, 1));
-        var none = new Season(discipline, "none", null, null);
+        var start = new Season("start", new DateOnly(2026, 1, 2), new DateOnly(2026, 12, 1));
+        var end = new Season("end", null, new DateOnly(2025, 12, 1));
+        var none = new Season("none", null, null);
 
         Assert.Equal(new DateOnly(2026, 1, 2), start.Recency);
         Assert.Equal(new DateOnly(2025, 12, 1), end.Recency);
@@ -330,7 +342,7 @@ public sealed class SportQueriesTests : IDisposable
         var id = Guid.NewGuid();
         var rows = new Dictionary<Guid, Season>
         {
-            [id] = new(Guid.NewGuid(), "season", null, null)
+            [id] = new("season", null, null)
         };
 
         Assert.True(rows.Find(Some(id)).Match(() => false, _ => true));

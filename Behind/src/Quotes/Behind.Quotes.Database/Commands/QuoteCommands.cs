@@ -10,13 +10,13 @@ public sealed class QuoteCommands(IQuotesContext context) : IQuoteCommands
     private DbContext Database => context.Context;
 
     public Task<QuoteSaveResult> Create(
-        IQuoteCommands.QuoteDraft draft,
+        QuoteDraft draft,
         CancellationToken cancellationToken = default) =>
         AddVersion(Guid.CreateVersion7(), 0, draft, cancellationToken);
 
     public async Task<QuoteSaveResult> Update(
         Guid quoteId,
-        IQuoteCommands.QuoteDraft draft,
+        QuoteDraft draft,
         CancellationToken cancellationToken = default)
     {
         await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
@@ -74,7 +74,7 @@ public sealed class QuoteCommands(IQuotesContext context) : IQuoteCommands
 
     public async Task<bool> Ensure(
         Guid quoteId,
-        IQuoteCommands.QuoteDraft draft,
+        QuoteDraft draft,
         CancellationToken cancellationToken = default) =>
         !await ExistsInAnyState(quoteId, cancellationToken)
         && await AddVersion(quoteId, 0, draft, cancellationToken) is QuoteSaveResult.Saved;
@@ -89,7 +89,7 @@ public sealed class QuoteCommands(IQuotesContext context) : IQuoteCommands
     private async Task<QuoteSaveResult> AddVersion(
         Guid key,
         long previousVersion,
-        IQuoteCommands.QuoteDraft draft,
+        QuoteDraft draft,
         CancellationToken cancellationToken)
     {
         var id = new VersionedKey<Guid>(key, previousVersion + 1);

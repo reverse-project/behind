@@ -8,12 +8,14 @@ namespace Behind.Core.Database.Aggregates;
 
 public sealed class ScheduleRunConfiguration : IEntityTypeConfiguration<ScheduleRun>
 {
+    public const string ScheduleIdProperty = "ScheduleId";
+
     public void Configure(EntityTypeBuilder<ScheduleRun> builder)
     {
         builder.ToTable("ScheduleRuns");
         builder.HasVersionedKey();
 
-        builder.Property(run => run.ScheduleId).IsRequired();
+        builder.Property<Guid>(ScheduleIdProperty).IsRequired();
         builder.Property(run => run.ScheduleName).HasMaxLength(Schedule.MaxNameLength).IsRequired();
         builder.Property(run => run.Action).HasMaxLength(Schedule.MaxActionLength).IsRequired();
         builder.Property(run => run.ScheduledFor).HasConversion<DateTimeOffsetConverter>().IsRequired();
@@ -31,7 +33,7 @@ public sealed class ScheduleRunConfiguration : IEntityTypeConfiguration<Schedule
             .IsRequired();
         builder.Property(run => run.Recipients).IsRequired();
 
-        builder.HasIndex(run => run.ScheduleId);
+        builder.HasIndex(ScheduleIdProperty);
         builder.HasIndex(run => run.StartedAt);
         builder.HasIndex(run => run.Status);
     }

@@ -18,7 +18,7 @@ public sealed class SeasonQueries(ISportContext context) : ListingQueries<Season
             .ThenBy(season => EF.Property<Guid>(season, VersionedColumns.Key));
 
     protected override IQueryable<Season> Narrow(IQueryable<Season> rows, SportFilter filter, Option<string> term) =>
-        rows.Narrowed(filter.Discipline, id => season => season.DisciplineId == id)
+        rows.Narrowed(filter.Discipline, id => season => EF.Property<Guid>(season, "DisciplineId") == id)
             .Narrowed(term, text => season => season.Name.ToLower().Contains(text));
 
     protected override async Task<IReadOnlyList<SeasonListing>> Present(
@@ -26,13 +26,22 @@ public sealed class SeasonQueries(ISportContext context) : ListingQueries<Season
         DeletionState state,
         CancellationToken cancellationToken)
     {
-        var disciplines = await Lookups.Disciplines(rows.Select(row => row.Entity.DisciplineId), cancellationToken);
+        var keys = rows.Select(row => row.Key).ToArray();
+        var relations = await Context.Seasons.LatestOf(Context.Seasons)
+            .Where(season => keys.Contains(EF.Property<Guid>(season, VersionedColumns.Key)))
+            .Select(season => new
+            {
+                Key = EF.Property<Guid>(season, VersionedColumns.Key),
+                DisciplineId = EF.Property<Guid>(season, "DisciplineId")
+            })
+            .ToDictionaryAsync(row => row.Key, row => row.DisciplineId, cancellationToken);
+        var disciplines = await Lookups.Disciplines(relations.Values, cancellationToken);
 
         return rows
             .Select(row => new SeasonListing(
                 row.Key,
-                row.Entity.DisciplineId,
-                disciplines.Find(row.Entity.DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
+                relations[row.Key],
+                disciplines.Find(relations[row.Key]).Map(discipline => discipline.Name).GetOrElse(string.Empty),
                 row.Entity.Name,
                 row.Entity.StartsOn,
                 row.Entity.EndsOn,

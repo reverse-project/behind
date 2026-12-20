@@ -121,7 +121,7 @@ public sealed class SessionRenewalTests : IDisposable
             await DatabaseSeedHelper.EnsureBuiltInUsersAsync(ctx);
             await new SessionCommands(ctx).InvalidateSession(
                 sessionId,
-                DomainConstants.SystemUserId,
+                BuiltInEntityIds.SystemUserId,
                 DateTimeOffset.UtcNow);
         }
 

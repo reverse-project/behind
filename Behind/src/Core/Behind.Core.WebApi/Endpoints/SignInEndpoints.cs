@@ -4,8 +4,10 @@ using Behind.Common.WebApi;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.WebApi.Captcha;
 using Behind.Core.Domain;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.WebApi.Identity;
 using Behind.Common;
 using Behind.Common.Logging;
@@ -405,8 +407,8 @@ public sealed class SignInEndpoints
                 httpContext.ClientAddress(RemoteAddress.MaxLength),
                 httpContext.ClientUserAgent(UserAgent.MaxLength))
             {
-                FamilyPrimaryUserId = familyPrimaryUserId,
-                FamilyManagerUserId = familyManagerUserId
+                FamilyPrimaryUser = familyPrimaryUserId.Map(id => (User)new UnknownUser(id)),
+                FamilyManagerUser = familyManagerUserId.Map(id => (User)new UnknownUser(id))
             },
             httpContext.RequestAborted);
 

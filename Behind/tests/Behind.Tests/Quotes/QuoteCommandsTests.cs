@@ -11,7 +11,7 @@ public sealed class QuoteCommandsTests : IDisposable
 
     public void Dispose() => _bed.Dispose();
 
-    private static IQuoteCommands.QuoteDraft Draft(string text = "Keep it simple", string author = "Ada") =>
+    private static QuoteDraft Draft(string text = "Keep it simple", string author = "Ada") =>
         new(text, author);
 
     private async Task<IReadOnlyList<(long Version, string Text, string Author)>> VersionsAsync(Guid key)

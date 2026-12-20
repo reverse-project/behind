@@ -95,14 +95,14 @@ public sealed class AuditSaveChangesInterceptorTests : IDisposable
         }
 
         var row = Assert.Single(await AuditRowsAsync(nameof(Grant), id.ToString()));
-        Assert.Equal(DomainConstants.SystemUserId, row.UserId);
+        Assert.Equal(BuiltInEntityIds.SystemUserId, row.UserId);
     }
 
     [Fact]
     public async Task Add_Actor_WithBehalfOf_PersistsBehalfOfId()
     {
         Guid id;
-        var behalfOfId = DomainConstants.SystemUserId;
+        var behalfOfId = BuiltInEntityIds.SystemUserId;
         await using (var ctx = Audited(new AuditActor(Some(_actorId), Some(behalfOfId))))
         {
             var grant = new Grant("behalf-grant");
@@ -137,12 +137,36 @@ public sealed class AuditSaveChangesInterceptorTests : IDisposable
     }
 
     [Fact]
+    public async Task Update_SensitiveShadowProperty_MasksBothValues()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        await using var ctx = Audited();
+        var user = (await ctx.Users.FindAsync(_actorId))!;
+        ctx.Entry(user).Property<Guid?>("PendingParentId").CurrentValue = first;
+        await ctx.SaveChangesAsync();
+        ctx.Entry(user).Property<Guid?>("PendingParentId").CurrentValue = second;
+        await ctx.SaveChangesAsync();
+
+        var updates = (await AuditRowsAsync("User", _actorId.ToString()))
+            .Select(row => row.Action).OfType<AuditLogEntry.Updated>().ToList();
+        var differences = updates.SelectMany(update => update.Differences)
+            .Where(item => item.PropertyName == "PendingParentId").ToList();
+        Assert.Equal(2, differences.Count);
+        Assert.All(differences, difference =>
+        {
+            Assert.Equal(EntityEntryAuditExtensions.MaskedValue, difference.OldValue?.ToString());
+            Assert.Equal(EntityEntryAuditExtensions.MaskedValue, difference.NewValue?.ToString());
+        });
+    }
+
+    [Fact]
     public async Task Add_UserRole_IsAuditedWithRootEntityName()
     {
         var id = Guid.NewGuid();
         await using (var ctx = Audited())
         {
-            await new RoleCommands(ctx, AccessCatalog.Core).CreateWithId(id, new UserRole("auditor"));
+            await new RoleCommands(ctx, BuiltInAccessPersistence.Core).CreateWithId(id, new UserRole("auditor"));
         }
 
         var row = Assert.Single(await AuditRowsAsync("Role", id.ToString()));
@@ -292,7 +316,7 @@ public sealed class AuditSaveChangesInterceptorTests : IDisposable
     public async Task ImpersonationStartUsesSessionUserAsBehalfOfButOrdinarySessionDoesNot()
     {
         await using var context = Audited();
-        var target = DomainConstants.SystemUserId;
+        var target = BuiltInEntityIds.SystemUserId;
         var impersonated = NewSession();
         var ordinary = NewSession();
         context.Sessions.AddRange(impersonated, ordinary);
@@ -549,7 +573,7 @@ public sealed class AuditSaveChangesInterceptorTests : IDisposable
         var actor = await new AutonomousAuditActorProvider().GetCurrentAsync();
 
         Assert.Equal(AuditActor.Autonomous, actor);
-        Assert.Equal(Some(DomainConstants.SystemUserId), actor.UserId);
+        Assert.Equal(Some(BuiltInEntityIds.SystemUserId), actor.UserId);
         Assert.Equal(None, actor.BehalfOfId);
     }
 
@@ -567,8 +591,8 @@ public sealed class AuditSaveChangesInterceptorTests : IDisposable
         await ctx.EnsureBuiltInUsersAsync();
         await ctx.EnsureBuiltInUsersAsync();
 
-        Assert.Equal(1, await ctx.Users.CountAsync(u => EF.Property<Guid>(u, "Id") == DomainConstants.SystemUserId));
-        Assert.Equal(1, await ctx.Users.CountAsync(u => EF.Property<Guid>(u, "Id") == DomainConstants.GuestUserId));
+        Assert.Equal(1, await ctx.Users.CountAsync(u => EF.Property<Guid>(u, "Id") == BuiltInEntityIds.SystemUserId));
+        Assert.Equal(1, await ctx.Users.CountAsync(u => EF.Property<Guid>(u, "Id") == BuiltInEntityIds.GuestUserId));
     }
 
     private static ValidSession NewSession() =>

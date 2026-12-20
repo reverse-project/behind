@@ -12,7 +12,7 @@ public static class RoleManagementResponseExtensions
             new(
                 result.Id,
                 result.Role.Name,
-                actor.Catalog.IsBuiltIn(result.Id),
+                BuiltInAccessPersistence.IsBuiltIn(result.Id),
                 result.Role.GrantNames,
                 result.Role.RestrictionNames,
                 actor.CanEditRole(result.Role) && state == DeletionState.Active,
@@ -21,7 +21,7 @@ public static class RoleManagementResponseExtensions
                 result.Role.IsDeveloperRole,
                 actor.CanSetDeveloperFlag(result.Id) && state == DeletionState.Active,
                 state == DeletionState.Active
-                && actor.Catalog.FindRole(result.Id).Match(
+                && BuiltInAccessPersistence.FindRole(actor.Catalog, result.Id).Match(
                     () => false,
                     builtIn => actor.CanResetRole(result.Role, builtIn.DefaultSelection(result.Role))));
 
@@ -31,7 +31,7 @@ public static class RoleManagementResponseExtensions
                 result.Role.Name,
                 result.Role.GrantNames,
                 result.Role.RestrictionNames,
-                result.Id == BuiltInAccess.Users.Id);
+                result.Id == BuiltInAccessPersistence.Users.Id);
     }
 
     extension(UserAccess access)

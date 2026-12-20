@@ -31,7 +31,7 @@ public sealed class AuditLogEntryRepositoryTests : IDisposable
     public async Task TryFindAsync_SystemUserId_UserIsSystemUser()
     {
         await using var seed = _factory.CreateContext();
-        var id = await DatabaseSeedHelper.SeedAuditLogEntryAsync(seed, userId: DomainConstants.SystemUserId);
+        var id = await DatabaseSeedHelper.SeedAuditLogEntryAsync(seed, userId: BuiltInEntityIds.SystemUserId);
 
         await using var ctx = _factory.CreateContext();
         var result = await ((IRepository<AuditLogEntry, Guid>)ctx).TryFindAsync(id);

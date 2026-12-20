@@ -61,9 +61,7 @@ public interface IArticleQueries
         CancellationToken cancellationToken = default);
 
     Task<PagedResult<ManagedArticleListing>> ListManaged(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default);
 

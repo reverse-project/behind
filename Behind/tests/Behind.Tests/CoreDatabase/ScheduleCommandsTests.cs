@@ -44,9 +44,16 @@ public sealed class ScheduleCommandsTests : IDisposable
         var stored = Assert.Single(await VersionsAsync(key));
         Assert.Equal(("Nightly", "*/5 * * * *", TestAction, ScheduleNotification.Failure), (stored.Name, stored.Cron.Text, stored.Action, stored.Notify));
         Assert.Equal("c1", stored.Parameters.Values["connector"]);
+        ScheduleParticipants participants;
+        await using (var context = _bed.Read())
+        {
+            var persisted = await context.Schedules.OfKey(key).SingleAsync();
+            participants = context.Entry(persisted).Property<ScheduleParticipants>("Participants").CurrentValue;
+        }
+
         Assert.Equal(
             [new ScheduleParticipant(ScheduleParticipantKind.Role, RoleId.ToString()), new ScheduleParticipant(ScheduleParticipantKind.Email, "ops@example.test")],
-            stored.Participants.Items);
+            participants.Items);
         Assert.Equal(["Created"], await _bed.ActionsAsync("Schedule", key));
     }
 

@@ -38,12 +38,13 @@ public sealed class RoleQueries(AbstractCoreContext context) : IRoleQueries
         FindRoles(_ => true, cancellationToken);
 
     public async Task<PagedResult<IRoleQueries.RoleResult>> PageRoles(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Matching(search, state).InBucket(role => role.Name, letter);
         var total = await matching.LongCountAsync(cancellationToken);

@@ -14,14 +14,17 @@ public sealed class PlayerSeasonConfiguration : IEntityTypeConfiguration<PlayerS
         builder.ToTable(TableName);
         builder.HasVersionedKey();
 
-        builder.Property(playerSeason => playerSeason.PlayerId).IsRequired();
-        builder.Property(playerSeason => playerSeason.SeasonId).IsRequired();
-        builder.Property(playerSeason => playerSeason.TeamId).IsRequired();
+        builder.Ignore(playerSeason => playerSeason.Player);
+        builder.Ignore(playerSeason => playerSeason.Season);
+        builder.Ignore(playerSeason => playerSeason.Team);
+        builder.Property<Guid>("PlayerId").IsRequired();
+        builder.Property<Guid>("SeasonId").IsRequired();
+        builder.Property<Guid>("TeamId").IsRequired();
         builder.Property(playerSeason => playerSeason.ShirtNumber).IsRequired(false);
-        builder.Property(playerSeason => playerSeason.PictureId).IsRequired(false);
+        builder.Property<Guid?>("PictureId").IsRequired(false);
 
-        builder.HasIndex(playerSeason => playerSeason.PlayerId);
-        builder.HasIndex(playerSeason => playerSeason.SeasonId);
-        builder.HasIndex(playerSeason => playerSeason.TeamId);
+        builder.HasIndex("PlayerId");
+        builder.HasIndex("SeasonId");
+        builder.HasIndex("TeamId");
     }
 }

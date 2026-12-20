@@ -18,7 +18,6 @@ public enum SiteSectionImagePosition
 }
 
 public sealed record SiteSection(
-    VersionedKey<Guid> Id,
     SiteSectionTheme Theme,
     string Title,
     string Content,
@@ -29,14 +28,4 @@ public sealed record SiteSection(
     public const int MaxTitleLength = 200;
     public const int MaxContentLength = 100_000;
     public const int MaxImageAltLength = 300;
-
-    public SiteSection(
-        SiteSectionTheme theme,
-        string title,
-        string content,
-        string imageAlt,
-        SiteSectionImagePosition imagePosition)
-        : this(new VersionedKey<Guid>(Guid.Empty), theme, title, content, imageAlt, imagePosition)
-    {
-    }
 }

@@ -7,9 +7,6 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
-public sealed record CurrentSession(Guid SessionId, Guid UserId, bool IsImpersonated = false,
-    Option<Guid> FamilyPrimaryUserId = default, Option<Guid> FamilyManagerUserId = default);
-
 public static class CurrentSessionExtensions
 {
     extension(HttpContext httpContext)
@@ -21,14 +18,26 @@ public static class CurrentSessionExtensions
                 {
                     var found = await sessionQueries.TryFindByIdWithUserId(sessionId, httpContext.RequestAborted);
 
-                    return found
-                        .Where(result => result.Session is ValidSession)
-                        .Map(result => new CurrentSession(
+                    if (found.IsNone() || found.Match(() => false, result => result.Session is not ValidSession))
+                    {
+                        return None;
+                    }
+
+                    var result = found.Match(() => throw new InvalidOperationException(), value => value);
+                    var valid = (ValidSession)result.Session;
+                    if (valid.FamilyPrimaryUser == None && valid.FamilyManagerUser == None)
+                    {
+                        return Some(new CurrentSession(
+                            sessionId, result.UserId, valid.Impersonator != None));
+                    }
+
+                    return (await sessionQueries.TryFindActor(sessionId, httpContext.RequestAborted))
+                        .Map(actor => new CurrentSession(
                             sessionId,
                             result.UserId,
-                            ((ValidSession)result.Session).Impersonator != None,
-                            ((ValidSession)result.Session).FamilyPrimaryUserId,
-                            ((ValidSession)result.Session).FamilyManagerUserId));
+                            valid.Impersonator != None,
+                            actor.FamilyPrimaryUserId,
+                            actor.FamilyManagerUserId));
                 });
     }
 }

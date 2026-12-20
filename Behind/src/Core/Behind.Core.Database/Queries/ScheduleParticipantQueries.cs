@@ -1,5 +1,6 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Core.Database.Converters;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -106,7 +107,7 @@ public sealed class ScheduleParticipantQueries(AbstractCoreContext context) : IS
             .Select(row => EF.Property<Guid>(row, UserIdColumn))
             .ToArrayAsync(cancellationToken);
         var audience = participants.UserIds.Concat(members)
-            .Where(id => id != DomainConstants.SystemUserId && id != DomainConstants.GuestUserId)
+            .Where(id => id != BuiltInEntityIds.SystemUserId && id != BuiltInEntityIds.GuestUserId)
             .Distinct()
             .ToArray();
         var activeUsers = ActiveUsers().Select(user => EF.Property<Guid>(user, IdColumn));
@@ -119,6 +120,6 @@ public sealed class ScheduleParticipantQueries(AbstractCoreContext context) : IS
     private IQueryable<HumanUser> ActiveUsers() =>
         context.Users
             .InDeletionState(context, AbstractCoreContext.DeletionRecorded, DeletionState.Active)
-            .Where(user => EF.Property<Guid>(user, IdColumn) != DomainConstants.SystemUserId
-                           && EF.Property<Guid>(user, IdColumn) != DomainConstants.GuestUserId);
+            .Where(user => EF.Property<Guid>(user, IdColumn) != BuiltInEntityIds.SystemUserId
+                           && EF.Property<Guid>(user, IdColumn) != BuiltInEntityIds.GuestUserId);
 }

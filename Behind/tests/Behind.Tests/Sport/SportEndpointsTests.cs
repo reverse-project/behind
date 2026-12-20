@@ -36,17 +36,16 @@ public class SportEndpointsTests
             context,
             queries,
             new FakeAuthorizationService(),
-            new SportListQuery(2, 5, " so ", "s", false, null, season, null, null, null, null, StatScope.Team));
+            new SportListQuery(2, 5, " so ", "s", false, null, season, null, null, null, null, StatScope.Team),
+            static listing => listing.ToResponse());
 
-        var body = Assert.IsType<JsonHttpResult<SportListResponse<DisciplineListing>>>(result).Value!;
+        var body = Assert.IsType<JsonHttpResult<SportListResponse<DisciplineListingResponse>>>(result).Value!;
         Assert.Equal(["S"], body.Letters);
         Assert.Equal("Soccer", Assert.Single(body.Page.Items).Name);
         Assert.Equal("no-store", context.Response.Headers.CacheControl);
         await queries.Received(1).List(
-            new ListRequest(
-                new Flipper(2, 5),
-                Some("so"),
-                Some("S"),
+            new SportListRequest(
+                new ListRequest(new Flipper(2, 5), Some("so"), Some("S")),
                 DeletionState.Active,
                 SportFilter.Empty with { Season = season, Scope = StatScope.Team }),
             Arg.Any<CancellationToken>());
@@ -85,7 +84,7 @@ public class SportEndpointsTests
             new FakeAuthorizationService(),
             new SportListQuery());
 
-        var body = Assert.IsType<JsonHttpResult<SportListResponse<PlayerPublicListing>>>(result).Value!;
+        var body = Assert.IsType<JsonHttpResult<SportListResponse<PlayerPublicListingResponse>>>(result).Value!;
         var publicPlayer = Assert.Single(body.Page.Items);
         Assert.Equal(25, publicPlayer.Age);
         Assert.DoesNotContain("birthDate", JsonSerializer.Serialize(body), StringComparison.OrdinalIgnoreCase);
@@ -96,21 +95,21 @@ public class SportEndpointsTests
     {
         var queries = Queries();
 
-        var listed = await ResourceEndpoints.List(new DefaultHttpContext(), queries, new FakeAuthorizationService(ManagedListExtensions.DeletedRecordsGrant), new SportListQuery(Deleted: true));
-        var forbidden = await ResourceEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), new SportListQuery(Deleted: true));
-        var allowed = await ResourceEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(ManagedListExtensions.DeletedRecordsGrant), new SportListQuery(Deleted: true));
+        var listed = await ResourceEndpoints.List(new DefaultHttpContext(), queries, new FakeAuthorizationService(ManagedListExtensions.DeletedRecordsGrant), new SportListQuery(Deleted: true), static listing => listing.ToResponse());
+        var forbidden = await ResourceEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), new SportListQuery(Deleted: true), static listing => listing.ToResponse());
+        var allowed = await ResourceEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(ManagedListExtensions.DeletedRecordsGrant), new SportListQuery(Deleted: true), static listing => listing.ToResponse());
 
-        Assert.IsType<JsonHttpResult<SportListResponse<DisciplineListing>>>(listed);
+        Assert.IsType<JsonHttpResult<SportListResponse<DisciplineListingResponse>>>(listed);
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<IStatusCodeHttpResult>(forbidden).StatusCode);
-        Assert.IsType<JsonHttpResult<SportListResponse<DisciplineListing>>>(allowed);
-        await queries.Received(1).List(Arg.Is<ListRequest>(request => request.State == DeletionState.Deleted), Arg.Any<CancellationToken>());
-        await queries.Received(1).List(Arg.Is<ListRequest>(request => request.State == DeletionState.Active), Arg.Any<CancellationToken>());
+        Assert.IsType<JsonHttpResult<SportListResponse<DisciplineListingResponse>>>(allowed);
+        await queries.Received(1).List(Arg.Is<SportListRequest>(request => request.State == DeletionState.Deleted), Arg.Any<CancellationToken>());
+        await queries.Received(1).List(Arg.Is<SportListRequest>(request => request.State == DeletionState.Active), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task List_UnknownLetterIsABadRequest()
     {
-        var result = await ResourceEndpoints.List(new DefaultHttpContext(), Queries(), new FakeAuthorizationService(), new SportListQuery(Letter: "ab"));
+        var result = await ResourceEndpoints.List(new DefaultHttpContext(), Queries(), new FakeAuthorizationService(), new SportListQuery(Letter: "ab"), static listing => listing.ToResponse());
 
         Assert.IsType<BadRequest>(result);
     }
@@ -121,7 +120,13 @@ public class SportEndpointsTests
         var commands = Substitute.For<IVersionedCommands<DisciplineDraft>>();
         commands.Create(default!, default).ReturnsForAnyArgs(new VersionedSaveResult.Saved(new VersionedKey<Guid>(Id, 1)));
 
-        var result = await ResourceEndpoints.Create(new DisciplineDraft("  Soccer ", " SOCCER "), new DefaultHttpContext(), commands);
+        var result = await ResourceEndpoints.Create(
+            new DisciplineRequest("  Soccer ", " SOCCER "),
+            new DefaultHttpContext(),
+            commands,
+            static request => request.ToDraft(),
+            null,
+            null);
 
         Assert.Equal(new VersionedSavedResponse(Id, 1), Assert.IsType<JsonHttpResult<VersionedSavedResponse>>(result).Value);
         await commands.Received(1).Create(new DisciplineDraft("Soccer", "soccer"), Arg.Any<CancellationToken>());
@@ -131,17 +136,18 @@ public class SportEndpointsTests
     public async Task Update_MapsEveryOutcome()
     {
         var commands = Substitute.For<IVersionedCommands<DisciplineDraft>>();
-        var draft = new DisciplineDraft("Soccer", "soccer");
+        var request = new DisciplineRequest("Soccer", "soccer");
+        var toDraft = static (DisciplineRequest request) => request.ToDraft();
 
-        commands.Update(Id, draft, default).ReturnsForAnyArgs(new VersionedSaveResult.NotFound());
-        Assert.IsType<NotFound>(await ResourceEndpoints.Update(Id, draft, new DefaultHttpContext(), commands));
+        commands.Update(Id, Arg.Any<DisciplineDraft>(), default).ReturnsForAnyArgs(new VersionedSaveResult.NotFound());
+        Assert.IsType<NotFound>(await ResourceEndpoints.Update(Id, request, new DefaultHttpContext(), commands, toDraft, null, null));
 
-        commands.Update(Id, draft, default).ReturnsForAnyArgs(new VersionedSaveResult.VersionConflict());
-        var conflict = Assert.IsType<Conflict<VersionedConflictResponse>>(await ResourceEndpoints.Update(Id, draft, new DefaultHttpContext(), commands));
+        commands.Update(Id, Arg.Any<DisciplineDraft>(), default).ReturnsForAnyArgs(new VersionedSaveResult.VersionConflict());
+        var conflict = Assert.IsType<Conflict<VersionedConflictResponse>>(await ResourceEndpoints.Update(Id, request, new DefaultHttpContext(), commands, toDraft, null, null));
         Assert.Equal(VersionedSaveResultExtensions.VersionConflictReason, conflict.Value!.Reason);
 
-        commands.Update(Id, draft, default).ReturnsForAnyArgs(new VersionedSaveResult.Rejected(SportRejections.Mismatch));
-        var rejected = Assert.IsType<Conflict<VersionedConflictResponse>>(await ResourceEndpoints.Update(Id, draft, new DefaultHttpContext(), commands));
+        commands.Update(Id, Arg.Any<DisciplineDraft>(), default).ReturnsForAnyArgs(new VersionedSaveResult.Rejected(SportRejections.Mismatch));
+        var rejected = Assert.IsType<Conflict<VersionedConflictResponse>>(await ResourceEndpoints.Update(Id, request, new DefaultHttpContext(), commands, toDraft, null, null));
         Assert.Equal(SportRejections.Mismatch, rejected.Value!.Reason);
     }
 
@@ -166,7 +172,9 @@ public class SportEndpointsTests
         queries.Discipline(Id, default).ReturnsForAnyArgs(Some(discipline));
         queries.Team(Id, default).ReturnsForAnyArgs(Task.FromResult<Option<TeamDetail>>(None));
 
-        Assert.Same(discipline, Assert.IsType<JsonHttpResult<DisciplineDetail>>(await DetailEndpoints.Discipline(Id, new DefaultHttpContext(), queries)).Value);
+        Assert.Equal(
+            new DisciplineDetailResponse(new DisciplineListingResponse(Id, "Soccer", "soccer", false), [], [], []),
+            Assert.IsType<JsonHttpResult<DisciplineDetailResponse>>(await DetailEndpoints.Discipline(Id, new DefaultHttpContext(), queries)).Value);
         Assert.IsType<NotFound>(await DetailEndpoints.Team(Id, new DefaultHttpContext(), queries));
     }
 
@@ -193,13 +201,13 @@ public class SportEndpointsTests
     {
         bool Valid(object draft) => Validator.TryValidateObject(draft, new ValidationContext(draft), [], true);
 
-        Assert.True(Valid(new DisciplineDraft("Soccer", "soccer-pro")));
-        Assert.False(Valid(new DisciplineDraft("Soccer", "Not A Slug")));
-        Assert.False(Valid(new DisciplineDraft("", "soccer")));
-        Assert.False(Valid(new TeamDraft(Id, "T", null, null, null, 1500, null, null)));
-        Assert.False(Valid(new PlayerDraft(Id, "A", "B", null, null, null, 10, null, null, null)));
-        Assert.False(Valid(new PlayerSeasonDraft(Id, Id, Id, 1000, null)));
-        Assert.True(Valid(new StatDraft(Id, Id, Id, 3.5)));
+        Assert.True(Valid(new DisciplineRequest("Soccer", "soccer-pro")));
+        Assert.False(Valid(new DisciplineRequest("Soccer", "Not A Slug")));
+        Assert.False(Valid(new DisciplineRequest("", "soccer")));
+        Assert.False(Valid(new TeamRequest(Id, "T", null, null, null, 1500, null, null)));
+        Assert.False(Valid(new PlayerRequest(Id, "A", "B", null, null, null, 10, null, null, null)));
+        Assert.False(Valid(new PlayerSeasonRequest(Id, Id, Id, 1000, null)));
+        Assert.True(Valid(new StatRequest(Id, Id, Id, 3.5)));
     }
 
     [Fact]

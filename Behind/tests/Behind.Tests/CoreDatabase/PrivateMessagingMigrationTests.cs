@@ -1,6 +1,7 @@
 using Behind.Common.Database;
 using Behind.Common;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Sqlite;
 using Behind.Core.Domain;
 using Behind.Tests.Helpers;
@@ -47,8 +48,14 @@ public sealed class PrivateMessagingMigrationTests
             .Match(() => throw new InvalidOperationException("Expected the conversation."), value => value);
         var messageId = Assert.Single(conversation.Messages).Id;
         var readId = Guid.NewGuid();
-        context.Add(new PrivateMessageRead(messageId, recipient)).StampVersionedKey(readId, 1);
-        context.Add(new PrivateMessageRead(messageId, recipient)).StampVersionedKey(readId, 2);
+        foreach (var version in new long[] { 1, 2 })
+        {
+            var read = new PrivateMessageRead();
+            var entry = context.Add(read);
+            entry.StampVersionedKey(readId, version);
+            entry.Property<Guid>(PrivateMessagingProperties.MessageId).CurrentValue = messageId;
+            entry.Property<Guid>(PrivateMessagingProperties.UserId).CurrentValue = recipient;
+        }
         await context.SaveChangesAsync();
         Assert.Equal(2, await context.PrivateMessageReads.OfKey(readId).CountAsync());
         Assert.Contains(context.Database.GetAppliedMigrations(), name => name.EndsWith("_AddPrivateMessagingAndReports", StringComparison.Ordinal));

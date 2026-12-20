@@ -1,4 +1,5 @@
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Sqlite;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Domain;
@@ -197,14 +198,18 @@ public sealed class PrivateMessageStoreTests : IDisposable
         var store = new PrivateMessageStore(context);
         var conversation = MessageId(await store.Create(_sender, "subject", "initial", [_recipient], [], [], [], false, false));
         var firstId = Guid.NewGuid();
-        var first = new PrivateMailbox(new(firstId, 1), conversation, _recipient, false, false);
+        var first = new PrivateMailbox(false, false);
         await context.PrivateMailboxes.AddAsync(first);
         context.Entry(first).StampVersionedKey(firstId, 1);
+        context.Entry(first).Property<Guid>(PrivateMessagingProperties.ConversationId).CurrentValue = conversation;
+        context.Entry(first).Property<Guid>(PrivateMessagingProperties.UserId).CurrentValue = _recipient;
         await context.SaveChangesAsync();
         var secondId = Guid.NewGuid();
-        var conflicting = new PrivateMailbox(new(secondId, 1), conversation, _recipient, true, false);
+        var conflicting = new PrivateMailbox(true, false);
         await context.PrivateMailboxes.AddAsync(conflicting);
         context.Entry(conflicting).StampVersionedKey(secondId, 1);
+        context.Entry(conflicting).Property<Guid>(PrivateMessagingProperties.ConversationId).CurrentValue = conversation;
+        context.Entry(conflicting).Property<Guid>(PrivateMessagingProperties.UserId).CurrentValue = _recipient;
         await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
     }
 
@@ -242,17 +247,23 @@ public sealed class PrivateMessageStoreTests : IDisposable
         var id = MessageId(await store.Create(_sender, "old subject", "old message", [_recipient], [], [], [], true, false));
         var first = Value(await store.Find(_recipient, id));
         var firstMessage = Assert.Single(first.Messages);
-        var conversation = new PrivateConversation(new(id, 2), _sender, "new subject", true, false, false);
+        var conversation = new PrivateConversation("new subject", true, false, false);
         await context.PrivateConversations.AddAsync(conversation);
         context.Entry(conversation).StampVersionedKey(id, 2);
-        var message = new PrivateMessage(new(firstMessage.Id, 2), id, _sender, "new message", null, null, true);
+        context.Entry(conversation).Property<Guid>(PrivateMessagingProperties.SenderId).CurrentValue = _sender;
+        var message = new PrivateMessage("new message", true);
         await context.PrivateMessages.AddAsync(message);
         context.Entry(message).StampVersionedKey(firstMessage.Id, 2);
-        var recipient = await context.PrivateConversationRecipients.SingleAsync(x => x.ConversationId == id);
+        context.Entry(message).Property<Guid>(PrivateMessagingProperties.ConversationId).CurrentValue = id;
+        context.Entry(message).Property<Guid>(PrivateMessagingProperties.AuthorId).CurrentValue = _sender;
+        var recipient = await context.PrivateConversationRecipients.SingleAsync(x =>
+            EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId) == id);
         var recipientId = context.Entry(recipient).VersionedId.Key;
-        var updatedRecipient = new PrivateConversationRecipient(new(recipientId, 2), id, _recipient, false, true);
+        var updatedRecipient = new PrivateConversationRecipient(false, true);
         await context.PrivateConversationRecipients.AddAsync(updatedRecipient);
         context.Entry(updatedRecipient).StampVersionedKey(recipientId, 2);
+        context.Entry(updatedRecipient).Property<Guid>(PrivateMessagingProperties.ConversationId).CurrentValue = id;
+        context.Entry(updatedRecipient).Property<Guid>(PrivateMessagingProperties.RecipientId).CurrentValue = _recipient;
         await context.SaveChangesAsync();
         var latest = Value(await store.Find(_recipient, id));
         Assert.Equal("new subject", latest.Subject);
@@ -314,9 +325,10 @@ public sealed class PrivateMessageStoreTests : IDisposable
         var store = new PrivateMessageStore(context);
         var id = MessageId(await store.Create(_sender, "chat", "history", [_recipient], [], [], [], false, false));
         Assert.True(Value(await store.Find(_sender, id)).IsGroup);
-        var legacy = new PrivateConversation(new(id, 2), _sender, "chat", false, false, false);
+        var legacy = new PrivateConversation("chat", false, false, false);
         await context.PrivateConversations.AddAsync(legacy);
         context.Entry(legacy).StampVersionedKey(id, 2);
+        context.Entry(legacy).Property<Guid>(PrivateMessagingProperties.SenderId).CurrentValue = _sender;
         await context.SaveChangesAsync();
         Assert.True(Value(await store.Find(_sender, id)).IsGroup);
         Assert.True((await store.Leave(_recipient, id)).Succeeded);

@@ -10,12 +10,13 @@ namespace Behind.Core.Database.Queries;
 public sealed class NewsCategoryQueries(AbstractCoreContext context) : INewsCategoryQueries
 {
     public async Task<PagedResult<INewsCategoryQueries.NewsCategoryListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Matching(search, state).InBucket(category => category.Name, letter);
         var total = await matching.LongCountAsync(cancellationToken);
@@ -65,7 +66,7 @@ public sealed class NewsCategoryQueries(AbstractCoreContext context) : INewsCate
                 EF.Property<Guid?>(category, NewsCategoryConfiguration.HeaderImageIdProperty)));
 
     private static INewsCategoryQueries.NewsCategoryListing ToListing(CategoryRow row) =>
-        new(new VersionedKey<Guid>(row.Key, row.Version), row.Name, row.HeaderImageId.ToOption());
+        new(row.Key.AtVersion(row.Version), row.Name, row.HeaderImageId.ToOption());
 
     private IDisposable Scope(DeletionState state) =>
         context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);

@@ -48,7 +48,7 @@ internal static class MenuQueryExtensions
                 .ThenBy(row => row.Title.ToLowerInvariant())
                 .ThenBy(row => row.Key)
                 .Select(row => new IMenuItemQueries.MenuItemListing(
-                    new VersionedKey<Guid>(row.Key, row.Version),
+                    row.Key.AtVersion(row.Version),
                     row.MenuId,
                     row.ParentId.ToOption(),
                     row.Title,

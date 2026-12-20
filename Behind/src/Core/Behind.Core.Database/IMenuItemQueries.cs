@@ -19,9 +19,7 @@ public interface IMenuItemQueries
 
     Task<PagedResult<MenuItemListing>> ListOfMenu(
         Guid menuId,
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default);
 

@@ -11,6 +11,7 @@ public sealed class ForumUserModerationConfiguration : IEntityTypeConfiguration<
     {
         builder.ToTable("ForumUserModerations");
         builder.HasVersionedKey();
-        builder.HasIndex(rule => rule.UserId);
+        builder.Property<Guid>("UserId").IsRequired();
+        builder.HasIndex("UserId");
     }
 }

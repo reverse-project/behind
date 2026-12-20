@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Common.Database.Modules;
 using Behind.Common.Modules;
 using Behind.Core.Database.Aggregates;

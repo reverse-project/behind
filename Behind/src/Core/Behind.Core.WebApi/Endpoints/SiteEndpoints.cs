@@ -4,6 +4,7 @@ using Behind.Common.WebApi.Middleware;
 using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.Authorization;
 using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Behind.Common.Database;
 using Behind.Common.WebApi;
@@ -17,30 +18,77 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
-public sealed class SiteEndpoints
+public sealed record SaveSiteSectionRequest(
+    SiteSectionTheme Theme,
+    [property: MaxLength(SiteSection.MaxTitleLength)] string? Title,
+    [property: MaxLength(SiteSection.MaxContentLength)] string? Content,
+    Guid? ImageId,
+    [property: MaxLength(SiteSection.MaxImageAltLength)] string? ImageAlt,
+    SiteSectionImagePosition ImagePosition,
+    Guid? Id = null);
+
+public sealed record SaveSiteRequest(
+    [property: Required, MaxLength(Site.MaxTitleLength)] string Title,
+    [property: MaxLength(Site.MaxSlugLength)] string? Slug,
+    [property: MaxLength(Site.MaxContentLength)] string? Content,
+    bool Publish,
+    bool HideTitle = false,
+    IReadOnlyList<SaveSiteSectionRequest>? Sections = null) : ContentLocaleDraft;
+
+public sealed record SiteListItem(
+    Guid Id,
+    string Title,
+    string Slug,
+    long LatestVersion,
+    long? ActiveVersion,
+    string? ActiveSlug,
+    DateTimeOffset UpdatedAt,
+    bool IsDeleted = false);
+
+public sealed record SiteHistoryResponse(Guid Id, long? ActiveVersion, IReadOnlyList<SiteVersionItem> Versions);
+
+public sealed record SiteVersionResponse(
+    Guid Id,
+    long Version,
+    string Title,
+    string Slug,
+    string Content,
+    DateTimeOffset? PublishedAt,
+    DateTimeOffset CreatedAt,
+    bool IsDraft,
+    bool HideTitle,
+    IReadOnlyList<SiteSectionResponse> Sections);
+
+public sealed record SiteSavedResponse(Guid Id, long Version);
+
+public sealed record PublicSiteResponse(
+    Guid Id,
+    string Title,
+    string Slug,
+    string Content,
+    DateTimeOffset PublishedAt,
+    bool HideTitle,
+    IReadOnlyList<SiteSectionResponse> Sections);
+
+public sealed record SiteSectionResponse(
+    Guid Id,
+    SiteSectionTheme Theme,
+    string Title,
+    string Content,
+    Guid? ImageId,
+    string? ImageUrl,
+    string ImageAlt,
+    SiteSectionImagePosition ImagePosition);
+
+public sealed record SiteImageResponse(Guid Id, string Url);
+
+public sealed partial class SiteEndpoints
 {
     public const int DefaultPageSize = ManagedListExtensions.DefaultPageSize;
     public const int MaxPageSize = ManagedListExtensions.MaxPageSize;
     public const string DeletedRecordsGrant = ManagedListExtensions.DeletedRecordsGrant;
     public const string NoStore = ManagedListExtensions.NoStore;
     public const string NoCache = "no-cache";
-
-    public sealed record SaveSiteSectionRequest(
-        SiteSectionTheme Theme,
-        [property: MaxLength(SiteSection.MaxTitleLength * 2)] string? Title,
-        [property: MaxLength(SiteSection.MaxContentLength * 2)] string? Content,
-        Guid? ImageId,
-        [property: MaxLength(SiteSection.MaxImageAltLength * 2)] string? ImageAlt,
-        SiteSectionImagePosition ImagePosition,
-        Guid? Id = null);
-
-    public sealed record SaveSiteRequest(
-        [property: Required, MaxLength(Site.MaxTitleLength)] string Title,
-        [property: MaxLength(Site.MaxSlugLength * 2)] string? Slug,
-        [property: MaxLength(Site.MaxContentLength)] string? Content,
-        bool Publish,
-        bool HideTitle = false,
-        IReadOnlyList<SaveSiteSectionRequest>? Sections = null) : ContentLocaleDraft;
 
     [IgnoreETag]
     public static Task<IResult> List(
@@ -60,9 +108,10 @@ public sealed class SiteEndpoints
             async query =>
             {
                 var sites = await queries.List(
-                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
-                    query.Search,
-                    query.Letter,
+                    new ListRequest(
+                        Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+                        query.Search,
+                        query.Letter),
                     query.State,
                     httpContext.RequestAborted);
 
@@ -192,7 +241,7 @@ public sealed class SiteEndpoints
         httpContext.Response.Headers.CacheControl = NoCache;
 
         var site = await slug.Match(
-            () => Task.FromResult<Option<Site>>(None),
+            () => Task.FromResult<Option<SiteVersion>>(None),
             value => queries.FindActiveBySlug(value, httpContext.RequestAborted));
 
         return await site.Match(

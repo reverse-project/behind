@@ -3,6 +3,7 @@ using Behind.Tests.Helpers;
 using Behind.Common.Database;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.Endpoints;
 using Microsoft.AspNetCore.Http;
@@ -21,16 +22,16 @@ public class SiteEndpointsTests
         Arg.Is<Option<IReadOnlyList<ISiteCommands.SiteSectionDraft>>>(
             sections => sections.Match(() => false, drafts => drafts.Count == 0));
 
-    private static SiteEndpoints.SaveSiteRequest Request(
+    private static SaveSiteRequest Request(
         string title = "About us",
         string? slug = null,
         string? content = "<p>hi</p>",
         bool publish = false,
         bool hideTitle = false,
-        IReadOnlyList<SiteEndpoints.SaveSiteSectionRequest>? sections = null) =>
+        IReadOnlyList<SaveSiteSectionRequest>? sections = null) =>
         new(title, slug, content, publish, hideTitle, sections);
 
-    private static SiteEndpoints.SaveSiteSectionRequest SectionRequest(
+    private static SaveSiteSectionRequest SectionRequest(
         SiteSectionTheme theme = SiteSectionTheme.Normal,
         string? title = "Welcome",
         string? content = "<p>text</p>",
@@ -61,7 +62,8 @@ public class SiteEndpointsTests
     public async Task List_ReturnsTheSitesWithoutCaching()
     {
         var queries = Substitute.For<ISiteQueries>();
-        queries.List(new Flipper(1, SiteEndpoints.DefaultPageSize), None, None, DeletionState.Active, Arg.Any<CancellationToken>())
+        queries.List(new ListRequest(new Flipper(1, SiteEndpoints.DefaultPageSize), None, None),
+                DeletionState.Active, Arg.Any<CancellationToken>())
             .Returns(Page(
                 new ISiteQueries.SiteListing(SiteId, "About", "about", 3, Some(2L), Some("about-old"), Now),
                 new ISiteQueries.SiteListing(Guid.Empty, "Draft", "draft", 1, None, None, Now)));
@@ -82,15 +84,13 @@ public class SiteEndpointsTests
     public async Task List_PassesTheSearchLetterAndPaging()
     {
         var queries = Substitute.For<ISiteQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page());
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page());
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         await SiteEndpoints.List(new DefaultHttpContext(), queries, new FakeAuthorizationService(), 3, 1000, "  about ", "a");
 
         await queries.Received(1).List(
-            new Flipper(3, SiteEndpoints.MaxPageSize),
-            Some("about"),
-            Some("A"),
+            new ListRequest(new Flipper(3, SiteEndpoints.MaxPageSize), Some("about"), Some("A")),
             DeletionState.Active,
             Arg.Any<CancellationToken>());
         await queries.Received(1).GetLetters(Some("about"), DeletionState.Active, Arg.Any<CancellationToken>());
@@ -116,14 +116,14 @@ public class SiteEndpointsTests
         var result = await SiteEndpoints.List(new DefaultHttpContext(), queries, new FakeAuthorizationService(), deleted: true);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
-        await queries.DidNotReceiveWithAnyArgs().List(default!, default, default, default, default);
+        await queries.DidNotReceiveWithAnyArgs().List(default!, default, default);
     }
 
     [Fact]
     public async Task List_DeletedSites_AreListedForHoldersOfTheGrant()
     {
         var queries = Substitute.For<ISiteQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(
+        queries.List(default!, default, default).ReturnsForAnyArgs(
             Page(new ISiteQueries.SiteListing(SiteId, "Gone", "gone", 1, None, None, Now)));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs(["G"]);
 
@@ -135,7 +135,7 @@ public class SiteEndpointsTests
 
         var item = Assert.Single(Assert.IsType<JsonHttpResult<SiteListResponse>>(result).Value!.Sites.Items);
         Assert.True(item.IsDeleted);
-        await queries.Received(1).List(Arg.Any<Flipper>(), None, None, DeletionState.Deleted, Arg.Any<CancellationToken>());
+        await queries.Received(1).List(Arg.Any<ListRequest>(), DeletionState.Deleted, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -223,12 +223,14 @@ public class SiteEndpointsTests
         var queries = Substitute.For<ISiteQueries>();
         var key = new VersionedKey<Guid>(SiteId, 2);
         queries.FindVersion(key, Arg.Any<CancellationToken>())
-            .Returns(Some(new Site(key, "About", "about", "<p>x</p>", None, Now)));
+            .Returns(Some(new SiteVersion(key, "About", "about", "<p>x</p>", None, Now, false)));
 
         var result = await SiteEndpoints.GetVersion(SiteId, 2, new DefaultHttpContext(), queries);
 
         var body = Assert.IsType<JsonHttpResult<SiteVersionResponse>>(result).Value!;
-        Assert.Equal(new SiteVersionResponse(SiteId, 2, "About", "about", "<p>x</p>", null, Now, true, false, []), body with { Sections = [] });
+        Assert.Equal(
+            new SiteVersionResponse(SiteId, 2, "About", "about", "<p>x</p>", null, Now, true, false, []),
+            body with { Sections = [] });
         Assert.Empty(body.Sections);
     }
 
@@ -239,7 +241,7 @@ public class SiteEndpointsTests
         var key = new VersionedKey<Guid>(SiteId, 2);
         var imageId = Guid.Parse("33333333-3333-3333-3333-333333333333");
         queries.FindVersion(key, Arg.Any<CancellationToken>())
-            .Returns(Some(new Site(key, "About", "about", "<p>x</p>", None, Now)));
+            .Returns(Some(new SiteVersion(key, "About", "about", "<p>x</p>", None, Now, false)));
         queries.FindSections(key, Arg.Any<CancellationToken>()).Returns([SectionInfo(imageId: Some(imageId))]);
 
         var result = await SiteEndpoints.GetVersion(SiteId, 2, new DefaultHttpContext(), queries);
@@ -307,7 +309,7 @@ public class SiteEndpointsTests
     {
         var queries = Substitute.For<ISiteQueries>();
         queries.FindActiveBySlug("home", Arg.Any<CancellationToken>())
-            .Returns(Some(new Site(new VersionedKey<Guid>(SiteId, 1), "Home", "home", "<p>x</p>", Some(Now), Now, true)));
+            .Returns(Some(new SiteVersion(new VersionedKey<Guid>(SiteId, 1), "Home", "home", "<p>x</p>", Some(Now), Now, true)));
 
         var result = await SiteEndpoints.GetPublic("home", new DefaultHttpContext(), queries);
 
@@ -382,7 +384,7 @@ public class SiteEndpointsTests
             Arg.Any<CancellationToken>());
     }
 
-    public static TheoryData<SiteEndpoints.SaveSiteSectionRequest> InvalidSections =>
+    public static TheoryData<SaveSiteSectionRequest> InvalidSections =>
         new()
         {
             SectionRequest(title: "  ", content: null),
@@ -396,7 +398,7 @@ public class SiteEndpointsTests
 
     [Theory]
     [MemberData(nameof(InvalidSections))]
-    public async Task Create_WithAnInvalidSection_ReturnsBadRequest(SiteEndpoints.SaveSiteSectionRequest section)
+    public async Task Create_WithAnInvalidSection_ReturnsBadRequest(SaveSiteSectionRequest section)
     {
         var commands = CommandsReturning(new SiteSaveResult.Saved(new VersionedKey<Guid>(SiteId, 1)));
 
@@ -536,7 +538,7 @@ public class SiteEndpointsTests
     {
         var queries = Substitute.For<ISiteQueries>();
         queries.FindActiveBySlug("about-us", Arg.Any<CancellationToken>())
-            .Returns(Some(new Site(new VersionedKey<Guid>(SiteId, 2), "About us", "about-us", "<p>x</p>", Some(Now), Now)));
+            .Returns(Some(new SiteVersion(new VersionedKey<Guid>(SiteId, 2), "About us", "about-us", "<p>x</p>", Some(Now), Now, false)));
         var context = new DefaultHttpContext();
 
         var result = await SiteEndpoints.GetPublic("About-Us", context, queries);
@@ -553,7 +555,7 @@ public class SiteEndpointsTests
         var queries = Substitute.For<ISiteQueries>();
         var key = new VersionedKey<Guid>(SiteId, 2);
         queries.FindActiveBySlug("about-us", Arg.Any<CancellationToken>())
-            .Returns(Some(new Site(key, "About us", "about-us", "<p>x</p>", Some(Now), Now)));
+            .Returns(Some(new SiteVersion(key, "About us", "about-us", "<p>x</p>", Some(Now), Now, false)));
         queries.FindSections(key, Arg.Any<CancellationToken>()).Returns([SectionInfo(), SectionInfo(SiteSectionTheme.Normal)]);
 
         var result = await SiteEndpoints.GetPublic("about-us", new DefaultHttpContext(), queries);
@@ -586,7 +588,7 @@ public class SiteEndpointsTests
     {
         var queries = Substitute.For<ISiteQueries>();
         queries.FindActiveBySlug(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Some(new Site(new VersionedKey<Guid>(SiteId, 1), "Draft", "draft", "<p/>", None, Now)));
+            .Returns(Some(new SiteVersion(new VersionedKey<Guid>(SiteId, 1), "Draft", "draft", "<p/>", None, Now, false)));
 
         Assert.IsType<NotFound>(await SiteEndpoints.GetPublic("draft", new DefaultHttpContext(), queries));
     }
@@ -623,7 +625,7 @@ public class SiteEndpointsTests
     {
         var queries = Substitute.For<ISiteQueries>();
         queries.FindActiveBySlug("home", Arg.Any<CancellationToken>())
-            .Returns(Some(new Site(new VersionedKey<Guid>(SiteId, 2), "Home", "home", "<p>x</p>", Some(Now), Now)));
+            .Returns(Some(new SiteVersion(new VersionedKey<Guid>(SiteId, 2), "Home", "home", "<p>x</p>", Some(Now), Now, false)));
         var context = new DefaultHttpContext();
 
         var result = await SiteEndpoints.GetIndex(context, queries, FixedOptionsSnapshot.Of(new SitesConfiguration { IndexSlug = "Home" }));

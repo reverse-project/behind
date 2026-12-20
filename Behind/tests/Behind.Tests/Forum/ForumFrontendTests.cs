@@ -70,9 +70,9 @@ public sealed class ForumFrontendTests
         Assert.Equal("\"Pending\"", JsonSerializer.Serialize(PublicationState.Pending, options));
         Assert.Equal("\"Pre\"", JsonSerializer.Serialize(ModerationMode.Pre, options));
         Assert.Equal(PublicationState.Published,
-            JsonSerializer.Deserialize<ForumEndpoints.ReviewRequest>("{\"state\":\"Published\"}", options)!.State);
+            JsonSerializer.Deserialize<ReviewRequest>("{\"state\":\"Published\"}", options)!.State);
         Assert.Equal(ModerationMode.Pre,
-            JsonSerializer.Deserialize<ForumEndpoints.UserRuleRequest>(
+            JsonSerializer.Deserialize<UserRuleRequest>(
                 "{\"userId\":\"11111111-1111-1111-1111-111111111111\",\"moderation\":\"Pre\"}", options)!.Moderation);
     }
 

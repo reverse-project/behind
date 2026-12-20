@@ -1,6 +1,8 @@
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
+using Behind.Core.Database.Aggregates;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -12,12 +14,27 @@ public sealed class PrivateMessageEmailStore(AbstractCoreContext context)
     public async Task Enqueue(Guid messageId, CancellationToken cancellationToken)
     {
         var message = await context.PrivateMessages.LatestOf(context.PrivateMessages).OfKey(messageId)
-            .AsNoTracking().SingleAsync(cancellationToken);
+            .AsNoTracking()
+            .Select(item => new
+            {
+                ConversationId = EF.Property<Guid>(item, PrivateMessagingProperties.ConversationId),
+                AuthorId = EF.Property<Guid>(item, PrivateMessagingProperties.AuthorId),
+                PrivateRecipientId = EF.Property<Guid?>(item, PrivateMessagingProperties.PrivateRecipientId),
+                item.IsInitial
+            }).SingleAsync(cancellationToken);
         var conversation = await context.PrivateConversations.LatestOf(context.PrivateConversations)
-            .OfKey(message.ConversationId).AsNoTracking().SingleAsync(cancellationToken);
+            .OfKey(message.ConversationId).AsNoTracking()
+            .Select(item => new
+            {
+                SenderId = EF.Property<Guid>(item, PrivateMessagingProperties.SenderId),
+                item.IsSystem,
+                item.IsReport
+            }).SingleAsync(cancellationToken);
         var recipients = await context.PrivateConversationRecipients.LatestOf(context.PrivateConversationRecipients)
-            .AsNoTracking().Where(recipient => recipient.ConversationId == message.ConversationId)
-            .Select(recipient => new PrivateMessagingRecipient(recipient.RecipientId, recipient.IsRole, recipient.IsHidden))
+            .AsNoTracking().Where(recipient =>
+                EF.Property<Guid>(recipient, PrivateMessagingProperties.ConversationId) == message.ConversationId)
+            .Select(recipient => new PrivateMessagingRecipient(
+                EF.Property<Guid>(recipient, PrivateMessagingProperties.RecipientId), recipient.IsRole, recipient.IsHidden))
             .ToListAsync(cancellationToken);
         var roleIds = recipients.Where(recipient => recipient.IsRole).Select(recipient => recipient.Id).ToArray();
         var activeRoles = await context.Roles.Where(role => roleIds.Contains(EF.Property<Guid>(role, "Id")))
@@ -29,11 +46,12 @@ public sealed class PrivateMessageEmailStore(AbstractCoreContext context)
         var rolesByUser = memberships.ToLookup(member => member.UserId, member => member.RoleId);
         var candidates = recipients.Where(recipient => !recipient.IsRole).Select(recipient => recipient.Id)
             .Concat(memberships.Select(member => member.UserId)).Append(conversation.SenderId)
-            .Where(id => id != message.AuthorId && id != DomainConstants.SystemUserId && id != DomainConstants.GuestUserId)
+            .Where(id => id != message.AuthorId && id != BuiltInEntityIds.SystemUserId && id != BuiltInEntityIds.GuestUserId)
             .Distinct().ToArray();
         var left = await context.PrivateMailboxes.LatestOf(context.PrivateMailboxes)
-            .Where(mailbox => mailbox.ConversationId == message.ConversationId && mailbox.Left)
-            .Select(mailbox => mailbox.UserId).ToArrayAsync(cancellationToken);
+            .Where(mailbox => EF.Property<Guid>(mailbox, PrivateMessagingProperties.ConversationId) == message.ConversationId
+                              && mailbox.Left)
+            .Select(mailbox => EF.Property<Guid>(mailbox, PrivateMessagingProperties.UserId)).ToArrayAsync(cancellationToken);
         var departed = left.ToHashSet();
         var audience = candidates.Where(id => !departed.Contains(id) && PrivateMessagingVisibility.CanReadMessage(
             new(message.ConversationId, conversation.SenderId, conversation.IsSystem, conversation.IsReport), recipients,
@@ -68,7 +86,7 @@ public sealed class PrivateMessageEmailStore(AbstractCoreContext context)
         await context.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<PrivateMessageEmailDelivery>> Pending(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PrivateMessageEmailDeliveryDto>> Pending(CancellationToken cancellationToken)
     {
         if (await context.Set<PrivateMessageEmailDelivery>().LatestOf(context.Set<PrivateMessageEmailDelivery>())
                 .AnyAsync(delivery => delivery.Attempts < 0
@@ -77,22 +95,39 @@ public sealed class PrivateMessageEmailStore(AbstractCoreContext context)
         {
             throw new InvalidOperationException("Invalid private message email delivery state.");
         }
-        var rows = await context.Set<PrivateMessageEmailDelivery>().LatestOf(context.Set<PrivateMessageEmailDelivery>()).AsNoTracking()
+        return await context.Set<PrivateMessageEmailDelivery>().LatestOf(context.Set<PrivateMessageEmailDelivery>()).AsNoTracking()
             .Where(delivery => (delivery.Status == "pending" || delivery.Status == "failed") && delivery.Attempts < 3)
-            .OrderBy(delivery => EF.Property<Guid>(delivery, "Key")).Take(100).ToKeyedAsync(cancellationToken);
-        return rows.Select(row => row.Entity with { Id = new(row.Key, row.Version) }).ToArray();
+            .OrderBy(delivery => EF.Property<Guid>(delivery, VersionedColumns.Key)).Take(100)
+            .Select(delivery => new PrivateMessageEmailDeliveryDto(
+                new(EF.Property<Guid>(delivery, VersionedColumns.Key), EF.Property<long>(delivery, VersionedColumns.Version)),
+                EF.Property<Guid>(delivery, PrivateMessageEmailDeliveryConfiguration.ConversationIdProperty),
+                EF.Property<Guid>(delivery, PrivateMessageEmailDeliveryConfiguration.MessageIdProperty),
+                EF.Property<Guid>(delivery, PrivateMessageEmailDeliveryConfiguration.UserIdProperty),
+                delivery.Email, delivery.Status, delivery.Attempts))
+            .ToListAsync(cancellationToken);
     }
 
-    public async Task<Option<PrivateMessageEmailDelivery>> Find(Guid id, CancellationToken cancellationToken)
+    public async Task<Option<PrivateMessageEmailDeliveryDto>> Find(Guid id, CancellationToken cancellationToken)
     {
-        var row = (await context.Set<PrivateMessageEmailDelivery>().LatestOf(context.Set<PrivateMessageEmailDelivery>())
-            .AsNoTracking().OfKey(id).ToKeyedAsync(cancellationToken)).SingleOrDefault();
-        return row is null ? None : Some(row.Entity with { Id = new(row.Key, row.Version) });
+        var row = await context.Set<PrivateMessageEmailDelivery>().LatestOf(context.Set<PrivateMessageEmailDelivery>())
+            .AsNoTracking().OfKey(id)
+            .Select(delivery => new PrivateMessageEmailDeliveryDto(
+                new(EF.Property<Guid>(delivery, VersionedColumns.Key), EF.Property<long>(delivery, VersionedColumns.Version)),
+                EF.Property<Guid>(delivery, PrivateMessageEmailDeliveryConfiguration.ConversationIdProperty),
+                EF.Property<Guid>(delivery, PrivateMessageEmailDeliveryConfiguration.MessageIdProperty),
+                EF.Property<Guid>(delivery, PrivateMessageEmailDeliveryConfiguration.UserIdProperty),
+                delivery.Email, delivery.Status, delivery.Attempts))
+            .SingleOrDefaultAsync(cancellationToken);
+        return row is null ? None : Some(row);
     }
 
-    public void Stage(PrivateMessageEmailDelivery delivery)
+    public void Stage(PrivateMessageEmailDeliveryDto delivery)
     {
-        context.Add(delivery);
-        context.Entry(delivery).StampVersionedKey(delivery.Id.Key, delivery.Id.Version);
+        var entity = new PrivateMessageEmailDelivery(delivery.Email, delivery.Status, delivery.Attempts);
+        var entry = context.Add(entity);
+        entry.StampVersionedKey(delivery.Id.Key, delivery.Id.Version);
+        entry.Property<Guid>(PrivateMessageEmailDeliveryConfiguration.ConversationIdProperty).CurrentValue = delivery.ConversationId;
+        entry.Property<Guid>(PrivateMessageEmailDeliveryConfiguration.MessageIdProperty).CurrentValue = delivery.MessageId;
+        entry.Property<Guid>(PrivateMessageEmailDeliveryConfiguration.UserIdProperty).CurrentValue = delivery.UserId;
     }
 }

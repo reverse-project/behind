@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Behind.Common;
 using Behind.Common.Configuration;
+using Behind.Common.Database;
 using Behind.Common.Modules;
 using Behind.Common.Scheduling;
 using Behind.Contact.Domain;
@@ -36,15 +37,17 @@ public sealed class JsonSchemaPostgresIntegrationTests
         await using var context = new WebContextPostgres(options, modules);
         await context.Database.EnsureCreatedAsync();
         var fields = ContactFieldSchema.From([new ContactField("agree", "Consent", ContactFieldType.Boolean, true, 0)]);
-        var form = new ContactForm(new VersionedKey<Guid>(Guid.NewGuid(), 1), "Support", "Questions",
+        var form = new ContactForm("Support", "Questions",
             "admin@example.org", ContactSubjectMode.Choices, ContactSubjects.From(["Support"]), fields);
-        var schedule = new Schedule(new VersionedKey<Guid>(Guid.NewGuid(), 1), "Cleanup",
+        var schedule = new Schedule("Cleanup",
             CronExpression.TryParse("0 3 * * *").Match(
                 () => throw new InvalidOperationException("Invalid test cron."), value => value),
             "core.session-cleanup", new ScheduleParameters(new Dictionary<string, string> { ["days"] = "30" }),
-            true, ScheduleNotification.Never, ScheduleParticipants.Empty);
+            true, ScheduleNotification.Never);
         context.ContactForms.Add(form);
+        context.Entry(form).StampVersionedKey(Guid.NewGuid(), 1);
         context.Schedules.Add(schedule);
+        context.Entry(schedule).Property<ScheduleParticipants>("Participants").CurrentValue = ScheduleParticipants.Empty;
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 

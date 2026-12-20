@@ -47,7 +47,7 @@ public class NewsCategoryEndpointsTests
     public async Task Manage_ReturnsTheCategoriesWithLetters()
     {
         var queries = Substitute.For<INewsCategoryQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page(Listing()));
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page(Listing()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs(["R"]);
 
         var result = await NewsCategoryEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService());
@@ -61,12 +61,14 @@ public class NewsCategoryEndpointsTests
     public async Task Manage_PassesTheSearchLetterAndPaging()
     {
         var queries = Substitute.For<INewsCategoryQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page());
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page());
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         await NewsCategoryEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), 2, 5, " rel ", "r");
 
-        await queries.Received(1).List(new Flipper(2, 5), Some("rel"), Some("R"), DeletionState.Active, Arg.Any<CancellationToken>());
+        await queries.Received(1).List(
+            new ListRequest(new Flipper(2, 5), Some("rel"), Some("R")),
+            DeletionState.Active, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -85,7 +87,7 @@ public class NewsCategoryEndpointsTests
     public async Task Manage_DeletedCategories_AreMarkedDeleted()
     {
         var queries = Substitute.For<INewsCategoryQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page(Listing()));
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page(Listing()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         var result = await NewsCategoryEndpoints.Manage(

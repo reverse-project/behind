@@ -1,5 +1,6 @@
 using Behind.Common.WebApi;
 using Behind.Quotes.Database;
+using Behind.Quotes.Domain;
 using Behind.Quotes.WebApi.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -10,22 +11,22 @@ public class QuoteEndpointsTests
 {
     private static readonly Guid QuoteId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
-    private static IQuoteQueries.QuoteListing Listing(string text = "Keep it simple", string author = "Ada") =>
+    private static QuoteListing Listing(string text = "Keep it simple", string author = "Ada") =>
         new(new VersionedKey<Guid>(QuoteId, 1), text, author);
 
-    private static PagedResult<IQuoteQueries.QuoteListing> Page(params IQuoteQueries.QuoteListing[] listings) =>
+    private static PagedResult<QuoteListing> Page(params QuoteListing[] listings) =>
         new(
             listings.Length,
             1,
             1,
             10,
-            listings.Length > 0 ? Some<IEnumerable<IQuoteQueries.QuoteListing>>(listings) : None);
+            listings.Length > 0 ? Some<IEnumerable<QuoteListing>>(listings) : None);
 
-    private static IQuoteQueries Queries(params IQuoteQueries.QuoteListing[] listings)
+    private static IQuoteQueries Queries(params QuoteListing[] listings)
     {
         var queries = Substitute.For<IQuoteQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page(listings));
-        queries.GetLetters(default, default, default).ReturnsForAnyArgs(["A"]);
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page(listings));
+        queries.GetLetters(default!, default, default).ReturnsForAnyArgs(["A"]);
 
         return queries;
     }
@@ -44,7 +45,10 @@ public class QuoteEndpointsTests
         var item = Assert.Single(Assert.IsType<JsonHttpResult<QuotesResponse>>(result).Value!.Quotes.Items);
         Assert.Equal((QuoteId, "Keep it simple", "Ada"), (item.Id, item.Text, item.Author));
         Assert.Equal("no-store", context.Response.Headers.CacheControl);
-        await queries.Received(1).List(new Flipper(2, 5), None, None, DeletionState.Active, Arg.Any<CancellationToken>());
+        await queries.Received(1).List(
+            new ListRequest(new Flipper(2, 5), None, None),
+            DeletionState.Active,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -68,9 +72,7 @@ public class QuoteEndpointsTests
         await QuoteEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), 2, 5, " foo ", "f");
 
         await queries.Received(1).List(
-            new Flipper(2, 5),
-            Some("foo"),
-            Some("F"),
+            new ListRequest(new Flipper(2, 5), Some("foo"), Some("F")),
             DeletionState.Active,
             Arg.Any<CancellationToken>());
     }
@@ -118,14 +120,14 @@ public class QuoteEndpointsTests
         commands.Create(default!, default).ReturnsForAnyArgs(new QuoteSaveResult.Saved(new VersionedKey<Guid>(QuoteId, 1)));
 
         var result = await QuoteEndpoints.Create(
-            new QuoteEndpoints.SaveQuoteRequest("  Keep it simple ", " Ada "),
+            new SaveQuoteRequest("  Keep it simple ", " Ada "),
             new DefaultHttpContext(),
             commands);
 
         var body = Assert.IsType<JsonHttpResult<QuoteSavedResponse>>(result).Value!;
         Assert.Equal((QuoteId, 1L), (body.Id, body.Version));
         await commands.Received(1).Create(
-            new IQuoteCommands.QuoteDraft("Keep it simple", "Ada"),
+            new QuoteDraft("Keep it simple", "Ada"),
             Arg.Any<CancellationToken>());
     }
 
@@ -139,7 +141,7 @@ public class QuoteEndpointsTests
         var commands = Substitute.For<IQuoteCommands>();
 
         var result = await QuoteEndpoints.Create(
-            new QuoteEndpoints.SaveQuoteRequest(text!, author!),
+            new SaveQuoteRequest(text!, author!),
             new DefaultHttpContext(),
             commands);
 
@@ -151,7 +153,7 @@ public class QuoteEndpointsTests
     public async Task Create_TooLongText_IsABadRequest()
     {
         var result = await QuoteEndpoints.Create(
-            new QuoteEndpoints.SaveQuoteRequest(new string('a', 1_001), "Ada"),
+            new SaveQuoteRequest(new string('a', 1_001), "Ada"),
             new DefaultHttpContext(),
             Substitute.For<IQuoteCommands>());
 
@@ -170,11 +172,11 @@ public class QuoteEndpointsTests
     public async Task Update_MapsEveryOutcomeOfTheCommand(QuoteSaveResult outcome, int status, string? reason)
     {
         var commands = Substitute.For<IQuoteCommands>();
-        commands.Update(QuoteId, Arg.Any<IQuoteCommands.QuoteDraft>(), Arg.Any<CancellationToken>()).Returns(outcome);
+        commands.Update(QuoteId, Arg.Any<QuoteDraft>(), Arg.Any<CancellationToken>()).Returns(outcome);
 
         var result = await QuoteEndpoints.Update(
             QuoteId,
-            new QuoteEndpoints.SaveQuoteRequest("Text", "Author"),
+            new SaveQuoteRequest("Text", "Author"),
             new DefaultHttpContext(),
             commands);
 
@@ -198,7 +200,7 @@ public class QuoteEndpointsTests
     {
         var result = await QuoteEndpoints.Update(
             QuoteId,
-            new QuoteEndpoints.SaveQuoteRequest(" ", "Author"),
+            new SaveQuoteRequest(" ", "Author"),
             new DefaultHttpContext(),
             Substitute.For<IQuoteCommands>());
 

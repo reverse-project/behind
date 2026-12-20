@@ -5,9 +5,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Behind.Core.Database;
 
+public static class AccessSettingsKeys
+{
+    public static readonly Guid SingletonKey = Guid.Parse("80000000-0000-0000-0000-000000000001");
+}
+
 internal sealed record AccessSettingsRow(
-    Guid Key,
-    long Version,
     bool RestrictionEnabled,
     string RestrictedToRole,
     string RestrictionMessage,
@@ -22,8 +25,6 @@ internal static class AccessSettingsQueryExtensions
             settings
                 .OrderByDescending(item => EF.Property<long>(item, VersionedColumns.Version))
                 .Select(item => new AccessSettingsRow(
-                    EF.Property<Guid>(item, VersionedColumns.Key),
-                    EF.Property<long>(item, VersionedColumns.Version),
                     item.RestrictionEnabled,
                     item.RestrictedToRole,
                     item.RestrictionMessage,
@@ -35,7 +36,6 @@ internal static class AccessSettingsQueryExtensions
     {
         public AccessSettings ToSettings() =>
             new(
-                new VersionedKey<Guid>(row.Key, row.Version),
                 row.RestrictionEnabled,
                 row.RestrictedToRole,
                 row.RestrictionMessage,
@@ -47,7 +47,7 @@ internal static class AccessSettingsQueryExtensions
     {
         public IQueryable<AccessSettings> LatestAccessSettingsIn(DeletionState state) =>
             context.AccessSettings
-                .OfKey(AccessSettings.SingletonKey)
+                .OfKey(AccessSettingsKeys.SingletonKey)
                 .InDeletionState(context, AbstractCoreContext.DeletionRecorded, state)
                 .LatestOf(context.AccessSettings);
     }

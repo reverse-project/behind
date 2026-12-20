@@ -31,8 +31,8 @@ public static class AuditLabelExtensions
 
     private static IEnumerable<Named> BuiltInUsers =>
     [
-        new(DomainConstants.SystemUserId, DomainConstants.System),
-        new(DomainConstants.GuestUserId, GuestLabel)
+        new(BuiltInEntityIds.SystemUserId, DomainConstants.System),
+        new(BuiltInEntityIds.GuestUserId, GuestLabel)
     ];
 
     extension(string description)
@@ -417,7 +417,9 @@ public static class AuditLabelExtensions
                 .Where(message => ids.Contains(EF.Property<Guid>(message, VersionedColumns.Key)))
                 .OrderByDescending(message => EF.Property<long>(message, VersionedColumns.Version))
                 .Select(message => new Owned(
-                    EF.Property<Guid>(message, VersionedColumns.Key), "Chat message", message.AuthorId))
+                    EF.Property<Guid>(message, VersionedColumns.Key),
+                    "Chat message",
+                    EF.Property<Guid>(message, ChatMessageConfiguration.AuthorIdProperty)))
                 .AsNoTracking()
                 .ToListAsync(cancellationToken)
         ];

@@ -1,5 +1,7 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Core.Database.Aggregates;
+using Behind.Core.Database.Converters;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -19,23 +21,28 @@ public sealed class ScheduleCommands(AbstractCoreContext context)
             draft.Action.Trim(),
             draft.Parameters,
             draft.Enabled,
-            draft.Notify,
-            draft.Participants.Normalized);
+            draft.Notify);
+
+    protected override void Stamp(Schedule entity, IScheduleCommands.ScheduleDraft draft) =>
+        Database.Entry(entity).Property<ScheduleParticipants>("Participants").CurrentValue =
+            draft.Participants.Normalized;
 
     protected override Task<Option<string>> Validate(
         Guid key,
         IScheduleCommands.ScheduleDraft draft,
         CancellationToken cancellationToken) =>
-        Task.FromResult(Reason(Build(draft)));
+        Task.FromResult(Reason(Build(draft), draft.Participants));
 
     protected override async Task<bool> IsReferenced(Guid key, CancellationToken cancellationToken)
     {
         using var scope = context.SoftDelete.IncludeDeleted();
 
-        return await context.ScheduleRuns.AnyAsync(run => run.ScheduleId == key, cancellationToken);
+        return await context.ScheduleRuns.AnyAsync(
+            run => EF.Property<Guid>(run, ScheduleRunConfiguration.ScheduleIdProperty) == key,
+            cancellationToken);
     }
 
-    private static Option<string> Reason(Schedule schedule) =>
+    private static Option<string> Reason(Schedule schedule, ScheduleParticipants participants) =>
         schedule.Name.Length == 0
         || schedule.Name.Length > Schedule.MaxNameLength
         || schedule.Cron.Text.Length > Schedule.MaxCronLength
@@ -44,8 +51,7 @@ public sealed class ScheduleCommands(AbstractCoreContext context)
         || schedule.Parameters.ToJson().Length > Schedule.MaxParametersLength
         || !Enum.IsDefined(schedule.Notify)
             ? Some(InvalidReason)
-            : schedule.Participants.IsValid
-              && schedule.Participants.ToJson().Length <= Schedule.MaxParticipantsLength
+            : participants.IsValid && participants.ToJson().Length <= Schedule.MaxParticipantsLength
                 ? None
                 : Some(InvalidParticipantsReason);
 }

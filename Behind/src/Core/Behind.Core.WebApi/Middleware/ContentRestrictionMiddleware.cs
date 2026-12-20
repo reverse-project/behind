@@ -1,6 +1,7 @@
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.Endpoints;
 using Microsoft.AspNetCore.Http;
@@ -34,7 +35,8 @@ public sealed class ContentRestrictionMiddleware(RequestDelegate next)
         var currentRestrictions = context.ContentRestrictions.LatestOf(context.ContentRestrictions);
         var hidden = await currentRestrictions
             .Where(item => item.MinimumAge > 0 && item.MinimumAge > age)
-            .Select(item => item.EntityId).Distinct().ToListAsync(httpContext.RequestAborted);
+            .Select(item => EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty))
+            .Distinct().ToListAsync(httpContext.RequestAborted);
         context.HiddenContentIds = await context.InheritContentRestrictions(hidden, httpContext.RequestAborted);
         httpContext.Response.Headers.CacheControl = "private, no-store";
         httpContext.Response.OnStarting(() =>

@@ -6,6 +6,7 @@ using Behind.Common.Database.Modules;
 using Behind.Common.WebApi;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Domain;
 using Microsoft.AspNetCore.Authorization;
@@ -99,7 +100,7 @@ public static class ReportEndpoints
             .Distinct().ToArray();
         if (targets.Length is 0 or > UserReport.MaxTargets
             || targets.Contains(reporterId) || targets.Contains(Guid.Empty)
-            || targets.Contains(DomainConstants.SystemUserId) || targets.Contains(DomainConstants.GuestUserId)
+            || targets.Contains(BuiltInEntityIds.SystemUserId) || targets.Contains(BuiltInEntityIds.GuestUserId)
             || resolvedEvidence?.Content.Length > UserReport.MaxEvidenceLength)
         {
             return Error("invalidReportTargets");
@@ -115,7 +116,7 @@ public static class ReportEndpoints
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, http.RequestAborted);
         var conversationId = await conversations.CreateReport(reporterId, "User report", reason, http.RequestAborted);
         var id = Guid.NewGuid();
-        await reports.Save(new UserReport(new(id, 1), reporterId, conversationId,
+        await reports.Save(new UserReportDto(new(id, 1), reporterId, conversationId,
             string.Join(',', targets), reason, resolvedEvidence?.SourceType ?? "", resolvedEvidence?.SourceId ?? Guid.Empty,
             resolvedEvidence?.AuthorId, resolvedEvidence?.Content ?? "", "open", null, "", "", ""), http.RequestAborted);
         await transaction.CommitAsync(http.RequestAborted);

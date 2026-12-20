@@ -25,9 +25,9 @@ public sealed class ContentRestrictionModuleTests : IDisposable
             .Create(new ForumBoard("Browsable board", "", null))).Id.Key;
         var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         var topic = Assert.IsType<VersionedSaveResult.Saved>(await commands
-            .Create(new ForumPost(board, null, Guid.NewGuid(), "Topic", "Body", PublicationState.Published))).Id.Key;
+            .Create(board, null, Guid.NewGuid(), new ForumPost("Topic", "Body", PublicationState.Published))).Id.Key;
         var post = Assert.IsType<VersionedSaveResult.Saved>(await commands
-            .Create(new ForumPost(board, topic, Guid.NewGuid(), "", "Message label", PublicationState.Published))).Id.Key;
+            .Create(board, topic, Guid.NewGuid(), new ForumPost("", "Message label", PublicationState.Published))).Id.Key;
 
         var boards = await context.BrowseContentItems(typeof(ForumBoard), new Flipper(1, 20), "Browsable");
         Assert.Equal(board, Assert.Single(boards.Items).Id);
@@ -49,15 +49,16 @@ public sealed class ContentRestrictionModuleTests : IDisposable
         var category = Assert.IsType<VersionedSaveResult.Saved>(await new ForumBoardCategoryCommands(context)
             .Create(new ForumBoardCategory("Adults"))).Id.Key;
         var board = Assert.IsType<VersionedSaveResult.Saved>(await new ForumBoardCommands(context)
-            .Create(new ForumBoard("Board", "Description", null, category))).Id.Key;
+            .Save(null, new ForumBoard("Board", "Description", null), category)).Id.Key;
         var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         var topic = Assert.IsType<VersionedSaveResult.Saved>(await commands
-            .Create(new ForumPost(board, null, Guid.NewGuid(), "Restricted", "Body", PublicationState.Published))).Id.Key;
+            .Create(board, null, Guid.NewGuid(), new ForumPost("Restricted", "Body", PublicationState.Published))).Id.Key;
         var reply = Assert.IsType<VersionedSaveResult.Saved>(await commands
-            .Create(new ForumPost(board, topic, Guid.NewGuid(), "", "Reply", PublicationState.Published))).Id.Key;
-        var restriction = new ContentRestriction(nameof(ForumBoardCategory), category, 18);
+            .Create(board, topic, Guid.NewGuid(), new ForumPost("", "Reply", PublicationState.Published))).Id.Key;
+        var restriction = new ContentRestriction(nameof(ForumBoardCategory), 18);
         context.ContentRestrictions.Add(restriction);
         context.Entry(restriction).StampVersionedKey(Guid.NewGuid(), 1);
+        context.Entry(restriction).Property<Guid>("EntityId").CurrentValue = category;
         await context.SaveChangesAsync();
         var configuration = Substitute.For<IOptionsMonitor<ContentRestrictionsConfiguration>>();
         configuration.CurrentValue.Returns(new ContentRestrictionsConfiguration { Enabled = enabled });

@@ -18,7 +18,7 @@ public sealed class PositionQueries(ISportContext context) : ListingQueries<Posi
             .ThenBy(position => EF.Property<Guid>(position, VersionedColumns.Key));
 
     protected override IQueryable<Position> Narrow(IQueryable<Position> rows, SportFilter filter, Option<string> term) =>
-        rows.Narrowed(filter.Discipline, id => position => position.DisciplineId == id)
+        rows.Narrowed(filter.Discipline, id => position => EF.Property<Guid>(position, "DisciplineId") == id)
             .Narrowed(
                 term,
                 text => position => position.Name.ToLower().Contains(text)
@@ -29,13 +29,22 @@ public sealed class PositionQueries(ISportContext context) : ListingQueries<Posi
         DeletionState state,
         CancellationToken cancellationToken)
     {
-        var disciplines = await Lookups.Disciplines(rows.Select(row => row.Entity.DisciplineId), cancellationToken);
+        var keys = rows.Select(row => row.Key).ToArray();
+        var relations = await Context.Positions.LatestOf(Context.Positions)
+            .Where(position => keys.Contains(EF.Property<Guid>(position, VersionedColumns.Key)))
+            .Select(position => new
+            {
+                Key = EF.Property<Guid>(position, VersionedColumns.Key),
+                DisciplineId = EF.Property<Guid>(position, "DisciplineId")
+            })
+            .ToDictionaryAsync(row => row.Key, row => row.DisciplineId, cancellationToken);
+        var disciplines = await Lookups.Disciplines(relations.Values, cancellationToken);
 
         return rows
             .Select(row => new PositionListing(
                 row.Key,
-                row.Entity.DisciplineId,
-                disciplines.Find(row.Entity.DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
+                relations[row.Key],
+                disciplines.Find(relations[row.Key]).Map(discipline => discipline.Name).GetOrElse(string.Empty),
                 row.Entity.Name,
                 row.Entity.Abbreviation,
                 row.Entity.SortOrder,

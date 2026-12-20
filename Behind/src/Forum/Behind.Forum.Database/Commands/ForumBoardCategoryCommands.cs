@@ -34,7 +34,7 @@ public sealed class ForumBoardCategoryCommands(IForumContext context)
         using var scope = context.SoftDelete.IncludeDeleted();
 
         return await context.ForumBoards.LatestOf(context.ForumBoards)
-            .AnyAsync(board => board.CategoryId == key, cancellationToken);
+            .AnyAsync(board => EF.Property<Guid?>(board, "CategoryId") == key, cancellationToken);
     }
 
     protected override async Task<bool> CanDelete(Guid key, CancellationToken cancellationToken) =>

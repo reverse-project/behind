@@ -57,7 +57,7 @@ public class RouteAliasEndpointsTests
     public async Task Manage_ReturnsTheRouteAliasesWithLetters()
     {
         var queries = Substitute.For<IRouteAliasQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page(Listing()));
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page(Listing()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs(["M"]);
 
         var result = await RouteAliasEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService());
@@ -72,12 +72,14 @@ public class RouteAliasEndpointsTests
     public async Task Manage_PassesTheSearchLetterAndPaging()
     {
         var queries = Substitute.For<IRouteAliasQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page());
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page());
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         await RouteAliasEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), 2, 5, " foo ", "f");
 
-        await queries.Received(1).List(new Flipper(2, 5), Some("foo"), Some("F"), DeletionState.Active, Arg.Any<CancellationToken>());
+        await queries.Received(1).List(
+            new ListRequest(new Flipper(2, 5), Some("foo"), Some("F")),
+            DeletionState.Active, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -96,7 +98,7 @@ public class RouteAliasEndpointsTests
     public async Task Manage_DeletedRouteAliases_AreMarkedDeleted()
     {
         var queries = Substitute.For<IRouteAliasQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page(Listing()));
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page(Listing()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         var result = await RouteAliasEndpoints.Manage(

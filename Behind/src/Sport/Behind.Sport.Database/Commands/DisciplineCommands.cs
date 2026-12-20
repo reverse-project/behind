@@ -35,9 +35,9 @@ public sealed class DisciplineCommands(ISportContext context) : SportCommands<Di
     }
 
     protected override async Task<bool> IsReferenced(Guid key, CancellationToken cancellationToken) =>
-        await IsReferencedBy(Sport.Positions, row => row.DisciplineId == key, cancellationToken)
-        || await IsReferencedBy(Sport.StatTypes, row => row.DisciplineId == key, cancellationToken)
-        || await IsReferencedBy(Sport.Seasons, row => row.DisciplineId == key, cancellationToken)
-        || await IsReferencedBy(Sport.Teams, row => row.DisciplineId == key, cancellationToken)
-        || await IsReferencedBy(Sport.Players, row => row.DisciplineId == key, cancellationToken);
+        await IsReferencedBy(Sport.Positions, row => EF.Property<Guid>(row, "DisciplineId") == key, cancellationToken)
+        || await IsReferencedBy(Sport.StatTypes, row => EF.Property<Guid>(row, "DisciplineId") == key, cancellationToken)
+        || await IsReferencedBy(Sport.Seasons, row => EF.Property<Guid>(row, "DisciplineId") == key, cancellationToken)
+        || await IsReferencedBy(Sport.Teams, row => EF.Property<Guid>(row, "DisciplineId") == key, cancellationToken)
+        || await IsReferencedBy(Sport.Players, row => EF.Property<Guid>(row, "DisciplineId") == key, cancellationToken);
 }

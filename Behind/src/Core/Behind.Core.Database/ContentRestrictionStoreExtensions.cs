@@ -1,5 +1,6 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -37,7 +38,8 @@ public static class ContentRestrictionStoreExtensions
 
             if (context.ChangeTracker.Entries<ContentRestriction>().Any(entry =>
                     entry.Entity.EntityType == entityType
-                    && (entry.Entity.EntityId == sourceId || entry.Entity.EntityId == targetId)
+                    && (entry.Property<Guid>(ContentRestrictionConfiguration.EntityIdProperty).CurrentValue == sourceId
+                        || entry.Property<Guid>(ContentRestrictionConfiguration.EntityIdProperty).CurrentValue == targetId)
                     && (entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
                         || context.Restores.IsMarked(entry.Entity) || context.HardDeletes.IsMarked(entry.Entity))))
             {
@@ -45,13 +47,16 @@ public static class ContentRestrictionStoreExtensions
             }
 
             var all = context.ContentRestrictions.AsNoTracking().IgnoreQueryFilters();
-            if (await all.AnyAsync(item => item.EntityType == entityType && item.EntityId == targetId, cancellationToken))
+            if (await all.AnyAsync(item => item.EntityType == entityType
+                                           && EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty) == targetId,
+                    cancellationToken))
             {
                 throw new InvalidOperationException("The target already has restriction history.");
             }
 
             var source = await all.LatestOf(all)
-                .Where(item => item.EntityType == entityType && item.EntityId == sourceId)
+                .Where(item => item.EntityType == entityType
+                               && EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty) == sourceId)
                 .InDeletionState(context, AbstractCoreContext.DeletionRecorded, DeletionState.Active)
                 .Select(item => new
                 {
@@ -80,9 +85,10 @@ public static class ContentRestrictionStoreExtensions
 
             cancellationToken.ThrowIfCancellationRequested();
             var key = Guid.CreateVersion7();
-            var assignment = new ContentRestriction(new(key, VersionedColumns.FirstVersion), entityType, targetId, age);
+            var assignment = new ContentRestriction(entityType, age);
             context.ContentRestrictions.Add(assignment);
             context.Entry(assignment).StampVersionedKey(key, VersionedColumns.FirstVersion);
+            context.Entry(assignment).Property<Guid>(ContentRestrictionConfiguration.EntityIdProperty).CurrentValue = targetId;
             return Some(age);
         }
     }

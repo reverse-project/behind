@@ -2,8 +2,10 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Behind.Common;
+using Behind.Common.Database;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Lib.Net.Http.WebPush;
 using Microsoft.Extensions.Configuration;
@@ -101,7 +103,7 @@ public sealed class WebPushDispatcher(
                 }
                 var nextVersion = previousDelivery.Match(() => 1L, delivery => delivery.Id.Version + 1);
                 var attempts = previousDelivery.Match(() => 1, delivery => delivery.Attempts + 1);
-                var claimed = new WebPushDelivery(new(key, nextVersion),
+                var claimed = new WebPushDeliveryDto(new(key, nextVersion),
                     notification.Id, subscription.Id.Key, "sending", attempts);
                 if (!await store.AppendDelivery(claimed, cancellationToken))
                 {
@@ -137,7 +139,7 @@ public sealed class WebPushDispatcher(
                 }
                 try
                 {
-                    await sender.Send(subscription, settings, cancellationToken);
+                    await sender.Send(subscription.ToDomain(), settings, cancellationToken);
                 }
                 catch (PushServiceClientException exception)
                 {
@@ -167,9 +169,15 @@ public sealed class WebPushDispatcher(
         }
     }
 
-    private static async Task Save(WebPushStore store, WebPushDelivery claimed, string status, CancellationToken cancellationToken)
+    private static async Task Save(
+        WebPushStore store,
+        WebPushDeliveryDto claimed,
+        string status,
+        CancellationToken cancellationToken)
     {
-        await store.AppendDelivery(claimed with { Id = new(claimed.Id.Key, claimed.Id.Version + 1), Status = status }, cancellationToken);
+        await store.AppendDelivery(
+            claimed with { Id = claimed.Id.Key.AtVersion(claimed.Id.Version + 1), Status = status },
+            cancellationToken);
     }
 
     private static Guid DeliveryKey(Guid notification, Guid subscription) =>
@@ -177,7 +185,7 @@ public sealed class WebPushDispatcher(
 
     private static async Task<bool> IsLiveSession(ISessionQueries sessions, IWallOfShameQueries bans,
         IUserApprovalQueries approvals,
-        WebPushSubscription subscription, CancellationToken cancellationToken)
+        WebPushSubscriptionDto subscription, CancellationToken cancellationToken)
     {
         var found = await sessions.TryFindByIdWithUserId(subscription.SessionId, cancellationToken);
         var now = DateTimeOffset.UtcNow;

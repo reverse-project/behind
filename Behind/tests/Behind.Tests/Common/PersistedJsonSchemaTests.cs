@@ -7,6 +7,7 @@ using Behind.Contact.Domain;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Domain;
 using Behind.Core.Database.Converters;
+using Behind.Core.Database.Converters;
 using Behind.Core.WebApi.Layouts;
 using Microsoft.Extensions.Options;
 using static Behind.Common.FunctionalExtensions;
@@ -59,16 +60,16 @@ public sealed class PersistedJsonSchemaTests
     [Fact]
     public void ScheduleSerialization_KeepsLegacyNullDefaultsAndCaseInsensitiveProperties()
     {
-        Assert.Empty(ParseScheduleParticipants("null".ToOption()).Items);
+        Assert.Empty(ScheduleParticipantsExtensions.ParseScheduleParticipants("null".ToOption()).Items);
         Assert.Empty(ParseScheduleParameters("null".ToOption()).Values);
-        Assert.Empty(ParseScheduleParticipants(string.Empty.ToOption()).Items);
-        var participants = ParseScheduleParticipants("""[{"KIND":" Email ","VALUE":"someone@example.org"}]""".ToOption());
+        Assert.Empty(ScheduleParticipantsExtensions.ParseScheduleParticipants(string.Empty.ToOption()).Items);
+        var participants = ScheduleParticipantsExtensions.ParseScheduleParticipants("""[{"KIND":" Email ","VALUE":"someone@example.org"}]""".ToOption());
         Assert.True(JsonSchemas.IsValid("schedule-participants-1.0.0", JsonNode.Parse(participants.ToJson())));
         Assert.Equal("someone@example.org", Assert.Single(participants.Items).Value);
         var parameters = ParseScheduleParameters("""{"days":"30","optional":null}""".ToOption());
         Assert.True(JsonSchemas.IsValid("schedule-parameters-1.0.0", JsonNode.Parse(parameters.ToJson())));
         Assert.Equal("30", parameters.Values["days"]);
-        Assert.Throws<JsonException>(() => ParseScheduleParticipants("""[{"kind":true}]""".ToOption()));
+        Assert.Throws<JsonException>(() => ScheduleParticipantsExtensions.ParseScheduleParticipants("""[{"kind":true}]""".ToOption()));
         Assert.Throws<JsonException>(() => ParseScheduleParameters("""{"days":30}""".ToOption()));
     }
 

@@ -21,14 +21,14 @@ public sealed class AuthorizationPostgresIntegrationTests
         await using var context = new CoreContextPostgres(
             new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options);
         await context.Database.MigrateAsync();
-        await context.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
         var user = new HumanUser("Test", [new Email("security@example.test")], None);
         context.Users.Add(user);
         await context.SaveChangesAsync();
         var userId = context.Entry(user).Property<Guid>("Id").CurrentValue;
-        await context.Database.ExecuteSqlAsync($"INSERT INTO \"UserRoles\" (\"UserId\", \"RoleId\") VALUES ({userId}, {BuiltInAccess.Administrators.Id})");
+        await context.Database.ExecuteSqlAsync($"INSERT INTO \"UserRoles\" (\"UserId\", \"RoleId\") VALUES ({userId}, {BuiltInAccessPersistence.Administrators.Id})");
         Assert.True((await context.GetUserAccessAsync(userId)).Holds("User.Manage"));
-        var role = await context.Roles.SingleAsync(item => EF.Property<Guid>(item, "Id") == BuiltInAccess.Administrators.Id);
+        var role = await context.Roles.SingleAsync(item => EF.Property<Guid>(item, "Id") == BuiltInAccessPersistence.Administrators.Id);
         context.Remove(role);
         await context.SaveChangesAsync();
         using var scope = context.SoftDelete.IncludeDeleted();

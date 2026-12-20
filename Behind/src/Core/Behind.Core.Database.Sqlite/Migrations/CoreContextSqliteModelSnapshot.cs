@@ -153,7 +153,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                     .HasAnnotation("Behind:SoftDeletable", true);
             });
 
-        modelBuilder.Entity("Behind.Core.Domain.AuditLogEntry", b =>
+        modelBuilder.Entity("Behind.Core.Database.Aggregates.AuditLogEntry", b =>
             {
                 b.Property<Guid>("Id")
                     .ValueGeneratedOnAdd()
@@ -1409,7 +1409,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                 b.HasAnnotation("Behind:SoftDeletable", true);
             });
 
-        modelBuilder.Entity("Behind.Core.Domain.ServiceUserVersion", b =>
+        modelBuilder.Entity("Behind.Core.Database.DataTransferObjects.ServiceUserVersion", b =>
             {
                 b.Property<Guid>("Key")
                     .HasColumnType("TEXT");
@@ -2251,7 +2251,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Behind.Core.Domain.AuditLogEntry", b =>
+        modelBuilder.Entity("Behind.Core.Database.Aggregates.AuditLogEntry", b =>
             {
                 b.HasOne("Behind.Core.Domain.User", null)
                     .WithMany()

@@ -12,6 +12,9 @@ public sealed class ContactRequestConfiguration : IEntityTypeConfiguration<Conta
     {
         builder.ToTable("ContactRequests");
         builder.HasVersionedKey();
+        builder.Ignore(x => x.Form);
+        builder.Property<Guid>("FormId").IsRequired();
+        builder.Property<Guid?>("ReadBy").IsRequired(false);
         builder.Property(x => x.FormName).HasMaxLength(200).IsRequired();
         builder.Property(x => x.Recipient).HasMaxLength(320).IsRequired();
         builder.Property(x => x.Name).HasMaxLength(200).IsRequired();

@@ -5,6 +5,7 @@ using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Database.Sqlite;
 using Behind.Core.Domain;
@@ -356,7 +357,7 @@ public sealed class WebPushTests
         Assert.True((await store.Find(missingId, default)).IsNone());
         Assert.True((await store.FindDelivery(missingId, default)).IsNone());
         Assert.True((await store.DeliveryVersionTime(
-            new WebPushDelivery(new(missingId, 1), Guid.NewGuid(), Guid.NewGuid(), "sending", 1),
+            new WebPushDeliveryDto(new(missingId, 1), Guid.NewGuid(), Guid.NewGuid(), "sending", 1),
             default)).IsNone());
         Assert.False(await store.Disable(missingId, Guid.NewGuid(), default));
         Assert.Empty(await store.ForUser(Guid.NewGuid(), default));
@@ -381,8 +382,7 @@ public sealed class WebPushTests
         var recipient = ecdh.ExportParameters(false).Q;
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var pair = ecdsa.ExportParameters(true);
-        var subscription = new WebPushSubscription(new(Guid.NewGuid(), 1), Guid.NewGuid(), Guid.NewGuid(),
-            "https://fcm.googleapis.com/fcm/send/test", Encode([4, ..recipient.X!, ..recipient.Y!]),
+        var subscription = new WebPushSubscription("https://fcm.googleapis.com/fcm/send/test", Encode([4, ..recipient.X!, ..recipient.Y!]),
             Encode(RandomNumberGenerator.GetBytes(16)), true);
         var settings = new WebPushConfiguration
         {
@@ -414,7 +414,7 @@ public sealed class WebPushTests
         await using var context = new TestContext(options);
         await context.Database.EnsureCreatedAsync();
         var store = new WebPushStore(context);
-        var delivery = new WebPushDelivery(new(Guid.NewGuid(), 1), Guid.NewGuid(), Guid.NewGuid(), "sending", 1);
+        var delivery = new WebPushDeliveryDto(new(Guid.NewGuid(), 1), Guid.NewGuid(), Guid.NewGuid(), "sending", 1);
         Assert.True(await store.AppendDelivery(delivery, default));
         Assert.False((await store.DeliveryVersionTime(delivery, default)).IsNone());
     }
@@ -590,7 +590,7 @@ public sealed class WebPushTests
             "https://fcm.googleapis.com/find-latest", "first", "auth", default));
         var updated = subscription with { Id = new(subscription.Id.Key, 2), P256dh = "second" };
         Assert.True(await store.Append(updated, default));
-        var delivery = new WebPushDelivery(new(Guid.NewGuid(), 1), Guid.NewGuid(), subscription.Id.Key, "sending", 1);
+        var delivery = new WebPushDeliveryDto(new(Guid.NewGuid(), 1), Guid.NewGuid(), subscription.Id.Key, "sending", 1);
         var delivered = delivery with { Id = new(delivery.Id.Key, 2), Status = "sent", Attempts = 2 };
         Assert.True(await store.AppendDelivery(delivery, default));
         Assert.True(await store.AppendDelivery(delivered, default));
@@ -622,7 +622,7 @@ public sealed class WebPushTests
         var store = new WebPushStore(context);
         var subscription = Value(await store.Register(Guid.NewGuid(), Guid.NewGuid(),
             "https://fcm.googleapis.com/duplicate", "key", "auth", default));
-        var delivery = new WebPushDelivery(new(Guid.NewGuid(), 1), Guid.NewGuid(), subscription.Id.Key, "sending", 1);
+        var delivery = new WebPushDeliveryDto(new(Guid.NewGuid(), 1), Guid.NewGuid(), subscription.Id.Key, "sending", 1);
         Assert.True(await store.AppendDelivery(delivery, default));
         context.ChangeTracker.Clear();
 

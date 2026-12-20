@@ -27,7 +27,7 @@ public sealed class DownloadLatestPostgresIntegrationTests
         await context.Database.MigrateAsync();
         var user = await PostgresSecuritySeed.User(context, "downloads@test.example");
         var folderId = Guid.NewGuid();
-        var folder = new DownloadFolder(new VersionedKey<Guid>(folderId, 1), "folder", "Folder");
+        var folder = new DownloadFolder("folder", "Folder");
         context.DownloadFolders.Add(folder);
         context.Entry(folder).StampVersionedKey(folderId, 1);
         var keys = new List<Guid>();
@@ -37,14 +37,14 @@ public sealed class DownloadLatestPostgresIntegrationTests
             var id = Guid.NewGuid();
             var fileId = Guid.NewGuid();
             keys.Add(id);
-            var download = new Download(new VersionedKey<Guid>(id, 1), index == 2 ? "A newest" : "Z older");
+            var download = new Download(index == 2 ? "A newest" : "Z older");
             context.Downloads.Add(download);
             context.Entry(download).StampVersionedKey(id, 1);
             context.Entry(download).Property<Guid>(DownloadConfiguration.FolderIdProperty).CurrentValue = folderId;
             context.Entry(download).Property<Guid>(DownloadConfiguration.FileIdProperty).CurrentValue = fileId;
             context.Entry(download).Property<Guid>(DownloadConfiguration.UploadedByIdProperty).CurrentValue = user;
-            var file = new VfsFile(VfsTypes.Downloads, "file.txt", "text/plain", 1, id);
-            context.VfsFiles.Add(file);
+            var file = new VfsFile(VfsTypes.Downloads, "file.txt", "text/plain", 1);
+            context.AddVfsFile(file, Some(id));
             context.Entry(file).StampVersionedKey(fileId, 1);
             if (index < 3)
             {

@@ -33,7 +33,9 @@ public sealed class CoreReportEvidenceQueries(AbstractCoreContext context)
         if (sourceType == "chatMessage")
         {
             return (await context.ChatMessages.LatestOf(context.ChatMessages).OfKey(id)
-                .Select(message => new Evidence(message.AuthorId, message.Text))
+                .Select(message => new Evidence(
+                    EF.Property<Guid>(message, ChatMessageConfiguration.AuthorIdProperty),
+                    message.Text))
                 .AsNoTracking().SingleOrDefaultAsync(cancellationToken)).ToOption();
         }
 

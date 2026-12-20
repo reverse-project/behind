@@ -66,9 +66,10 @@ public sealed class RoleManagementEndpoints
                 var searchTerm = search.ToOption().ToSearchTerm(MaxSearchLength);
 
                 var roles = await roleQueries.PageRoles(
-                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
-                    searchTerm,
-                    letterFilter,
+                    new ListRequest(
+                        Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+                        searchTerm,
+                        letterFilter),
                     state,
                     httpContext.RequestAborted);
 
@@ -144,7 +145,7 @@ public sealed class RoleManagementEndpoints
             httpContext,
             gate,
             roleQueries,
-            (actor, found) => actor.Catalog.FindRole(id).Match(
+            (actor, found) => BuiltInAccessPersistence.FindRole(actor.Catalog, id).Match(
                 () => Task.FromResult<IResult>(Results.BadRequest()),
                 builtIn => ApplyAccess(
                     actor,

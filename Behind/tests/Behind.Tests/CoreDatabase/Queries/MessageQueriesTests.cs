@@ -21,7 +21,7 @@ public sealed class MessageQueriesTests : IDisposable
     {
         await using var ctx = _bed.Read();
 
-        return await new MessageQueries(ctx).List(flipper ?? new Flipper(1, 10), search, letter, state);
+        return await new MessageQueries(ctx).List(new ListRequest(flipper ?? new Flipper(1, 10), search, letter), state);
     }
 
     private static IReadOnlyList<string> Names(PagedResult<IMessageQueries.MessageListing> page) =>

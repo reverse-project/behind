@@ -27,8 +27,8 @@ public sealed class BuiltInMenusExtensionsTests : IDisposable
     public async Task EnsureBuiltInMenus_UserItemsAreResolvedForTheirRolesOnly()
     {
         await _bed.EnsureBuiltInMenusAsync();
-        var administrator = await _bed.SeedUserWithRolesAsync("admin@test.com", BuiltInAccess.Administrators.Id);
-        var user = await _bed.SeedUserWithRolesAsync("user@test.com", BuiltInAccess.Users.Id);
+        var administrator = await _bed.SeedUserWithRolesAsync("admin@test.com", BuiltInAccessPersistence.Administrators.Id);
+        var user = await _bed.SeedUserWithRolesAsync("user@test.com", BuiltInAccessPersistence.Users.Id);
 
         var forAdministrator = (await _bed.ResolveMenusAsync(administrator, BuiltInMenus.MainName))[0].Items;
         var forUser = (await _bed.ResolveMenusAsync(user, BuiltInMenus.MainName))[0].Items;

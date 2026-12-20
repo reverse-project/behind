@@ -18,7 +18,7 @@ public sealed class RouteAliasQueriesTests : IDisposable
     {
         await using var ctx = _bed.Read();
 
-        return await new RouteAliasQueries(ctx).List(flipper ?? new Flipper(1, 10), search, letter, state);
+        return await new RouteAliasQueries(ctx).List(new ListRequest(flipper ?? new Flipper(1, 10), search, letter), state);
     }
 
     private static IReadOnlyList<string> Aliases(PagedResult<IRouteAliasQueries.RouteAliasListing> page) =>

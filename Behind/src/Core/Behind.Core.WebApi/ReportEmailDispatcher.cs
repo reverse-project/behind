@@ -6,7 +6,7 @@ using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
-using Behind.Core.Domain;
+using Behind.Core.Database.DataTransferObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using static Behind.Common.FunctionalExtensions;
@@ -19,7 +19,7 @@ public sealed class ReportEmailDispatcher(
 {
     public DateTimeOffset UtcNow => clock.GetUtcNow();
 
-    public static string Status(IReadOnlyList<ReportEmailDelivery> deliveries)
+    public static string Status(IReadOnlyList<ReportEmailDeliveryDto> deliveries)
     {
         if (deliveries.Any(delivery => delivery.Status is not ("pending" or "sending" or "failed" or "sent")))
         {
@@ -64,7 +64,7 @@ public sealed class ReportEmailDispatcher(
         return Status(await reports.Deliveries(reportId, cancellationToken));
     }
 
-    private async Task<Option<ReportEmailDelivery>> Claim(Guid deliveryId, Guid reportId, CancellationToken cancellationToken)
+    private async Task<Option<ReportEmailDeliveryDto>> Claim(Guid deliveryId, Guid reportId, CancellationToken cancellationToken)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var found = (await reports.Deliveries(reportId, cancellationToken))
@@ -86,7 +86,7 @@ public sealed class ReportEmailDispatcher(
         return Some(claimed);
     }
 
-    private async Task SaveOutcome(ReportEmailDelivery delivery, string status, CancellationToken cancellationToken)
+    private async Task SaveOutcome(ReportEmailDeliveryDto delivery, string status, CancellationToken cancellationToken)
     {
         reports.StageDelivery(delivery with { Id = new(delivery.Id.Key, delivery.Id.Version + 1), Status = status });
         await context.SaveChangesAsync(cancellationToken);

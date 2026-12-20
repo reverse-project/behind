@@ -9,12 +9,13 @@ namespace Behind.Core.Database.Queries;
 public sealed class MessageQueries(AbstractCoreContext context) : IMessageQueries
 {
     public async Task<PagedResult<IMessageQueries.MessageListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Matching(search, state).InBucket(message => message.Name, letter);
         var total = await matching.LongCountAsync(cancellationToken);
@@ -67,12 +68,12 @@ public sealed class MessageQueries(AbstractCoreContext context) : IMessageQuerie
         .Head();
 
     private static IMessageQueries.MessageListing ToListing(MessageRow row) =>
-        new(new VersionedKey<Guid>(row.Key, row.Version), row.Name, row.Title, row.Level,
+        new(row.Key.AtVersion(row.Version), row.Name, row.Title, row.Level,
             row.StartsAt.ToOption(), row.EndsAt.ToOption());
 
     private static IMessageQueries.MessageDetails ToDetails(MessageRow row) =>
         new(
-            new VersionedKey<Guid>(row.Key, row.Version),
+            row.Key.AtVersion(row.Version),
             row.Name,
             row.Title,
             row.Content,

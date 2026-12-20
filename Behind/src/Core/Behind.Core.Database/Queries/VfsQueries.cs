@@ -1,7 +1,9 @@
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Storage;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
+using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database.Queries;
@@ -22,7 +24,7 @@ public sealed class VfsQueries(AbstractCoreContext context, IContentStore store)
             return await files.Head().Match(
                 () => Task.FromResult<Option<IVfsQueries.Content>>(None),
                 async file => (await store.Read(file.StorageKey, maximumBytes, cancellationToken))
-                    .Map(bytes => new IVfsQueries.Content(file, bytes)));
+                    .Map(bytes => new IVfsQueries.Content(file.File, bytes)));
         }, cancellationToken);
     }
 
@@ -38,7 +40,7 @@ public sealed class VfsQueries(AbstractCoreContext context, IContentStore store)
             return await files.Head().Match(
                 () => Task.FromResult<Option<IVfsQueries.Content>>(None),
                 async file => (await store.Read(file.StorageKey, cancellationToken))
-                    .Map(bytes => new IVfsQueries.Content(file, bytes)));
+                    .Map(bytes => new IVfsQueries.Content(file.File, bytes)));
         }, cancellationToken);
     }
 
@@ -46,7 +48,8 @@ public sealed class VfsQueries(AbstractCoreContext context, IContentStore store)
     {
         var source = context.VfsFiles;
         return source.OfKey(key).LatestOf(source)
-            .Where(file => file.Type == type && file.ParentId == parentId);
+            .Where(file => file.Type == type
+                           && EF.Property<Guid?>(file, VfsFileConfiguration.ParentIdProperty) == parentId);
     }
 
     public async Task<Option<IVfsQueries.Content>> Open(
@@ -63,7 +66,7 @@ public sealed class VfsQueries(AbstractCoreContext context, IContentStore store)
             return await files.Latest().Head().Match(
                 () => Task.FromResult<Option<IVfsQueries.Content>>(None),
                 async file => (await store.Read(file.StorageKey, cancellationToken))
-                    .Map(bytes => new IVfsQueries.Content(file, bytes)));
+                    .Map(bytes => new IVfsQueries.Content(file.File, bytes)));
         }, cancellationToken);
     }
 

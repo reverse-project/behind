@@ -1,5 +1,6 @@
 using Behind.Common.Database.Modules;
 using Behind.Quotes.Database;
+using Behind.Quotes.Domain;
 
 namespace Behind.Tests.Quotes;
 
@@ -28,7 +29,7 @@ public sealed class QuotesAuditLabelSourceTests : IDisposable
     public async Task Labels_UseTheLatestVersion()
     {
         var key = await _bed.CreateAsync("Old", "Ada");
-        await _bed.WithCommandsAsync(commands => commands.Update(key, new IQuoteCommands.QuoteDraft("New", "Ada")));
+        await _bed.WithCommandsAsync(commands => commands.Update(key, new QuoteDraft("New", "Ada")));
 
         Assert.Equal([new AuditLabel(key, "New")], await LabelsAsync(key));
     }

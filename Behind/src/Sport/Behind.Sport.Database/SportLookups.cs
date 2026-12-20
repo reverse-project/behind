@@ -3,8 +3,6 @@ using Behind.Sport.Domain;
 
 namespace Behind.Sport.Database;
 
-public sealed record SubjectLabel(string Name, string? FirstName, string? LastName);
-
 public sealed class SportLookups(ISportContext context)
 {
     public Task<IReadOnlyDictionary<Guid, Discipline>> Disciplines(

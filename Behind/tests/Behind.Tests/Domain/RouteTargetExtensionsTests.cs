@@ -37,11 +37,11 @@ public class RouteTargetExtensionsTests
     }
 
     [Fact]
-    public void NewRouteAlias_HasAnEmptyIdAndKeepsItsFields()
+    public void NewRouteAliasKeepsItsFieldsWithoutPersistenceIdentity()
     {
         var alias = new RouteAlias("manuals", "#/downloads");
 
-        Assert.Equal(Guid.Empty, alias.Id.Key);
         Assert.Equal(("manuals", "#/downloads"), (alias.Alias, alias.Target));
+        Assert.Null(typeof(RouteAlias).GetProperty("Id"));
     }
 }

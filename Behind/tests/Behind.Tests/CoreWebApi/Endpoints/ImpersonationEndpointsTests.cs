@@ -265,7 +265,7 @@ public class ImpersonationEndpointsTests
         var impersonatorId = Guid.NewGuid();
         SignedInAs(Administrator(), impersonated: true);
         _sessions.TryFindActor(SessionId, Arg.Any<CancellationToken>())
-            .Returns(Some(new ISessionQueries.SessionActor(ActorId, Some(impersonatorId))));
+            .Returns(Some(new SessionActor(ActorId, Some(impersonatorId))));
 
         var result = await ImpersonationEndpoints.Stop(
             SignedIn(), _sessions, _sessionCommands, new FixedTimeProvider(Now), _logger);
@@ -279,7 +279,7 @@ public class ImpersonationEndpointsTests
     public async Task Stop_OnAPlainSession_ReturnsConflict()
     {
         _sessions.TryFindActor(SessionId, Arg.Any<CancellationToken>())
-            .Returns(Some(new ISessionQueries.SessionActor(ActorId, None)));
+            .Returns(Some(new SessionActor(ActorId, None)));
 
         var result = await ImpersonationEndpoints.Stop(
             SignedIn(), _sessions, _sessionCommands, new FixedTimeProvider(Now), _logger);
@@ -307,7 +307,7 @@ public class ImpersonationEndpointsTests
         var banned = Managed(Guid.NewGuid(), ban: Some(new IWallOfShameQueries.ActiveBan("rude", None)));
         var self = Managed(ActorId);
         _users.ListUsers(
-                new Flipper(1, UserManagementEndpoints.DefaultPageSize), None, None, DeletionState.Active, Now,
+                new ListRequest(new Flipper(1, UserManagementEndpoints.DefaultPageSize), None, None), DeletionState.Active, Now,
                 Arg.Any<CancellationToken>())
             .Returns(new PagedResult<IUserManagementQueries.ManagedUser>(
                 3, 1, 1, UserManagementEndpoints.DefaultPageSize,
@@ -326,7 +326,7 @@ public class ImpersonationEndpointsTests
     {
         SignedInAs(Administrator(), impersonated: true);
         _users.ListUsers(
-                new Flipper(1, UserManagementEndpoints.DefaultPageSize), None, None, DeletionState.Active, Now,
+                new ListRequest(new Flipper(1, UserManagementEndpoints.DefaultPageSize), None, None), DeletionState.Active, Now,
                 Arg.Any<CancellationToken>())
             .Returns(new PagedResult<IUserManagementQueries.ManagedUser>(
                 1, 1, 1, UserManagementEndpoints.DefaultPageSize,

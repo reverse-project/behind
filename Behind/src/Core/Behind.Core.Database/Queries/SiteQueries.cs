@@ -1,6 +1,7 @@
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Database.Aggregates;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -10,12 +11,13 @@ namespace Behind.Core.Database.Queries;
 public sealed class SiteQueries(AbstractCoreContext context, AbstractVersioningContext versions) : ISiteQueries
 {
     public async Task<PagedResult<ISiteQueries.SiteListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Matching(search, state).InBucket(site => site.Title, letter);
         var total = await matching.LongCountAsync(cancellationToken);
@@ -124,7 +126,7 @@ public sealed class SiteQueries(AbstractCoreContext context, AbstractVersioningC
                 .ToList()));
     }
 
-    public async Task<Option<Site>> FindVersion(VersionedKey<Guid> id, CancellationToken cancellationToken = default)
+    public async Task<Option<SiteVersion>> FindVersion(VersionedKey<Guid> id, CancellationToken cancellationToken = default)
     {
         var rows = await context.Sites
             .OfVersion(id)
@@ -140,7 +142,7 @@ public sealed class SiteQueries(AbstractCoreContext context, AbstractVersioningC
         CancellationToken cancellationToken = default) =>
         context.SiteSectionsAsync(id, cancellationToken);
 
-    public async Task<Option<Site>> FindActiveBySlug(string slug, CancellationToken cancellationToken = default)
+    public async Task<Option<SiteVersion>> FindActiveBySlug(string slug, CancellationToken cancellationToken = default)
     {
         var candidates = await context.Sites
             .Where(site => site.Slug == slug)

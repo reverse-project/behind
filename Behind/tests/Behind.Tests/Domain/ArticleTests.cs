@@ -7,22 +7,18 @@ public class ArticleTests
     [Fact]
     public void Article_KeepsItsFields()
     {
-        var id = new VersionedKey<Guid>(Guid.NewGuid(), 2);
+        var article = new Article("Title", "<p>short</p>", "<p>long</p>");
 
-        var article = new Article(id, "Title", "<p>short</p>", "<p>long</p>");
-
-        Assert.Equal((id, "Title", "<p>short</p>", "<p>long</p>"), (article.Id, article.Title, article.Summary, article.Content));
-        Assert.Equal(0, new Article("Title", "", "").Id.Version);
+        Assert.Equal(("Title", "<p>short</p>", "<p>long</p>"), (article.Title, article.Summary, article.Content));
+        Assert.Null(typeof(Article).GetProperty("Id"));
         Assert.Equal(nameof(Article), Article.EntityType);
     }
 
     [Fact]
     public void ArticleCategory_KeepsItsName()
     {
-        var id = new VersionedKey<Guid>(Guid.NewGuid(), 1);
-
-        Assert.Equal(("Tutorials", id), (new ArticleCategory(id, "Tutorials").Name, new ArticleCategory(id, "Tutorials").Id));
-        Assert.Equal(0, new ArticleCategory("Tutorials").Id.Version);
+        Assert.Equal("Tutorials", new ArticleCategory("Tutorials").Name);
+        Assert.Null(typeof(ArticleCategory).GetProperty("Id"));
         Assert.Equal(nameof(ArticleCategory), ArticleCategory.EntityType);
     }
 

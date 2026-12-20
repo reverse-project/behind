@@ -54,7 +54,7 @@ public sealed class RoleNameUnicodeTests
     internal static async Task AssertCaseSensitiveUniqueness(AbstractCoreContext context)
     {
         using var culture = new CultureScope(CultureInfo.GetCultureInfo("tr-TR"));
-        var commands = new RoleCommands(context, AccessCatalog.Core);
+        var commands = new RoleCommands(context, BuiltInAccessPersistence.Core);
         var first = await commands.Create("ÉQUIPE");
         var second = await commands.Create("équipe");
         Assert.False(first.IsNone());

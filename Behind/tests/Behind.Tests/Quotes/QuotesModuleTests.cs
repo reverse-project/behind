@@ -93,18 +93,18 @@ public sealed class QuotesModuleTests : IDisposable
     public void Access_GivesAdministratorsEverythingAndUsersRead()
     {
         var catalog = Access();
-        IReadOnlyList<string> Grants(Guid roleId) =>
-            catalog.FindRole(roleId).Match(() => [], role => role.Grants.Select(grant => grant.Grant.Name).ToList());
+        IReadOnlyList<string> Grants(string roleName) =>
+            catalog.FindRole(roleName).Match(() => [], role => role.Grants.Select(grant => grant.Grant.Name).ToList());
 
         Assert.All(
             [QuotesModuleNames.ReadGrant, QuotesModuleNames.WriteGrant, QuotesModuleNames.DeleteGrant, "Quotes.Manage"],
             grant =>
             {
                 Assert.True(catalog.IsKnownGrant(grant));
-                Assert.Contains(grant, Grants(BuiltInAccess.Administrators.Id));
+                Assert.Contains(grant, Grants(BuiltInAccess.Administrators.Role.Name));
             });
-        Assert.Contains(QuotesModuleNames.ReadGrant, Grants(BuiltInAccess.Users.Id));
-        Assert.DoesNotContain(QuotesModuleNames.WriteGrant, Grants(BuiltInAccess.Users.Id));
+        Assert.Contains(QuotesModuleNames.ReadGrant, Grants(BuiltInAccess.Users.Role.Name));
+        Assert.DoesNotContain(QuotesModuleNames.WriteGrant, Grants(BuiltInAccess.Users.Role.Name));
     }
 
     [Fact]

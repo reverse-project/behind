@@ -41,12 +41,13 @@ public sealed class ArticleQueries(AbstractCoreContext context) : IArticleQuerie
     }
 
     public async Task<PagedResult<IArticleQueries.ManagedArticleListing>> ListManaged(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Latest(search, state).InBucket(article => article.Title, letter);
         var total = await matching.LongCountAsync(cancellationToken);

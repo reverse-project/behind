@@ -11,11 +11,16 @@ public sealed class ForumPostConfiguration : IEntityTypeConfiguration<ForumPost>
     {
         builder.ToTable("ForumPosts");
         builder.HasVersionedKey();
+        builder.Ignore(post => post.Board);
+        builder.Ignore(post => post.Topic);
+        builder.Property<Guid>("BoardId").IsRequired();
+        builder.Property<Guid?>("TopicId").IsRequired(false);
+        builder.Property<Guid>("AuthorId").IsRequired();
         builder.Property(post => post.Title).HasMaxLength(200).IsRequired();
         builder.Property(post => post.Body).HasMaxLength(20000).IsRequired();
         builder.Property(post => post.IsAnonymous).HasDefaultValue(false);
-        builder.HasIndex(post => post.BoardId);
-        builder.HasIndex(post => post.TopicId);
+        builder.HasIndex("BoardId");
+        builder.HasIndex("TopicId");
         builder.HasIndex(post => post.State);
     }
 }

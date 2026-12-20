@@ -187,7 +187,7 @@ public class NewsEndpointsTests
     public async Task Manage_ReportsTheStatusOfEachNews()
     {
         var queries = Substitute.For<INewsQueries>();
-        queries.ListManaged(default!, default, default, default, default).ReturnsForAnyArgs(Page(
+        queries.ListManaged(default!, default, default).ReturnsForAnyArgs(Page(
             Managed(),
             Managed(Some(1L), Some(new INewsQueries.NewsLiveInfo(None, None, false))),
             Managed(Some(1L), Some(new INewsQueries.NewsLiveInfo(Now.AddDays(1), None, false))),
@@ -211,12 +211,13 @@ public class NewsEndpointsTests
     public async Task Manage_PassesTheSearchLetterAndPaging()
     {
         var queries = Substitute.For<INewsQueries>();
-        queries.ListManaged(default!, default, default, default, default).ReturnsForAnyArgs(Page<INewsQueries.ManagedNewsListing>());
+        queries.ListManaged(default!, default, default).ReturnsForAnyArgs(Page<INewsQueries.ManagedNewsListing>());
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         await NewsEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), Clock, 2, 5, " launch ", "l");
 
-        await queries.Received(1).ListManaged(new Flipper(2, 5), Some("launch"), Some("L"), DeletionState.Active, Arg.Any<CancellationToken>());
+        await queries.Received(1).ListManaged(
+            new ListRequest(new Flipper(2, 5), Some("launch"), Some("L")), DeletionState.Active, Arg.Any<CancellationToken>());
         await queries.Received(1).GetLetters(Some("launch"), DeletionState.Active, Arg.Any<CancellationToken>());
     }
 
@@ -241,14 +242,14 @@ public class NewsEndpointsTests
         var result = await NewsEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), Clock, deleted: true);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
-        await queries.DidNotReceiveWithAnyArgs().ListManaged(default!, default, default, default, default);
+        await queries.DidNotReceiveWithAnyArgs().ListManaged(default!, default, default);
     }
 
     [Fact]
     public async Task Manage_DeletedNews_AreListedForHoldersOfTheGrantAndMarkedDeleted()
     {
         var queries = Substitute.For<INewsQueries>();
-        queries.ListManaged(default!, default, default, default, default).ReturnsForAnyArgs(Page(Managed()));
+        queries.ListManaged(default!, default, default).ReturnsForAnyArgs(Page(Managed()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs(["L"]);
 
         var result = await NewsEndpoints.Manage(
@@ -259,7 +260,8 @@ public class NewsEndpointsTests
             deleted: true);
 
         Assert.True(Assert.Single(Assert.IsType<JsonHttpResult<NewsManageResponse>>(result).Value!.News.Items).IsDeleted);
-        await queries.Received(1).ListManaged(Arg.Any<Flipper>(), None, None, DeletionState.Deleted, Arg.Any<CancellationToken>());
+        await queries.Received(1).ListManaged(
+            Arg.Any<ListRequest>(), DeletionState.Deleted, Arg.Any<CancellationToken>());
     }
 
     [Fact]

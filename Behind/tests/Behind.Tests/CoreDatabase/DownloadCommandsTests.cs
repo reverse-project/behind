@@ -50,7 +50,8 @@ public sealed class DownloadCommandsTests : IDisposable
         await using var ctx = _bed.Read();
         var stored = await ctx.VfsFiles.OfKey(file).ToFilesAsync();
         var latest = stored.Latest().Single();
-        Assert.Equal(("guide.pdf", "application/pdf", 3L, (Guid?)key), (latest.FileName, latest.ContentType, latest.Length, latest.ParentId));
+        Assert.Equal(("guide.pdf", "application/pdf", 3L, Some(key)),
+            (latest.FileName, latest.ContentType, latest.Length, latest.ParentId));
     }
 
     [Fact]

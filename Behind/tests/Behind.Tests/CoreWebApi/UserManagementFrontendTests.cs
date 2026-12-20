@@ -50,7 +50,7 @@ public class UserManagementFrontendTests
         var auth = Read("models/auth.js");
         var administration = BuiltInMenus.Main.Items.Single(item => item.Url == "#/administration");
 
-        Assert.Equal([BuiltInAccess.Administrators.Id, BuiltInAccess.Developers.Id], administration.RoleIds);
+        Assert.Equal([BuiltInAccessPersistence.Administrators.Id, BuiltInAccessPersistence.Developers.Id], administration.RoleIds);
         Assert.DoesNotContain("canAdminister", header);
         Assert.DoesNotContain("canAdminister", Read("index.html"));
         Assert.Contains("session.grants() === null", header);

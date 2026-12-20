@@ -50,7 +50,7 @@ public sealed class NewsCommentQueries(AbstractCoreContext context) : INewsComme
             rows.Count > 0
                 ? Some<IEnumerable<INewsCommentQueries.NewsCommentListing>>(
                     rows.Select(row => new INewsCommentQueries.NewsCommentListing(
-                        new VersionedKey<Guid>(row.Key, row.Version),
+                        row.Key.AtVersion(row.Version),
                         row.AuthorId,
                         authors.GetValueOrDefault(row.AuthorId, string.Empty),
                         row.Content,

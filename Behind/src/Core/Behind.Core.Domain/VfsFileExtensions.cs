@@ -12,11 +12,9 @@ public static class VfsFileExtensions
 
     extension(VfsFile file)
     {
-        public string StorageKey => file.StorageKeyOf(file.Id.Key);
-
-        public string StorageKeyOf(Guid key) =>
-            file.ParentId is { } parentId
-                ? $"{file.Type}/{parentId:D}/{key:D}"
-                : $"{file.Type}/{key:D}";
+        public string StorageKeyOf(Guid key, Option<Guid> parentId = default) =>
+            parentId.Match(
+                () => $"{file.Type}/{key:D}",
+                parent => $"{file.Type}/{parent:D}/{key:D}");
     }
 }

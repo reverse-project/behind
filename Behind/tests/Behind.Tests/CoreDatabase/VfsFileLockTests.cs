@@ -1,4 +1,5 @@
 using System.Data;
+using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Storage;
 using Behind.Core.Database;
@@ -10,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 using Testcontainers.PostgreSql;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -135,7 +137,7 @@ public sealed class VfsFileLockPostgresIntegrationTests
         {
             await setup.Database.EnsureCreatedAsync();
             var file = new VfsFile(VfsTypes.Sites, "file.txt", "text/plain", 1);
-            setup.VfsFiles.Add(file);
+            setup.AddVfsFile(file);
             setup.Entry(file).StampVersionedKey(key, 1);
             await setup.SaveChangesAsync();
         }
@@ -159,8 +161,8 @@ public sealed class VfsFileLockPostgresIntegrationTests
         var newParent = Guid.NewGuid();
         await using (var setup = new CoreContextPostgres(options))
         {
-            var file = new VfsFile(VfsTypes.Sites, "scoped.txt", "text/plain", 1, originalParent);
-            setup.VfsFiles.Add(file);
+            var file = new VfsFile(VfsTypes.Sites, "scoped.txt", "text/plain", 1);
+            setup.AddVfsFile(file, Some(originalParent));
             setup.Entry(file).StampVersionedKey(scopedKey, 1);
             await setup.SaveChangesAsync();
         }
@@ -174,8 +176,8 @@ public sealed class VfsFileLockPostgresIntegrationTests
                     await using (var currentTransaction = await current.Database.BeginTransactionAsync(IsolationLevel.Serializable))
                     {
                         await VfsFileLock.Acquire(current, scopedKey);
-                        var moved = new VfsFile(VfsTypes.Sites, "scoped.txt", "text/plain", 1, newParent);
-                        current.VfsFiles.Add(moved);
+                        var moved = new VfsFile(VfsTypes.Sites, "scoped.txt", "text/plain", 1);
+                        current.AddVfsFile(moved, Some(newParent));
                         current.Entry(moved).StampVersionedKey(scopedKey, 2);
                         await current.SaveChangesAsync();
                         await currentTransaction.CommitAsync();

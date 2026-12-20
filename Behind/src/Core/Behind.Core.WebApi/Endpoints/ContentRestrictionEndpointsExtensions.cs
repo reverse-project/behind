@@ -13,7 +13,7 @@ public static partial class ContentRestrictionEndpoints
         {
             application.MapGet("/content-restrictions/{entityType}/{id:guid}", Get).RequireAuthorization();
             application.MapPost("/content-restrictions", Save).RequireAuthorization()
-                .AddEndpointFilter<DataAnnotationValidationFilter<SaveRequest>>();
+                .AddEndpointFilter<DataAnnotationValidationFilter<ContentRestrictionSaveRequest>>();
         }
     }
 }

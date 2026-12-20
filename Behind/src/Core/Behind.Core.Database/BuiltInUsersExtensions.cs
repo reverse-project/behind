@@ -11,13 +11,13 @@ public static class BuiltInUsersExtensions
         public async Task EnsureBuiltInUsersAsync(CancellationToken cancellationToken = default)
         {
             await context.EnsureBuiltInUserAsync(
-                DomainConstants.SystemUserId,
+                BuiltInEntityIds.SystemUserId,
                 "System",
                 "system@behind.local",
                 cancellationToken
             );
             await context.EnsureBuiltInUserAsync(
-                DomainConstants.GuestUserId,
+                BuiltInEntityIds.GuestUserId,
                 "Guest",
                 "guest@behind.local",
                 cancellationToken

@@ -73,7 +73,7 @@
                     </td>
                     <td>
                         <ul class="list-unstyled small mb-0" data-bind="foreach: changes">
-                            <li class="text-break"><strong data-bind="text: property"></strong>: <span class="text-body-secondary" data-bind="text: oldValue"></span> &rarr; <span data-bind="text: newValue"></span></li>
+                            <li class="text-break"><strong data-bind="text: property"></strong><span data-bind="ifnot: nameOnly">: <span class="text-body-secondary" data-bind="text: oldValue"></span> &rarr; <span data-bind="text: newValue"></span></span></li>
                         </ul>
                     </td>
                 </tr>

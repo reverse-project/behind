@@ -11,6 +11,18 @@ A **Beállítások** a telepítés konfigurációs fájljait mutatja, fájlonké
 
 Mindkét engedély a `Developers` szerepkörhöz tartozik. Az adminisztrátorok soha nem rendelkeznek ezekkel az engedélyekkel.
 
+A Beállításokban mentett módosítások, beleértve a titkok generálását és forgatását,
+a naplóba kerülnek a műveletet végző (és megszemélyesítéskor az érintett)
+felhasználóval, a fájl és a módosított mezők nevével. Értékek, hitelesítő adatok
+és szolgáltatónevek nem kerülnek a naplóba. Elutasított vagy változatlan mentés
+nem hoz létre bejegyzést. A fájl és az adatbázis írása nem lehet atomi: ha a
+naplózás a fájl írása után meghiúsul, a kérés hibát jelez, de a fájl már
+megváltozhatott. Újrapróbálás előtt ellenőrizze a konfigurációt és a naplót is.
+A Beállításokon kívüli módosításokra ez a naplózás nem vonatkozik.
+A Beállítások kérései egy alkalmazásfolyamaton belül sorban futnak; más
+folyamatok és háttérben író feladatok nem osztoznak ezen a záron, így
+átfedhetik a naplózást.
+
 ## Fülek
 
 Minden ismert beállítás megjelenik akkor is, ha JSON-tulajdonsága hiányzik vagy

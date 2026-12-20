@@ -1,0 +1,27 @@
+<section class="behind-wide">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h1 class="mb-0" data-bind="t: 'databaseMigrator.title'">Database migrator</h1>
+        <a class="btn btn-outline-secondary ms-auto" href="#/administration" data-bind="t: 'databaseMigrator.back'">Back to administration</a>
+    </div>
+    <div class="alert alert-danger" role="alert" data-bind="visible: !canManage(), t: 'databaseMigrator.denied'">The database migrator needs the RawDatabase.Manage grant.</div>
+    <div data-bind="visible: canManage">
+        <div class="alert alert-info" role="alert" data-bind="text: message, visible: message"></div>
+        <div class="alert alert-danger" role="alert" data-bind="visible: error">
+            <strong data-bind="t: 'databaseMigrator.failure'">Migration failed</strong>
+            <span data-bind="text: error"></span>
+        </div>
+        <dl class="row">
+            <dt class="col-sm-3" data-bind="t: 'databaseMigrator.state'">State</dt>
+            <dd class="col-sm-9" data-bind="text: state"></dd>
+            <dt class="col-sm-3" data-bind="t: 'databaseMigrator.stage'">Stage</dt>
+            <dd class="col-sm-9" data-bind="text: stage"></dd>
+            <dt class="col-sm-3" data-bind="t: 'databaseMigrator.rowsCopied'">Rows copied</dt>
+            <dd class="col-sm-9" data-bind="text: rowsCopied"></dd>
+        </dl>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-primary" data-bind="click: start, enable: !busy() && !running(), t: 'databaseMigrator.start'">Start migration</button>
+            <button type="button" class="btn btn-danger" data-bind="click: abort, enable: !busy() && running(), t: 'databaseMigrator.abort'">Abort migration</button>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: refresh, enable: !busy(), t: 'databaseMigrator.refresh'">Refresh</button>
+        </div>
+    </div>
+</section>

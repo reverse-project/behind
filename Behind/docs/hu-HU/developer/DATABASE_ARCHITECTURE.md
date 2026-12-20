@@ -1,5 +1,18 @@
 # Adatbázis-architektúra
 
+## Adatbázisok közötti átvitel
+
+Az adminisztrációs migrátor forrás- és célszolgáltatója a futó alkalmazás
+szolgáltatójától függetlenül választható. A webes gazdának mindkét
+szolgáltató modulspecifikus migrációs kontextusát regisztrálnia kell.
+Eltérő szolgáltatók között a legfrissebb migrációk automatikus megfeleltetése
+csak akkor történik meg, ha a forrás teljes előzménye megegyezik a futó
+alkalmazás által ismerttel; régebbi előzményhez kifejezett
+`MigrationEquivalences` vagy előzetes frissítés szükséges. A célból hiányzó
+forrásoszlop megszakítja az átvitelt. A teljes átvitel lecseréli a cél sorait,
+ezért mindkét adatbázisról készítsünk mentést, és állítsuk le az egyidejű
+írásokat. A sémák összehangolása az adatmásolási tranzakció előtt történik.
+
 ## Értesítések tárolása
 
 A `Notification`, `NotificationReceipt`, `WebPushSubscription`, `WebPushDelivery`

@@ -10,6 +10,10 @@ alapértékét a Beállítások használja. Az opcionális indítási alapérté
 megkapja az adatkönyvtár útvonalát, és csak a gazdagép indítási fájljainak
 generálásakor használatos; a Markdown Viewer így adja meg a `docs` és
 `docs-site` útvonalakat.
+A szöveges mezők a `Choices` segítségével rögzített lehetőségeket, a
+`ConnectionStringKeys` segítségével pedig a tényleges `ConnectionStrings`
+konfiguráció kapcsolatait választhatják ki az értékek felfedése nélkül.
+A mentett értékeket továbbra is a mezők ellenőrzői szabályozzák.
 
 ## Közös értesítések
 

@@ -8,6 +8,7 @@ using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi.MagicLinks;
 using Behind.Core.WebApi.Settings;
 using Behind.Core.WebApi.WebPush;
+using Behind.DatabaseMigrator.WebApi;
 using Behind.Forum.WebApi;
 using Behind.MarkdownViewer.WebApi;
 using Microsoft.AspNetCore.Http;
@@ -75,7 +76,7 @@ public sealed class SettingsEndpointsTests : IDisposable
 
     private async Task<SettingsResponse> Listed(bool readOnly = false) =>
         Assert.IsType<JsonHttpResult<SettingsResponse>>(
-            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(readOnly), CancellationToken.None)).Value!;
+            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(readOnly), new ConfigurationBuilder().Build(), CancellationToken.None)).Value!;
 
     [Fact]
     public async Task DiscoveryMatchesItsPublishedResponseSchema()
@@ -107,13 +108,59 @@ public sealed class SettingsEndpointsTests : IDisposable
             ModuleConfigurationFields = [..modules.Modules.SelectMany(module => module.ConfigurationFields)]
         };
         var response = Assert.IsType<JsonHttpResult<SettingsResponse>>(
-            await SettingsEndpoints.Get(catalog, TestLocales.Embedded, Security(), CancellationToken.None)).Value!;
+            await SettingsEndpoints.Get(catalog, TestLocales.Embedded, Security(), new ConfigurationBuilder().Build(), CancellationToken.None)).Value!;
         Assert.Equal("Post", Field(response, "forum.json", "Forum:Moderation").Value);
         Assert.DoesNotContain(response.Files, file => file.Name == MarkdownViewerModule.Descriptor.ConfigurationFiles[0]);
         var result = await SettingsEndpoints.Update("forum.json", Update(("Forum:Moderation", "\"Pre\"")),
             catalog, TestLocales.Embedded, Security(), _logger, CancellationToken.None);
         Assert.IsType<NoContent>(result);
         Assert.Equal("Pre", (string?)Read("forum.json")["Forum"]!["Moderation"]);
+    }
+
+    [Fact]
+    public async Task DatabaseMigratorFieldsOfferConfiguredConnectionNamesAndProviders()
+    {
+        File.WriteAllText(PathOf("databasemigrator.json"), "{}");
+        var modules = ModuleCatalog.Create([DatabaseMigratorModule.Descriptor]).GetOrElse(ModuleCatalog.Empty);
+        var catalog = ConfigurationFileCatalog.For(_directory, modules.ConfigurationFiles,
+            modules.Modules.Select(module => module.Key)) with
+        {
+            ModuleConfigurationFields = [..modules.Modules.SelectMany(module => module.ConfigurationFields)]
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Source"] = "Data Source=private.db",
+            ["ConnectionStrings:Target"] = "Host=private-host;Password=private-password",
+            ["ConnectionStrings:Empty"] = ""
+        }).Build();
+
+        var response = Assert.IsType<JsonHttpResult<SettingsResponse>>(
+            await SettingsEndpoints.Get(catalog, TestLocales.Embedded, Security(), configuration, CancellationToken.None)).Value!;
+        foreach (var name in new[] { "SourceKey", "TargetKey" })
+        {
+            Assert.Equal(["Source", "Target"], Field(response, "databasemigrator.json",
+                $"DatabaseMigrator:{name}").Options!.Select(option => option.Value));
+        }
+        foreach (var name in new[] { "SourceProvider", "TargetProvider" })
+        {
+            Assert.Equal(["Sqlite", "Postgres"], Field(response, "databasemigrator.json",
+                $"DatabaseMigrator:{name}").Options!.Select(option => option.Value));
+        }
+        Assert.DoesNotContain("private", JsonSerializer.Serialize(response));
+
+        var saved = await SettingsEndpoints.Update("databasemigrator.json", Update(
+                ("DatabaseMigrator:SourceKey", "\"Source\""),
+                ("DatabaseMigrator:TargetKey", "\"Target\""),
+                ("DatabaseMigrator:SourceProvider", "\"Sqlite\""),
+                ("DatabaseMigrator:TargetProvider", "\"Postgres\"")),
+            catalog, TestLocales.Embedded, Security(), _logger, CancellationToken.None);
+        Assert.IsType<NoContent>(saved);
+        Assert.Equal("Target", (string?)Read("databasemigrator.json")["DatabaseMigrator"]!["TargetKey"]);
+        Assert.Equal("Postgres", (string?)Read("databasemigrator.json")["DatabaseMigrator"]!["TargetProvider"]);
+        var invalid = await SettingsEndpoints.Update("databasemigrator.json",
+            Update(("DatabaseMigrator:TargetProvider", "\"Unknown\"")),
+            catalog, TestLocales.Embedded, Security(), _logger, CancellationToken.None);
+        Assert.IsType<BadRequest>(invalid);
     }
 
     [Fact]

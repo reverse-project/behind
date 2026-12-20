@@ -41,7 +41,7 @@ public sealed class EmailSettingsEndpointsTests : IDisposable
         File.WriteAllText(PathOf("backend.json"), """{ "A": 1 }""");
 
         var response = Assert.IsType<JsonHttpResult<SettingsResponse>>(
-            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), CancellationToken.None)).Value!;
+            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), CancellationToken.None)).Value!;
 
         var email = response.Files.Single(file => file.Name == "email.json");
         Assert.Equal("email", email.Editor);

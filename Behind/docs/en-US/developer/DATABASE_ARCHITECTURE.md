@@ -1,5 +1,36 @@
 # Database Architecture
 
+## Cross-provider database transfers
+
+The administration migrator selects source and target providers independently
+of the running application's provider. Register both provider-specific module
+migration contexts in each web host. Cross-provider transfers automatically
+align the latest migrations only when the source has the complete migration
+history known to the running application; older histories need explicit
+`MigrationEquivalences` or must be upgraded first. A missing source column on
+the target stops the transfer. Full transfers replace target rows, so back up
+both databases and stop concurrent writes first. Schema alignment runs before
+the data-copy transaction.
+
+## Database migrator exclusions
+
+`databasemigrator.json` can explicitly list `ExcludedMigrationHistories` and
+`ExcludedTables` under `DatabaseMigrator` for modules whose data must not be
+copied. List the module history and every owned table separately; neither list
+implies the other. Excluded tables are left untouched on the target, and cannot
+be used in incremental mappings. Unknown histories still fail unless explicitly
+excluded. Core and versioning histories cannot be excluded. These settings
+produce an incomplete copy and default to empty lists.
+
+Full copies delete child tables before parents and insert parents before
+children. They stop before copying if target tables have circular foreign-key
+dependencies, or an uncopied target table references a table being replaced.
+Source tables must correspond to target tables, not views.
+The supported legacy `ServiceUsers` table is an exception: its current records
+are copied to `ServiceUserVersions`, with corresponding `ActiveVersions`
+entries. Existing conflicting version entries fail the copy. Older versions
+that the legacy table did not retain cannot be reconstructed.
+
 ## Notification persistence
 
 `Notification`, `NotificationReceipt`, `WebPushSubscription` and `WebPushDelivery`

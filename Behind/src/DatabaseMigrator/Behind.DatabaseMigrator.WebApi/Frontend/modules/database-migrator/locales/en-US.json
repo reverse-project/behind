@@ -1,0 +1,23 @@
+{
+  "name": "English (International)",
+  "messages": {
+    "settings.sections.DatabaseMigrator": "Database migrator",
+    "settings.fields.DatabaseMigrator.SourceKey": "Source connection",
+    "settings.fields.DatabaseMigrator.TargetKey": "Target connection",
+    "settings.fields.DatabaseMigrator.SourceProvider": "Source provider",
+    "settings.fields.DatabaseMigrator.TargetProvider": "Target provider",
+    "databaseMigrator.title": "Database migrator",
+    "databaseMigrator.back": "Back to administration",
+    "databaseMigrator.denied": "The database migrator needs the RawDatabase.Manage grant.",
+    "databaseMigrator.failure": "Migration failed:",
+    "databaseMigrator.busy": "A database migration is already running.",
+    "databaseMigrator.started": "Database migration started.",
+    "databaseMigrator.aborted": "Database migration abort requested.",
+    "databaseMigrator.state": "State",
+    "databaseMigrator.stage": "Stage",
+    "databaseMigrator.rowsCopied": "Rows copied",
+    "databaseMigrator.start": "Start migration",
+    "databaseMigrator.abort": "Abort migration",
+    "databaseMigrator.refresh": "Refresh"
+  }
+}

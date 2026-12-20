@@ -70,7 +70,7 @@ public sealed class OidcSettingsEndpointsTests : IDisposable
         Assert.DoesNotContain("stored-first-secret", JsonSerializer.Serialize(response));
         Assert.Equal("no-store", context.Response.Headers.CacheControl);
         var generic = Assert.IsType<JsonHttpResult<SettingsResponse>>(
-            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), default)).Value!;
+            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), default)).Value!;
         var fields = generic.Files.Single().Fields;
         Assert.DoesNotContain(fields, field => field.Path.StartsWith(OidcConfiguration.SectionName));
         Assert.Contains(fields, field => field.Path == "Security:Jwt:Issuer");
@@ -204,7 +204,7 @@ public sealed class OidcSettingsEndpointsTests : IDisposable
         var path = Path.Combine(directory, "backend.json");
         File.WriteAllText(path, """{"Backend":{"Accounts":{"Password":true}}}""");
         var response = Assert.IsType<JsonHttpResult<SettingsResponse>>(
-            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), default)).Value!;
+            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), default)).Value!;
         var toggle = response.Files.Single(file => file.Name == "backend.json").Fields
             .Single(field => field.Path == "Backend:Accounts:Oidc");
         Assert.Equal("boolean", toggle.Type);

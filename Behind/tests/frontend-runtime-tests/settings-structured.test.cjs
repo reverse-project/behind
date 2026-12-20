@@ -24,7 +24,7 @@ function setup(files, readOnly = false) {
     }
     const deps = {
         ko, 'models/settings': settings, 'models/session': { isSignedIn: ko.observable(true), grants: ko.observable([]), hasGrant: () => grants() },
-        'models/i18n': { t: key => key }, 'viewmodels/emailsettings': Editor, 'viewmodels/loggingsettings': Editor,
+        'models/i18n': { t: key => key, tOr: (key, fallback) => fallback }, 'viewmodels/emailsettings': Editor, 'viewmodels/loggingsettings': Editor,
         'viewmodels/opentelemetrysettings': Editor, 'viewmodels/oidcsettings': Editor, 'viewmodels/forwardedheaderssettings': Editor
     };
     let Settings;
@@ -37,6 +37,34 @@ function setup(files, readOnly = false) {
 const field = (path, type, value, sensitive = false) => ({ path, type, value, sensitive, editable: true, action: null });
 const file = (name, fields, editor = null) => ({ name, fields, editor });
 const plain = value => JSON.parse(JSON.stringify(value));
+
+test('migrator selectors retain unknown values and save chosen connections and providers', async () => {
+    const option = value => ({ value, label: value });
+    const { view, saved } = setup([file('databasemigrator.json', [
+        { ...field('DatabaseMigrator:SourceKey', 'string', 'PreviouslyConfigured'), options: ['Source', 'Target'].map(option) },
+        { ...field('DatabaseMigrator:TargetKey', 'string', ''), options: ['Source', 'Target'].map(option) },
+        { ...field('DatabaseMigrator:SourceProvider', 'string', 'Sqlite'), options: ['Sqlite', 'Postgres'].map(option) },
+        { ...field('DatabaseMigrator:TargetProvider', 'string', 'Sqlite'), options: ['Sqlite', 'Postgres'].map(option) },
+        { ...field('Other:Empty', 'string', ''), options: [] }
+    ])]);
+    await view.refresh();
+    const [source, target, sourceProvider, targetProvider, empty] = view.selected().fields;
+    assert.deepEqual(plain(source.options.map(option => option.value)), ['Source', 'Target', 'PreviouslyConfigured']);
+    assert.deepEqual(plain(target.options.map(option => option.value)), ['Source', 'Target', '']);
+    assert.deepEqual(plain(empty.options.map(option => option.value)), ['']);
+    assert.equal(view.selected().isChanged(), false);
+    source.value('Source');
+    target.value('Target');
+    sourceProvider.value('Postgres');
+    targetProvider.value('Postgres');
+    await view.save();
+    assert.deepEqual(plain(saved[0].values), {
+        'DatabaseMigrator:SourceKey': 'Source',
+        'DatabaseMigrator:TargetKey': 'Target',
+        'DatabaseMigrator:SourceProvider': 'Postgres',
+        'DatabaseMigrator:TargetProvider': 'Postgres'
+    });
+});
 
 test('MCP limits and origins are validated before saving', async () => {
     const { view } = setup([file('backend.json', [

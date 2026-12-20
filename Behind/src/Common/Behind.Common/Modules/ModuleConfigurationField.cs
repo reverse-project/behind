@@ -8,6 +8,10 @@ public sealed record ModuleConfigurationField(string File, string Path, JsonElem
 {
     public Option<Func<string, JsonElement>> StartupDefault { get; init; } = None;
 
+    public Option<IReadOnlyList<string>> Choices { get; init; } = None;
+
+    public bool ConnectionStringKeys { get; init; }
+
     public bool Accepts(JsonElement value) =>
         !Path.IsSensitiveConfigurationPath && !ContainsSensitive(value, Path) && IsValid(value);
 

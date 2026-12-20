@@ -82,8 +82,14 @@ public sealed class ForumQueries(IForumContext context)
                     () => PublicPosts(rows).Where(post => EF.Property<Guid?>(post, "TopicId") == null),
                     id => PublicPosts(rows).Where(post => EF.Property<Guid?>(post, "TopicId") == id));
         }
+        else
+        {
+            rows = topicId.Match(
+                () => rows,
+                id => rows.Where(post => EF.Property<Guid?>(post, "TopicId") == id));
+        }
 
-            rows = boardId.Match(() => rows, id => rows.Where(post => EF.Property<Guid>(post, "BoardId") == id));
+        rows = boardId.Match(() => rows, id => rows.Where(post => EF.Property<Guid>(post, "BoardId") == id));
 
         if (management)
             rows = publication.Match(() => rows, value => rows.Where(post => post.State == value));

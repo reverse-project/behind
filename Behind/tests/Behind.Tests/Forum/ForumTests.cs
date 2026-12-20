@@ -67,6 +67,26 @@ public sealed class ForumTests : IDisposable
     }
 
     [Fact]
+    public async Task ManagementPostList_FiltersTopicOnlyWhenSpecified()
+    {
+        var board = await Board();
+        var firstTopic = await Post(board);
+        var firstReply = await Post(board, firstTopic);
+        var secondTopic = await Post(board);
+        await Post(board, secondTopic);
+
+        await using var read = _bed.Read();
+        var queries = new ForumQueries(read);
+        var withoutTopic = await queries.Posts(new Flipper(1, 100), None, None, true, None,
+            DeletionState.Active, default);
+        Assert.Equal(4, withoutTopic.Items.Count);
+
+        var withTopic = await queries.Posts(new Flipper(1, 100), None, ((Guid?)firstTopic).ToOption(), true, None,
+            DeletionState.Active, default);
+        Assert.Equal(firstReply, Assert.Single(withTopic.Items).Key);
+    }
+
+    [Fact]
     public async Task PublicList_ExcludesPendingRejectedAndPreviousPublishedVersions()
     {
         var board = await Board();

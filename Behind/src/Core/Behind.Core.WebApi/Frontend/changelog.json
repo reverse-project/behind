@@ -3,6 +3,7 @@
     "version": "1.0.5",
     "date": "2026-12-17",
     "changes": [
+      { "type": "fixed", "text": "Forum management post lists filter replies by the requested topic while leaving unfiltered lists complete." },
       { "type": "fixed", "text": "Menu editing enforces the name length limit, and schedules accept repeated participants after normalization." },
       { "type": "fixed", "text": "Settings displays module-provided translations for configuration field and section labels, falling back to existing labels when unavailable." },
       { "type": "changed", "text": "The GitHub repository is now identified as the active development repository, and security reporting guidance is available for supported v1.x releases." }

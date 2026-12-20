@@ -1,4 +1,3 @@
-using System.Data;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
@@ -14,8 +13,7 @@ public sealed class ContactFormCommands(IContactContext context) : VersionedComm
 
     public async Task<VersionedSaveResult> UpdateExpected(Guid key, long version, ContactForm draft, CancellationToken cancellationToken)
     {
-        await using var transaction = await context.Context.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable, cancellationToken);
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         var latest = await context.ContactForms.LatestVersionAsync(key, cancellationToken);
         if (latest == 0)
         {

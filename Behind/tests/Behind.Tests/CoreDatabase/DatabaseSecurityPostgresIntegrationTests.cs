@@ -22,6 +22,24 @@ namespace Behind.Tests.CoreDatabase;
 [Trait("Category", "Integration")]
 public sealed class DatabaseSecurityPostgresIntegrationTests
 {
+    [Fact]
+    public async Task ModuleMutationsRespectCallerOwnedTransaction()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
+        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await postgres.StartAsync();
+        var catalog = ModuleCatalog.Create([Behind.Contact.WebApi.ContactModule.Descriptor, QuotesModule.Descriptor,
+            Behind.Sport.WebApi.SportModule.Descriptor, Behind.Forum.WebApi.ForumModule.Descriptor]).GetOrElse(ModuleCatalog.Empty);
+        var options = new DbContextOptionsBuilder<WebContextPostgres>().UseNpgsql(postgres.GetConnectionString())
+            .AddInterceptors(Auditing()).Options;
+        await using var context = new WebContextPostgres(options, catalog);
+        await context.Database.EnsureCreatedAsync();
+
+        await Behind.Tests.Contact.ContactBackendTests.VerifyCallerOwnedTransaction(context, context, context);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

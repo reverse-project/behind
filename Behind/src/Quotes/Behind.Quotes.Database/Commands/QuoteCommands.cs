@@ -19,7 +19,7 @@ public sealed class QuoteCommands(IQuotesContext context) : IQuoteCommands
         IQuoteCommands.QuoteDraft draft,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction = await Database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         var latest = await context.Quotes.LatestVersionAsync(quoteId, cancellationToken);
 
         var result = latest == 0
@@ -31,7 +31,7 @@ public sealed class QuoteCommands(IQuotesContext context) : IQuoteCommands
 
     public async Task<bool> Delete(Guid quoteId, CancellationToken cancellationToken = default)
     {
-        await using var transaction = await Database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         var deleted = await Database.MarkSoftDeletedAsync(context.Quotes.OfKey(quoteId), cancellationToken);
 
         await Database.SaveChangesAsync(cancellationToken);

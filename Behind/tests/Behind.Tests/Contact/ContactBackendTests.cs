@@ -137,6 +137,47 @@ public sealed class ContactBackendTests : IDisposable
     }
 
     [Fact]
+    public async Task ModuleMutations_RespectCallerOwnedTransaction()
+    {
+        await using var context = Context();
+        await VerifyCallerOwnedTransaction(context, context, context);
+    }
+
+    internal static async Task VerifyCallerOwnedTransaction(
+        DbContext database, IContactContext contact, Behind.Quotes.Database.IQuotesContext quotes)
+    {
+        var forms = new ContactFormCommands(contact);
+        var requests = new ContactRequestCommands(contact, Substitute.For<IModuleNotifications>());
+        var quoteCommands = new Behind.Quotes.Database.Commands.QuoteCommands(quotes);
+        var form = Assert.IsType<VersionedSaveResult.Saved>(await forms.Create(Draft(Form())));
+        var request = Assert.IsType<VersionedSaveResult.Saved>(await requests.Create(
+            new ContactRequest(form.Id.Key, "Help", "", "Visitor", "v@example.org", "Question", "Hi", ContactFieldValues.Empty, "notRequested", null)));
+        var quote = Assert.IsType<Behind.Quotes.Database.QuoteSaveResult.Saved>(
+            await quoteCommands.Create(new("original", "author")));
+
+        await using (var transaction = await database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable))
+        {
+            Assert.IsType<VersionedSaveResult.Saved>(await forms.UpdateExpected(
+                form.Id.Key, form.Id.Version, Draft(Form() with { Name = "Updated" }), CancellationToken.None));
+            Assert.IsType<Behind.Quotes.Database.QuoteSaveResult.Saved>(
+                await quoteCommands.Update(quote.Id.Key, new("updated", "author")));
+            Assert.True(await quoteCommands.Delete(quote.Id.Key));
+            Assert.Equal(204, ((IStatusCodeHttpResult)await ContactEndpoints.Read(
+                request.Id.Key, new(true), new DefaultHttpContext(), contact, requests, new Identity(Guid.NewGuid()))).StatusCode);
+            Assert.Equal(204, ((IStatusCodeHttpResult)await ContactEndpoints.DeleteRequest(
+                request.Id.Key, contact, requests, 0)).StatusCode);
+            Assert.Same(transaction, database.Database.CurrentTransaction);
+            await transaction.RollbackAsync();
+        }
+
+        database.ChangeTracker.Clear();
+        Assert.Equal(1, await contact.ContactForms.LatestVersionAsync(form.Id.Key));
+        Assert.Equal(1, await quotes.Quotes.LatestVersionAsync(quote.Id.Key));
+        var originalRequest = Assert.Single(await contact.ContactRequests.LatestOf(contact.ContactRequests).ToListAsync());
+        Assert.Null(originalRequest.ReadBy);
+    }
+
+    [Fact]
     public void Descriptor_RegistersAdministrationAndWidget()
     {
         Assert.True(ModuleCatalog.Create([ContactModule.Descriptor]).IsValid);

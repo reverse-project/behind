@@ -1,4 +1,3 @@
-using System.Data;
 using System.Net;
 using System.Net.Mail;
 using System.Net.Sockets;
@@ -243,7 +242,7 @@ public static class ContactEndpoints
 
     private static async Task<MutationResult> Change(Guid id, IContactContext context, ContactRequestCommands commands, Func<ContactRequest, ContactRequest?> update)
     {
-        await using var transaction = await context.Context.Database.BeginTransactionAsync(IsolationLevel.Serializable, CancellationToken.None);
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, CancellationToken.None);
         var current = await Current(id, context, CancellationToken.None);
         if (current.IsNone())
         {
@@ -262,7 +261,7 @@ public static class ContactEndpoints
 
     public static async Task<IResult> DeleteRequest(Guid id, IContactContext context, ContactRequestCommands commands, int operation)
     {
-        await using var transaction = await context.Context.Database.BeginTransactionAsync(IsolationLevel.Serializable, CancellationToken.None);
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, CancellationToken.None);
         using var scope = context.SoftDelete.IncludeDeleted(operation != 0);
         var state = operation == 0 ? DeletionState.Active : DeletionState.Deleted;
         var rows = await context.InDeletionState(context.ContactRequests, state).LatestOf(context.ContactRequests).OfKey(id).ToKeyedAsync(CancellationToken.None);

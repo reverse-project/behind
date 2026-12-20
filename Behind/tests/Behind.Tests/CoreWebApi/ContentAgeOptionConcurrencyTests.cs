@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Database.Sqlite;
 using Behind.Core.WebApi.Endpoints;
@@ -158,9 +159,10 @@ public sealed class ContentAgeOptionConcurrencyTests
                 return Results.BadRequest();
             }
             var key = Guid.NewGuid();
-            var restriction = new ContentRestriction(new VersionedKey<Guid>(key, 1), nameof(News), key, 18);
+            var restriction = new ContentRestriction(nameof(News), 18);
             context.ContentRestrictions.Add(restriction);
             context.Entry(restriction).StampVersionedKey(key, 1);
+            context.Entry(restriction).Property<Guid>(ContentRestrictionConfiguration.EntityIdProperty).CurrentValue = key;
             await context.SaveChangesAsync();
             return Results.NoContent();
         });

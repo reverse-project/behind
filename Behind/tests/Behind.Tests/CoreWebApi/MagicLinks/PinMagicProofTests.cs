@@ -37,7 +37,10 @@ public sealed class PinMagicProofTests
         var sessions = Substitute.For<ISessionQueries>();
         sessions.TryFindByIdWithUserId(sessionId, Arg.Any<CancellationToken>())
             .Returns(Some<(Session, Guid)>((new ValidSession(AccessToken.Create(adult),
-                RefreshToken.Create(adult), "127.0.0.1", "test") { FamilyPrimaryUserId = Some(childId) }, adultId)));
+                RefreshToken.Create(adult), "127.0.0.1", "test")
+                { FamilyPrimaryUser = Some<User>(new UnknownUser(childId)) }, adultId)));
+        sessions.TryFindActor(sessionId, Arg.Any<CancellationToken>())
+            .Returns(Some(new SessionActor(adultId, None, false, Some(childId))));
         var manager = Substitute.For<UserManager<ApplicationUser>>(
             Substitute.For<IUserStore<ApplicationUser>>(), null, null, null, null, null, null, null, null);
         manager.FindByIdAsync(adultId.ToString()).Returns(new ApplicationUser { Id = adultId, Emails = adult.Emails });

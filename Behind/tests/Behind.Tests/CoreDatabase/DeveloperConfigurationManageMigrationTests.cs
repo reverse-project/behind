@@ -31,10 +31,10 @@ public sealed class DeveloperConfigurationManageMigrationTests : IDisposable
         await context.GetService<IMigrator>().MigrateAsync(BeforeMigration);
         await DatabaseSeedHelper.SeedLegacyBuiltInRolesAsync(context);
 
-        var configurationManage = BuiltInAccess.Grants.Single(grant => grant.Grant.Name == ConfigurationManage);
+        var configurationManage = BuiltInAccessPersistence.Grants.Single(grant => grant.Grant.Grant.Name == ConfigurationManage);
         var roleGrants = context.Set<Dictionary<string, object>>("RoleGrants");
         roleGrants.RemoveRange(await roleGrants
-            .Where(roleGrant => EF.Property<Guid>(roleGrant, "RoleId") == BuiltInAccess.Developers.Id
+            .Where(roleGrant => EF.Property<Guid>(roleGrant, "RoleId") == BuiltInAccessPersistence.Developers.Id
                                 && EF.Property<Guid>(roleGrant, "GrantId") == configurationManage.Id)
             .ToListAsync());
         await context.SaveChangesAsync();
@@ -49,7 +49,7 @@ public sealed class DeveloperConfigurationManageMigrationTests : IDisposable
                 $"""
                  SELECT g."Name" AS "Value" FROM "RoleGrants" rg
                  JOIN "Grants" g ON g."Id" = rg."GrantId"
-                 WHERE rg."RoleId" = {BuiltInAccess.Developers.Id}
+                 WHERE rg."RoleId" = {BuiltInAccessPersistence.Developers.Id}
                  ORDER BY g."Name"
                  """)
             .ToListAsync();

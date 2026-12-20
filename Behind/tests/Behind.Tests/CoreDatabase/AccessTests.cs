@@ -17,12 +17,12 @@ public sealed class AccessTests : IDisposable
     private async Task<Guid> SeedUserWithAsync(params BuiltInRole[] roles)
     {
         await using var seed = _factory.CreateContext();
-        await seed.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await seed.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
         var userId = await DatabaseSeedHelper.SeedHumanUserAsync(seed, Email);
 
         foreach (var role in roles)
         {
-            await DatabaseSeedHelper.AssignRoleToUserAsync(seed, userId, role.Id);
+            await DatabaseSeedHelper.AssignRoleToUserAsync(seed, userId, BuiltInAccessPersistence.RoleId(role.Role.Name));
         }
 
         return userId;
@@ -54,7 +54,7 @@ public sealed class AccessTests : IDisposable
     public async Task GetUserAccess_CombinesRoleGrantsWithDirectGrantsAndRestrictions()
     {
         var userId = await SeedUserWithAsync(BuiltInAccess.Users);
-        await SetUserAccessAsync(userId, [BuiltInAccess.Users.Id], ["User.Manage"], ["Session.Read"]);
+        await SetUserAccessAsync(userId, [BuiltInAccessPersistence.Users.Id], ["User.Manage"], ["Session.Read"]);
 
         var access = await AccessOfAsync(userId);
 
@@ -91,7 +91,7 @@ public sealed class AccessTests : IDisposable
     public async Task HasGrant_UserRestrictionRemovesAGrantGivenByARole()
     {
         var userId = await SeedUserWithAsync(BuiltInAccess.Administrators);
-        await SetUserAccessAsync(userId, [BuiltInAccess.Administrators.Id], [], ["User.Manage"]);
+        await SetUserAccessAsync(userId, [BuiltInAccessPersistence.Administrators.Id], [], ["User.Manage"]);
 
         Assert.False(await HasGrantAsync("User.Manage"));
         Assert.True(await HasGrantAsync("User.Read"));
@@ -108,7 +108,7 @@ public sealed class AccessTests : IDisposable
         Assert.False(await HasGrantAsync("Chat.Delete"));
         Assert.False(await HasGrantAsync("Chat.Manage"));
 
-        await SetUserAccessAsync(userId, [BuiltInAccess.Users.Id], [], [restricted]);
+        await SetUserAccessAsync(userId, [BuiltInAccessPersistence.Users.Id], [], [restricted]);
 
         Assert.False(await HasGrantAsync(restricted));
         Assert.True(await HasGrantAsync(restricted == "Chat.Read" ? "Chat.Write" : "Chat.Read"));
@@ -121,7 +121,7 @@ public sealed class AccessTests : IDisposable
         await using (var ctx = _factory.CreateContext())
         {
             await new AccessCommands(ctx).SetRoleAccess(
-                BuiltInAccess.Users.Id,
+                BuiltInAccessPersistence.Users.Id,
                 new AccessSelection(BuiltInAccess.Users.Grants.Select(grant => grant.Grant.Name).ToList(), ["User.Manage"]));
         }
 
@@ -136,11 +136,11 @@ public sealed class AccessTests : IDisposable
         await using var ctx = _factory.CreateContext();
         var commands = new AccessCommands(ctx);
 
-        await commands.SetRoleAccess(BuiltInAccess.Users.Id, new AccessSelection(["User.Read"], ["Session.Read"]));
-        await commands.SetRoleAccess(BuiltInAccess.Users.Id, new AccessSelection(["AuditLog.Read"], ["Role.Read"]));
+        await commands.SetRoleAccess(BuiltInAccessPersistence.Users.Id, new AccessSelection(["User.Read"], ["Session.Read"]));
+        await commands.SetRoleAccess(BuiltInAccessPersistence.Users.Id, new AccessSelection(["AuditLog.Read"], ["Role.Read"]));
 
         await using var read = _factory.CreateContext();
-        var found = await new RoleQueries(read).GetRoleById(BuiltInAccess.Users.Id);
+        var found = await new RoleQueries(read).GetRoleById(BuiltInAccessPersistence.Users.Id);
         var role = found.Match(() => throw new InvalidOperationException(), result => result.Role);
         Assert.Equal(["AuditLog.Read"], role.GrantNames);
         Assert.Equal(["Role.Read"], role.RestrictionNames);
@@ -151,7 +151,7 @@ public sealed class AccessTests : IDisposable
     {
         var userId = await SeedUserWithAsync(BuiltInAccess.Users, BuiltInAccess.Developers);
 
-        await SetUserAccessAsync(userId, [BuiltInAccess.Users.Id, BuiltInAccess.Administrators.Id], [], []);
+        await SetUserAccessAsync(userId, [BuiltInAccessPersistence.Users.Id, BuiltInAccessPersistence.Administrators.Id], [], []);
 
         var access = await AccessOfAsync(userId);
         Assert.Equal(
@@ -184,7 +184,7 @@ public sealed class AccessTests : IDisposable
     {
         await SeedUserWithAsync();
         await using var ctx = _factory.CreateContext();
-        await new AccessCommands(ctx).SetRoleAccess(BuiltInAccess.Users.Id, new AccessSelection([], ["User.Read"]));
+        await new AccessCommands(ctx).SetRoleAccess(BuiltInAccessPersistence.Users.Id, new AccessSelection([], ["User.Read"]));
 
         await using var read = _factory.CreateContext();
         var roles = await new RoleQueries(read).ListRoles();
@@ -193,7 +193,7 @@ public sealed class AccessTests : IDisposable
             [DomainConstants.AdministratorsRole, DomainConstants.DevelopersRole, DomainConstants.UsersRole],
             roles.Select(result => result.Role.Name).ToList());
         Assert.Equal(["User.Read"], roles[2].Role.RestrictionNames);
-        Assert.Equal(BuiltInAccess.Administrators.Id, roles[0].Id);
+        Assert.Equal(BuiltInAccessPersistence.Administrators.Id, roles[0].Id);
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public sealed class AccessTests : IDisposable
     {
         await using var ctx = _factory.CreateContext();
 
-        var created = await new RoleCommands(ctx, AccessCatalog.Core).Create("Support");
+        var created = await new RoleCommands(ctx, BuiltInAccessPersistence.Core).Create("Support");
 
         var id = created.Match(() => throw new InvalidOperationException(), value => value);
         await using var read = _factory.CreateContext();
@@ -225,7 +225,7 @@ public sealed class AccessTests : IDisposable
         await SeedUserWithAsync();
         await using var ctx = _factory.CreateContext();
 
-        Assert.Equal(duplicate, (await new RoleCommands(ctx, AccessCatalog.Core).Create(name)).IsNone());
+        Assert.Equal(duplicate, (await new RoleCommands(ctx, BuiltInAccessPersistence.Core).Create(name)).IsNone());
     }
 
     [Theory]
@@ -237,7 +237,7 @@ public sealed class AccessTests : IDisposable
     public async Task CreateRole_UsesOrdinalCaseSensitiveUniqueness(string first, string second, bool duplicate)
     {
         await using var context = _factory.CreateContext();
-        var commands = new RoleCommands(context, AccessCatalog.Core);
+        var commands = new RoleCommands(context, BuiltInAccessPersistence.Core);
 
         Assert.False((await commands.Create(first)).IsNone());
         Assert.Equal(duplicate, (await commands.Create(second)).IsNone());
@@ -251,11 +251,11 @@ public sealed class AccessTests : IDisposable
         Guid roleId;
         await using (var ctx = _factory.CreateContext())
         {
-            roleId = (await new RoleCommands(ctx, AccessCatalog.Core).Create("Support")).Match(() => Guid.Empty, value => value);
+            roleId = (await new RoleCommands(ctx, BuiltInAccessPersistence.Core).Create("Support")).Match(() => Guid.Empty, value => value);
             await new AccessCommands(ctx).SetRoleAccess(roleId, new AccessSelection(["Role.Manage"], []));
             await new AccessCommands(ctx).SetUserAccess(
                 userId,
-                [BuiltInAccess.Users.Id, roleId],
+                [BuiltInAccessPersistence.Users.Id, roleId],
                 AccessSelection.Empty);
         }
 
@@ -263,7 +263,7 @@ public sealed class AccessTests : IDisposable
 
         await using (var ctx = _factory.CreateContext())
         {
-            await new RoleCommands(ctx, AccessCatalog.Core).Delete(roleId);
+            await new RoleCommands(ctx, BuiltInAccessPersistence.Core).Delete(roleId);
         }
 
         Assert.False(await HasGrantAsync("Role.Manage"));
@@ -294,7 +294,7 @@ public sealed class AccessTests : IDisposable
     {
         await using var ctx = _factory.CreateContext();
 
-        var id = (await new RoleCommands(ctx, AccessCatalog.Core).Create("Ops", true)).Match(() => Guid.Empty, value => value);
+        var id = (await new RoleCommands(ctx, BuiltInAccessPersistence.Core).Create("Ops", true)).Match(() => Guid.Empty, value => value);
 
         await using var read = _factory.CreateContext();
         var found = await new RoleQueries(read).GetRoleById(id);
@@ -307,13 +307,13 @@ public sealed class AccessTests : IDisposable
         Guid id;
         await using (var ctx = _factory.CreateContext())
         {
-            id = (await new RoleCommands(ctx, AccessCatalog.Core).Create("Ops")).Match(() => Guid.Empty, value => value);
+            id = (await new RoleCommands(ctx, BuiltInAccessPersistence.Core).Create("Ops")).Match(() => Guid.Empty, value => value);
         }
 
         await using (var ctx = _factory.CreateContext())
         {
-            Assert.True(await new RoleCommands(ctx, AccessCatalog.Core).SetDeveloper(id, true));
-            Assert.False(await new RoleCommands(ctx, AccessCatalog.Core).SetDeveloper(Guid.NewGuid(), true));
+            Assert.True(await new RoleCommands(ctx, BuiltInAccessPersistence.Core).SetDeveloper(id, true));
+            Assert.False(await new RoleCommands(ctx, BuiltInAccessPersistence.Core).SetDeveloper(Guid.NewGuid(), true));
         }
 
         await using (var read = _factory.CreateContext())
@@ -323,7 +323,7 @@ public sealed class AccessTests : IDisposable
 
         await using (var ctx = _factory.CreateContext())
         {
-            Assert.True(await new RoleCommands(ctx, AccessCatalog.Core).SetDeveloper(id, false));
+            Assert.True(await new RoleCommands(ctx, BuiltInAccessPersistence.Core).SetDeveloper(id, false));
         }
 
         await using var final = _factory.CreateContext();

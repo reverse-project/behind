@@ -103,7 +103,7 @@ public sealed class AuditLogEntryQueriesTests : IDisposable
     public async Task GetAuditLog_EntryWithSystemUser_ItemHasSystemUser()
     {
         await using var seed = _factory.CreateContext();
-        await DatabaseSeedHelper.SeedAuditLogEntryAsync(seed, userId: DomainConstants.SystemUserId);
+        await DatabaseSeedHelper.SeedAuditLogEntryAsync(seed, userId: BuiltInEntityIds.SystemUserId);
 
         await using var ctx = _factory.CreateContext();
         var result = await new AuditLogEntryQueries(ctx, []).GetAuditLog(TodayRequest());
@@ -269,7 +269,7 @@ public sealed class AuditLogEntryQueriesTests : IDisposable
         {
             id = await DatabaseSeedHelper.SeedAuditLogEntryAsync(
                 seed,
-                userId: DomainConstants.SystemUserId);
+                userId: BuiltInEntityIds.SystemUserId);
         }
 
         await using var ctx = _factory.CreateContext();

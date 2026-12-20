@@ -14,9 +14,7 @@ public interface IRoleQueries
     Task<IReadOnlyList<RoleResult>> ListRoles(CancellationToken cancellationToken = default);
 
     Task<PagedResult<RoleResult>> PageRoles(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default);
 

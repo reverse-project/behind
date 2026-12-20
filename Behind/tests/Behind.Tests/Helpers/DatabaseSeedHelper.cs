@@ -17,10 +17,10 @@ public static class DatabaseSeedHelper
 
     public static async Task SeedLegacyBuiltInRolesAsync(CoreContextSqlite context)
     {
-        var catalog = Behind.Core.Domain.AccessCatalog.Core;
+        var catalog = BuiltInAccessPersistence.Core;
         foreach (var grant in catalog.Grants)
         {
-            var name = grant.Grant.Name.ToString();
+            var name = grant.Grant.Grant.Name.ToString();
             await context.Database.ExecuteSqlAsync(
                 $"INSERT OR IGNORE INTO Grants (Id, Name) VALUES ({grant.Id}, {name})");
         }
@@ -34,7 +34,7 @@ public static class DatabaseSeedHelper
         foreach (var role in catalog.Roles)
         {
             await context.Database.ExecuteSqlAsync(
-                $"INSERT OR IGNORE INTO Roles (Id, Name, IsDeveloper) VALUES ({role.Id}, {role.Role.Name}, {role.Role.IsDeveloper})");
+                $"INSERT OR IGNORE INTO Roles (Id, Name, IsDeveloper) VALUES ({role.Id}, {role.Role.Role.Name}, {role.Role.Role.IsDeveloper})");
             foreach (var grant in role.Grants)
             {
                 await context.Database.ExecuteSqlAsync(

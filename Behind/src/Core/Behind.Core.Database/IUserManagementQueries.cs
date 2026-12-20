@@ -16,9 +16,7 @@ public interface IUserManagementQueries
         bool HasSwitchPin = false);
 
     Task<PagedResult<ManagedUser>> ListUsers(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         DateTimeOffset now,
         CancellationToken cancellationToken = default);

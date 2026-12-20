@@ -48,9 +48,9 @@ public class UserAccessEndpointsTests
                 None)));
         _roles.ListRoles(Arg.Any<CancellationToken>()).Returns(
         [
-            new IRoleQueries.RoleResult(BuiltInAccess.Users.Id, Granted(BuiltInAccess.Users)),
-            new IRoleQueries.RoleResult(BuiltInAccess.Administrators.Id, Granted(BuiltInAccess.Administrators)),
-            new IRoleQueries.RoleResult(BuiltInAccess.Developers.Id, Granted(BuiltInAccess.Developers)),
+            new IRoleQueries.RoleResult(BuiltInAccessPersistence.Users.Id, Granted(BuiltInAccess.Users)),
+            new IRoleQueries.RoleResult(BuiltInAccessPersistence.Administrators.Id, Granted(BuiltInAccess.Administrators)),
+            new IRoleQueries.RoleResult(BuiltInAccessPersistence.Developers.Id, Granted(BuiltInAccess.Developers)),
             new IRoleQueries.RoleResult(SupportRoleId, new UserRole("Support", Some<IEnumerable<Grant>>([new Grant("Role.Manage")])))
         ]);
     }
@@ -93,7 +93,7 @@ public class UserAccessEndpointsTests
         Assert.True(body.CanEdit);
         Assert.Equal([DomainConstants.UsersRole], body.Roles.Select(role => role.Name));
         Assert.Equal(4, body.AvailableRoles.Count);
-        Assert.True(body.AvailableRoles.Single(role => role.Id == BuiltInAccess.Users.Id).IsRequired);
+        Assert.True(body.AvailableRoles.Single(role => role.Id == BuiltInAccessPersistence.Users.Id).IsRequired);
         Assert.Equal(["Role.Manage"], body.Grants);
         Assert.Equal(["Session.Read"], body.Restrictions);
         Assert.Contains("Role.Manage", body.CalculatedGrants);
@@ -124,7 +124,7 @@ public class UserAccessEndpointsTests
     public async Task Set_RolesAndRestrictions_AreSaved()
     {
         var result = await Set(
-            [BuiltInAccess.Users.Id, SupportRoleId],
+            [BuiltInAccessPersistence.Users.Id, SupportRoleId],
             [],
             ["Session.Read", "Session.Read"]);
 
@@ -149,7 +149,7 @@ public class UserAccessEndpointsTests
     [Fact]
     public async Task Set_UnknownRole_ReturnsBadRequest()
     {
-        var result = await Set([BuiltInAccess.Users.Id, Guid.NewGuid()], [], []);
+        var result = await Set([BuiltInAccessPersistence.Users.Id, Guid.NewGuid()], [], []);
 
         Assert.IsType<BadRequest>(result);
     }
@@ -157,7 +157,7 @@ public class UserAccessEndpointsTests
     [Fact]
     public async Task Set_InvalidSelection_ReturnsBadRequest()
     {
-        var result = await Set([BuiltInAccess.Users.Id], ["Nope.Read"], []);
+        var result = await Set([BuiltInAccessPersistence.Users.Id], ["Nope.Read"], []);
 
         Assert.IsType<BadRequest>(result);
     }
@@ -165,7 +165,7 @@ public class UserAccessEndpointsTests
     [Fact]
     public async Task Set_AssigningARoleWithGrantsTheActorLacks_IsForbidden()
     {
-        var result = await Set([BuiltInAccess.Users.Id, BuiltInAccess.Developers.Id], [], []);
+        var result = await Set([BuiltInAccessPersistence.Users.Id, BuiltInAccessPersistence.Developers.Id], [], []);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
         await _accessCommands.DidNotReceiveWithAnyArgs().SetUserAccess(default, default!, default!, default);
@@ -174,7 +174,7 @@ public class UserAccessEndpointsTests
     [Fact]
     public async Task Set_GrantingADirectGrantTheActorLacks_IsForbidden()
     {
-        var result = await Set([BuiltInAccess.Users.Id], ["RawDatabase.Manage"], []);
+        var result = await Set([BuiltInAccessPersistence.Users.Id], ["RawDatabase.Manage"], []);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
     }
@@ -185,7 +185,7 @@ public class UserAccessEndpointsTests
         _access.GetUserAccess(ActorId, Arg.Any<CancellationToken>())
             .Returns(new UserAccess([Granted(BuiltInAccess.Developers)], [], []));
 
-        var result = await Set([BuiltInAccess.Users.Id, BuiltInAccess.Developers.Id], [], []);
+        var result = await Set([BuiltInAccessPersistence.Users.Id, BuiltInAccessPersistence.Developers.Id], [], []);
 
         Assert.IsType<NoContent>(result);
     }
@@ -196,11 +196,11 @@ public class UserAccessEndpointsTests
         var flaggedId = Guid.NewGuid();
         _roles.ListRoles(Arg.Any<CancellationToken>()).Returns(
         [
-            new IRoleQueries.RoleResult(BuiltInAccess.Users.Id, Granted(BuiltInAccess.Users)),
+            new IRoleQueries.RoleResult(BuiltInAccessPersistence.Users.Id, Granted(BuiltInAccess.Users)),
             new IRoleQueries.RoleResult(flaggedId, new UserRole("Ops", Some<IEnumerable<Grant>>([])) { IsDeveloper = true })
         ]);
 
-        var result = await Set([BuiltInAccess.Users.Id, flaggedId], [], []);
+        var result = await Set([BuiltInAccessPersistence.Users.Id, flaggedId], [], []);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
         await _accessCommands.DidNotReceiveWithAnyArgs().SetUserAccess(default, default!, default!, default);
@@ -214,11 +214,11 @@ public class UserAccessEndpointsTests
             .Returns(new UserAccess([Granted(BuiltInAccess.Developers)], [], []));
         _roles.ListRoles(Arg.Any<CancellationToken>()).Returns(
         [
-            new IRoleQueries.RoleResult(BuiltInAccess.Users.Id, Granted(BuiltInAccess.Users)),
+            new IRoleQueries.RoleResult(BuiltInAccessPersistence.Users.Id, Granted(BuiltInAccess.Users)),
             new IRoleQueries.RoleResult(flaggedId, new UserRole("Ops", Some<IEnumerable<Grant>>([])) { IsDeveloper = true })
         ]);
 
-        var result = await Set([BuiltInAccess.Users.Id, flaggedId], [], []);
+        var result = await Set([BuiltInAccessPersistence.Users.Id, flaggedId], [], []);
 
         Assert.IsType<NoContent>(result);
     }
@@ -231,7 +231,7 @@ public class UserAccessEndpointsTests
         _access.GetUserAccess(ActorId, Arg.Any<CancellationToken>())
             .Returns(new UserAccess([Granted(BuiltInAccess.Administrators)], [grant], []));
 
-        var result = await Set([BuiltInAccess.Users.Id], [grant], []);
+        var result = await Set([BuiltInAccessPersistence.Users.Id], [grant], []);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
         await _accessCommands.DidNotReceiveWithAnyArgs().SetUserAccess(default, default!, default!, default);
@@ -243,7 +243,7 @@ public class UserAccessEndpointsTests
         _access.GetUserAccess(TargetId, Arg.Any<CancellationToken>())
             .Returns(new UserAccess([Granted(BuiltInAccess.Users)], ["RawDatabase.Manage"], ["RawDatabase.Manage"]));
 
-        var result = await Set([BuiltInAccess.Users.Id], ["RawDatabase.Manage"], []);
+        var result = await Set([BuiltInAccessPersistence.Users.Id], ["RawDatabase.Manage"], []);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
     }
@@ -254,7 +254,7 @@ public class UserAccessEndpointsTests
         _access.GetUserAccess(TargetId, Arg.Any<CancellationToken>())
             .Returns(new UserAccess([Granted(BuiltInAccess.Users)], ["RawDatabase.Manage"], []));
 
-        var result = await Set([BuiltInAccess.Users.Id], [], []);
+        var result = await Set([BuiltInAccessPersistence.Users.Id], [], []);
 
         Assert.IsType<NoContent>(result);
     }
@@ -265,7 +265,7 @@ public class UserAccessEndpointsTests
         _users.TryFindUser(ActorId, DeletionState.Active, Now, Arg.Any<CancellationToken>())
             .Returns(Some(new IUserManagementQueries.ManagedUser(ActorId, "Me", ["me@test.com"], [], None)));
 
-        var result = await Set([BuiltInAccess.Users.Id], [], [], ActorId);
+        var result = await Set([BuiltInAccessPersistence.Users.Id], [], [], ActorId);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
     }
@@ -273,7 +273,7 @@ public class UserAccessEndpointsTests
     [Fact]
     public async Task Set_UnknownUser_ReturnsNotFound()
     {
-        var result = await Set([BuiltInAccess.Users.Id], [], [], Guid.NewGuid());
+        var result = await Set([BuiltInAccessPersistence.Users.Id], [], [], Guid.NewGuid());
 
         Assert.IsType<NotFound>(result);
     }

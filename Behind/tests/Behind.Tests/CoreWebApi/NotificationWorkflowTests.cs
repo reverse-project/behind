@@ -2,8 +2,10 @@ using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Database.Commands;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Database.Queries;
 using Behind.Core.Domain;
 using Behind.Core.WebApi;
@@ -70,7 +72,14 @@ public sealed class NotificationWorkflowTests
             draft with { FinishedAt = Some(now), Status = succeeded ? ScheduleRunStatus.Succeeded : ScheduleRunStatus.Failed }));
         await commands.Notify(running.Id.Key);
         await commands.Notify(running.Id.Key);
-        var notices = await context.Notifications.ToListAsync();
+        var notices = await context.Notifications
+            .Select(notice => new
+            {
+                notice.TitleKey,
+                notice.RequiredGrant,
+                RecipientId = EF.Property<Guid?>(notice, NotificationConfiguration.RecipientIdProperty)
+            })
+            .ToListAsync();
         Assert.Equal(expected, notices.Count);
         var store = new NotificationStore(context);
         Assert.Empty(await store.Candidates(outsiderId));
@@ -189,7 +198,7 @@ public sealed class NotificationWorkflowTests
         Assert.Single(await context.Notifications.ToListAsync());
         Assert.True(await approvals.Approve(userId));
         Assert.False(await approvals.Approve(userId));
-        var report = new UserReport(new(Guid.NewGuid(), 1), userId, Guid.NewGuid(),
+        var report = new UserReportDto(new(Guid.NewGuid(), 1), userId, Guid.NewGuid(),
             Guid.NewGuid().ToString(), "private reason", "", Guid.Empty, null, "", "open", null, "", "", "");
         await new ReportStore(context).Save(report, default);
         var notices = await context.Notifications.ToListAsync();
@@ -197,7 +206,7 @@ public sealed class NotificationWorkflowTests
         Assert.Contains(notices, notice => notice.TitleKey == "notifications.report"
             && notice.RequiredGrant == "Report.Manage");
         Assert.Contains(notices, notice => notice.TitleKey == "notifications.registrationApproved"
-            && notice.RecipientId == userId);
+            && context.Entry(notice).Property<Guid?>(NotificationConfiguration.RecipientIdProperty).CurrentValue == userId);
         Assert.DoesNotContain("private reason", System.Text.Json.JsonSerializer.Serialize(notices));
     }
 
@@ -210,18 +219,18 @@ public sealed class NotificationWorkflowTests
         var board = Assert.IsType<VersionedSaveResult.Saved>(
             await new ForumBoardCommands(context).Create(new ForumBoard("Board", "", null)));
         var author = Guid.NewGuid();
-        var draft = new ForumPost(board.Id.Key, null, author, "Topic", "text", PublicationState.Pending);
+        var draft = new ForumPost("Topic", "text", PublicationState.Pending);
         var commands = new ForumPostCommands(context, publisher);
-        var post = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(draft));
+        var post = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(board.Id.Key, null, author, draft));
         await publisher.Received(1).Raise(Arg.Is<ModuleNotification>(notice =>
             notice.ModuleKey == "forum" && notice.TitleKey == "notifications.forumModeration"
             && notice.RequiredGrant == Some("ForumModeration.Manage")), Arg.Any<CancellationToken>());
-        await commands.Update(post.Id.Key, post.Id.Version, draft with { State = PublicationState.Published });
+        await commands.UpdatePost(post.Id.Key, post.Id.Version, draft with { State = PublicationState.Published });
         await publisher.Received(1).Raise(Arg.Is<ModuleNotification>(notice =>
             notice.TitleKey == "notifications.forumReview" && notice.RecipientId == Some(author)), Arg.Any<CancellationToken>());
         publisher.Raise(Arg.Any<ModuleNotification>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<Guid>(new InvalidOperationException("publication failed")));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => commands.Create(draft));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => commands.Create(board.Id.Key, null, author, draft));
         context.ChangeTracker.Clear();
         Assert.Equal(2, await context.ForumPosts.CountAsync());
     }
@@ -238,9 +247,11 @@ public sealed class NotificationWorkflowTests
         await context.SaveChangesAsync();
         var userId = context.Entry(user).Property<Guid>("Id").CurrentValue;
         var post = Assert.IsType<VersionedSaveResult.Saved>(await new ForumPostCommands(context, Substitute.For<IModuleNotifications>())
-            .Create(new ForumPost(board.Id.Key, null, userId, "Topic", "text", PublicationState.Pending)));
-        context.ContentRestrictions.Add(new ContentRestriction(new(Guid.NewGuid(), 1), nameof(ForumPost), post.Id.Key, 18))
-            .StampVersionedKey(Guid.NewGuid(), 1);
+            .Create(board.Id.Key, null, userId, new ForumPost("Topic", "text", PublicationState.Pending)));
+        var restriction = new ContentRestriction(nameof(ForumPost), 18);
+        context.ContentRestrictions.Add(restriction);
+        context.Entry(restriction).StampVersionedKey(Guid.NewGuid(), 1);
+        context.Entry(restriction).Property<Guid>(ContentRestrictionConfiguration.EntityIdProperty).CurrentValue = post.Id.Key;
         await context.SaveChangesAsync();
         var notification = new ModuleNotification("forum", $"forum-moderation:{post.Id.Key}:1",
             "notifications.forumModeration", "#/manage/forum", None, Some("ForumModeration.Manage"));
@@ -260,8 +271,10 @@ public sealed class NotificationWorkflowTests
         Assert.Same(oldHidden, context.HiddenContentIds);
         context.HiddenContentIds = [];
         Assert.True(await source.CanReadForUser(userId, notification, default));
-        context.ContentLocales.Add(new ContentLocale(new(Guid.NewGuid(), 1), nameof(ForumPost), post.Id.Key, "hu-HU"))
-            .StampVersionedKey(Guid.NewGuid(), 1);
+        var locale = new ContentLocale(nameof(ForumPost), "hu-HU");
+        context.ContentLocales.Add(locale);
+        context.Entry(locale).StampVersionedKey(Guid.NewGuid(), 1);
+        context.Entry(locale).Property<Guid>(ContentLocaleConfiguration.EntityIdProperty).CurrentValue = post.Id.Key;
         await context.SaveChangesAsync();
         using (await NotificationUserScope.Create(context, userId, new UserSettingQueries(context),
                    new ConfigurationBuilder().Build(), TimeProvider.System, default))

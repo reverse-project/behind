@@ -1,6 +1,7 @@
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Queries;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -21,7 +22,8 @@ public sealed class ScheduleRunCommands(AbstractCoreContext context)
         {
             return;
         }
-        var found = await new ScheduleQueries(context).Find(run.ScheduleId, DeletionState.Active, cancellationToken);
+        var scheduleId = context.Entry(run).Property<Guid>(ScheduleRunConfiguration.ScheduleIdProperty).CurrentValue;
+        var found = await new ScheduleQueries(context).Find(scheduleId, DeletionState.Active, cancellationToken);
         await found.Match(
             () => Task.CompletedTask,
             async schedule =>
@@ -39,8 +41,6 @@ public sealed class ScheduleRunCommands(AbstractCoreContext context)
 
     protected override ScheduleRun Build(IScheduleRunCommands.ScheduleRunDraft draft) =>
         new(
-            new VersionedKey<Guid>(Guid.Empty),
-            draft.ScheduleId,
             Truncate(draft.ScheduleName, Schedule.MaxNameLength),
             Truncate(draft.Action, Schedule.MaxActionLength),
             draft.ScheduledFor,
@@ -51,6 +51,9 @@ public sealed class ScheduleRunCommands(AbstractCoreContext context)
             draft.Link.Match<string?>(() => null, link => link),
             draft.Email,
             draft.Recipients);
+
+    protected override void Stamp(ScheduleRun entity, IScheduleRunCommands.ScheduleRunDraft draft) =>
+        Database.Entry(entity).Property<Guid>(ScheduleRunConfiguration.ScheduleIdProperty).CurrentValue = draft.ScheduleId;
 
     protected override Task<Option<string>> Validate(
         Guid key,

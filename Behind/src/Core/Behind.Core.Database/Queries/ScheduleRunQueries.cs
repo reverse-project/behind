@@ -1,5 +1,6 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -17,7 +18,9 @@ public sealed class ScheduleRunQueries(AbstractCoreContext context) : IScheduleR
     {
         using var scope = Scope(state);
         var latest = context.LatestScheduleRunsIn(state);
-        var bySchedule = scheduleId.Match(() => latest, id => latest.Where(run => run.ScheduleId == id));
+        var bySchedule = scheduleId.Match(
+            () => latest,
+            id => latest.Where(run => EF.Property<Guid>(run, ScheduleRunConfiguration.ScheduleIdProperty) == id));
         var matching = status.Match(() => bySchedule, value => bySchedule.Where(run => run.Status == value));
         var total = await matching.LongCountAsync(cancellationToken);
 
@@ -61,7 +64,7 @@ public sealed class ScheduleRunQueries(AbstractCoreContext context) : IScheduleR
 
     private static IScheduleRunQueries.ScheduleRunDetails ToDetails(ScheduleRunRow row) =>
         new(
-            new VersionedKey<Guid>(row.Key, row.Version),
+            row.Key.AtVersion(row.Version),
             row.ScheduleId,
             row.ScheduleName,
             row.Action,

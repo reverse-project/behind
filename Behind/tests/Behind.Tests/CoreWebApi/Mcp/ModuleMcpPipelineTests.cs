@@ -56,7 +56,7 @@ public sealed class ModuleMcpPipelineTests : IAsyncLifetime
                     () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System)).Options,
                 application.Services.GetRequiredService<ModuleCatalog>());
             await seed.EnsureBuiltInUsersAsync();
-            await context.EnsureBuiltInRolesAsync(application.Services.GetRequiredService<AccessCatalog>());
+            await context.EnsureBuiltInRolesAsync(application.Services.GetRequiredService<BuiltInAccessCatalog>());
             credential = (await scope.ServiceProvider.GetRequiredService<IServiceUserStore>().Create("module agent", default))
                 .Match(() => throw new InvalidOperationException("Service user creation failed."), value => value);
         }
@@ -100,7 +100,7 @@ public sealed class ModuleMcpPipelineTests : IAsyncLifetime
     {
         await using var scope = application.Services.CreateAsyncScope();
         await new AccessCommands(scope.ServiceProvider.GetRequiredService<AbstractCoreContext>())
-            .SetUserAccess(serviceId, [BuiltInAccess.Users.Id], new AccessSelection(grants, restrictions));
+            .SetUserAccess(serviceId, [BuiltInAccessPersistence.Users.Id], new AccessSelection(grants, restrictions));
     }
 
     [Fact]

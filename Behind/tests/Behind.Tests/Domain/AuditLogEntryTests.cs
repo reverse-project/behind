@@ -1,3 +1,5 @@
+using Behind.Core.Database.Aggregates;
+
 namespace Behind.Tests.Domain;
 
 public class AuditLogEntryTests

@@ -61,7 +61,7 @@ public sealed class PublicProfileEndpoints
                 async current =>
                 {
                     canSendPrivateMessage = current.UserId != id
-                        && id != DomainConstants.SystemUserId && id != DomainConstants.GuestUserId
+                        && id != BuiltInEntityIds.SystemUserId && id != BuiltInEntityIds.GuestUserId
                         && current.Access.Holds(GrantName.Of(GrantArea.PrivateMessage, GrantAction.Read))
                         && current.Access.Holds(GrantName.Of(GrantArea.PrivateMessage, GrantAction.Write));
                     var canManage = current.Access.Holds(GrantName.Of(GrantArea.User, GrantAction.Manage));

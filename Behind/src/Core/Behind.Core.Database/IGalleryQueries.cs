@@ -63,9 +63,7 @@ public interface IGalleryQueries
         CancellationToken cancellationToken = default);
 
     Task<PagedResult<ManagedGalleryListing>> ListManaged(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default);
 

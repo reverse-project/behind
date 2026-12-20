@@ -1,4 +1,5 @@
 using Behind.Common.Storage;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -72,7 +73,15 @@ public sealed class VfsLegacyMigrationTests : IDisposable
     {
         await using var context = CreateContext();
 
-        return (await context.VfsFiles.ToListAsync()).Select(file => (file.Type, file.ParentId)).ToList();
+        return (await context.VfsFiles
+                .Select(file => new
+                {
+                    file.Type,
+                    ParentId = EF.Property<Guid?>(file, VfsFileConfiguration.ParentIdProperty)
+                })
+                .ToListAsync())
+            .Select(file => (file.Type, file.ParentId))
+            .ToList();
     }
 
     private async Task<List<(string Type, string FileName, string ContentType, long Length)>> FilesAsync()
@@ -223,7 +232,12 @@ public sealed class VfsLegacyMigrationTests : IDisposable
 
         await using var read = CreateContext();
         var files = (await read.VfsFiles
-                .Select(file => new { Key = EF.Property<Guid>(file, VersionedColumns.Key), file.Type, file.ParentId })
+                .Select(file => new
+                {
+                    Key = EF.Property<Guid>(file, VersionedColumns.Key),
+                    file.Type,
+                    ParentId = EF.Property<Guid?>(file, VfsFileConfiguration.ParentIdProperty)
+                })
                 .ToListAsync())
             .ToDictionary(file => file.Key, file => (file.Type, file.ParentId));
         Assert.Equal((VfsTypes.News, (Guid?)news), files[inNews]);

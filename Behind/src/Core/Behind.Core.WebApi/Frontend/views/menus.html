@@ -11,7 +11,7 @@
             <h2 class="h5" data-bind="text: heading"></h2>
             <div class="mb-3">
                 <label class="form-label" for="menu-name" data-bind="t: 'common.name'">Name</label>
-                <input id="menu-name" class="form-control" type="text" maxlength="200" data-bind="value: name, valueUpdate: 'input', enable: !editingBuiltIn()">
+                <input id="menu-name" class="form-control" type="text" maxlength="100" data-bind="value: name, valueUpdate: 'input', enable: !editingBuiltIn()">
                 <div class="form-text" data-bind="t: { key: 'menus.nameHelp', args: ['footer'] }">The name is used to request the menu, for example <code>footer</code>. It is turned into lowercase letters, digits and dashes.</div>
             </div>
             <div class="mb-3">

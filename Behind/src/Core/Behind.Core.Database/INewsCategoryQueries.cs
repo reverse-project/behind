@@ -11,9 +11,7 @@ public interface INewsCategoryQueries
         Option<Guid> HeaderImageId);
 
     Task<PagedResult<NewsCategoryListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default);
 

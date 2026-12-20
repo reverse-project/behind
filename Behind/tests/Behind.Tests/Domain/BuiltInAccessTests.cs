@@ -28,8 +28,8 @@ public class BuiltInAccessTests
     [Fact]
     public void FindRole_ReturnsTheBuiltInRoleOrNothing()
     {
-        Assert.Equal(Some(BuiltInAccess.Users), BuiltInAccess.FindRole(BuiltInAccess.Users.Id));
-        Assert.Equal(None, BuiltInAccess.FindRole(Guid.NewGuid()));
+        Assert.Equal(Some(BuiltInAccessPersistence.Users), BuiltInAccessPersistence.FindRole(BuiltInAccessPersistence.Users.Id));
+        Assert.Equal(None, BuiltInAccessPersistence.FindRole(Guid.NewGuid()));
     }
 
     [Fact]
@@ -346,10 +346,10 @@ public class BuiltInAccessTests
     {
         Guid[] ids =
         [
-            ..BuiltInAccess.Grants.Select(grant => grant.Id),
-            ..BuiltInAccess.Roles.Select(role => role.Id),
-            DomainConstants.SystemRoleId,
-            DomainConstants.GuestRoleId
+            ..BuiltInAccessPersistence.Grants.Select(grant => grant.Id),
+            ..BuiltInAccessPersistence.Roles.Select(role => role.Id),
+            BuiltInEntityIds.SystemRoleId,
+            BuiltInEntityIds.GuestRoleId
         ];
 
         Assert.Equal(ids.Length, ids.Distinct().Count());
@@ -373,6 +373,8 @@ public class BuiltInAccessTests
     [Fact]
     public void OnlyTheDevelopersRole_IsFlaggedAsDeveloperRole()
     {
-        Assert.Equal([BuiltInAccess.Developers.Id], BuiltInAccess.Roles.Where(role => role.Role.IsDeveloperRole).Select(role => role.Id));
+        Assert.Equal(
+            [BuiltInAccessPersistence.Developers.Id],
+            BuiltInAccessPersistence.Roles.Where(role => role.Role.Role.IsDeveloperRole).Select(role => role.Id));
     }
 }

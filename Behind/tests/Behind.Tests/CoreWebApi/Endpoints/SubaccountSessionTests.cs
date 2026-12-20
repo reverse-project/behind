@@ -105,7 +105,7 @@ public sealed class SubaccountSessionTests
         Assert.IsType<NoContent>(await SubaccountEndpoints.ChangePin(childId,
             new(null, true, new(PrimaryPin: "2222")), adultHttp, queries, db));
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(db.GetKey(candidate), adultHttp, queries, db));
-        Assert.Equal(primaryId, candidate.PendingParentId);
+        Assert.Equal(primaryId, db.Entry(candidate).Property<Guid?>("PendingParentId").CurrentValue);
         var targets = (await Family(adultSession)).GetProperty("SwitchAccounts").EnumerateArray().ToArray();
         Assert.Contains(targets, item => item.GetProperty("UserId").GetGuid() == siblingId && !item.GetProperty("HasPin").GetBoolean());
         var childSession = await Switch(adultSession, childId, null);
@@ -117,9 +117,8 @@ public sealed class SubaccountSessionTests
         Assert.True((await Family(viaChild)).GetProperty("CanManageChildren").GetBoolean());
         Assert.True((await queries.TryFindActor(viaChild)).Match(() => false, actor => actor.IsRestrictedAdult));
         var siblingSession = await Switch(viaChild, siblingId, null);
-        Assert.True((await queries.TryFindByIdWithUserId(siblingSession)).Match(() => false, session =>
-            session.Session is ValidSession valid && valid.FamilyPrimaryUserId == childId
-                && valid.FamilyManagerUserId == primaryId));
+        Assert.True((await queries.TryFindActor(siblingSession)).Match(() => false, actor =>
+            actor.FamilyPrimaryUserId == Some(childId) && actor.FamilyManagerUserId == Some(primaryId)));
         Assert.False((await Family(siblingSession)).GetProperty("CanManageChildren").GetBoolean());
         await commands.InvalidateAllSessions(primaryId, primaryId, TimeProvider.System.GetUtcNow());
         Assert.True((await queries.TryFindById(siblingSession)).Match(() => false, value => value is InvalidSession));
@@ -227,8 +226,9 @@ public sealed class SubaccountSessionTests
             var token = new JwtSecurityTokenHandler().ReadJwtToken(result.Value!.AccessToken);
             var next = Guid.Parse(token.Claims.Single(claim => claim.Type == SessionClaimTypes.SessionId).Value);
             Assert.True((await queries.TryFindById(sessionId)).Match(() => false, session => session is InvalidSession));
-            Assert.True((await queries.TryFindByIdWithUserId(next)).Match(() => false,
-                session => session.UserId == destinationId && session.Session is ValidSession { FamilyPrimaryUserId: var anchor } && anchor == primaryId));
+            Assert.True((await queries.TryFindActor(next)).Match(() => false,
+                actor => actor.UserId == destinationId && actor.FamilyPrimaryUserId == Some(primaryId)));
+            Assert.True((await queries.TryFindById(next)).Match(() => false, session => session is ValidSession));
             return next;
         }
 
@@ -347,8 +347,9 @@ public sealed class SubaccountSessionTests
         var sibling = Assert.IsType<JsonHttpResult<SignInEndpoints.SignInResponse>>(await Switch(switchedSession, secondId, secondPin));
         var siblingToken = new JwtSecurityTokenHandler().ReadJwtToken(sibling.Value!.AccessToken);
         var siblingSession = Guid.Parse(siblingToken.Claims.Single(claim => claim.Type == SessionClaimTypes.SessionId).Value);
-        Assert.True((await queries.TryFindByIdWithUserId(siblingSession)).Match(() => false,
-            value => value.UserId == secondId && value.Session is ValidSession { FamilyPrimaryUserId: var familyId } && familyId == primary));
+        Assert.True((await queries.TryFindActor(siblingSession)).Match(() => false,
+            actor => actor.UserId == secondId && actor.FamilyPrimaryUserId == Some(primary)));
+        Assert.True((await queries.TryFindById(siblingSession)).Match(() => false, session => session is ValidSession));
         if (primaryPin is not null)
         {
             var returned = Assert.IsType<JsonHttpResult<SignInEndpoints.SignInResponse>>(await Switch(siblingSession, primary, primaryPin));

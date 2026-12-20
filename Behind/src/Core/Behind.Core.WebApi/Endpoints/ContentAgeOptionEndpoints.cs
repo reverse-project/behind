@@ -81,7 +81,7 @@ public static partial class ContentAgeOptionEndpoints
             }
 
             var id = Guid.NewGuid();
-            var option = new ContentAgeOption(new VersionedKey<Guid>(id, 1), request.Age, validName);
+            var option = new ContentAgeOption(request.Age, validName);
             context.ContentAgeOptions.Add(option);
             context.Entry(option).StampVersionedKey(id, 1);
             await context.SaveChangesAsync(httpContext.RequestAborted);
@@ -111,7 +111,7 @@ public static partial class ContentAgeOptionEndpoints
                 async current =>
                 {
                     var previous = context.Entry(current).VersionedId;
-                    var next = new ContentAgeOption(previous with { Version = previous.Version + 1 }, current.Age, validName);
+                    var next = new ContentAgeOption(current.Age, validName);
                     context.ContentAgeOptions.Add(next);
                     context.Entry(next).StampVersionedKey(previous.Key, previous.Version + 1);
                     await context.SaveChangesAsync(httpContext.RequestAborted);

@@ -4,17 +4,8 @@ using Behind.Core.Domain;
 
 namespace Behind.Core.Database;
 
-public interface ISiteCommands
+public partial interface ISiteCommands
 {
-    public sealed record SiteSectionDraft(
-        SiteSectionTheme Theme,
-        string Title,
-        string Content,
-        Option<Guid> ImageId,
-        string ImageAlt,
-        SiteSectionImagePosition ImagePosition,
-        Option<Guid> Id = default);
-
     Task<SiteSaveResult> Create(
         string title,
         string slug,

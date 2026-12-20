@@ -8,39 +8,37 @@ namespace Behind.Quotes.Database.Queries;
 
 public sealed class QuoteQueries(IQuotesContext context) : IQuoteQueries
 {
-    public async Task<PagedResult<IQuoteQueries.QuoteListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+    public async Task<PagedResult<QuoteListing>> List(
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
         using var scope = Scope(state);
-        var matching = Matching(search, state).InBucket(quote => quote.Author, letter);
+        var matching = Matching(request.Search, state).InBucket(quote => quote.Author, request.Letter);
         var total = await matching.LongCountAsync(cancellationToken);
 
-        var rows = await flipper.Apply(Ordered(matching))
+        var rows = await request.Flipper.Apply(Ordered(matching))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        return new PagedResult<IQuoteQueries.QuoteListing>(
+        return new PagedResult<QuoteListing>(
             total,
-            flipper.Index,
-            flipper.PageCount(total),
-            flipper.Size,
+            request.Flipper.Index,
+            request.Flipper.PageCount(total),
+            request.Flipper.Size,
             rows.Count > 0
-                ? Some<IEnumerable<IQuoteQueries.QuoteListing>>(rows.Select(ToListing).ToList())
+                ? Some<IEnumerable<QuoteListing>>(rows.Select(ToListing).ToList())
                 : None);
     }
 
     public async Task<IReadOnlyList<string>> GetLetters(
-        Option<string> search,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
         using var scope = Scope(state);
 
-        return await Matching(search, state).LettersAsync(quote => quote.Author, cancellationToken);
+        return await Matching(request.Search, state).LettersAsync(quote => quote.Author, cancellationToken);
     }
 
     private static IQueryable<QuoteRow> Ordered(IQueryable<Quote> quotes) =>
@@ -54,7 +52,7 @@ public sealed class QuoteQueries(IQuotesContext context) : IQuoteQueries
                 quote.Text,
                 quote.Author));
 
-    private static IQuoteQueries.QuoteListing ToListing(QuoteRow row) =>
+    private static QuoteListing ToListing(QuoteRow row) =>
         new(new VersionedKey<Guid>(row.Key, row.Version), row.Text, row.Author);
 
     private IDisposable Scope(DeletionState state) =>

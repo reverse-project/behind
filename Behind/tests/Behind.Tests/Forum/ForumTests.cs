@@ -33,10 +33,11 @@ public sealed class ForumTests : IDisposable
     {
         await using var context = _bed.Write();
         return Assert.IsType<VersionedSaveResult.Saved>(
-            await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()).Create(new ForumPost(board, topic, _author, "Topic", "Message", state))).Id.Key;
+            await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>())
+                .Create(board, topic, _author, new ForumPost("Topic", "Message", state))).Id.Key;
     }
 
-    private async Task<IReadOnlyList<Keyed<ForumPost>>> PublicPosts(Guid board, Guid? topic = null)
+    private async Task<IReadOnlyList<Keyed<ForumPostRow>>> PublicPosts(Guid board, Guid? topic = null)
     {
         await using var context = _bed.Read();
         return (await new ForumQueries(context).Posts(new Flipper(1, 100), board, topic.ToOption(), false, None,
@@ -66,6 +67,26 @@ public sealed class ForumTests : IDisposable
     }
 
     [Fact]
+    public async Task ManagementPostList_FiltersTopicOnlyWhenSpecified()
+    {
+        var board = await Board();
+        var firstTopic = await Post(board);
+        var firstReply = await Post(board, firstTopic);
+        var secondTopic = await Post(board);
+        await Post(board, secondTopic);
+
+        await using var read = _bed.Read();
+        var queries = new ForumQueries(read);
+        var withoutTopic = await queries.Posts(new Flipper(1, 100), None, None, true, None,
+            DeletionState.Active, default);
+        Assert.Equal(4, withoutTopic.Items.Count);
+
+        var withTopic = await queries.Posts(new Flipper(1, 100), None, ((Guid?)firstTopic).ToOption(), true, None,
+            DeletionState.Active, default);
+        Assert.Equal(firstReply, Assert.Single(withTopic.Items).Key);
+    }
+
+    [Fact]
     public async Task PublicList_ExcludesPendingRejectedAndPreviousPublishedVersions()
     {
         var board = await Board();
@@ -78,7 +99,8 @@ public sealed class ForumTests : IDisposable
         {
             var old = (await new ForumQueries(context).Post(published, default))
                 .Match(() => throw new InvalidOperationException(), value => value);
-            var result = await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()).Update(published, old.Entity with { State = PublicationState.Rejected });
+            var result = await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>())
+                .UpdatePost(published, old.Version, old.Entity.Post with { State = PublicationState.Rejected });
             Assert.Equal(2, Assert.IsType<VersionedSaveResult.Saved>(result).Id.Version);
         }
 
@@ -94,7 +116,7 @@ public sealed class ForumTests : IDisposable
         await using (var context = _bed.Write())
         {
             var result = await ForumEndpoints.Review(post,
-                new ForumEndpoints.ReviewRequest(PublicationState.Published),
+                new ReviewRequest(PublicationState.Published),
                 new DefaultHttpContext(), new ForumQueries(context), new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()));
             Assert.IsType<JsonHttpResult<VersionedSavedResponse>>(result);
         }
@@ -113,7 +135,8 @@ public sealed class ForumTests : IDisposable
         {
             var old = (await new ForumQueries(context).Post(topic, default))
                 .Match(() => throw new InvalidOperationException(), value => value);
-            await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()).Update(topic, old.Entity with { State = PublicationState.Rejected });
+            await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>())
+                .UpdatePost(topic, old.Version, old.Entity.Post with { State = PublicationState.Rejected });
         }
 
         Assert.Empty(await PublicPosts(board, topic));
@@ -134,7 +157,7 @@ public sealed class ForumTests : IDisposable
 
         foreach (var topic in new[] { pending, otherTopic, Guid.NewGuid() })
         {
-            var result = await commands.Create(new ForumPost(board, topic, _author, "", "Reply", PublicationState.Published));
+            var result = await commands.Create(board, topic, _author, new ForumPost("", "Reply", PublicationState.Published));
             Assert.Equal("unknownTopic", Assert.IsType<VersionedSaveResult.Rejected>(result).Reason);
         }
     }
@@ -173,11 +196,11 @@ public sealed class ForumTests : IDisposable
                 .Create(new ForumBoardCategory("Announcements"));
             Assert.Equal("nameTaken", Assert.IsType<VersionedSaveResult.Rejected>(duplicate).Reason);
             var invalidBoard = await new ForumBoardCommands(context)
-                .Create(new ForumBoard("Invalid", "", null, Guid.NewGuid()));
+                .Save(null, new ForumBoard("Invalid", "", null), Guid.NewGuid());
             Assert.Equal("unknownCategory", Assert.IsType<VersionedSaveResult.Rejected>(invalidBoard).Reason);
 
             var board = await new ForumBoardCommands(context)
-                .Create(new ForumBoard("News", "Latest news", null, category));
+                .Save(null, new ForumBoard("News", "Latest news", null), category);
             Assert.IsType<VersionedSaveResult.Saved>(board);
             Assert.False(await new ForumBoardCategoryCommands(context).Delete(category));
             var deletion = await ForumEndpoints.DeleteCategory(
@@ -191,7 +214,7 @@ public sealed class ForumTests : IDisposable
             var queries = new ForumQueries(context);
             var categories = await queries.ActiveCategories(default);
             Assert.Equal(category, Assert.Single(categories).Key);
-            var categoryResponse = Assert.IsType<Ok<ForumEndpoints.BoardCategoryResponse[]>>(
+            var categoryResponse = Assert.IsType<Ok<BoardCategoryResponse[]>>(
                 await ForumEndpoints.Categories(queries, default));
             Assert.Equal(category, Assert.Single(categoryResponse.Value!).Key);
             var boards = await queries.Boards(new Flipper(1, 100), DeletionState.Active, default);
@@ -206,13 +229,52 @@ public sealed class ForumTests : IDisposable
             var board = await new ForumQueries(context).Boards(new Flipper(1, 100), DeletionState.Active, default);
             var commands = new ForumBoardCommands(context);
             Assert.IsType<VersionedSaveResult.Saved>(
-                await commands.Update(board.Items[0].Key, board.Items[0].Entity with { CategoryId = null }));
+                await commands.Save(board.Items[0].Key, board.Items[0].Entity.Board, null));
             var categoryCommands = new ForumBoardCategoryCommands(context);
             Assert.True(await categoryCommands.Delete(category));
             Assert.True(await categoryCommands.Restore(category));
             Assert.True(await categoryCommands.Delete(category));
             Assert.Equal(HardDeleteResult.Deleted, await categoryCommands.HardDelete(category));
         }
+    }
+
+    [Fact]
+    public async Task PostQueries_HydrateLatestBoardCategoryAndTopic()
+    {
+        Guid category;
+        Guid board;
+        await using (var context = _bed.Write())
+        {
+            category = Assert.IsType<VersionedSaveResult.Saved>(await new ForumBoardCategoryCommands(context)
+                .Create(new ForumBoardCategory("Original"))).Id.Key;
+            board = Assert.IsType<VersionedSaveResult.Saved>(await new ForumBoardCommands(context)
+                .Save(null, new ForumBoard("Board", "", null), category)).Id.Key;
+        }
+
+        var topic = await Post(board);
+        var reply = await Post(board, topic);
+        await using (var context = _bed.Write())
+        {
+            Assert.IsType<VersionedSaveResult.Saved>(await new ForumBoardCategoryCommands(context)
+                .Update(category, new ForumBoardCategory("Updated")));
+            var old = (await new ForumQueries(context).Post(topic, default)).Match(() => throw new InvalidOperationException(), value => value);
+            Assert.IsType<VersionedSaveResult.Saved>(await new ForumPostCommands(context, Substitute.For<IModuleNotifications>())
+                .UpdatePost(topic, old.Version, old.Entity.Post with { Title = "Updated topic" }));
+        }
+
+        await using var read = _bed.Read();
+        var queries = new ForumQueries(read);
+        var row = (await queries.Post(reply, default)).Match(() => throw new InvalidOperationException(), value => value).Entity;
+        Assert.Equal(board, row.BoardId);
+        Assert.Equal(topic, row.TopicId);
+        Assert.Equal("Updated", row.Post.Board.Category.Match(() => throw new InvalidOperationException(), value => value).Name);
+        var hydratedTopic = row.Post.Topic.Match(() => throw new InvalidOperationException(), value => value);
+        Assert.Equal("Updated topic", hydratedTopic.Title);
+        Assert.Equal("Board", hydratedTopic.Board.Name);
+        Assert.Equal("Updated", hydratedTopic.Board.Category.Match(() => throw new InvalidOperationException(), value => value).Name);
+        var listed = Assert.Single((await queries.Posts(new Flipper(1, 100), board, topic, false, null,
+            DeletionState.Active, default)).Items);
+        Assert.Equal("Updated", listed.Entity.Post.Board.Category.Match(() => throw new InvalidOperationException(), value => value).Name);
     }
 
     [Fact]
@@ -259,13 +321,15 @@ public sealed class ForumTests : IDisposable
         settings.CurrentValue.Returns(new ForumSettings { AllowBoardOverrides = true });
         var http = new DefaultHttpContext();
         var result = await ForumEndpoints.CreatePost(
-            new ForumEndpoints.PostRequest(board, null, "Title", "Body"), http, identity,
+            new PostRequest(board, null, "Title", "Body"), http, identity,
             new ForumQueries(context), new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()), settings);
 
         Assert.Equal(201, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
-        var created = Assert.Single(await context.ForumPosts.ToKeyedAsync());
-        Assert.Equal(_author, created.Entity.AuthorId);
-        Assert.Equal(PublicationState.Pending, created.Entity.State);
+        var created = await context.ForumPosts
+            .Select(post => new { AuthorId = EF.Property<Guid>(post, "AuthorId"), post.State })
+            .SingleAsync();
+        Assert.Equal(_author, created.AuthorId);
+        Assert.Equal(PublicationState.Pending, created.State);
         Assert.Empty(await PublicPosts(board));
     }
 
@@ -276,7 +340,7 @@ public sealed class ForumTests : IDisposable
         var identity = Substitute.For<IModuleIdentity>();
         identity.UserId(Arg.Any<HttpContext>()).Returns(None);
         Assert.IsType<UnauthorizedHttpResult>(await ForumEndpoints.CreatePost(
-            new ForumEndpoints.PostRequest(Guid.NewGuid(), null, "Title", "Body"),
+            new PostRequest(Guid.NewGuid(), null, "Title", "Body"),
             new DefaultHttpContext(), identity, new ForumQueries(context),
             new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()), Substitute.For<IOptionsMonitor<ForumSettings>>()));
     }
@@ -286,7 +350,7 @@ public sealed class ForumTests : IDisposable
     {
         await using var context = _bed.Write();
         var commands = new ForumUserModerationCommands(context, Users(_author));
-        Assert.True(await commands.Ensure(_author, new ForumUserModeration(_author, ModerationMode.Pre)));
+        Assert.True(await commands.Ensure(_author, new ForumUserModeration(ModerationMode.Pre)));
         var queries = new ForumQueries(context);
         Assert.Equal(ModerationMode.Pre, (await queries.UserMode(_author, default))
             .Match(() => throw new InvalidOperationException("Expected a user moderation override."), value => value));
@@ -315,10 +379,10 @@ public sealed class ForumTests : IDisposable
         var settings = Substitute.For<IOptionsMonitor<ForumSettings>>();
         settings.CurrentValue.Returns(new ForumSettings());
         var board = await ForumEndpoints.SaveBoard(
-            new ForumEndpoints.BoardRequest("Board", "", ModerationMode.Pre),
+            new BoardRequest("Board", "", ModerationMode.Pre),
             new DefaultHttpContext(), new ForumBoardCommands(context), settings);
         var user = await ForumEndpoints.SaveRule(
-            new ForumEndpoints.UserRuleRequest(_author, ModerationMode.Pre),
+            new UserRuleRequest(_author, ModerationMode.Pre),
             new DefaultHttpContext(), new ForumUserModerationCommands(context, Users(_author)), settings);
 
         Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(board).StatusCode);
@@ -337,7 +401,7 @@ public sealed class ForumTests : IDisposable
         var picture = Guid.NewGuid();
         users.Find(default!, default).ReturnsForAnyArgs(new[] { new IModuleUsers.Profile(_author, "Ada", picture) });
         var result = await ForumEndpoints.GetPost(topic, new DefaultHttpContext(), new ForumQueries(context), users);
-        var response = Assert.IsType<Ok<ForumEndpoints.PostResponse>>(result).Value!;
+        var response = Assert.IsType<Ok<PostResponse>>(result).Value!;
 
         Assert.Equal("Ada", response.Author);
         Assert.Equal($"/profile/images/{picture}", response.PictureUrl);
@@ -372,14 +436,14 @@ public sealed class ForumTests : IDisposable
         {
             var result = await ForumEndpoints.Posts(new DefaultHttpContext(), new ForumQueries(read),
                 profiles, board, topicId, 1);
-            var response = Assert.IsType<Ok<ForumEndpoints.PostPage>>(result).Value!;
+            var response = Assert.IsType<Ok<PostPage>>(result).Value!;
             var post = Assert.Single(response.Items);
             Assert.Equal(_author.ToUserLabel(expected), post.Author);
             Assert.Equal(_author, post.AuthorId);
             Assert.DoesNotContain("example.com", System.Text.Json.JsonSerializer.Serialize(post));
         }
 
-        var details = Assert.IsType<Ok<ForumEndpoints.PostResponse>>(
+        var details = Assert.IsType<Ok<PostResponse>>(
             await ForumEndpoints.GetPost(topic, new DefaultHttpContext(), new ForumQueries(read), profiles)).Value!;
         Assert.Equal(_author.ToUserLabel(expected), details.Author);
     }

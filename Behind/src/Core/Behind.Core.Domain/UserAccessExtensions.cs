@@ -18,7 +18,7 @@ public static class UserAccessExtensions
         public bool HasRole(string roleName) =>
             access.Roles.Any(role => string.Equals(role.Name, roleName, StringComparison.Ordinal));
 
-        public bool IsDeveloper => access.Holds(ManagedRole.Developer.RequiredGrant);
+        public bool IsDeveloper => access.Holds(GrantName.Of(GrantArea.RawDatabase, GrantAction.Manage));
 
         public IReadOnlyList<Grant> GrantsAddedBy(UserAccess proposed) =>
             proposed.CalculatedGrants.Except(access.CalculatedGrants).ToList();

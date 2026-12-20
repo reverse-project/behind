@@ -35,7 +35,7 @@ public sealed class SessionRepositoryTests : IDisposable
         return await DatabaseSeedHelper.SeedSessionAsync(
             seed,
             session,
-            userId ?? DomainConstants.SystemUserId,
+            userId ?? BuiltInEntityIds.SystemUserId,
             invalidatedById,
             invalidatedAt);
     }
@@ -102,7 +102,7 @@ public sealed class SessionRepositoryTests : IDisposable
     [Fact]
     public async Task TryFindAsync_SystemUserId_UserIsSystemUser()
     {
-        var id = await SeedAsync(NewSession(), DomainConstants.SystemUserId);
+        var id = await SeedAsync(NewSession(), BuiltInEntityIds.SystemUserId);
 
         var session = Assert.IsType<ValidSession>(await FindAsync(id));
 
@@ -121,7 +121,7 @@ public sealed class SessionRepositoryTests : IDisposable
             await seed.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF");
             validId = await DatabaseSeedHelper.SeedSessionAsync(seed, NewSession(), missingUser);
             invalidId = await DatabaseSeedHelper.SeedSessionAsync(
-                seed, NewSession(), DomainConstants.GuestUserId, invalidatedById: missingActor);
+                seed, NewSession(), BuiltInEntityIds.GuestUserId, invalidatedById: missingActor);
             await seed.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = ON");
         }
 
@@ -155,7 +155,7 @@ public sealed class SessionRepositoryTests : IDisposable
     [Fact]
     public async Task TryFindAsync_ValidSession_TokensCarryTheSessionUser()
     {
-        var id = await SeedAsync(NewSession(), DomainConstants.SystemUserId);
+        var id = await SeedAsync(NewSession(), BuiltInEntityIds.SystemUserId);
 
         var session = Assert.IsType<ValidSession>(await FindAsync(id));
 
@@ -166,7 +166,7 @@ public sealed class SessionRepositoryTests : IDisposable
     [Fact]
     public async Task TryFindAsync_InvalidatedByPopulated_ReturnsInvalidSession()
     {
-        var id = await SeedAsync(NewSession(), invalidatedById: DomainConstants.SystemUserId);
+        var id = await SeedAsync(NewSession(), invalidatedById: BuiltInEntityIds.SystemUserId);
         Assert.IsType<InvalidSession>(await FindAsync(id));
     }
 
@@ -191,7 +191,7 @@ public sealed class SessionRepositoryTests : IDisposable
     [Fact]
     public async Task TryFindAsync_OnlyInvalidatedBy_InvalidatedAtIsNone()
     {
-        var id = await SeedAsync(NewSession(), invalidatedById: DomainConstants.SystemUserId);
+        var id = await SeedAsync(NewSession(), invalidatedById: BuiltInEntityIds.SystemUserId);
 
         var session = Assert.IsType<InvalidSession>(await FindAsync(id));
 
@@ -227,7 +227,7 @@ public sealed class SessionRepositoryTests : IDisposable
         {
             await DatabaseSeedHelper.EnsureBuiltInUsersAsync(ctx);
             await Repo(ctx).AddAsync(session);
-            ctx.Entry(session).Property("UserId").CurrentValue = DomainConstants.SystemUserId;
+            ctx.Entry(session).Property("UserId").CurrentValue = BuiltInEntityIds.SystemUserId;
             id = Repo(ctx).GetKey(session);
             await ctx.SaveChangesAsync();
         }
@@ -332,7 +332,7 @@ public sealed class SessionRepositoryTests : IDisposable
     [Fact]
     public async Task Update_ValidSession_ReplacesTokensAndKeepsUser()
     {
-        var id = await SeedAsync(NewSession(), DomainConstants.SystemUserId);
+        var id = await SeedAsync(NewSession(), BuiltInEntityIds.SystemUserId);
         var replacement = NewSession("172.16.0.9", "replacement-agent");
 
         await using (var ctx = _factory.CreateContext())
@@ -402,7 +402,7 @@ public sealed class SessionRepositoryTests : IDisposable
             foreach (var session in new[] { NewSession(userAgent: "pending"), NewSession(userAgent: "pending") })
             {
                 await Repo(ctx).AddAsync(session);
-                ctx.Entry(session).Property("UserId").CurrentValue = DomainConstants.SystemUserId;
+                ctx.Entry(session).Property("UserId").CurrentValue = BuiltInEntityIds.SystemUserId;
             }
 
             await ctx.SaveChangesAsync();

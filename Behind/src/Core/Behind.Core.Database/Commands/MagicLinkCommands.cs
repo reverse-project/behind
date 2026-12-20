@@ -1,6 +1,7 @@
 using Behind.Common;
 using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
+using Behind.Core.Database.DataTransferObjects;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
 

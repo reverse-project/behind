@@ -8,7 +8,7 @@ public static class QuoteResponseExtensions
 {
     public const string VersionConflictReason = "version-conflict";
 
-    extension(IQuoteQueries.QuoteListing quote)
+    extension(QuoteListing quote)
     {
         public QuoteItem ToItem() => new(quote.Id.Key, quote.Text, quote.Author);
 

@@ -13,7 +13,7 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
         Guid sessionId;
         await using (var seed = _factory.CreateContext())
         {
-            sessionId = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), DomainConstants.GuestUserId);
+            sessionId = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), BuiltInEntityIds.GuestUserId);
         }
 
         await using var context = _factory.CreateContext();
@@ -33,11 +33,11 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
         await using (var seed = _factory.CreateContext())
         {
             actorId = await DatabaseSeedHelper.SeedHumanUserAsync(seed, "actual@example.test");
-            sessionId = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), DomainConstants.GuestUserId);
+            sessionId = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), BuiltInEntityIds.GuestUserId);
         }
         await using (var write = _factory.CreateContext())
         {
-            var actor = new HumanUser("Actor", [new Email("other@example.test")], None) { PersistedId = actorId };
+            var actor = new HumanUser("Actor", [new Email("actual@example.test")], None);
             ((IRepository<Session, Guid>)write).Update(sessionId, new InvalidSession(Some<User>(actor), None));
             await write.SaveChangesAsync();
         }
@@ -90,7 +90,7 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
         Guid id;
         await using (var seed = _factory.CreateContext())
         {
-            id = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), DomainConstants.GuestUserId);
+            id = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), BuiltInEntityIds.GuestUserId);
         }
 
         await using (var write = _factory.CreateContext())
@@ -129,7 +129,7 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
             userId = await DatabaseSeedHelper.SeedHumanUserAsync(seed, "session-query@example.test");
             var commands = new SessionCommands(seed);
             plainId = await commands.CreateForUserId(userId, ExpiredSession());
-            impersonatedId = await commands.CreateImpersonation(DomainConstants.GuestUserId, userId, ExpiredSession());
+            impersonatedId = await commands.CreateImpersonation(BuiltInEntityIds.GuestUserId, userId, ExpiredSession());
         }
 
         await using var read = _factory.CreateContext();
@@ -158,7 +158,7 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
         Guid id;
         await using (var seed = _factory.CreateContext())
         {
-            id = await DatabaseSeedHelper.SeedSessionAsync(seed, original, DomainConstants.SystemUserId);
+            id = await DatabaseSeedHelper.SeedSessionAsync(seed, original, BuiltInEntityIds.SystemUserId);
         }
 
         await using var read = _factory.CreateContext();
@@ -172,8 +172,8 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
         Assert.Equal(original.RefreshToken.Nonce, session.RefreshToken.Nonce);
         Assert.IsType<SystemUser>(session.AccessToken.User);
         Assert.Equal(None, session.Impersonator);
-        Assert.Equal(None, session.FamilyPrimaryUserId);
-        Assert.Equal(None, session.FamilyManagerUserId);
+        Assert.Equal(None, session.FamilyPrimaryUser);
+        Assert.Equal(None, session.FamilyManagerUser);
     }
 
     [Theory]
@@ -184,8 +184,8 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
         Guid id;
         await using (var seed = _factory.CreateContext())
         {
-            id = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), DomainConstants.SystemUserId,
-                withActor ? DomainConstants.SystemUserId : null, withActor ? null : IssuedAt);
+            id = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), BuiltInEntityIds.SystemUserId,
+                withActor ? BuiltInEntityIds.SystemUserId : null, withActor ? null : IssuedAt);
         }
 
         await using var read = _factory.CreateContext();
@@ -252,13 +252,13 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
         var manager = Guid.NewGuid();
         var original = ExpiredSession() with
         {
-            FamilyPrimaryUserId = hasPrimary ? Some(primary) : None,
-            FamilyManagerUserId = hasManager ? Some(manager) : None
+            FamilyPrimaryUser = hasPrimary ? Some<User>(new UnknownUser(primary)) : None,
+            FamilyManagerUser = hasManager ? Some<User>(new UnknownUser(manager)) : None
         };
         Guid id;
         await using (var seed = _factory.CreateContext())
         {
-            id = await DatabaseSeedHelper.SeedSessionAsync(seed, original, DomainConstants.GuestUserId);
+            id = await DatabaseSeedHelper.SeedSessionAsync(seed, original, BuiltInEntityIds.GuestUserId);
         }
 
         await using (var write = _factory.CreateContext())
@@ -270,8 +270,8 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
         await using var read = _factory.CreateContext();
         var session = Assert.IsType<ValidSession>((await ((IRepository<Session, Guid>)read).TryFindAsync(id))
             .Match(() => throw new InvalidOperationException(), value => value));
-        Assert.Equal(hasPrimary ? Some(primary) : None, session.FamilyPrimaryUserId);
-        Assert.Equal(hasManager ? Some(manager) : None, session.FamilyManagerUserId);
+        Assert.Equal(hasPrimary ? Some<User>(new UnknownUser(primary)) : None, session.FamilyPrimaryUser);
+        Assert.Equal(hasManager ? Some<User>(new UnknownUser(manager)) : None, session.FamilyManagerUser);
         Assert.IsType<GuestUser>(session.User);
         Assert.Equal(session.User, session.AccessToken.User);
         Assert.Equal(session.User, session.RefreshToken.User);
@@ -283,8 +283,8 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
         Guid id;
         await using (var seed = _factory.CreateContext())
         {
-            id = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), DomainConstants.GuestUserId,
-                DomainConstants.SystemUserId, IssuedAt);
+            id = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), BuiltInEntityIds.GuestUserId,
+                BuiltInEntityIds.SystemUserId, IssuedAt);
         }
 
         await using (var write = _factory.CreateContext())
@@ -307,8 +307,8 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
         Guid second;
         await using (var seed = _factory.CreateContext())
         {
-            first = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), DomainConstants.GuestUserId);
-            second = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), DomainConstants.GuestUserId);
+            first = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), BuiltInEntityIds.GuestUserId);
+            second = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), BuiltInEntityIds.GuestUserId);
         }
 
         await using (var write = _factory.CreateContext())
@@ -334,7 +334,7 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
         await using (var seed = _factory.CreateContext())
         {
             actorId = await DatabaseSeedHelper.SeedHumanUserAsync(seed, "session-invalidator@example.test");
-            sessionId = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), DomainConstants.GuestUserId);
+            sessionId = await DatabaseSeedHelper.SeedSessionAsync(seed, ExpiredSession(), BuiltInEntityIds.GuestUserId);
         }
 
         await using (var write = _factory.CreateContext())
@@ -363,7 +363,7 @@ public sealed class AbstractCoreContextSessionTests : IDisposable
             await DatabaseSeedHelper.EnsureBuiltInUsersAsync(seed);
             var target = await DatabaseSeedHelper.SeedHumanUserAsync(seed, "invalidated-target@example.test");
             id = await new SessionCommands(seed).CreateImpersonation(
-                DomainConstants.SystemUserId, target, ExpiredSession());
+                BuiltInEntityIds.SystemUserId, target, ExpiredSession());
         }
 
         await using (var write = _factory.CreateContext())

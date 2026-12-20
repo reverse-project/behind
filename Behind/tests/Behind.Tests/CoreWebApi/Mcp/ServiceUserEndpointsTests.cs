@@ -118,10 +118,10 @@ public sealed class ServiceUserEndpointsTests
         store.Find(entry.Id, default).Returns(Some(entry));
         access.GetUserAccess(entry.Id, default).Returns(UserAccess.Empty);
         var roles = Substitute.For<IRoleQueries>();
-        roles.ListRoles(default).Returns([new IRoleQueries.RoleResult(BuiltInAccess.Users.Id, BuiltInAccess.Users.Role)]);
+        roles.ListRoles(default).Returns([new IRoleQueries.RoleResult(BuiltInAccessPersistence.Users.Id, BuiltInAccess.Users.Role)]);
         var commands = Substitute.For<IAccessCommands>();
         var result = await ServiceUserEndpoints.SetAccess(entry.Id,
-            new ServiceUserAccessRequest(1, [BuiltInAccess.Users.Id], ["News.Write"], []),
+            new ServiceUserAccessRequest(1, [BuiltInAccessPersistence.Users.Id], ["News.Write"], []),
             context, gate, store, access, roles, commands, Options.Create(new SecurityConfiguration()), default);
         Assert.Equal(403, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
         await commands.DidNotReceiveWithAnyArgs().SetUserAccess(default, default!, default!, default);

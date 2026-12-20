@@ -37,7 +37,7 @@ public sealed class SessionValidationMiddlewareTests : IDisposable
         return await DatabaseSeedHelper.SeedSessionAsync(
             seed,
             session,
-            DomainConstants.SystemUserId,
+            BuiltInEntityIds.SystemUserId,
             invalidatedAt: invalidatedAt);
     }
 
@@ -82,7 +82,7 @@ public sealed class SessionValidationMiddlewareTests : IDisposable
         var id = await SeedAsync(session);
         await using (var seed = _factory.CreateContext())
         {
-            await new UserSettingCommands(seed).Set(DomainConstants.SystemUserId, UserSettingKeys.Locale, "en-US");
+            await new UserSettingCommands(seed).Set(BuiltInEntityIds.SystemUserId, UserSettingKeys.Locale, "en-US");
         }
         var context = ContextFor(ClaimsFor(id, session.AccessToken.Nonce));
         context.Request.Headers[ContentLocaleMiddleware.Header] = "hu-HU";
@@ -100,7 +100,7 @@ public sealed class SessionValidationMiddlewareTests : IDisposable
         });
 
         Assert.Equal(Some(new SessionLogInformation(
-            "hu-HU", Some(id), Some(DomainConstants.SystemUserId), None)), captured);
+            "hu-HU", Some(id), Some(BuiltInEntityIds.SystemUserId), None)), captured);
         Assert.Equal(original, CultureInfo.CurrentCulture);
         Assert.Equal(originalUi, CultureInfo.CurrentUICulture);
         Assert.Equal(None, SessionLogContext.Current);
@@ -113,7 +113,7 @@ public sealed class SessionValidationMiddlewareTests : IDisposable
         var id = await SeedAsync(session);
         await using (var seed = _factory.CreateContext())
         {
-            await new UserSettingCommands(seed).Set(DomainConstants.SystemUserId, UserSettingKeys.Locale, "hu-HU");
+            await new UserSettingCommands(seed).Set(BuiltInEntityIds.SystemUserId, UserSettingKeys.Locale, "hu-HU");
         }
 
         await InvokeAsync(ContextFor(ClaimsFor(id, session.AccessToken.Nonce)), _ =>
@@ -148,7 +148,7 @@ public sealed class SessionValidationMiddlewareTests : IDisposable
         await InvokeAsync(context, _ =>
         {
             Assert.Equal(Some(new SessionLogInformation(
-                "hu-HU", Some(id), Some(DomainConstants.SystemUserId), Some(impersonator))), SessionLogContext.Current);
+                "hu-HU", Some(id), Some(BuiltInEntityIds.SystemUserId), Some(impersonator))), SessionLogContext.Current);
             return Task.CompletedTask;
         });
     }

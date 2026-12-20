@@ -22,7 +22,7 @@ public sealed class DownloadEndpoints
 
     public sealed record SaveFolderRequest(
         [property: Required, MaxLength(DownloadFolder.MaxDisplayNameLength)] string DisplayName,
-        [property: MaxLength(DownloadFolder.MaxSlugLength * 2)] string? Slug) : ContentLocaleDraft;
+        [property: MaxLength(DownloadFolder.MaxSlugLength)] string? Slug) : ContentLocaleDraft;
 
     public sealed record RenameDownloadRequest(
         [property: Required, MaxLength(Download.MaxDisplayNameLength)] string DisplayName);

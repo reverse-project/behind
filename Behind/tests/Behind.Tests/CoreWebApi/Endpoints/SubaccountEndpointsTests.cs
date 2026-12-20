@@ -38,9 +38,14 @@ public sealed class SubaccountEndpointsTests
             .Returns(Some<(Session, Guid)>((new ValidSession(AccessToken.Create(new GuestUser(None)),
                 RefreshToken.Create(new GuestUser(None)), "127.0.0.1", "test")
             {
-                FamilyPrimaryUserId = familyPrimaryId.HasValue ? Some(familyPrimaryId.Value) : None,
+                FamilyPrimaryUser = familyPrimaryId.HasValue
+                    ? Some<User>(new UnknownUser(familyPrimaryId.Value))
+                    : None,
                 Impersonator = impersonated ? Some<User>(new GuestUser(None)) : None
             }, actor)));
+        queries.TryFindActor(sessionId, Arg.Any<CancellationToken>())
+            .Returns(Some(new SessionActor(actor, None, false,
+                familyPrimaryId.HasValue ? Some(familyPrimaryId.Value) : None)));
         var http = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("session_id", sessionId.ToString())], "test"))
@@ -190,7 +195,7 @@ public sealed class SubaccountEndpointsTests
             actor.Http, actor.Queries, db, roles, TimeProvider.System));
         Assert.Equal(StatusCodes.Status201Created, created.StatusCode);
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(db.GetKey(candidate), actor.Http, actor.Queries, db));
-        Assert.Equal(primaryId, candidate.PendingParentId);
+        Assert.Equal(primaryId, db.Entry(candidate).Property<Guid?>("PendingParentId").CurrentValue);
         Assert.IsType<NotFound>(await SubaccountLinkEndpoints.Release(db.GetKey(otherAdult),
             actor.Http, actor.Queries, db, TimeProvider.System, security));
 
@@ -495,7 +500,7 @@ public sealed class SubaccountEndpointsTests
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.Decline(invitation.RequestId, child.Http, child.Queries, db));
         Assert.IsType<NotFound>(await SubaccountLinkEndpoints.Confirm(invitation.RequestId, child.Http, child.Queries, db));
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(childId, parent.Http, parent.Queries, db));
-        var current = (await db.Users.FindAsync(childId))!.PendingLinkRequestId!.Value;
+        var current = db.Entry((await db.Users.FindAsync(childId))!).Property<Guid?>("PendingLinkRequestId").CurrentValue!.Value;
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.Confirm(current, child.Http, child.Queries, db));
         Assert.IsType<ForbidHttpResult>(await SubaccountLinkEndpoints.RequestLink(otherId, child.Http, child.Queries, db));
         Assert.IsType<Conflict>(await SubaccountLinkEndpoints.RequestLink(parentId, other.Http, other.Queries, db));
@@ -505,7 +510,10 @@ public sealed class SubaccountEndpointsTests
         var queries = new SessionQueries(db);
         var user = (await db.Users.FindAsync(childId))!;
         var switchedSession = await commands.CreateForUserId(childId,
-            new ValidSession(AccessToken.Create(user), RefreshToken.Create(user), "127.0.0.1", "test") { FamilyPrimaryUserId = parentId });
+            new ValidSession(AccessToken.Create(user), RefreshToken.Create(user), "127.0.0.1", "test")
+            {
+                FamilyPrimaryUser = Some<User>(new UnknownUser(parentId))
+            });
         var directSession = await commands.CreateForUserId(childId,
             new ValidSession(AccessToken.Create(user), RefreshToken.Create(user), "127.0.0.1", "test"));
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.Release(childId, parent.Http, parent.Queries, db, TimeProvider.System, security));
@@ -517,7 +525,7 @@ public sealed class SubaccountEndpointsTests
         Assert.True(await db.Emails.AnyAsync(email => email.Value == "child@test.com"));
         Assert.IsType<NotFound>(await SubaccountLinkEndpoints.Confirm(current, child.Http, child.Queries, db));
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(childId, parent.Http, parent.Queries, db));
-        var next = (await db.Users.FindAsync(childId))!.PendingLinkRequestId!.Value;
+        var next = db.Entry((await db.Users.FindAsync(childId))!).Property<Guid?>("PendingLinkRequestId").CurrentValue!.Value;
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.Confirm(next, child.Http, child.Queries, db));
         var restored = await db.LatestSubaccounts().SingleAsync();
         Assert.True(restored.IsActive);
@@ -582,7 +590,7 @@ public sealed class SubaccountEndpointsTests
         var childId = await DatabaseSeedHelper.SeedHumanUserAsync(db, "child@example.test");
         var child = AsUser(childId);
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(childId, parent.Http, parent.Queries, db));
-        var pending = await db.Users.Select(user => user.PendingLinkRequestId).SingleAsync(id => id != null);
+        var pending = await db.Users.Select(user => EF.Property<Guid?>(user, "PendingLinkRequestId")).SingleAsync(id => id != null);
         var settings = new SecurityConfiguration { Accounts = new() { Subaccounts = subaccounts, LinkUnlink = linking } };
         using var services = new ServiceCollection().AddSingleton(Options.Create(settings)).BuildServiceProvider();
         child.Http.RequestServices = services;
@@ -591,7 +599,7 @@ public sealed class SubaccountEndpointsTests
             async _ => await SubaccountLinkEndpoints.Confirm(pending!.Value, child.Http, child.Queries, db));
         Assert.IsType<NotFound>(result);
         Assert.False(await db.Subaccounts.AnyAsync());
-        Assert.True(await db.Users.AnyAsync(user => user.PendingLinkRequestId == pending));
+        Assert.True(await db.Users.AnyAsync(user => EF.Property<Guid?>(user, "PendingLinkRequestId") == pending));
         using var enabled = new ServiceCollection().AddSingleton(Options.Create(new SecurityConfiguration
         {
             Accounts = new() { LinkUnlink = true }
@@ -600,7 +608,7 @@ public sealed class SubaccountEndpointsTests
         Assert.IsType<NoContent>(await new SubaccountFeatureFilter(true).InvokeAsync(invocation,
             async _ => await SubaccountLinkEndpoints.Confirm(pending!.Value, child.Http, child.Queries, db)));
         Assert.True(await db.Subaccounts.AnyAsync(link => EF.Property<Guid>(link, "UserId") == childId));
-        Assert.False(await db.Users.AnyAsync(user => user.PendingLinkRequestId == pending));
+        Assert.False(await db.Users.AnyAsync(user => EF.Property<Guid?>(user, "PendingLinkRequestId") == pending));
     }
 
     [Fact]
@@ -628,7 +636,7 @@ public sealed class SubaccountEndpointsTests
         await using var right = new CoreContextPostgres(options);
         await using var firstTransaction = await left.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         await using var staleTransaction = await right.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-        Assert.Null((await right.Users.FindAsync(childId))!.PendingLinkRequestId);
+        Assert.Null(right.Entry((await right.Users.FindAsync(childId))!).Property<Guid?>("PendingLinkRequestId").CurrentValue);
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(childId, winner.Http, winner.Queries, left));
         await firstTransaction.CommitAsync();
         var error = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
@@ -636,7 +644,7 @@ public sealed class SubaccountEndpointsTests
         Assert.Equal("40001", Assert.IsType<Npgsql.PostgresException>(error.InnerException).SqlState);
         await staleTransaction.RollbackAsync();
         setup.ChangeTracker.Clear();
-        Assert.Equal(firstId, (await setup.Users.FindAsync(childId))!.PendingParentId);
+        Assert.Equal(firstId, setup.Entry((await setup.Users.FindAsync(childId))!).Property<Guid?>("PendingParentId").CurrentValue);
         Assert.False(await setup.Subaccounts.AnyAsync());
     }
 
@@ -674,7 +682,7 @@ public sealed class SubaccountEndpointsTests
         Assert.False((await db.LatestSubaccounts().SingleAsync()).IsActive);
 
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(childId, parent.Http, parent.Queries, db));
-        var requestId = (await db.Users.FindAsync(childId))!.PendingLinkRequestId!.Value;
+        var requestId = db.Entry((await db.Users.FindAsync(childId))!).Property<Guid?>("PendingLinkRequestId").CurrentValue!.Value;
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.Confirm(requestId, child.Http, child.Queries, db));
         Assert.True((await db.LatestSubaccounts().SingleAsync()).IsActive);
 
@@ -697,7 +705,7 @@ public sealed class SubaccountEndpointsTests
         var child = AsUser(childId);
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(childId, parent.Http, parent.Queries, db));
         var user = (await db.Users.FindAsync(childId))!;
-        var requestId = user.PendingLinkRequestId!.Value;
+        var requestId = db.Entry(user).Property<Guid?>("PendingLinkRequestId").CurrentValue!.Value;
         db.Emails.Remove(await db.Emails.SingleAsync(address => address.Value == "child@test.com"));
         await db.SaveChangesAsync();
         Assert.IsType<Conflict>(await SubaccountLinkEndpoints.Confirm(requestId, child.Http, child.Queries, db));
@@ -718,7 +726,7 @@ public sealed class SubaccountEndpointsTests
         var recipientId = await DatabaseSeedHelper.SeedHumanUserAsync(db, "recipient@example.test");
         var recipient = AsUser(recipientId);
         Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(recipientId, proposer.Http, proposer.Queries, db));
-        var requestId = await db.Users.Select(user => user.PendingLinkRequestId).SingleAsync(id => id != null);
+        var requestId = await db.Users.Select(user => EF.Property<Guid?>(user, "PendingLinkRequestId")).SingleAsync(id => id != null);
         var created = await SubaccountEndpoints.Create(new("New child", null, null, true, null),
             recipient.Http, recipient.Queries, db, Substitute.For<IRoleCommands>(), TimeProvider.System);
         Assert.Equal(201, Assert.IsAssignableFrom<IStatusCodeHttpResult>(created).StatusCode);
@@ -870,7 +878,9 @@ public sealed class SubaccountEndpointsTests
         {
             Assert.IsType<JsonHttpResult<SignInEndpoints.SignInResponse>>(await Switch(null));
         }
-        await commands.Received(1).CreateForUserId(childId, Arg.Is<ValidSession>(s => s.FamilyPrimaryUserId == primary), Arg.Any<CancellationToken>());
+        await commands.Received(1).CreateForUserId(childId,
+            Arg.Is<ValidSession>(s => s.FamilyPrimaryUser == Some<User>(new UnknownUser(primary))),
+            Arg.Any<CancellationToken>());
         await commands.Received(1).InvalidateSession(parent.SessionId, primary, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
         Assert.IsType<NoContent>(await SubaccountEndpoints.Update(childId, update, parent.Http, parent.Queries, db, TimeProvider.System));
         Assert.False(await db.UserSwitchPins.AnyAsync());

@@ -58,9 +58,7 @@ public sealed class SiteQueriesTests : IDisposable
         DeletionState state = DeletionState.Active)
     {
         var page = await QueryAsync(queries => queries.List(
-            flipper ?? FirstPage,
-            search ?? None,
-            letter ?? None,
+            new ListRequest(flipper ?? FirstPage, search ?? None, letter ?? None),
             state));
 
         return page.Results.Match(() => (IReadOnlyList<ISiteQueries.SiteListing>)[], items => items.ToList());
@@ -97,7 +95,7 @@ public sealed class SiteQueriesTests : IDisposable
     [Fact]
     public async Task List_WithoutSites_IsEmpty()
     {
-        var page = await QueryAsync(queries => queries.List(FirstPage, None, None, DeletionState.Active));
+        var page = await QueryAsync(queries => queries.List(new ListRequest(FirstPage, None, None), DeletionState.Active));
 
         Assert.Empty(await ListAsync());
         Assert.Equal(0, page.Total);
@@ -111,7 +109,8 @@ public sealed class SiteQueriesTests : IDisposable
             await SaveAsync(name, name.ToLowerInvariant(), true);
         }
 
-        var page = await QueryAsync(queries => queries.List(new Flipper(2, 2), None, None, DeletionState.Active));
+        var page = await QueryAsync(queries => queries.List(
+            new ListRequest(new Flipper(2, 2), None, None), DeletionState.Active));
 
         Assert.Equal(5, page.Total);
         Assert.Equal(3, page.PageCount);

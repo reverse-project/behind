@@ -1,5 +1,3 @@
-using Behind.Common;
-
 namespace Behind.Core.Domain;
 
 public enum ScheduleRunStatus
@@ -18,8 +16,6 @@ public enum ScheduleRunEmail
 }
 
 public sealed record ScheduleRun(
-    VersionedKey<Guid> Id,
-    Guid ScheduleId,
     string ScheduleName,
     string Action,
     DateTimeOffset ScheduledFor,
@@ -36,25 +32,4 @@ public sealed record ScheduleRun(
     public const int MaxLinkLength = 2_000;
     public const int MaxEnumLength = 16;
 
-    public ScheduleRun(
-        Guid scheduleId,
-        string scheduleName,
-        string action,
-        DateTimeOffset scheduledFor,
-        DateTimeOffset startedAt)
-        : this(
-            new VersionedKey<Guid>(Guid.Empty),
-            scheduleId,
-            scheduleName,
-            action,
-            scheduledFor,
-            startedAt,
-            null,
-            ScheduleRunStatus.Running,
-            string.Empty,
-            null,
-            ScheduleRunEmail.NotRequested,
-            0)
-    {
-    }
 }

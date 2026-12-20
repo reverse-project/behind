@@ -11,8 +11,10 @@ public sealed class ForumBoardConfiguration : IEntityTypeConfiguration<ForumBoar
     {
         builder.ToTable("ForumBoards");
         builder.HasVersionedKey();
+        builder.Ignore(board => board.Category);
+        builder.Property<Guid?>("CategoryId").IsRequired(false);
         builder.Property(board => board.Name).HasMaxLength(200).IsRequired();
         builder.Property(board => board.Description).HasMaxLength(2000).IsRequired();
-        builder.HasIndex(board => board.CategoryId);
+        builder.HasIndex("CategoryId");
     }
 }

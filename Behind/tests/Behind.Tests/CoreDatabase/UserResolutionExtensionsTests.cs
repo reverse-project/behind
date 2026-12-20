@@ -6,7 +6,7 @@ public sealed class UserResolutionExtensionsTests
 {
     [Fact]
     public void ToUser_SystemUserId_ReturnsSystemUser() =>
-        Assert.IsType<SystemUser>(DomainConstants.SystemUserId.ToUser(None, []));
+        Assert.IsType<SystemUser>(BuiltInEntityIds.SystemUserId.ToUser(None, []));
 
     [Fact]
     public void ToUser_WithDisplayNameAndEmails_ReturnsHumanUser()

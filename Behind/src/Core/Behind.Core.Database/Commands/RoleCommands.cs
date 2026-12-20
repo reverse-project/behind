@@ -6,7 +6,7 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database.Commands;
 
-public sealed class RoleCommands(AbstractCoreContext context, AccessCatalog catalog) : IRoleCommands
+public sealed class RoleCommands(AbstractCoreContext context, BuiltInAccessCatalog catalog) : IRoleCommands
 {
     public async Task CreateWithId(Guid id, Role role, CancellationToken cancellationToken = default)
     {
@@ -120,9 +120,9 @@ public sealed class RoleCommands(AbstractCoreContext context, AccessCatalog cata
     public async Task AssignBuiltIn(Guid userId, BuiltInRole role, CancellationToken cancellationToken = default)
     {
         await context.EnsureBuiltInRolesAsync(catalog, cancellationToken);
-        await context.AssignRoleToUserAsync(userId, role.Id, cancellationToken);
+        await context.AssignRoleToUserAsync(userId, BuiltInAccessPersistence.RoleId(role.Role.Name), cancellationToken);
     }
 
     public Task RevokeBuiltIn(Guid userId, BuiltInRole role, CancellationToken cancellationToken = default) =>
-        context.RemoveRoleFromUserAsync(userId, role.Id, cancellationToken);
+        context.RemoveRoleFromUserAsync(userId, BuiltInAccessPersistence.RoleId(role.Role.Name), cancellationToken);
 }

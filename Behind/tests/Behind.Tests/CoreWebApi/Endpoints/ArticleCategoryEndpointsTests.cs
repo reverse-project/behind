@@ -56,7 +56,7 @@ public class ArticleCategoryEndpointsTests
     public async Task Manage_ReturnsTheCategoriesWithLetters()
     {
         var queries = Substitute.For<IArticleCategoryQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page(Listing()));
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page(Listing()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs(["T"]);
 
         var result = await ArticleCategoryEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService());
@@ -70,12 +70,14 @@ public class ArticleCategoryEndpointsTests
     public async Task Manage_PassesTheSearchLetterAndPaging()
     {
         var queries = Substitute.For<IArticleCategoryQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page());
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page());
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         await ArticleCategoryEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), 2, 5, " tut ", "t");
 
-        await queries.Received(1).List(new Flipper(2, 5), Some("tut"), Some("T"), DeletionState.Active, Arg.Any<CancellationToken>());
+        await queries.Received(1).List(
+            new ListRequest(new Flipper(2, 5), Some("tut"), Some("T")),
+            DeletionState.Active, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -94,7 +96,7 @@ public class ArticleCategoryEndpointsTests
     public async Task Manage_DeletedCategories_AreMarkedDeleted()
     {
         var queries = Substitute.For<IArticleCategoryQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page(Listing()));
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page(Listing()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         var result = await ArticleCategoryEndpoints.Manage(

@@ -9,8 +9,8 @@ public class AccessCatalogTests
     private static ModuleDescriptor Module(string key, string area, ModuleAudience audience) =>
         new(key, key) { GrantAreas = [new ModuleGrantArea(area, audience)] };
 
-    private static IReadOnlyList<string> Grants(AccessCatalog catalog, Guid roleId) =>
-        catalog.FindRole(roleId).Match(() => [], role => role.Grants.Select(grant => grant.Grant.Name).ToList());
+    private static IReadOnlyList<string> Grants(AccessCatalog catalog, string roleName) =>
+        catalog.FindRole(roleName).Match(() => [], role => role.Grants.Select(grant => grant.Grant.Name).ToList());
 
     [Fact]
     public void Core_MatchesTheBuiltInAccess()
@@ -44,10 +44,10 @@ public class AccessCatalogTests
     }
 
     [Fact]
-    public void From_GivesModuleGrantsStableUniqueIds()
+    public void From_GivesModuleGrantsStableUniquePersistenceIds()
     {
-        var first = With(NotesModule.Descriptor);
-        var second = With(NotesModule.Descriptor);
+        var first = BuiltInAccessPersistence.From(With(NotesModule.Descriptor));
+        var second = BuiltInAccessPersistence.From(With(NotesModule.Descriptor));
 
         Assert.Equal(first.Grants.Select(grant => grant.Id), second.Grants.Select(grant => grant.Id));
         Assert.Equal(first.Grants.Count, first.Grants.Select(grant => grant.Id).Distinct().Count());
@@ -60,10 +60,10 @@ public class AccessCatalogTests
     {
         var catalog = With(Module("notes", "Notes", ModuleAudience.Everyone));
 
-        Assert.Contains("Notes.Manage", Grants(catalog, BuiltInAccess.Administrators.Id));
-        Assert.Contains("Notes.Read", Grants(catalog, BuiltInAccess.Users.Id));
-        Assert.DoesNotContain("Notes.Write", Grants(catalog, BuiltInAccess.Users.Id));
-        Assert.DoesNotContain("Notes.Read", Grants(catalog, BuiltInAccess.Developers.Id));
+        Assert.Contains("Notes.Manage", Grants(catalog, DomainConstants.AdministratorsRole));
+        Assert.Contains("Notes.Read", Grants(catalog, DomainConstants.UsersRole));
+        Assert.DoesNotContain("Notes.Write", Grants(catalog, DomainConstants.UsersRole));
+        Assert.DoesNotContain("Notes.Read", Grants(catalog, DomainConstants.DevelopersRole));
     }
 
     [Fact]
@@ -71,9 +71,9 @@ public class AccessCatalogTests
     {
         var catalog = With(Module("tools", "Tools", ModuleAudience.Administration));
 
-        Assert.Contains("Tools.Read", Grants(catalog, BuiltInAccess.Administrators.Id));
-        Assert.DoesNotContain("Tools.Read", Grants(catalog, BuiltInAccess.Users.Id));
-        Assert.DoesNotContain("Tools.Read", Grants(catalog, BuiltInAccess.Developers.Id));
+        Assert.Contains("Tools.Read", Grants(catalog, DomainConstants.AdministratorsRole));
+        Assert.DoesNotContain("Tools.Read", Grants(catalog, DomainConstants.UsersRole));
+        Assert.DoesNotContain("Tools.Read", Grants(catalog, DomainConstants.DevelopersRole));
         Assert.False(catalog.IsDeveloperGrant("Tools.Read"));
     }
 
@@ -84,9 +84,9 @@ public class AccessCatalogTests
 
         Assert.Equal(
             ["Internals.Read", "Internals.Manage"],
-            Grants(catalog, BuiltInAccess.Developers.Id).Where(name => name.StartsWith("Internals.")));
-        Assert.DoesNotContain("Internals.Read", Grants(catalog, BuiltInAccess.Administrators.Id));
-        Assert.DoesNotContain("Internals.Read", Grants(catalog, BuiltInAccess.Users.Id));
+            Grants(catalog, DomainConstants.DevelopersRole).Where(name => name.StartsWith("Internals.")));
+        Assert.DoesNotContain("Internals.Read", Grants(catalog, DomainConstants.AdministratorsRole));
+        Assert.DoesNotContain("Internals.Read", Grants(catalog, DomainConstants.UsersRole));
         Assert.All(
             ["Internals.Read", "Internals.Write", "Internals.Delete", "Internals.Manage"],
             name => Assert.True(catalog.IsDeveloperGrant(name)));
@@ -96,14 +96,13 @@ public class AccessCatalogTests
     public void From_KeepsTheRoleIdentityAndTheRoleGrantsInSync()
     {
         var catalog = With(NotesModule.Descriptor);
-        var role = catalog.FindRole(BuiltInAccess.Administrators.Id).Match(
+        var role = catalog.FindRole(DomainConstants.AdministratorsRole).Match(
             () => throw new InvalidOperationException(),
             found => found);
 
-        Assert.Equal(BuiltInAccess.Administrators.Id, role.Id);
         Assert.Equal(role.Grants.Select(grant => grant.Grant.Name), role.Role.GrantNames);
-        Assert.True(catalog.IsBuiltIn(role.Id));
-        Assert.False(catalog.IsBuiltIn(Guid.NewGuid()));
+        Assert.True(catalog.IsBuiltIn(role.Role.Name));
+        Assert.False(catalog.IsBuiltIn("Other"));
     }
 
     [Fact]
@@ -143,7 +142,7 @@ public class AccessCatalogTests
             MenuItems = [new ModuleMenuItem(BuiltInMenus.Main.Items[0].Id, "Clash", "#/clash", 1)]
         };
 
-        Assert.False(AccessCatalog.From(ModuleCatalog.Create([module]).GetOrElse(ModuleCatalog.Empty)).IsValid);
+        Assert.NotEmpty(BuiltInMenus.Conflicts(ModuleCatalog.Create([module]).GetOrElse(ModuleCatalog.Empty)));
     }
 
     [Fact]

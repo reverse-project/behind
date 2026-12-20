@@ -7,6 +7,9 @@ using Behind.Common.Configuration;
 using Behind.Common.Converters;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Common.Converters;
+using Behind.Core.Database.Converters;
+using Behind.Core.Database.DataTransferObjects;
+using Behind.Core.Database.Converters;
 using Behind.Core.Domain.Converters;
 
 namespace Behind.Tests.Common;

@@ -13,9 +13,9 @@ public sealed record ValidSession(
     UserAgent UserAgent
 ) : Session
 {
-    public Option<Guid> FamilyPrimaryUserId { get; init; } = None;
+    public Option<User> FamilyPrimaryUser { get; init; } = None;
 
-    public Option<Guid> FamilyManagerUserId { get; init; } = None;
+    public Option<User> FamilyManagerUser { get; init; } = None;
 
     public Option<User> Impersonator { get; init; } = None;
 

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -72,7 +73,7 @@ public sealed class ServiceUserStore(AbstractCoreContext context, TimeProvider t
         await context.Set<Dictionary<string, object>>("UserRoles").AddAsync(new Dictionary<string, object>
         {
             ["UserId"] = id,
-            ["RoleId"] = BuiltInAccess.Users.Id,
+            ["RoleId"] = BuiltInAccessPersistence.Users.Id,
             ["IsManuallyAssigned"] = true
         }, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);

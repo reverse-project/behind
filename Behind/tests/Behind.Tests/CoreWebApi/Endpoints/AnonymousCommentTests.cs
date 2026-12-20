@@ -3,6 +3,7 @@ using Behind.Core.Database;
 using Behind.Core.Database.Commands;
 using Behind.Core.Database.Queries;
 using Behind.Core.WebApi.Endpoints;
+using Behind.Forum.WebApi.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -17,7 +18,7 @@ public sealed class AnonymousCommentTests
             """{"Content":"Edited"}""")!.IsAnonymous);
         Assert.Null(System.Text.Json.JsonSerializer.Deserialize<ChatEndpoints.EditRequest>(
             """{"Text":"Edited","Version":1}""")!.IsAnonymous);
-        Assert.Null(System.Text.Json.JsonSerializer.Deserialize<Behind.Forum.WebApi.Endpoints.ForumEndpoints.PostRequest>(
+        Assert.Null(System.Text.Json.JsonSerializer.Deserialize<PostRequest>(
             """{"Body":"Edited"}""")!.IsAnonymous);
     }
 

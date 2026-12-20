@@ -161,6 +161,38 @@ public sealed class UserRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task GetKey_IdenticalUsersWithoutEmails_ResolvesEachRepositoryResult()
+    {
+        await using var ctx = _factory.CreateContext();
+        var first = new HumanUser { DisplayName = "Same" };
+        var second = new HumanUser { DisplayName = "Same" };
+        await ctx.Users.AddRangeAsync(first, second);
+        var firstId = ctx.GetKey(first);
+        var secondId = ctx.GetKey(second);
+        await ctx.SaveChangesAsync();
+        ctx.ChangeTracker.Clear();
+
+        var repository = ctx.GetRepository<HumanUser, Guid>();
+        var loadedFirst = (await repository.TryFindAsync(firstId)).Match(() => throw new InvalidOperationException(), user => user);
+        var loadedSecond = (await repository.TryFindAsync(secondId)).Match(() => throw new InvalidOperationException(), user => user);
+
+        Assert.Empty(loadedFirst.Emails);
+        Assert.Empty(loadedSecond.Emails);
+        Assert.Equal(firstId, ctx.GetKey(loadedFirst));
+        Assert.Equal(secondId, await ctx.GetUserKeyAsync(loadedSecond));
+    }
+
+    [Fact]
+    public async Task GetKey_DetachedUser_ResolvesEmailCaseInsensitively()
+    {
+        await using var ctx = _factory.CreateContext();
+        var id = await DatabaseSeedHelper.SeedHumanUserAsync(ctx, "user-key@test.com");
+        var detached = new HumanUser("Detached", [new Email("USER-KEY@test.com")], None);
+
+        Assert.Equal(id, ctx.GetKey(detached));
+    }
+
+    [Fact]
     public async Task Delete_RemovesUser_FromDatabase()
     {
         Guid userId;

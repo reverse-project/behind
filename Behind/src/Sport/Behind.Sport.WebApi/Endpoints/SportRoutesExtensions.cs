@@ -1,11 +1,15 @@
 using Behind.Common.Database;
 using Behind.Common.WebApi;
 using Behind.Common.WebApi.Filters;
+using Behind.Common.WebApi.Infrastructure.Localization;
 using Behind.Sport.Common;
 using Behind.Sport.Database;
 using Behind.Sport.Domain;
+using Behind.Sport.Domain.BusinessLogicAdapters;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
 namespace Behind.Sport.WebApi.Endpoints;
@@ -19,28 +23,58 @@ public static class SportRoutesExtensions
         public void MapSportEndpoints()
         {
             application.MapSportImages();
-            application.MapResource<DisciplineDraft, DisciplineListing>("disciplines");
-            application.MapResource<PositionDraft, PositionListing>("positions");
-            application.MapResource<StatTypeDraft, StatTypeListing>("stat-types");
-            application.MapResource<SeasonDraft, SeasonListing>("seasons");
-            application.MapResource<TeamDraft, TeamListing>("teams");
+            application.MapResource<DisciplineRequest, DisciplineDraft, DisciplineListing, DisciplineListingResponse>(
+                "disciplines",
+                static request => request.ToDraft(),
+                static listing => listing.ToResponse());
+            application.MapResource<PositionRequest, PositionDraft, PositionListing, PositionListingResponse>(
+                "positions",
+                static request => request.ToDraft(),
+                static listing => listing.ToResponse());
+            application.MapResource<StatTypeRequest, StatTypeDraft, StatTypeListing, StatTypeListingResponse>(
+                "stat-types",
+                static request => request.ToDraft(),
+                static listing => listing.ToResponse());
+            application.MapResource<SeasonRequest, SeasonDraft, SeasonListing, SeasonListingResponse>(
+                "seasons",
+                static request => request.ToDraft(),
+                static listing => listing.ToResponse());
+            application.MapResource<TeamRequest, TeamDraft, TeamListing, TeamListingResponse>(
+                "teams",
+                static request => request.ToDraft(),
+                static listing => listing.ToResponse());
             application.MapPlayers();
-            application.MapResource<PlayerSeasonDraft, PlayerSeasonListing>("player-seasons");
-            application.MapResource<StatDraft, StatListing>("stats");
+            application.MapResource<PlayerSeasonRequest, PlayerSeasonDraft, PlayerSeasonListing, PlayerSeasonListingResponse>(
+                "player-seasons",
+                static request => request.ToDraft(),
+                static listing => listing.ToResponse());
+            application.MapResource<StatRequest, StatDraft, StatListing, StatListingResponse>(
+                "stats",
+                static request => request.ToDraft(),
+                static listing => listing.ToResponse());
             application.MapDetails();
         }
 
-        private void MapResource<TDraft, TListing>(string name)
+        private void MapResource<TRequest, TDraft, TListing, TResponse>(
+            string name,
+            Func<TRequest, TDraft> toDraft,
+            Func<TListing, TResponse> toResponse)
+            where TRequest : class
             where TDraft : class, IDraft<TDraft>
         {
             var path = $"{Root}/{name}";
 
-            application.MapGet(path, ResourceEndpoints.List<TListing>)
-                .Produces<SportListResponse<TListing>>()
+            application.MapGet(path, (
+                    HttpContext httpContext,
+                    IListingQueries<TListing> queries,
+                    IAuthorizationService authorization,
+                    [AsParameters] SportListQuery query) =>
+                    ResourceEndpoints.List(httpContext, queries, authorization, query, toResponse))
+                .Produces<SportListResponse<TResponse>>()
                 .Produces(400)
                 .Produces(500);
 
-            application.MapResourceActions<TDraft, TListing>(path);
+            application.MapResourceActions<TRequest, TDraft, TListing, TResponse>(path, toDraft, toResponse);
         }
 
         private void MapPlayers()
@@ -52,23 +86,41 @@ public static class SportRoutesExtensions
                 .Produces(400)
                 .Produces(500);
 
-            application.MapResourceActions<PlayerDraft, PlayerListing>(path);
+            application.MapResourceActions<PlayerRequest, PlayerDraft, PlayerListing, PlayerListingResponse>(
+                path,
+                static request => request.ToDraft(),
+                static listing => listing.ToResponse());
         }
 
-        private void MapResourceActions<TDraft, TListing>(string path)
+        private void MapResourceActions<TRequest, TDraft, TListing, TResponse>(
+            string path,
+            Func<TRequest, TDraft> toDraft,
+            Func<TListing, TResponse> toResponse)
+            where TRequest : class
             where TDraft : class, IDraft<TDraft>
         {
-            application.MapGet($"{path}/manage", ResourceEndpoints.Manage<TListing>)
+            application.MapGet($"{path}/manage", (
+                    HttpContext httpContext,
+                    IListingQueries<TListing> queries,
+                    IAuthorizationService authorization,
+                    [AsParameters] SportListQuery query) =>
+                    ResourceEndpoints.Manage(httpContext, queries, authorization, query, toResponse))
                 .RequireAuthorization(SportModuleNames.ReadGrant)
-                .Produces<SportListResponse<TListing>>()
+                .Produces<SportListResponse<TResponse>>()
                 .Produces(400)
                 .Produces(401)
                 .Produces(403)
                 .Produces(500);
 
-            application.MapPost(path, ResourceEndpoints.Create<TDraft>)
+            application.MapPost(path, (
+                    TRequest request,
+                    HttpContext httpContext,
+                    IVersionedCommands<TDraft> commands,
+                    [FromServices] ISportContext? context = null,
+                    [FromServices] LocaleCatalog? locales = null) =>
+                    ResourceEndpoints.Create(request, httpContext, commands, toDraft, context, locales))
                 .RequireAuthorization(SportModuleNames.WriteGrant)
-                .AddEndpointFilter<DataAnnotationValidationFilter<TDraft>>()
+                .AddEndpointFilter<DataAnnotationValidationFilter<TRequest>>()
                 .Produces<VersionedSavedResponse>()
                 .Produces(400)
                 .Produces(401)
@@ -76,9 +128,16 @@ public static class SportRoutesExtensions
                 .Produces<VersionedConflictResponse>(409)
                 .Produces(500);
 
-            application.MapPost($"{path}/{{id:guid}}", ResourceEndpoints.Update<TDraft>)
+            application.MapPost($"{path}/{{id:guid}}", (
+                    Guid id,
+                    TRequest request,
+                    HttpContext httpContext,
+                    IVersionedCommands<TDraft> commands,
+                    [FromServices] ISportContext? context = null,
+                    [FromServices] LocaleCatalog? locales = null) =>
+                    ResourceEndpoints.Update(id, request, httpContext, commands, toDraft, context, locales))
                 .RequireAuthorization(SportModuleNames.WriteGrant)
-                .AddEndpointFilter<DataAnnotationValidationFilter<TDraft>>()
+                .AddEndpointFilter<DataAnnotationValidationFilter<TRequest>>()
                 .Produces<VersionedSavedResponse>()
                 .Produces(400)
                 .Produces(401)
@@ -151,32 +210,32 @@ public static class SportRoutesExtensions
         private void MapDetails()
         {
             application.MapGet($"{Root}/disciplines/{{id:guid}}", DetailEndpoints.Discipline)
-                .Produces<DisciplineDetail>()
+                .Produces<DisciplineDetailResponse>()
                 .Produces(404)
                 .Produces(500);
 
             application.MapGet($"{Root}/teams/{{id:guid}}", DetailEndpoints.Team)
-                .Produces<TeamDetail>()
+                .Produces<TeamDetailResponse>()
                 .Produces(404)
                 .Produces(500);
 
             application.MapGet($"{Root}/players/{{id:guid}}", DetailEndpoints.Player)
-                .Produces<PlayerDetail>()
+                .Produces<PlayerDetailResponse>()
                 .Produces(404)
                 .Produces(500);
 
             application.MapGet($"{Root}/seasons/{{id:guid}}", DetailEndpoints.Season)
-                .Produces<SeasonDetail>()
+                .Produces<SeasonDetailResponse>()
                 .Produces(404)
                 .Produces(500);
 
             application.MapGet($"{Root}/leaderboards/{{seasonId:guid}}", DetailEndpoints.Leaderboards)
-                .Produces<SeasonLeaderboards>()
+                .Produces<SeasonLeaderboardsResponse>()
                 .Produces(404)
                 .Produces(500);
 
             application.MapGet($"{Root}/leaderboards/{{seasonId:guid}}/{{statTypeId:guid}}", DetailEndpoints.Leaderboard)
-                .Produces<Leaderboard>()
+                .Produces<LeaderboardResponse>()
                 .Produces(404)
                 .Produces(500);
         }

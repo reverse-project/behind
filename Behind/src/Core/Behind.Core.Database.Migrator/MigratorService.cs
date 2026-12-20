@@ -1,6 +1,7 @@
 using Behind.Common.Database.Modules;
 using Behind.Common.Logging;
 using Behind.Common.Modules;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -43,7 +44,7 @@ public sealed class MigratorService(IServiceProvider services, ILogger<MigratorS
         await context.EnsureBuiltInUsersAsync(stoppingToken);
         logger.LogDebug("Built-in users ensured");
 
-        await context.EnsureBuiltInRolesAsync(scope.ServiceProvider.GetRequiredService<AccessCatalog>(), stoppingToken);
+        await context.EnsureBuiltInRolesAsync(scope.ServiceProvider.GetRequiredService<BuiltInAccessCatalog>(), stoppingToken);
         logger.LogDebug("Built-in roles ensured");
 
         await context.EnsureUsersHaveUsersRoleAsync(stoppingToken);

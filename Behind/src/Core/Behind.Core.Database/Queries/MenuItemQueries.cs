@@ -11,12 +11,13 @@ public sealed class MenuItemQueries(AbstractCoreContext context) : IMenuItemQuer
 {
     public async Task<PagedResult<IMenuItemQueries.MenuItemListing>> ListOfMenu(
         Guid menuId,
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Matching(menuId, search, state).InBucket(item => item.Title, letter);
         var total = await matching.LongCountAsync(cancellationToken);

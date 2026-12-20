@@ -35,9 +35,9 @@ public sealed class AccessSettingsCommandsTests : IDisposable
     {
         var saved = await _bed.SaveAccessSettingsAsync();
 
-        Assert.Equal(new VersionedKey<Guid>(AccessSettings.SingletonKey, 1), saved.Id);
+        Assert.Equal(new VersionedKey<Guid>(AccessSettingsKeys.SingletonKey, 1), saved.Id);
         Assert.Equal([(1L, true, "Members only")], await VersionsAsync());
-        Assert.Equal(["Created"], await _bed.ActionsAsync("AccessSettings", AccessSettings.SingletonKey));
+        Assert.Equal(["Created"], await _bed.ActionsAsync("AccessSettings", AccessSettingsKeys.SingletonKey));
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class AccessSettingsCommandsTests : IDisposable
 
         await _bed.SaveAccessSettingsAsync(AccessDraft(message: $"<p><img src=\"/access/images/{image}\"></p>"));
 
-        Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.AccessSettings, image, AccessSettings.SingletonKey)));
+        Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.AccessSettings, image, AccessSettingsKeys.SingletonKey)));
         Assert.True(await ExistsAsync(VfsTestPaths.Of(VfsTypes.AccessSettings, image)));
     }
 
@@ -123,7 +123,7 @@ public sealed class AccessSettingsCommandsTests : IDisposable
         var removed = await _bed.WithAccessSettingsCommandsAsync(commands => commands.Delete());
 
         Assert.True(removed);
-        Assert.Equal(["Created", "Deleted"], await _bed.ActionsAsync("AccessSettings", AccessSettings.SingletonKey));
+        Assert.Equal(["Created", "Deleted"], await _bed.ActionsAsync("AccessSettings", AccessSettingsKeys.SingletonKey));
         Assert.Equal(AccessSettings.Open, await _bed.WithAccessSettingsQueriesAsync(queries => queries.Current()));
     }
 
@@ -159,11 +159,11 @@ public sealed class AccessSettingsCommandsTests : IDisposable
         var result = await _bed.WithAccessSettingsCommandsAsync(commands => commands.Restore());
 
         Assert.Equal(
-            new VersionedKey<Guid>(AccessSettings.SingletonKey, 1),
+            new VersionedKey<Guid>(AccessSettingsKeys.SingletonKey, 1),
             Assert.IsType<AccessSettingsSaveResult.Saved>(result).Id);
         Assert.Equal(
             ["Created", "Deleted", "Restored"],
-            await _bed.ActionsAsync("AccessSettings", AccessSettings.SingletonKey));
+            await _bed.ActionsAsync("AccessSettings", AccessSettingsKeys.SingletonKey));
         Assert.True((await _bed.WithAccessSettingsQueriesAsync(queries => queries.Current())).RestrictionEnabled);
     }
 

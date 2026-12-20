@@ -18,7 +18,7 @@ public sealed class StatTypeQueries(ISportContext context) : ListingQueries<Stat
             .ThenBy(statType => EF.Property<Guid>(statType, VersionedColumns.Key));
 
     protected override IQueryable<StatType> Narrow(IQueryable<StatType> rows, SportFilter filter, Option<string> term) =>
-        rows.Narrowed(filter.Discipline, id => statType => statType.DisciplineId == id)
+        rows.Narrowed(filter.Discipline, id => statType => EF.Property<Guid>(statType, "DisciplineId") == id)
             .Narrowed(filter.Scope, scope => statType => statType.Scope == scope)
             .Narrowed(
                 term,
@@ -30,13 +30,22 @@ public sealed class StatTypeQueries(ISportContext context) : ListingQueries<Stat
         DeletionState state,
         CancellationToken cancellationToken)
     {
-        var disciplines = await Lookups.Disciplines(rows.Select(row => row.Entity.DisciplineId), cancellationToken);
+        var keys = rows.Select(row => row.Key).ToArray();
+        var relations = await Context.StatTypes.LatestOf(Context.StatTypes)
+            .Where(statType => keys.Contains(EF.Property<Guid>(statType, VersionedColumns.Key)))
+            .Select(statType => new
+            {
+                Key = EF.Property<Guid>(statType, VersionedColumns.Key),
+                DisciplineId = EF.Property<Guid>(statType, "DisciplineId")
+            })
+            .ToDictionaryAsync(row => row.Key, row => row.DisciplineId, cancellationToken);
+        var disciplines = await Lookups.Disciplines(relations.Values, cancellationToken);
 
         return rows
             .Select(row => new StatTypeListing(
                 row.Key,
-                row.Entity.DisciplineId,
-                disciplines.Find(row.Entity.DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
+                relations[row.Key],
+                disciplines.Find(relations[row.Key]).Map(discipline => discipline.Name).GetOrElse(string.Empty),
                 row.Entity.Name,
                 row.Entity.Abbreviation,
                 row.Entity.Scope,

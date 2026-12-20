@@ -4,8 +4,10 @@ using Behind.Contact.Database.Commands;
 using Behind.Contact.Domain;
 using Behind.Contact.WebApi;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Database.Commands;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Database.Postgres;
 using Behind.Core.Domain;
 using Behind.Forum.Database;
@@ -60,16 +62,16 @@ public sealed class NotificationPostgresIntegrationTests
         var store = new NotificationStore(context);
         var board = Assert.IsType<VersionedSaveResult.Saved>(
             await new ForumBoardCommands(context).Create(new ForumBoard("Board", "", null)));
-        var draft = new ForumPost(board.Id.Key, null, authorId, "Topic", "Forum body", PublicationState.Pending);
+        var draft = new ForumPost("Topic", "Forum body", PublicationState.Pending);
         var posts = new ForumPostCommands(context, store);
-        var post = Assert.IsType<VersionedSaveResult.Saved>(await posts.Create(draft));
-        Assert.IsType<VersionedSaveResult.Saved>(await posts.Update(post.Id.Key, post.Id.Version,
+        var post = Assert.IsType<VersionedSaveResult.Saved>(await posts.Create(board.Id.Key, null, authorId, draft));
+        Assert.IsType<VersionedSaveResult.Saved>(await posts.UpdatePost(post.Id.Key, post.Id.Version,
             draft with { State = PublicationState.Published }));
         var form = Assert.IsType<VersionedSaveResult.Saved>(await new ContactFormCommands(context).Create(
             new ContactForm("Contact", "", "", ContactSubjectMode.FreeText, new ContactSubjects([]), new ContactFieldSchema([]))));
         var request = Assert.IsType<VersionedSaveResult.Saved>(await new ContactRequestCommands(context, store).Create(
-            new ContactRequest(form.Id.Key, "Contact", "", "Name", "sender@example.test", "Subject",
-                "Contact body", ContactFieldValues.Empty, ContactDeliveryStatus.NotRequested, null)));
+            form.Id.Key, new ContactRequest("Contact", "", "Name", "sender@example.test", "Subject",
+                "Contact body", ContactFieldValues.Empty, ContactDeliveryStatus.NotRequested)));
         var notices = await context.Notifications.AsNoTracking().ToListAsync();
         Assert.Equal(3, notices.Count);
         Assert.Contains(notices, item => item.TitleKey == "notifications.forumModeration" && item.RequiredGrant == "ForumModeration.Manage");
@@ -117,7 +119,8 @@ public sealed class NotificationPostgresIntegrationTests
         await context.Database.MigrateAsync();
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
         Assert.False(context.Database.HasPendingModelChanges());
-        Assert.Equal(upgrade ? 1 : 0, await context.ContentRestrictions.CountAsync(item => item.EntityId == existingId));
+        Assert.Equal(upgrade ? 1 : 0, await context.ContentRestrictions.CountAsync(item =>
+            EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty) == existingId));
 
         var user = Guid.NewGuid();
         var notice = new ModuleNotification("core", "event", "title", "#/resource", Some(user), None);
@@ -144,12 +147,16 @@ public sealed class NotificationPostgresIntegrationTests
         Assert.False(await store.Change(row, user, 0, "read"));
         Assert.Single(await context.NotificationReceipts.ToListAsync());
         var subscriptionId = Guid.NewGuid();
-        var subscription = new WebPushSubscription(new(subscriptionId, 1), user, Guid.NewGuid(),
-            "https://push.example.test", "key", "secret", true);
+        var sessionId = Guid.NewGuid();
+        var subscription = new WebPushSubscription("https://push.example.test", "key", "secret", true);
         context.Add(subscription).StampVersionedKey(subscriptionId, 1);
+        context.Entry(subscription).Property<Guid>("UserId").CurrentValue = user;
+        context.Entry(subscription).Property<Guid>("SessionId").CurrentValue = sessionId;
         var deliveryId = Guid.NewGuid();
-        var delivery = new WebPushDelivery(new(deliveryId, 1), ids[0], subscriptionId, "pending", 0);
+        var delivery = new WebPushDelivery("pending", 0);
         context.Add(delivery).StampVersionedKey(deliveryId, 1);
+        context.Entry(delivery).Property<Guid>("NotificationId").CurrentValue = ids[0];
+        context.Entry(delivery).Property<Guid>("SubscriptionId").CurrentValue = subscriptionId;
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
         Assert.Single(await context.WebPushSubscriptions.ToListAsync());
@@ -177,17 +184,25 @@ public sealed class NotificationPostgresIntegrationTests
         var approvals = new UserApprovalCommands(context);
         await approvals.RequireApproval(recipientId);
         Assert.True(await approvals.Approve(recipientId));
-        var report = new UserReport(new(Guid.NewGuid(), 1), recipientId, Guid.NewGuid(),
+        var report = new UserReportDto(new(Guid.NewGuid(), 1), recipientId, Guid.NewGuid(),
             Guid.NewGuid().ToString(), "Private reason", "", Guid.Empty, null, "", "open", null, "", "", "");
         await new ReportStore(context).Save(report, default);
         context.ChangeTracker.Clear();
-        var emitted = await context.Notifications.ToListAsync();
+        var emitted = await context.Notifications
+            .Select(item => new
+            {
+                item.TitleKey,
+                item.RequiredGrant,
+                RecipientId = EF.Property<Guid?>(item, NotificationConfiguration.RecipientIdProperty)
+            })
+            .ToListAsync();
         Assert.Equal(5, emitted.Count);
         Assert.Contains(emitted, item => item.TitleKey == "notifications.privateMessage" && item.RecipientId == recipientId);
         Assert.Contains(emitted, item => item.TitleKey == "notifications.registrationApproved" && item.RecipientId == recipientId);
         Assert.Contains(emitted, item => item.TitleKey == "notifications.report" && item.RequiredGrant == "Report.Manage");
-        Assert.DoesNotContain("Private body", System.Text.Json.JsonSerializer.Serialize(emitted));
-        Assert.DoesNotContain("Private reason", System.Text.Json.JsonSerializer.Serialize(emitted));
+        var completeNotifications = await context.Notifications.AsNoTracking().ToListAsync();
+        Assert.DoesNotContain("Private body", System.Text.Json.JsonSerializer.Serialize(completeNotifications));
+        Assert.DoesNotContain("Private reason", System.Text.Json.JsonSerializer.Serialize(completeNotifications));
     }
 
 }

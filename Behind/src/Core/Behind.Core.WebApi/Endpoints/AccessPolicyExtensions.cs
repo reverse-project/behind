@@ -42,7 +42,7 @@ public static class AccessPolicyExtensions
                 && actor.CanGrant(role.Restricted.Except(role.With(defaults).Restricted).Select(value => new Grant(value))));
 
         public bool CanDeleteRole(Guid roleId, Role role) =>
-            !actor.Catalog.IsBuiltIn(roleId)
+            !BuiltInAccessPersistence.IsBuiltIn(roleId)
             && actor.CanEditRole(role)
             && actor.CanGrant(role.Restricted.Select(value => new Grant(value)))
             && (!actor.HoldsRole(role) || role.Restricted.Count == 0);
@@ -53,6 +53,6 @@ public static class AccessPolicyExtensions
             && (actor.IsDeveloper || current.DeveloperRolesAddedBy(proposed).Count == 0);
 
         public bool CanSetDeveloperFlag(Guid roleId) =>
-            actor.IsDeveloper && !actor.Catalog.IsBuiltIn(roleId);
+            actor.IsDeveloper && !BuiltInAccessPersistence.IsBuiltIn(roleId);
     }
 }

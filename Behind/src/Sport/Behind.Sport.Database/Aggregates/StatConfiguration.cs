@@ -14,12 +14,16 @@ public sealed class StatConfiguration : IEntityTypeConfiguration<Stat>
         builder.ToTable(TableName);
         builder.HasVersionedKey();
 
-        builder.Property(stat => stat.SeasonId).IsRequired();
-        builder.Property(stat => stat.StatTypeId).IsRequired();
-        builder.Property(stat => stat.SubjectId).IsRequired();
+        builder.Ignore(stat => stat.Season);
+        builder.Ignore(stat => stat.StatType);
+        builder.Ignore(stat => stat.Player);
+        builder.Ignore(stat => stat.Team);
+        builder.Property<Guid>("SeasonId").IsRequired();
+        builder.Property<Guid>("StatTypeId").IsRequired();
+        builder.Property<Guid>("SubjectId").IsRequired();
         builder.Property(stat => stat.Value).IsRequired();
 
-        builder.HasIndex(stat => new { stat.SeasonId, stat.StatTypeId });
-        builder.HasIndex(stat => stat.SubjectId);
+        builder.HasIndex("SeasonId", "StatTypeId");
+        builder.HasIndex("SubjectId");
     }
 }

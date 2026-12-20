@@ -3,6 +3,7 @@ using Behind.Common;
 using Behind.Common.Logging;
 using Behind.Common.WebApi.Infrastructure.Localization;
 using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -62,7 +63,7 @@ public sealed class SessionValidationMiddleware(
     private async Task InvokeWithSessionContext(
         HttpContext context,
         Option<Guid> sessionId,
-        Option<ISessionQueries.SessionActor> actor,
+        Option<SessionActor> actor,
         IUserSettingQueries userSettings,
         LocaleCatalog locales,
         IConfiguration configuration)

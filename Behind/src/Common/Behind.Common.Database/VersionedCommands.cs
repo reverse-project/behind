@@ -15,6 +15,10 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
 
     protected abstract TEntity Build(TDraft draft);
 
+    protected virtual void Stamp(TEntity entity, TDraft draft)
+    {
+    }
+
     protected virtual bool ClearTrackerOnVersionConflict => true;
 
     protected virtual Task<Option<string>> Validate(
@@ -171,6 +175,7 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
 
         await Database.Set<TEntity>().AddAsync(entity, cancellationToken);
         Database.Entry(entity).StampVersionedKey(id.Key, id.Version);
+        Stamp(entity, draft);
         if (Database is IContentLocaleStore { ContentLocaleSpecified: true } locales)
         {
             await locales.StageContentLocale(typeof(TEntity).Name, key, locales.SelectedContentLocale, cancellationToken);

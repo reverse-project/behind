@@ -53,6 +53,25 @@ public sealed class SportAuditLabelSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task Labels_StillNameDeletedMembershipsAndStats()
+    {
+        var soccer = await _bed.CreateDisciplineAsync();
+        var season = await _bed.CreateSeasonAsync(soccer);
+        var statType = await _bed.CreateStatTypeAsync(soccer);
+        var team = await _bed.CreateTeamAsync(soccer);
+        var player = await _bed.CreatePlayerAsync(soccer);
+        var membership = await _bed.CreateMembershipAsync(player, season, team);
+        var stat = await _bed.CreateStatAsync(season, statType, player, 3);
+        await _bed.WithCommandsAsync<PlayerSeasonDraft, bool>(commands => commands.Delete(membership));
+        await _bed.WithCommandsAsync<StatDraft, bool>(commands => commands.Delete(stat));
+
+        var labels = (await LabelsAsync(membership, stat)).ToDictionary(label => label.Id, label => label.Label);
+
+        Assert.Equal("Ada Lovelace - 2025/26 - Rovers", labels[membership]);
+        Assert.Equal("Ada Lovelace - Goals - 2025/26", labels[stat]);
+    }
+
+    [Fact]
     public async Task Labels_IgnoreUnknownIds()
     {
         Assert.Empty(await LabelsAsync(Guid.NewGuid()));

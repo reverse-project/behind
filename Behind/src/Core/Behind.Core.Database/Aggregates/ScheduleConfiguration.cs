@@ -28,7 +28,7 @@ public sealed class ScheduleConfiguration : IEntityTypeConfiguration<Schedule>
             .HasConversion<string>()
             .HasMaxLength(Schedule.MaxNotifyLength)
             .IsRequired();
-        builder.Property(schedule => schedule.Participants)
+        builder.Property<ScheduleParticipants>("Participants")
             .HasConversion<ScheduleParticipantsConverter>()
             .HasMaxLength(Schedule.MaxParticipantsLength)
             .IsRequired();

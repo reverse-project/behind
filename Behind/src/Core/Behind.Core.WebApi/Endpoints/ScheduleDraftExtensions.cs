@@ -4,6 +4,7 @@ using Behind.Common.Scheduling;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
 using Behind.Core.Database.Commands;
+using Behind.Core.Database.Converters;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.Scheduling;
 using static Behind.Common.FunctionalExtensions;

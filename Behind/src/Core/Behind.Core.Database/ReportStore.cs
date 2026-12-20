@@ -1,6 +1,8 @@
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
+using Behind.Core.Database.Aggregates;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -9,7 +11,7 @@ namespace Behind.Core.Database;
 
 public sealed class ReportStore(AbstractCoreContext context)
 {
-    public sealed record Page(long Total, int PageNumber, int PageSize, long PageCount, IReadOnlyList<UserReport> Items);
+    public sealed record Page(long Total, int PageNumber, int PageSize, long PageCount, IReadOnlyList<UserReportDto> Items);
 
     public async Task<Page> List(
         string? status, int page, int pageSize, bool deleted, CancellationToken cancellationToken)
@@ -25,27 +27,66 @@ public sealed class ReportStore(AbstractCoreContext context)
 
         var total = await rows.LongCountAsync(cancellationToken);
         var items = await context.OrderByCreation(rows, true).Skip((page - 1) * pageSize).Take(pageSize)
-            .ToKeyedAsync(cancellationToken);
-        return new Page(total, page, pageSize, (total + pageSize - 1) / pageSize,
-            items.Select(item => item.Entity with { Id = new(item.Key, item.Version) }).ToArray());
+            .Select(report => new UserReportDto(
+                new(EF.Property<Guid>(report, VersionedColumns.Key), EF.Property<long>(report, VersionedColumns.Version)),
+                EF.Property<Guid>(report, "ReporterId"),
+                EF.Property<Guid>(report, "ConversationId"),
+                EF.Property<string>(report, "TargetIds"),
+                report.Reason,
+                EF.Property<string>(report, "SourceType"),
+                EF.Property<Guid>(report, "SourceId"),
+                EF.Property<Guid?>(report, "SourceAuthorId"),
+                report.EvidenceContent,
+                report.Status,
+                EF.Property<Guid?>(report, "ResolvedById"),
+                report.Resolution,
+                report.ReporterMessage,
+                report.ReportedEmail))
+            .ToListAsync(cancellationToken);
+        return new Page(total, page, pageSize, (total + pageSize - 1) / pageSize, items);
     }
 
-    public async Task<Option<UserReport>> Find(Guid id, bool deleted, CancellationToken cancellationToken)
+    public async Task<Option<UserReportDto>> Find(Guid id, bool deleted, CancellationToken cancellationToken)
     {
         using var scope = context.SoftDelete.IncludeDeleted(deleted);
         var state = deleted ? DeletionState.Deleted : DeletionState.Active;
-        var item = (await context.UserReports.InDeletionState(context, AbstractCoreContext.DeletionRecorded, state)
-            .LatestOf(context.UserReports).OfKey(id).ToKeyedAsync(cancellationToken)).SingleOrDefault();
-        return item is null ? None : Some(item.Entity with { Id = new(item.Key, item.Version) });
+        var item = await context.UserReports.InDeletionState(context, AbstractCoreContext.DeletionRecorded, state)
+            .LatestOf(context.UserReports).OfKey(id)
+            .Select(report => new UserReportDto(
+                new(EF.Property<Guid>(report, VersionedColumns.Key), EF.Property<long>(report, VersionedColumns.Version)),
+                EF.Property<Guid>(report, "ReporterId"),
+                EF.Property<Guid>(report, "ConversationId"),
+                EF.Property<string>(report, "TargetIds"),
+                report.Reason,
+                EF.Property<string>(report, "SourceType"),
+                EF.Property<Guid>(report, "SourceId"),
+                EF.Property<Guid?>(report, "SourceAuthorId"),
+                report.EvidenceContent,
+                report.Status,
+                EF.Property<Guid?>(report, "ResolvedById"),
+                report.Resolution,
+                report.ReporterMessage,
+                report.ReportedEmail))
+            .SingleOrDefaultAsync(cancellationToken);
+        return item is null ? None : Some(item);
     }
 
-    public async Task Save(UserReport report, CancellationToken cancellationToken)
+    public async Task Save(UserReportDto report, CancellationToken cancellationToken)
     {
         await using var transaction = context.Database.CurrentTransaction is null
             ? await context.Database.BeginTransactionAsync(cancellationToken)
             : null;
-        var tracked = context.Add(report);
+        var entity = new UserReport(
+            report.Reason, report.SourceType, report.EvidenceContent, report.Status,
+            report.Resolution, report.ReporterMessage, report.ReportedEmail);
+        var tracked = context.Add(entity);
         tracked.StampVersionedKey(report.Id.Key, report.Id.Version);
+        tracked.Property<Guid>("ReporterId").CurrentValue = report.ReporterId;
+        tracked.Property<Guid>("ConversationId").CurrentValue = report.ConversationId;
+        tracked.Property<string>("TargetIds").CurrentValue = report.TargetIds;
+        tracked.Property<Guid>("SourceId").CurrentValue = report.SourceId;
+        tracked.Property<Guid?>("SourceAuthorId").CurrentValue = report.SourceAuthorId;
+        tracked.Property<Guid?>("ResolvedById").CurrentValue = report.ResolvedById;
         await context.SaveChangesAsync(cancellationToken);
         if (report.Id.Version == 1)
         {
@@ -59,17 +100,25 @@ public sealed class ReportStore(AbstractCoreContext context)
         }
     }
 
-    public async Task<IReadOnlyList<ReportEmailDelivery>> Deliveries(Guid reportId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ReportEmailDeliveryDto>> Deliveries(Guid reportId, CancellationToken cancellationToken)
     {
-        var items = await context.ReportEmailDeliveries.LatestOf(context.ReportEmailDeliveries)
-            .Where(delivery => delivery.ReportId == reportId).ToKeyedAsync(cancellationToken);
-        return items.Select(item => item.Entity with { Id = new(item.Key, item.Version) }).ToArray();
+        return await context.ReportEmailDeliveries.LatestOf(context.ReportEmailDeliveries)
+            .Where(delivery => EF.Property<Guid>(delivery, ReportEmailDeliveryConfiguration.ReportIdProperty) == reportId)
+            .Select(delivery => new ReportEmailDeliveryDto(
+                new(EF.Property<Guid>(delivery, VersionedColumns.Key), EF.Property<long>(delivery, VersionedColumns.Version)),
+                EF.Property<Guid>(delivery, ReportEmailDeliveryConfiguration.ReportIdProperty),
+                EF.Property<Guid>(delivery, ReportEmailDeliveryConfiguration.UserIdProperty),
+                delivery.Email, delivery.Body, delivery.Status))
+            .ToListAsync(cancellationToken);
     }
 
-    public void StageDelivery(ReportEmailDelivery delivery)
+    public void StageDelivery(ReportEmailDeliveryDto delivery)
     {
-        var tracked = context.Add(delivery);
+        var entity = new ReportEmailDelivery(delivery.Email, delivery.Body, delivery.Status);
+        var tracked = context.Add(entity);
         tracked.StampVersionedKey(delivery.Id.Key, delivery.Id.Version);
+        tracked.Property<Guid>(ReportEmailDeliveryConfiguration.ReportIdProperty).CurrentValue = delivery.ReportId;
+        tracked.Property<Guid>(ReportEmailDeliveryConfiguration.UserIdProperty).CurrentValue = delivery.UserId;
     }
 
     public async Task<bool> Delete(Guid id, string action, CancellationToken cancellationToken)
@@ -91,7 +140,8 @@ public sealed class ReportStore(AbstractCoreContext context)
         {
             using var scope = context.SoftDelete.IncludeDeleted();
             foreach (var delivery in await context.ReportEmailDeliveries
-                         .Where(delivery => delivery.ReportId == id).ToListAsync(cancellationToken))
+                         .Where(delivery => EF.Property<Guid>(delivery, ReportEmailDeliveryConfiguration.ReportIdProperty) == id)
+                         .ToListAsync(cancellationToken))
             {
                 context.HardDelete(delivery);
             }

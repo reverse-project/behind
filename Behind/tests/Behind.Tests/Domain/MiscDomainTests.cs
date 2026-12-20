@@ -175,14 +175,14 @@ public class DomainConstantsTests
     public void SystemUserId_IsCorrect()
     {
         Assert.Equal(Guid.Parse("10000000-0000-0000-0000-000000000000"),
-                     DomainConstants.SystemUserId);
+                     BuiltInEntityIds.SystemUserId);
     }
 
     [Fact]
     public void GuestUserId_IsCorrect()
     {
         Assert.Equal(Guid.Parse("20000000-0000-0000-0000-000000000000"),
-                     DomainConstants.GuestUserId);
+                     BuiltInEntityIds.GuestUserId);
     }
 
     [Fact]

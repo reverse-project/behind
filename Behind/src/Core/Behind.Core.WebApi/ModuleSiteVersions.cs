@@ -2,6 +2,7 @@ using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
@@ -26,7 +27,8 @@ public sealed class ModuleSiteVersions(
         }
         context.IncludeAllContentLocales = true;
         var assignments = await context.ContentLocales.LatestOf(context.ContentLocales)
-            .Select(item => new ContentLocaleItem(item.EntityType, item.EntityId, item.Locale))
+            .Select(item => new ContentLocaleItem(
+                item.EntityType, EF.Property<Guid>(item, ContentLocaleConfiguration.EntityIdProperty), item.Locale))
             .ToListAsync(cancellationToken);
         context.HiddenLocaleContentKeys = await context.HiddenForContentLocale(assignments, null, cancellationToken);
         context.IncludeAllContentLocales = false;

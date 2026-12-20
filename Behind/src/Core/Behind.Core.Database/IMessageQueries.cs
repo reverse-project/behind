@@ -24,9 +24,7 @@ public interface IMessageQueries
         Option<DateTimeOffset> EndsAt);
 
     Task<PagedResult<MessageListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default);
 

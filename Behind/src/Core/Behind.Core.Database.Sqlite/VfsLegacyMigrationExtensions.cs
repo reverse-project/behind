@@ -1,4 +1,5 @@
 using System.Reflection;
+using Behind.Common;
 using Behind.Common.Storage;
 using Behind.Core.Database.Sqlite.Migrations;
 using Behind.Core.Domain;
@@ -53,8 +54,8 @@ public static class VfsLegacyMigrationExtensions
                                    .WithCancellation(cancellationToken))
                 {
                     await store.Write(
-                        new VfsFile(image.Type, string.Empty, string.Empty, image.Content.LongLength, image.ParentId)
-                            .StorageKeyOf(image.Key),
+                        new VfsFile(image.Type, string.Empty, string.Empty, image.Content.LongLength)
+                            .StorageKeyOf(image.Key, image.ParentId.ToOption()),
                         image.Content,
                         cancellationToken);
                 }

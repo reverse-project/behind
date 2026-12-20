@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Behind.Common;
 
 namespace Behind.Forum.Domain;
 
@@ -11,10 +12,11 @@ public enum PublicationState
 }
 
 public sealed record ForumPost(
-    Guid BoardId,
-    Guid? TopicId,
-    Guid AuthorId,
     string Title,
     string Body,
     PublicationState State,
-    bool IsAnonymous = false);
+    bool IsAnonymous = false)
+{
+    public ForumBoard Board { get; init; } = null!;
+    public Option<ForumPost> Topic { get; init; }
+}

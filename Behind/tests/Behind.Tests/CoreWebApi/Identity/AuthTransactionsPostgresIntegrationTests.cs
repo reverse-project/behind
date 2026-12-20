@@ -37,7 +37,7 @@ public sealed class AuthTransactionsPostgresIntegrationTests
             {
                 saved.SetResult();
                 await resume.Task;
-                await new RoleCommands(context, AccessCatalog.Core).AssignBuiltIn(
+                await new RoleCommands(context, BuiltInAccessPersistence.Core).AssignBuiltIn(
                     call.Arg<Guid>(), call.Arg<BuiltInRole>(), call.Arg<CancellationToken>());
             });
         var store = new IdentityStore(context, new UserQueries(context), new EmailQueries(context),

@@ -1,4 +1,5 @@
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Commands;
 using Behind.Core.Database.Queries;
 using Behind.Common.Storage;
@@ -27,10 +28,9 @@ public sealed class VfsStoreTests : IDisposable
         await using var read = _bed.Read();
         var found = Found(await new VfsQueries(read, _bed.ContentStore).Open(VfsTypes.AllSiteImages, id));
         Assert.NotEqual(Guid.Empty, id);
-        Assert.Equal(new VersionedKey<Guid>(id, 1), found.File.Id);
         Assert.Equal((VfsTypes.Sites, "logo.png", "image/png", 4L), (found.File.Type, found.File.FileName, found.File.ContentType, found.File.Length));
         Assert.Equal(bytes, found.Bytes);
-        Assert.Equal(bytes, Bytes(await _bed.ContentStore.Read(found.File.StorageKey)));
+        Assert.Equal(bytes, Bytes(await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Sites, id))));
     }
 
     [Fact]
@@ -175,7 +175,11 @@ public sealed class VfsStoreTests : IDisposable
 
         await using var read = _bed.Read();
         var found = Found(await new VfsQueries(read, _bed.ContentStore).Open(VfsTypes.AllSiteImages, id));
-        Assert.Equal((new VersionedKey<Guid>(id, 2), (Guid?)parent), (found.File.Id, found.File.ParentId));
+        var latest = await read.VfsFiles.OfKey(id)
+            .OrderByDescending(file => EF.Property<long>(file, VersionedColumns.Version))
+            .FirstAsync();
+        Assert.Equal(2, read.Entry(latest).Property<long>(VersionedColumns.Version).CurrentValue);
+        Assert.Equal(parent, read.Entry(latest).Property<Guid?>(VfsFileConfiguration.ParentIdProperty).CurrentValue);
         Assert.Equal(new byte[] { 4, 5, 6 }, found.Bytes);
         Assert.Equal(new byte[] { 4, 5, 6 }, Bytes(await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Sites, id))));
         Assert.Equal(new byte[] { 4, 5, 6 }, Bytes(await _bed.ContentStore.Read(VfsTestPaths.Of(VfsTypes.Sites, id, parent))));
@@ -193,7 +197,11 @@ public sealed class VfsStoreTests : IDisposable
 
         await using var read = _bed.Read();
         var found = Found(await new VfsQueries(read, _bed.ContentStore).Open(VfsTypes.GalleryImages, id));
-        Assert.Equal((2L, (Guid?)first), (found.File.Id.Version, found.File.ParentId));
+        var latest = await read.VfsFiles.OfKey(id)
+            .OrderByDescending(file => EF.Property<long>(file, VersionedColumns.Version))
+            .FirstAsync();
+        Assert.Equal(2, read.Entry(latest).Property<long>(VersionedColumns.Version).CurrentValue);
+        Assert.Equal(first, read.Entry(latest).Property<Guid?>(VfsFileConfiguration.ParentIdProperty).CurrentValue);
         Assert.Equal(2, await read.VfsFiles.CountAsync());
     }
 

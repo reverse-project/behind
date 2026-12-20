@@ -3,6 +3,7 @@ using Behind.Common.Database;
 using Behind.Common.Scheduling;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
+using Behind.Core.Database.Converters;
 using Behind.Core.Domain;
 
 namespace Behind.Core.WebApi.Endpoints;

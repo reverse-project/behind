@@ -5,6 +5,19 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Behind.Core.Database.Aggregates;
 
+public static class PrivateMessagingProperties
+{
+    public const string SenderId = "SenderId";
+    public const string ConversationId = "ConversationId";
+    public const string RecipientId = "RecipientId";
+    public const string AuthorId = "AuthorId";
+    public const string ReplyToId = "ReplyToId";
+    public const string PrivateRecipientId = "PrivateRecipientId";
+    public const string UserId = "UserId";
+    public const string MessageId = "MessageId";
+    public const string BlockedUserId = "BlockedUserId";
+}
+
 public sealed class PrivateConversationConfiguration : IEntityTypeConfiguration<PrivateConversation>
 {
     public void Configure(EntityTypeBuilder<PrivateConversation> builder)
@@ -12,7 +25,8 @@ public sealed class PrivateConversationConfiguration : IEntityTypeConfiguration<
         builder.ToTable("PrivateConversations");
         builder.HasVersionedKey();
         builder.Property(x => x.Subject).HasMaxLength(200).IsRequired();
-        builder.HasIndex(x => x.SenderId);
+        builder.Property<Guid>(PrivateMessagingProperties.SenderId).IsRequired().IsSensible();
+        builder.HasIndex(PrivateMessagingProperties.SenderId);
     }
 }
 
@@ -22,9 +36,11 @@ public sealed class PrivateConversationRecipientConfiguration : IEntityTypeConfi
     {
         builder.ToTable("PrivateConversationRecipients");
         builder.HasVersionedKey();
-        builder.HasIndex(nameof(PrivateConversationRecipient.ConversationId), nameof(PrivateConversationRecipient.RecipientId),
+        builder.Property<Guid>(PrivateMessagingProperties.ConversationId).IsRequired().IsSensible();
+        builder.Property<Guid>(PrivateMessagingProperties.RecipientId).IsRequired().IsSensible();
+        builder.HasIndex(PrivateMessagingProperties.ConversationId, PrivateMessagingProperties.RecipientId,
             nameof(PrivateConversationRecipient.IsRole), VersionedColumns.Version).IsUnique();
-        builder.HasIndex(x => x.RecipientId);
+        builder.HasIndex(PrivateMessagingProperties.RecipientId);
     }
 }
 
@@ -35,8 +51,12 @@ public sealed class PrivateMessageConfiguration : IEntityTypeConfiguration<Priva
         builder.ToTable("PrivateMessages");
         builder.HasVersionedKey();
         builder.Property(x => x.Content).HasMaxLength(100000).IsRequired();
-        builder.HasIndex(x => x.ConversationId);
-        builder.HasIndex(x => x.ReplyToId);
+        builder.Property<Guid>(PrivateMessagingProperties.ConversationId).IsRequired().IsSensible();
+        builder.Property<Guid>(PrivateMessagingProperties.AuthorId).IsRequired().IsSensible();
+        builder.Property<Guid?>(PrivateMessagingProperties.ReplyToId).IsSensible();
+        builder.Property<Guid?>(PrivateMessagingProperties.PrivateRecipientId).IsSensible();
+        builder.HasIndex(PrivateMessagingProperties.ConversationId);
+        builder.HasIndex(PrivateMessagingProperties.ReplyToId);
     }
 }
 
@@ -46,7 +66,9 @@ public sealed class PrivateMailboxConfiguration : IEntityTypeConfiguration<Priva
     {
         builder.ToTable("PrivateMailboxes");
         builder.HasVersionedKey();
-        builder.HasIndex(nameof(PrivateMailbox.ConversationId), nameof(PrivateMailbox.UserId), VersionedColumns.Version).IsUnique();
+        builder.Property<Guid>(PrivateMessagingProperties.ConversationId).IsRequired().IsSensible();
+        builder.Property<Guid>(PrivateMessagingProperties.UserId).IsRequired().IsSensible();
+        builder.HasIndex(PrivateMessagingProperties.ConversationId, PrivateMessagingProperties.UserId, VersionedColumns.Version).IsUnique();
     }
 }
 
@@ -56,7 +78,9 @@ public sealed class PrivateMessageReadConfiguration : IEntityTypeConfiguration<P
     {
         builder.ToTable("PrivateMessageReads");
         builder.HasVersionedKey();
-        builder.HasIndex(nameof(PrivateMessageRead.MessageId), nameof(PrivateMessageRead.UserId), VersionedColumns.Version).IsUnique();
+        builder.Property<Guid>(PrivateMessagingProperties.MessageId).IsRequired().IsSensible();
+        builder.Property<Guid>(PrivateMessagingProperties.UserId).IsRequired().IsSensible();
+        builder.HasIndex(PrivateMessagingProperties.MessageId, PrivateMessagingProperties.UserId, VersionedColumns.Version).IsUnique();
     }
 }
 
@@ -66,6 +90,8 @@ public sealed class PrivateUserBlockConfiguration : IEntityTypeConfiguration<Pri
     {
         builder.ToTable("PrivateUserBlocks");
         builder.HasVersionedKey();
-        builder.HasIndex(nameof(PrivateUserBlock.UserId), nameof(PrivateUserBlock.BlockedUserId), VersionedColumns.Version).IsUnique();
+        builder.Property<Guid>(PrivateMessagingProperties.UserId).IsRequired().IsSensible();
+        builder.Property<Guid>(PrivateMessagingProperties.BlockedUserId).IsRequired().IsSensible();
+        builder.HasIndex(PrivateMessagingProperties.UserId, PrivateMessagingProperties.BlockedUserId, VersionedColumns.Version).IsUnique();
     }
 }

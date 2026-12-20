@@ -116,7 +116,7 @@ public sealed class ModuleContextTests : IDisposable
         var access = AccessCatalog.From(NotesModule.Catalog).GetOrElse(AccessCatalog.Core);
         await using var context = _bed.CreateContext();
 
-        await context.EnsureBuiltInRolesAsync(access);
+        await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.From(access));
 
         var grants = await context.Grants.Select(grant => grant.Name).ToListAsync();
         Assert.All(["Notes.Read", "Notes.Write", "Notes.Delete", "Notes.Manage"], name => Assert.Contains(name, grants));
@@ -132,16 +132,16 @@ public sealed class ModuleContextTests : IDisposable
     {
         var access = AccessCatalog.From(NotesModule.Catalog).GetOrElse(AccessCatalog.Core);
         await using var context = _bed.CreateContext();
-        await context.EnsureBuiltInRolesAsync(AccessCatalog.Core);
-        var userRead = BuiltInAccess.Grants.Single(grant => grant.Grant.Name == "User.Read");
+        await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
+        var userRead = BuiltInAccessPersistence.Grants.Single(grant => grant.Grant.Grant.Name == "User.Read");
         var roleGrants = context.Set<Dictionary<string, object>>("RoleGrants");
         roleGrants.RemoveRange(await roleGrants
-            .Where(roleGrant => EF.Property<Guid>(roleGrant, "RoleId") == BuiltInAccess.Users.Id
+            .Where(roleGrant => EF.Property<Guid>(roleGrant, "RoleId") == BuiltInAccessPersistence.Users.Id
                                 && EF.Property<Guid>(roleGrant, "GrantId") == userRead.Id)
             .ToListAsync());
         await context.SaveChangesAsync();
 
-        await context.EnsureBuiltInRolesAsync(access);
+        await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.From(access));
 
         var users = await GrantNamesOf(context, DomainConstants.UsersRole);
         Assert.Contains("Notes.Read", users);
@@ -154,10 +154,10 @@ public sealed class ModuleContextTests : IDisposable
         var access = AccessCatalog.From(NotesModule.Catalog).GetOrElse(AccessCatalog.Core);
         await using var context = _bed.CreateContext();
 
-        await context.EnsureBuiltInRolesAsync(access);
+        await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.From(access));
         var grants = await context.Grants.CountAsync();
         var roleGrants = await context.Set<Dictionary<string, object>>("RoleGrants").CountAsync();
-        await context.EnsureBuiltInRolesAsync(access);
+        await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.From(access));
 
         Assert.Equal(grants, await context.Grants.CountAsync());
         Assert.Equal(roleGrants, await context.Set<Dictionary<string, object>>("RoleGrants").CountAsync());
@@ -168,7 +168,7 @@ public sealed class ModuleContextTests : IDisposable
     public async Task EnsureBuiltInMenus_AddsTheMenuItemsOfTheModulesToTheMainMenu()
     {
         await using var context = _bed.CreateContext();
-        await context.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
 
         await context.EnsureBuiltInMenusAsync(NotesModule.Catalog);
         await context.EnsureBuiltInMenusAsync(NotesModule.Catalog);
@@ -183,7 +183,7 @@ public sealed class ModuleContextTests : IDisposable
     public async Task EnsureBuiltInMenus_WithoutModulesAddsNoModuleItems()
     {
         await using var context = _bed.CreateContext();
-        await context.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
 
         await context.EnsureBuiltInMenusAsync(ModuleCatalog.Empty);
 

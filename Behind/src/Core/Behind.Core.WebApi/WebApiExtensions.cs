@@ -811,7 +811,7 @@ public static class WebApiExtensions
 
             application.MapPost("/sites", SiteEndpoints.Create)
                 .RequireAuthorization(siteWrite)
-                .AddEndpointFilter<DataAnnotationValidationFilter<SiteEndpoints.SaveSiteRequest>>()
+                .AddEndpointFilter<DataAnnotationValidationFilter<SaveSiteRequest>>()
                 .Produces<SiteSavedResponse>()
                 .Produces(400)
                 .Produces(401)
@@ -837,7 +837,7 @@ public static class WebApiExtensions
 
             application.MapPost("/sites/{id:guid}/versions", SiteEndpoints.SaveVersion)
                 .RequireAuthorization(siteWrite)
-                .AddEndpointFilter<DataAnnotationValidationFilter<SiteEndpoints.SaveSiteRequest>>()
+                .AddEndpointFilter<DataAnnotationValidationFilter<SaveSiteRequest>>()
                 .Produces<SiteSavedResponse>()
                 .Produces(400)
                 .Produces(401)

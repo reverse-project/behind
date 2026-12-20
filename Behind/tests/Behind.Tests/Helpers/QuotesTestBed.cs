@@ -3,6 +3,7 @@ using Behind.Core.Database.Auditing;
 using Behind.Quotes.Database;
 using Behind.Quotes.Database.Commands;
 using Behind.Quotes.Database.Queries;
+using Behind.Quotes.Domain;
 using Behind.Quotes.WebApi;
 using Behind.Sport.WebApi;
 using Behind.Web.Database.Sqlite;
@@ -66,19 +67,21 @@ public sealed class QuotesTestBed : IDisposable
 
     public async Task<Guid> CreateAsync(string text = "Keep it simple", string author = "Ada")
     {
-        var result = await WithCommandsAsync(commands => commands.Create(new IQuoteCommands.QuoteDraft(text, author)));
+        var result = await WithCommandsAsync(commands => commands.Create(new QuoteDraft(text, author)));
 
         return Assert.IsType<QuoteSaveResult.Saved>(result).Id.Key;
     }
 
-    public async Task<IReadOnlyList<IQuoteQueries.QuoteListing>> ListAsync(
+    public async Task<IReadOnlyList<QuoteListing>> ListAsync(
         DeletionState state = DeletionState.Active,
         Option<string> search = default,
         Option<string> letter = default)
     {
-        var page = await WithQueriesAsync(queries => queries.List(new Flipper(1, 100), search, letter, state));
+        var page = await WithQueriesAsync(queries => queries.List(
+            new ListRequest(new Flipper(1, 100), search, letter),
+            state));
 
-        return page.Results.Match(() => (IReadOnlyList<IQuoteQueries.QuoteListing>)[], items => items.ToList());
+        return page.Results.Match(() => (IReadOnlyList<QuoteListing>)[], items => items.ToList());
     }
 
     public async Task<IReadOnlyList<string>> ActionsAsync(Guid key, long version = 1)

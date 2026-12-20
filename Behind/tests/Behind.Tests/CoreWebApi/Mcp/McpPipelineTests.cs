@@ -38,7 +38,7 @@ public sealed class McpPipelineTests
         ServiceUserCredential credential;
         await using (var context = bed.Write())
         {
-            await context.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+            await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
             credential = (await new ServiceUserStore(context, TimeProvider.System).Create("agent", default))
                 .Match(() => throw new InvalidOperationException(), value => value);
         }
@@ -133,7 +133,7 @@ public sealed class McpPipelineTests
 
         await using (var context = bed.Write())
         {
-            await new AccessCommands(context).SetUserAccess(credential.User.Id, [BuiltInAccess.Users.Id],
+            await new AccessCommands(context).SetUserAccess(credential.User.Id, [BuiltInAccessPersistence.Users.Id],
                 new AccessSelection(["News.Write"], []), default);
         }
         using (var allowed = await client.PostAsJsonAsync("/mcp", message))
@@ -156,7 +156,7 @@ public sealed class McpPipelineTests
 
         await using (var context = bed.Write())
         {
-            await new AccessCommands(context).SetUserAccess(credential.User.Id, [BuiltInAccess.Users.Id],
+            await new AccessCommands(context).SetUserAccess(credential.User.Id, [BuiltInAccessPersistence.Users.Id],
                 new AccessSelection(["News.Write"], ["News.Write"]), default);
         }
         using (var restricted = await client.PostAsJsonAsync("/mcp", message))

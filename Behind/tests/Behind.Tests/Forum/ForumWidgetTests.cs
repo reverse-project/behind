@@ -19,10 +19,10 @@ public sealed class ForumWidgetTests : IDisposable
         var commands = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         var author = Guid.NewGuid();
         var topic = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
-            new ForumPost(board, null, author, "Topic", "Message", PublicationState.Published))).Id.Key;
+            board, null, author, new ForumPost("Topic", "Message", PublicationState.Published))).Id.Key;
         var reply = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
-            new ForumPost(board, topic, author, "", "Reply", PublicationState.Published))).Id.Key;
-        await commands.Create(new ForumPost(board, null, author, "Pending", "Message", PublicationState.Pending));
+            board, topic, author, new ForumPost("", "Reply", PublicationState.Published))).Id.Key;
+        await commands.Create(board, null, author, new ForumPost("Pending", "Message", PublicationState.Pending));
         var queries = new ForumQueries(context);
         var ordering = new ModuleCreationOrder(context);
 
@@ -34,7 +34,7 @@ public sealed class ForumWidgetTests : IDisposable
 
         var original = (await queries.Post(topic, default))
             .Match(() => throw new InvalidOperationException(), value => value);
-        await commands.Update(topic, original.Entity with { State = PublicationState.Rejected });
+        await commands.UpdatePost(topic, original.Version, original.Entity.Post with { State = PublicationState.Rejected });
         Assert.Empty((await queries.LatestPosts(ordering, 50, default)).Items);
     }
 

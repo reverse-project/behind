@@ -30,7 +30,8 @@ define(["ko", "models/session", "models/menus", "models/managedlist", "models/i1
         });
 
         self.canSave = ko.pureComputed(function () {
-            return self.canWrite() && !self.busy() && self.name().trim() !== "" && self.title().trim() !== "";
+            return self.canWrite() && !self.busy() && self.name().trim() !== "" &&
+                self.name().trim().length <= 100 && self.title().trim() !== "";
         });
 
         var present = function (item) {

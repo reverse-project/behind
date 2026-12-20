@@ -8,6 +8,7 @@ using Behind.Common.WebApi.Filters;
 using Behind.Common.WebApi.Infrastructure.Localization;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.Authorization;
 using Microsoft.AspNetCore.Authorization;
@@ -20,17 +21,20 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
+public sealed record ContentLocaleSaveRequest(
+    [property: Required, MaxLength(200)] string EntityType,
+    Guid EntityId,
+    [property: MaxLength(100)] string? Locale);
+
+public sealed record ContentLocaleQueryItem(string EntityType, Guid EntityId);
+
+public sealed record ContentLocaleQueryRequest(IReadOnlyList<ContentLocaleQueryItem> Items);
+
+public sealed record ContentLocaleQueryResult(
+    string EntityType, Guid EntityId, int Status, string? Locale, string? EffectiveLocale);
+
 public static partial class ContentLocaleEndpoints
 {
-    public sealed record SaveRequest(
-        [property: Required, MaxLength(200)] string EntityType,
-        Guid EntityId,
-        [property: MaxLength(100)] string? Locale);
-    public sealed record QueryItem(string EntityType, Guid EntityId);
-    public sealed record QueryRequest(IReadOnlyList<QueryItem> Items);
-    public sealed record QueryResult(
-        string EntityType, Guid EntityId, int Status, string? Locale, string? EffectiveLocale);
-
     private static readonly IReadOnlyDictionary<string, string> CorePolicies = new Dictionary<string, string>
     {
         [nameof(Site)] = "Site.Write",
@@ -67,7 +71,8 @@ public static partial class ContentLocaleEndpoints
         }
 
         var assignments = await context.ContentLocales.LatestOf(context.ContentLocales)
-            .Select(item => new ContentLocaleItem(item.EntityType, item.EntityId, item.Locale))
+            .Select(item => new ContentLocaleItem(
+                item.EntityType, EF.Property<Guid>(item, ContentLocaleConfiguration.EntityIdProperty), item.Locale))
             .ToListAsync(http.RequestAborted);
         var scope = await context.ResolveContentLocales(assignments, null, http.RequestAborted);
         return Results.Json(new
@@ -80,7 +85,7 @@ public static partial class ContentLocaleEndpoints
 
     [IgnoreETag]
     public static async Task<IResult> Query(
-        QueryRequest request, HttpContext http, AbstractCoreContext context,
+        ContentLocaleQueryRequest request, HttpContext http, AbstractCoreContext context,
         IAuthorizationService authorization, IEnumerable<IContentLocalePermission> permissions)
     {
         if (request.Items is null || request.Items.Count is < 1 or > 100
@@ -89,7 +94,7 @@ public static partial class ContentLocaleEndpoints
         {
             return Results.BadRequest();
         }
-        var statuses = new List<(QueryItem Item, int Status)>();
+        var statuses = new List<(ContentLocaleQueryItem Item, int Status)>();
         foreach (var item in request.Items)
         {
             var error = await Check(item.EntityType, item.EntityId, http, context, authorization, permissions);
@@ -99,7 +104,9 @@ public static partial class ContentLocaleEndpoints
         }
         var assignments = statuses.Any(item => item.Status == StatusCodes.Status200OK)
             ? await context.ContentLocales.LatestOf(context.ContentLocales)
-                .Select(item => new ContentLocaleItem(item.EntityType, item.EntityId, item.Locale)).ToListAsync(http.RequestAborted)
+                .Select(item => new ContentLocaleItem(
+                    item.EntityType, EF.Property<Guid>(item, ContentLocaleConfiguration.EntityIdProperty), item.Locale))
+                .ToListAsync(http.RequestAborted)
             : [];
         var scope = assignments.Count > 0
             ? await context.ResolveContentLocales(assignments, null, http.RequestAborted)
@@ -107,7 +114,7 @@ public static partial class ContentLocaleEndpoints
         var explicitLocales = assignments.ToDictionary(item => item.EntityType + ":" + item.EntityId, item => item.Locale);
         return Results.Json(new
         {
-            Items = statuses.Select(item => new QueryResult(item.Item.EntityType, item.Item.EntityId, item.Status,
+            Items = statuses.Select(item => new ContentLocaleQueryResult(item.Item.EntityType, item.Item.EntityId, item.Status,
                 item.Status == StatusCodes.Status200OK
                     ? explicitLocales.GetValueOrDefault(item.Item.EntityType + ":" + item.Item.EntityId) : null,
                 item.Status == StatusCodes.Status200OK
@@ -117,7 +124,7 @@ public static partial class ContentLocaleEndpoints
 
     [IgnoreETag]
     public static async Task<IResult> Save(
-        SaveRequest request, HttpContext http, AbstractCoreContext context, LocaleCatalog locales,
+        ContentLocaleSaveRequest request, HttpContext http, AbstractCoreContext context, LocaleCatalog locales,
         IAuthorizationService authorization, IEnumerable<IContentLocalePermission> permissions)
     {
         var error = await Check(request.EntityType, request.EntityId, http, context, authorization, permissions);

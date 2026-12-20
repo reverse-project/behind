@@ -2,6 +2,7 @@ using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.AspNetCore.Http;
 using Site = Behind.Core.Domain.Site;
@@ -71,7 +72,7 @@ public static class SiteResponseExtensions
                 section.ImagePosition);
     }
 
-    extension(Site site)
+    extension(SiteVersion site)
     {
         public SiteVersionResponse ToVersionResponse(IReadOnlyList<ISiteQueries.SiteSectionInfo> sections) =>
             new(

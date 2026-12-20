@@ -1,6 +1,7 @@
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Database.Aggregates;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -9,8 +10,15 @@ namespace Behind.Core.Database;
 
 internal sealed record SiteRow(Site Entity, Guid SiteId, long Version, DateTimeOffset? PublishedAt)
 {
-    public Site ToSite() =>
-        Entity.WithId(new VersionedKey<Guid>(SiteId, Version)).WithPublishedAt(PublishedAt.ToOption());
+    public SiteVersion ToSite() =>
+        new(
+        SiteId.AtVersion(Version),
+            Entity.Title,
+            Entity.Slug,
+            Entity.Content,
+            PublishedAt.ToOption(),
+            Entity.CreatedAt,
+            Entity.HideTitle);
 }
 
 internal sealed record SectionRow(SiteSection Entity, Guid Key, Guid? ImageId, int Position)

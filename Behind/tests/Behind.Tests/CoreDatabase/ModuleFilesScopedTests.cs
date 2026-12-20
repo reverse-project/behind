@@ -195,8 +195,8 @@ internal static class ScopedVfsAssertions
         AbstractCoreContext context, Guid key, long version, string type, Guid? parent, string name,
         string contentType = "text/plain", long length = 1)
     {
-        var file = new VfsFile(type, name, contentType, length, parent);
-        context.VfsFiles.Add(file);
+        var file = new VfsFile(type, name, contentType, length);
+        context.AddVfsFile(file, parent.ToOption());
         context.Entry(file).StampVersionedKey(key, version);
     }
 }

@@ -285,8 +285,8 @@ public sealed class PrivateMessagingHttpTests : IAsyncLifetime
                 var found = (await _client.GetFromJsonAsync<JsonNode>(
                     $"/private-messages/recipients?reportTargets={reportTargets}&search=" + search))!;
                 var ids = found["users"]!.AsArray().Select(user => user!["id"]!.GetValue<Guid>()).ToArray();
-                Assert.DoesNotContain(DomainConstants.SystemUserId, ids);
-                Assert.DoesNotContain(DomainConstants.GuestUserId, ids);
+                Assert.DoesNotContain(BuiltInEntityIds.SystemUserId, ids);
+                Assert.DoesNotContain(BuiltInEntityIds.GuestUserId, ids);
                 Assert.DoesNotContain(_sender, ids);
                 Assert.Empty(found["roles"]!.AsArray());
                 if (search is "" or "Test")
@@ -312,7 +312,7 @@ public sealed class PrivateMessagingHttpTests : IAsyncLifetime
         {
             await context.EnsureBuiltInUsersAsync();
         }
-        var target = system ? DomainConstants.SystemUserId : DomainConstants.GuestUserId;
+        var target = system ? BuiltInEntityIds.SystemUserId : BuiltInEntityIds.GuestUserId;
         var response = await _client.PostAsJsonAsync("/reports", new
         {
             userIds = new[] { _recipient, target }, reason = "Reason"

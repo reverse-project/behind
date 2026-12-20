@@ -52,8 +52,8 @@ public sealed class ServiceUserPostgresIntegrationTests
         await context.Users.AddAsync(human);
         var humanId = context.Entry(human).Property<Guid>("Id").CurrentValue;
         await context.SaveChangesAsync();
-        await context.EnsureBuiltInRolesAsync(AccessCatalog.Core);
-        await context.ReplaceUserAccessAsync(humanId, [BuiltInAccess.Users.Id], new AccessSelection([], []));
+        await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
+        await context.ReplaceUserAccessAsync(humanId, [BuiltInAccessPersistence.Users.Id], new AccessSelection([], []));
         await context.Database.MigrateAsync();
         Assert.True(await context.Users.AnyAsync(user => EF.Property<Guid>(user, "Id") == humanId));
         Assert.Contains((await context.GetUserAccessAsync(humanId)).Roles, role => role.Name == BuiltInAccess.Users.Role.Name);

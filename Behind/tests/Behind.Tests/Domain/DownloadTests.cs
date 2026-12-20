@@ -22,10 +22,10 @@ public class DownloadTests
     }
 
     [Fact]
-    public void Constructors_StartWithAnEmptyVersionedKey()
+    public void DomainRecordsDoNotExposePersistenceKeys()
     {
-        Assert.Equal(Guid.Empty, new Download("Guide").Id.Key);
-        Assert.Equal(Guid.Empty, new DownloadFolder("manuals", "Manuals").Id.Key);
+        Assert.Null(typeof(Download).GetProperty("Id"));
+        Assert.Null(typeof(DownloadFolder).GetProperty("Id"));
         Assert.Equal(nameof(Download), Download.EntityType);
         Assert.Equal(nameof(DownloadFolder), DownloadFolder.EntityType);
     }

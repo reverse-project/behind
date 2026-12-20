@@ -19,7 +19,7 @@ public sealed class AccessSettingsCommands(AbstractCoreContext context, IVfsComm
         }
 
         var id = new VersionedKey<Guid>(
-            AccessSettings.SingletonKey,
+            AccessSettingsKeys.SingletonKey,
             await LatestVersion(cancellationToken) + 1);
 
         var settings = new AccessSettings(
@@ -45,7 +45,7 @@ public sealed class AccessSettingsCommands(AbstractCoreContext context, IVfsComm
 
         await files.AttachSiteImagesOf(
             VfsTypes.AccessSettings,
-            AccessSettings.SingletonKey,
+            AccessSettingsKeys.SingletonKey,
             [draft.RestrictionMessage],
             cancellationToken);
 
@@ -73,7 +73,7 @@ public sealed class AccessSettingsCommands(AbstractCoreContext context, IVfsComm
         await context.MarkRestoredAsync(Rows, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
 
-        return new AccessSettingsSaveResult.Saved(new VersionedKey<Guid>(AccessSettings.SingletonKey, version));
+        return new AccessSettingsSaveResult.Saved(new VersionedKey<Guid>(AccessSettingsKeys.SingletonKey, version));
     }
 
     public async Task<HardDeleteResult> HardDelete(CancellationToken cancellationToken = default)
@@ -99,7 +99,7 @@ public sealed class AccessSettingsCommands(AbstractCoreContext context, IVfsComm
         }
     }
 
-    private IQueryable<AccessSettings> Rows => context.AccessSettings.OfKey(AccessSettings.SingletonKey);
+    private IQueryable<AccessSettings> Rows => context.AccessSettings.OfKey(AccessSettingsKeys.SingletonKey);
 
     private async Task<bool> ActiveRowsExist(CancellationToken cancellationToken) =>
         await Rows.AnyAsync(cancellationToken);
@@ -108,6 +108,6 @@ public sealed class AccessSettingsCommands(AbstractCoreContext context, IVfsComm
     {
         using var scope = context.SoftDelete.IncludeDeleted();
 
-        return await Rows.LatestVersionAsync(AccessSettings.SingletonKey, cancellationToken);
+        return await Rows.LatestVersionAsync(AccessSettingsKeys.SingletonKey, cancellationToken);
     }
 }

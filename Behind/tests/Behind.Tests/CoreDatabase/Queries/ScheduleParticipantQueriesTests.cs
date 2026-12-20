@@ -68,7 +68,7 @@ public sealed class ScheduleParticipantQueriesTests : IDisposable
 
         var emails = await new ScheduleParticipantQueries(context).Emails(Participants(
             (ScheduleParticipantKind.Role, Guid.NewGuid().ToString()),
-            (ScheduleParticipantKind.User, DomainConstants.SystemUserId.ToString()),
+            (ScheduleParticipantKind.User, BuiltInEntityIds.SystemUserId.ToString()),
             (ScheduleParticipantKind.User, Guid.NewGuid().ToString())));
 
         Assert.Empty(emails);
@@ -91,7 +91,7 @@ public sealed class ScheduleParticipantQueriesTests : IDisposable
         Assert.Single(directory.Users);
         Assert.StartsWith("Albert Auditor", directory.Users[0].Label);
         Assert.Contains(everyone.Roles, role => role.Name == "Audit Team");
-        Assert.DoesNotContain(everyone.Users, user => user.Id == DomainConstants.SystemUserId || user.Id == DomainConstants.GuestUserId);
+        Assert.DoesNotContain(everyone.Users, user => user.Id == BuiltInEntityIds.SystemUserId || user.Id == BuiltInEntityIds.GuestUserId);
     }
 
     [Fact]

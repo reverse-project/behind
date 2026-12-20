@@ -14,11 +14,12 @@ public sealed class PositionConfiguration : IEntityTypeConfiguration<Position>
         builder.ToTable(TableName);
         builder.HasVersionedKey();
 
-        builder.Property(position => position.DisciplineId).IsRequired();
+        builder.Ignore(position => position.Discipline);
+        builder.Property<Guid>("DisciplineId").IsRequired();
         builder.Property(position => position.Name).HasMaxLength(Position.MaxNameLength).IsRequired();
         builder.Property(position => position.Abbreviation).HasMaxLength(Position.MaxAbbreviationLength).IsRequired();
         builder.Property(position => position.SortOrder).IsRequired();
 
-        builder.HasIndex(position => position.DisciplineId);
+        builder.HasIndex("DisciplineId");
     }
 }

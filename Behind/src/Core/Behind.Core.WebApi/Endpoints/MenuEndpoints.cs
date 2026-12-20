@@ -23,7 +23,7 @@ public sealed class MenuEndpoints
     public const int MaxPosition = 1_000_000;
 
     public sealed record SaveMenuRequest(
-        [property: Required, MaxLength(Menu.MaxNameLength * 2)] string Name,
+        [property: Required, MaxLength(Menu.MaxNameLength)] string Name,
         [property: Required, MaxLength(Menu.MaxTitleLength)] string Title);
 
     public sealed record SaveMenuItemRequest(
@@ -85,9 +85,10 @@ public sealed class MenuEndpoints
             async query =>
             {
                 var menus = await queries.List(
-                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
-                    query.Search,
-                    query.Letter,
+                    new ListRequest(
+                        Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+                        query.Search,
+                        query.Letter),
                     query.State,
                     httpContext.RequestAborted);
 
@@ -126,9 +127,10 @@ public sealed class MenuEndpoints
                     {
                         var listed = await items.ListOfMenu(
                             id,
-                            Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
-                            query.Search,
-                            query.Letter,
+                            new ListRequest(
+                                Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+                                query.Search,
+                                query.Letter),
                             query.State,
                             httpContext.RequestAborted);
 

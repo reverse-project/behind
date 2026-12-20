@@ -183,7 +183,7 @@ public sealed class OidcRoleNamesPostgresIntegrationTests
                          new DbContextOptionsBuilder<CoreContextPostgres>()
                              .UseNpgsql(postgres.GetConnectionString()).AddInterceptors(commandInterceptor).Options))
         {
-            var concurrentCreate = new Behind.Core.Database.Commands.RoleCommands(commandContext, AccessCatalog.Core);
+            var concurrentCreate = new Behind.Core.Database.Commands.RoleCommands(commandContext, BuiltInAccessPersistence.Core);
             Assert.True((await concurrentCreate.Create("conflicting-insert")).IsNone());
             Assert.Empty(commandContext.ChangeTracker.Entries<UserRole>());
         }

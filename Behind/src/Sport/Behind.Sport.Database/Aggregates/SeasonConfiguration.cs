@@ -14,11 +14,12 @@ public sealed class SeasonConfiguration : IEntityTypeConfiguration<Season>
         builder.ToTable(TableName);
         builder.HasVersionedKey();
 
-        builder.Property(season => season.DisciplineId).IsRequired();
+        builder.Ignore(season => season.Discipline);
+        builder.Property<Guid>("DisciplineId").IsRequired();
         builder.Property(season => season.Name).HasMaxLength(Season.MaxNameLength).IsRequired();
         builder.Property(season => season.StartsOn).IsRequired(false);
         builder.Property(season => season.EndsOn).IsRequired(false);
 
-        builder.HasIndex(season => season.DisciplineId);
+        builder.HasIndex("DisciplineId");
     }
 }

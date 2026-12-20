@@ -37,11 +37,11 @@ public sealed class ContentLocaleModuleTests : IDisposable
         var category = Assert.IsType<VersionedSaveResult.Saved>(
             await new ForumBoardCategoryCommands(context).Create(new ForumBoardCategory("Localized category"))).Id.Key;
         var board = Assert.IsType<VersionedSaveResult.Saved>(
-            await new ForumBoardCommands(context).Create(new ForumBoard("Board", "", null, category))).Id.Key;
+            await new ForumBoardCommands(context).Save(null, new ForumBoard("Board", "", null), category)).Id.Key;
         var posts = new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>());
         var topic = Assert.IsType<VersionedSaveResult.Saved>(
-            await posts.Create(new ForumPost(board, null, Guid.NewGuid(), "Topic", "Body", PublicationState.Published))).Id.Key;
-        await posts.Create(new ForumPost(board, topic, Guid.NewGuid(), "", "Reply", PublicationState.Published));
+            await posts.Create(board, null, Guid.NewGuid(), new ForumPost("Topic", "Body", PublicationState.Published))).Id.Key;
+        await posts.Create(board, topic, Guid.NewGuid(), new ForumPost("", "Reply", PublicationState.Published));
         var discipline = await bed.CreateDisciplineAsync();
         var team = await bed.CreateTeamAsync(discipline);
         var quote = new Quote("Localized quote", "Author");

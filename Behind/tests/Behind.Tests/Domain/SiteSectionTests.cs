@@ -9,7 +9,7 @@ public class SiteSectionTests
     {
         var section = new SiteSection(SiteSectionTheme.Accented, "Hero", "<p/>", "Alt", SiteSectionImagePosition.Right);
 
-        Assert.Equal(new VersionedKey<Guid>(Guid.Empty), section.Id);
+        Assert.Null(typeof(SiteSection).GetProperty("Id"));
         Assert.Equal(SiteSectionTheme.Accented, section.Theme);
         Assert.Equal(SiteSectionImagePosition.Right, section.ImagePosition);
     }

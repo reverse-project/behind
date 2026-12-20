@@ -2,6 +2,7 @@ using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.WebApi.Infrastructure.Localization;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.Layouts;
 using Microsoft.AspNetCore.Authorization;
@@ -52,7 +53,8 @@ public sealed class ContentLocaleMiddleware(RequestDelegate next)
         }
 
         var assignments = await context.ContentLocales.LatestOf(context.ContentLocales)
-            .Select(item => new ContentLocaleItem(item.EntityType, item.EntityId, item.Locale))
+            .Select(item => new ContentLocaleItem(
+                item.EntityType, EF.Property<Guid>(item, ContentLocaleConfiguration.EntityIdProperty), item.Locale))
             .ToListAsync(http.RequestAborted);
         if (layouts is not null)
         {

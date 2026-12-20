@@ -29,7 +29,7 @@ public class BuiltInMenusTests
         var administration = BuiltInMenus.Main.Items.Single(item => item.Title == "Administration");
         var open = BuiltInMenus.Main.Items.Where(item => item.Title != "Administration");
 
-        Assert.Equal([BuiltInAccess.Administrators.Id, BuiltInAccess.Developers.Id], administration.RoleIds);
+        Assert.Equal([BuiltInAccessPersistence.Administrators.Id, BuiltInAccessPersistence.Developers.Id], administration.RoleIds);
         Assert.All(open, item => Assert.Empty(item.RoleIds));
     }
 
@@ -56,10 +56,10 @@ public class BuiltInMenusTests
     {
         Guid[] others =
         [
-            ..BuiltInAccess.Grants.Select(grant => grant.Id),
-            ..BuiltInAccess.Roles.Select(role => role.Id),
-            DomainConstants.SystemRoleId,
-            DomainConstants.GuestRoleId
+            ..BuiltInAccessPersistence.Grants.Select(grant => grant.Id),
+            ..BuiltInAccessPersistence.Roles.Select(role => role.Id),
+            BuiltInEntityIds.SystemRoleId,
+            BuiltInEntityIds.GuestRoleId
         ];
 
         Assert.Empty(others.Intersect(BuiltInMenus.Main.Items.Select(item => item.Id).Append(BuiltInMenus.Main.Id)));

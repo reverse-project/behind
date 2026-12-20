@@ -1,4 +1,5 @@
 using Behind.Common.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -22,6 +23,9 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         {
             builder.Property(h => h.DisplayName).HasMaxLength(DisplayNameExtensions.MaxLength).IsRequired();
             builder.Property(h => h.HideEmail).HasDefaultValue(true);
+            builder.Property<Guid?>("ProfilePictureId");
+            builder.Property<Guid?>("PendingParentId").IsSensible();
+            builder.Property<Guid?>("PendingLinkRequestId").IsSensible();
             builder.HasIndex(h => h.DisplayName);
         });
 

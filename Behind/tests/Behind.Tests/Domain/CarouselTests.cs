@@ -46,9 +46,9 @@ public class CarouselTests
     }
 
     [Fact]
-    public void Constructors_StartWithAnEmptyVersionedKey()
+    public void DomainRecordsDoNotExposePersistenceKeys()
     {
-        Assert.Equal(Guid.Empty, new Carousel(5).Id.Key);
-        Assert.Equal(Guid.Empty, new CarouselSlide("caption", "").Id.Key);
+        Assert.Null(typeof(Carousel).GetProperty("Id"));
+        Assert.Null(typeof(CarouselSlide).GetProperty("Id"));
     }
 }

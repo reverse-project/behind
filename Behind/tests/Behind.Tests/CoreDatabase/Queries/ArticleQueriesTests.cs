@@ -29,7 +29,7 @@ public sealed class ArticleQueriesTests : IDisposable
     {
         await using var ctx = _bed.Read();
 
-        return await new ArticleQueries(ctx).ListManaged(FirstPage, search, letter, state);
+        return await new ArticleQueries(ctx).ListManaged(new ListRequest(FirstPage, search, letter), state);
     }
 
     private async Task<Option<T>> QueryAsync<T>(Func<ArticleQueries, Task<Option<T>>> action)

@@ -17,6 +17,26 @@ public sealed class SportDetailQueries(
     IListingQueries<PlayerSeasonListing> memberships,
     IListingQueries<StatListing> stats) : ISportDetailQueries
 {
+    private sealed class StatReference(Guid key, Guid subjectId, double value)
+    {
+        public Guid Key { get; } = key;
+        public Guid SubjectId { get; } = subjectId;
+        public double Value { get; } = value;
+    }
+
+    private sealed class MembershipReference(Guid playerId, Guid seasonId, Guid teamId, Guid? pictureId)
+    {
+        public Guid PlayerId { get; } = playerId;
+        public Guid SeasonId { get; } = seasonId;
+        public Guid TeamId { get; } = teamId;
+        public Guid? PictureId { get; } = pictureId;
+    }
+
+    private sealed class TeamLogo(Guid? id)
+    {
+        public Guid? Id { get; } = id;
+    }
+
     public const int MaxItems = 500;
 
     private readonly SportLookups _lookups = new(context);
@@ -69,7 +89,7 @@ public sealed class SportDetailQueries(
         seasons.Find(id, cancellationToken).MapAsync(async season =>
         {
             var roster = await Items(memberships, SportFilter.Empty with { Season = id }, cancellationToken);
-            var found = await _lookups.Teams(roster.Select(row => row.TeamId), cancellationToken);
+            var logos = await TeamLogos(roster.Select(row => row.TeamId), cancellationToken);
 
             return new SeasonDetail(
                 season,
@@ -77,7 +97,7 @@ public sealed class SportDetailQueries(
                     .Select(group => new SeasonTeam(
                         group.Key,
                         group.First().TeamName,
-                        found.Find(group.Key).Bind(team => team.LogoId.ToOption())
+                        logos.Find(group.Key).Bind(logo => logo.Id.ToOption())
                             .Match<string?>(() => null, logo => SportFileTypes.TeamImage(logo)),
                         group.Count()))
                     .OrderBy(team => team.Name, StringComparer.CurrentCultureIgnoreCase)
@@ -126,7 +146,8 @@ public sealed class SportDetailQueries(
         CancellationToken cancellationToken)
     {
         var matching = context.ActiveLatest(context.Stats)
-            .Where(stat => stat.SeasonId == season.Id && stat.StatTypeId == statType.Id);
+            .Where(stat => EF.Property<Guid>(stat, "SeasonId") == season.Id
+                && EF.Property<Guid>(stat, "StatTypeId") == statType.Id);
 
         var ordered = statType.HigherIsBetter
             ? matching.OrderByDescending(stat => stat.Value)
@@ -146,36 +167,51 @@ public sealed class SportDetailQueries(
         IReadOnlyList<Keyed<Stat>> rows,
         CancellationToken cancellationToken)
     {
-        var subjectIds = rows.Select(row => row.Entity.SubjectId).ToList();
+        var statKeys = rows.Select(row => row.Key).ToArray();
+        var statRelations = await context.Stats.LatestOf(context.Stats)
+            .Where(stat => statKeys.Contains(EF.Property<Guid>(stat, VersionedColumns.Key)))
+            .Select(stat => new StatReference(
+                EF.Property<Guid>(stat, VersionedColumns.Key),
+                EF.Property<Guid>(stat, "SubjectId"),
+                stat.Value))
+            .ToListAsync(cancellationToken);
+        var subjects = statRelations.Select(row => row.SubjectId).ToList();
         var playersById = scope == StatScope.Player
-            ? await _lookups.Players(subjectIds, cancellationToken)
+            ? await _lookups.Players(subjects, cancellationToken)
             : new Dictionary<Guid, Player>();
         var teamsById = scope == StatScope.Team
-            ? await _lookups.Teams(subjectIds, cancellationToken)
+            ? await _lookups.Teams(subjects, cancellationToken)
             : new Dictionary<Guid, Team>();
-        var roster = scope == StatScope.Player
-            ? (await context.ActiveLatest(context.PlayerSeasons)
-                .Where(membership => membership.SeasonId == seasonId && subjectIds.Contains(membership.PlayerId))
-                .ToKeyedAsync(cancellationToken))
-            .Select(row => row.Entity)
-            .GroupBy(membership => membership.PlayerId)
-            .ToDictionary(group => group.Key, group => group.First())
+        var rosterRows = scope == StatScope.Player
+            ? await context.ActiveLatest(context.PlayerSeasons)
+                .Where(membership => EF.Property<Guid>(membership, "SeasonId") == seasonId
+                    && subjects.Contains(EF.Property<Guid>(membership, "PlayerId")))
+                .Select(membership => new MembershipReference(
+                    EF.Property<Guid>(membership, "PlayerId"),
+                    EF.Property<Guid>(membership, "SeasonId"),
+                    EF.Property<Guid>(membership, "TeamId"),
+                    EF.Property<Guid?>(membership, "PictureId")))
+                .ToListAsync(cancellationToken)
             : [];
+        var roster = rosterRows.GroupBy(membership => membership.PlayerId)
+            .ToDictionary(group => group.Key, group => group.First());
         var rosterTeams = await _lookups.Teams(roster.Values.Select(membership => membership.TeamId), cancellationToken);
+        var teamLogos = await TeamLogos(subjects, cancellationToken);
 
         return rows
             .Select(row =>
             {
-                var player = playersById.Find(row.Entity.SubjectId);
-                var team = teamsById.Find(row.Entity.SubjectId);
-                var membership = roster.TryGetValue(row.Entity.SubjectId, out var found)
+                var relation = statRelations.Single(value => value.Key == row.Key);
+                var player = playersById.Find(relation.SubjectId);
+                var team = teamsById.Find(relation.SubjectId);
+                var membership = roster.TryGetValue(relation.SubjectId, out var found)
                     ? Some(found)
                     : None;
                 var rosterTeam = membership.Bind(value => rosterTeams.Find(value.TeamId));
 
                 return new LeaderboardEntry(
                     rows.TakeWhile(other => other.Entity.Value != row.Entity.Value).Count() + 1,
-                    row.Entity.SubjectId,
+                    relation.SubjectId,
                     scope == StatScope.Player
                         ? player.Map(value => value.FullName).GetOrElse(string.Empty)
                         : team.Map(value => value.Name).GetOrElse(string.Empty),
@@ -186,11 +222,26 @@ public sealed class SportDetailQueries(
                     rosterTeam.Match<string?>(() => null, value => value.Name),
                     membership.Bind(value => value.PictureId.ToOption())
                         .Match<string?>(() => null, picture => SportFileTypes.PlayerImage(picture)),
-                    team.Bind(value => value.LogoId.ToOption())
+                    teamLogos.Find(relation.SubjectId).Bind(logo => logo.Id.ToOption())
                         .Match<string?>(() => null, logo => SportFileTypes.TeamImage(logo)),
                     row.Entity.Value);
             })
             .ToList();
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, TeamLogo>> TeamLogos(
+        IEnumerable<Guid> ids,
+        CancellationToken cancellationToken)
+    {
+        var keys = ids.Distinct().ToArray();
+        return await context.Teams.LatestOf(context.Teams)
+            .Where(team => keys.Contains(EF.Property<Guid>(team, VersionedColumns.Key)))
+            .Select(team => new
+            {
+                Key = EF.Property<Guid>(team, VersionedColumns.Key),
+                LogoId = EF.Property<Guid?>(team, "LogoId")
+            })
+            .ToDictionaryAsync(team => team.Key, team => new TeamLogo(team.LogoId), cancellationToken);
     }
 
     private async Task<IReadOnlyList<SeasonRef>> SeasonRefs(IEnumerable<Guid> ids, CancellationToken cancellationToken)
@@ -210,7 +261,7 @@ public sealed class SportDetailQueries(
         SportFilter filter,
         CancellationToken cancellationToken) =>
         (await queries.List(
-            new ListRequest(new Flipper(1, MaxItems), None, None, DeletionState.Active, filter),
+            new SportListRequest(new ListRequest(new Flipper(1, MaxItems), None, None), DeletionState.Active, filter),
             cancellationToken))
         .Results.Match(() => [], items => items.ToList());
 }

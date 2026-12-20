@@ -3,14 +3,25 @@ using Behind.Common.Database;
 using static Behind.Common.FunctionalExtensions;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
+using System.Runtime.CompilerServices;
 
 namespace Behind.Core.Database;
 
 public partial class AbstractCoreContext : IRepository<HumanUser, Guid>
 {
+    private readonly ConditionalWeakTable<HumanUser, UserKey> _resolvedUserKeys = new();
+
+    private sealed record UserKey(Guid Value);
+
     public DbSet<HumanUser> Users => Set<HumanUser>();
 
-    public Guid GetKey(HumanUser entity) => entity.PersistedId ?? Entry(entity).Property<Guid>("Id").CurrentValue;
+    public Guid GetKey(HumanUser entity)
+    {
+        var id = Entry(entity).Property<Guid>("Id").CurrentValue;
+        return id != Guid.Empty ? id
+            : _resolvedUserKeys.TryGetValue(entity, out var key) ? key.Value
+            : FindHumanUserKey(entity);
+    }
 
     public async Task<Guid> GetUserKeyAsync(User user, CancellationToken cancellationToken = default)
     {
@@ -19,17 +30,22 @@ public partial class AbstractCoreContext : IRepository<HumanUser, Guid>
             throw new ArgumentException("Only a human user has a key.", nameof(user));
         }
 
-        var tracked = GetKey(human);
+        var tracked = Entry(human).Property<Guid>("Id").CurrentValue;
 
         if (tracked != Guid.Empty)
         {
             return tracked;
         }
 
+        if (_resolvedUserKeys.TryGetValue(human, out var key))
+        {
+            return key.Value;
+        }
+
         var values = human.Emails.Select(email => email.Value.ToLowerInvariant()).ToList();
 
         return await Emails
-                   .Where(email => values.Contains(email.Value))
+                   .Where(email => values.Contains(email.Value.ToLower()))
                    .Select(email => (Guid?)EF.Property<Guid>(email, "UserId"))
                    .FirstOrDefaultAsync(cancellationToken)
                ?? throw new InvalidOperationException("The user does not exist.");
@@ -45,7 +61,7 @@ public partial class AbstractCoreContext : IRepository<HumanUser, Guid>
                     select new
                     {
                         user.DisplayName,
-                        user.ProfilePictureId,
+                        PictureId = EF.Property<Guid?>(user, "ProfilePictureId"),
                         user.Birthday,
                         user.HideEmail,
                         Emails = Emails
@@ -109,16 +125,16 @@ public partial class AbstractCoreContext : IRepository<HumanUser, Guid>
             roles = Some((IEnumerable<Role>)populatedRoles);
         }
 
-        return Some(new HumanUser
+        var result = new HumanUser
         {
-            PersistedId = key,
             DisplayName = userResult.DisplayName,
             Emails = userResult.Emails.Select(e => new Email(e.Value, e.ConfirmedAt)).ToList(),
             Roles = roles,
-            ProfilePictureId = userResult.ProfilePictureId,
             Birthday = userResult.Birthday,
             HideEmail = userResult.HideEmail
-        });
+        };
+        _resolvedUserKeys.Add(result, new UserKey(key));
+        return Some(result);
     }
 
     async Task IRepository<HumanUser, Guid>.AddAsync(HumanUser aggregate, CancellationToken cancellationToken) =>
@@ -133,11 +149,7 @@ public partial class AbstractCoreContext : IRepository<HumanUser, Guid>
     private void UpdateUser(Guid key, HumanUser aggregate)
     {
         var stored = Users.Find(key) ?? throw new InvalidOperationException("Original user must exist.");
-        Entry(stored).CurrentValues.SetValues(aggregate with
-        {
-            PendingParentId = stored.PendingParentId,
-            PendingLinkRequestId = stored.PendingLinkRequestId
-        });
+        Entry(stored).CurrentValues.SetValues(aggregate);
     }
 
     void IRepository<HumanUser, Guid>.Delete(HumanUser aggregate) =>

@@ -14,7 +14,7 @@ public static partial class ContentLocaleEndpoints
             application.MapGet("/content-locales", List);
             application.MapGet("/content-locales/{entityType}/{id:guid}", Get).RequireAuthorization();
             application.MapPost("/content-locales", Save).RequireAuthorization()
-                .AddEndpointFilter<DataAnnotationValidationFilter<SaveRequest>>();
+                .AddEndpointFilter<DataAnnotationValidationFilter<ContentLocaleSaveRequest>>();
             application.MapPost("/content-locales/query", Query).RequireAuthorization();
         }
     }

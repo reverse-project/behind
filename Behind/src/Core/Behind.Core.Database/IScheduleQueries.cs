@@ -26,9 +26,7 @@ public interface IScheduleQueries
         ScheduleParticipants Participants);
 
     Task<PagedResult<ScheduleListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default);
 

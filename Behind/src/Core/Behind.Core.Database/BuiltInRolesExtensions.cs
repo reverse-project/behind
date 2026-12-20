@@ -7,7 +7,7 @@ public static class BuiltInRolesExtensions
 {
     extension(AbstractCoreContext context)
     {
-        public async Task EnsureBuiltInRolesAsync(AccessCatalog catalog, CancellationToken cancellationToken = default)
+        public async Task EnsureBuiltInRolesAsync(BuiltInAccessCatalog catalog, CancellationToken cancellationToken = default)
         {
             var addedGrants = new HashSet<Guid>();
 
@@ -108,23 +108,23 @@ public static class BuiltInRolesExtensions
         public async Task EnsureUsersHaveUsersRoleAsync(CancellationToken cancellationToken = default)
         {
             var assigned = context.Set<Dictionary<string, object>>("UserRoles")
-                .Where(userRole => EF.Property<Guid>(userRole, "RoleId") == BuiltInAccess.Users.Id)
+                .Where(userRole => EF.Property<Guid>(userRole, "RoleId") == BuiltInAccessPersistence.Users.Id)
                 .Select(userRole => EF.Property<Guid>(userRole, "UserId"));
 
             var unassigned = await context.Users
                 .Select(user => EF.Property<Guid>(user, "Id"))
-                .Where(id => id != DomainConstants.SystemUserId
-                             && id != DomainConstants.GuestUserId
+                .Where(id => id != BuiltInEntityIds.SystemUserId
+                             && id != BuiltInEntityIds.GuestUserId
                              && !assigned.Contains(id))
                 .ToListAsync(cancellationToken);
 
             foreach (var userId in unassigned)
             {
-                await context.AssignRoleToUserAsync(userId, BuiltInAccess.Users.Id, cancellationToken);
+                await context.AssignRoleToUserAsync(userId, BuiltInAccessPersistence.Users.Id, cancellationToken);
             }
         }
 
-        private async Task<bool> EnsureBuiltInGrantAsync(BuiltInGrant builtIn, CancellationToken cancellationToken)
+        private async Task<bool> EnsureBuiltInGrantAsync(BuiltInGrantDto builtIn, CancellationToken cancellationToken)
         {
             var exists = await context.Grants
                 .IgnoreQueryFilters()
@@ -135,7 +135,7 @@ public static class BuiltInRolesExtensions
                 return false;
             }
 
-            var grant = new Grant(builtIn.Grant.Name);
+            var grant = new Grant(builtIn.Grant.Grant.Name);
 
             await context.Grants.AddAsync(grant, cancellationToken);
             context.Entry(grant).Property<Guid>("Id").CurrentValue = builtIn.Id;
@@ -145,7 +145,7 @@ public static class BuiltInRolesExtensions
             return true;
         }
 
-        private async Task EnsureBuiltInRestrictionAsync(BuiltInRestriction builtIn, CancellationToken cancellationToken)
+        private async Task EnsureBuiltInRestrictionAsync(BuiltInRestrictionDto builtIn, CancellationToken cancellationToken)
         {
             var exists = await context.Restrictions
                 .IgnoreQueryFilters()
@@ -164,7 +164,7 @@ public static class BuiltInRolesExtensions
             await context.SaveChangesAsync(cancellationToken);
         }
 
-        private async Task<bool> EnsureBuiltInRoleAsync(BuiltInRole builtIn, CancellationToken cancellationToken)
+        private async Task<bool> EnsureBuiltInRoleAsync(BuiltInRoleDto builtIn, CancellationToken cancellationToken)
         {
             var existing = await context.Roles
                 .IgnoreQueryFilters()
@@ -172,12 +172,12 @@ public static class BuiltInRolesExtensions
 
             if (existing is not null)
             {
-                await context.AlignDeveloperFlagAsync(existing, builtIn, cancellationToken);
+                await context.AlignDeveloperFlagAsync(existing, builtIn.Role, cancellationToken);
 
                 return false;
             }
 
-            var role = new UserRole(builtIn.Role.Name) { IsDeveloper = builtIn.Role.IsDeveloperRole };
+            var role = new UserRole(builtIn.Role.Role.Name) { IsDeveloper = builtIn.Role.Role.IsDeveloperRole };
 
             await context.Roles.AddAsync(role, cancellationToken);
             context.Entry(role).Property<Guid>("Id").CurrentValue = builtIn.Id;

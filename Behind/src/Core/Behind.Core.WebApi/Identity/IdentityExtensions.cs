@@ -47,12 +47,12 @@ public static class IdentityExtensions
             },
             GuestUser => new ApplicationUser
             {
-                Id = DomainConstants.GuestUserId,
+                Id = BuiltInEntityIds.GuestUserId,
                 DisplayName = "Guest"
             },
             SystemUser => new ApplicationUser
             {
-                Id = DomainConstants.SystemUserId,
+                Id = BuiltInEntityIds.SystemUserId,
                 DisplayName = "System"
             },
             _ => throw new ArgumentException($"Invalid user type {user.GetType().Name}")

@@ -82,6 +82,9 @@ async function main() {
         ["Something label", "Other", "Nested label", "MCP enabled", "Enabled", "Enabled", "Standalone"]);
     assert.deepEqual(Array.from(page.selected().sections, section => section.title),
         ["Security section", "Nested section", "Backend \u203A Mcp", "Access", "Access", "settings.general"]);
+    assert.deepEqual(Array.from(page.selected().sections, section =>
+        Array.from(section.fields, field => field.path)),
+        [["Security:Something", "Security:Other"], ["Module:Deep:Field"], ["Backend:Mcp:Enabled"], ["Alpha:Enabled"], ["Beta:Enabled"], ["Standalone"]]);
     assert.deepEqual(calls.slice(0, 2).map(call => call.slice(0, 2)), [
         ["GET", "/settings"], ["GET", "/settings/security.json/oidc"]
     ]);

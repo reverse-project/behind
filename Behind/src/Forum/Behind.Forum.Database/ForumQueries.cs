@@ -128,7 +128,8 @@ public sealed class ForumQueries(IForumContext context)
 
     private async Task<IReadOnlyList<Keyed<ForumBoardRow>>> BoardRows(
         IQueryable<ForumBoard> rows,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Option<DeletionState> categoryState = default)
     {
         var items = await rows.Select(board => new Keyed<ForumBoardRow>(
                 EF.Property<Guid>(board, VersionedColumns.Key),
@@ -137,8 +138,11 @@ public sealed class ForumQueries(IForumContext context)
             .AsNoTracking()
             .ToListAsync(cancellationToken);
         var categoryIds = items.Select(item => item.Entity.CategoryId).OfType<Guid>().Distinct().ToArray();
-        var categories = (await context.ForumBoardCategories.LatestOf(context.ForumBoardCategories)
-                .OfKeys(categoryIds).ToKeyedAsync(cancellationToken))
+        var categoryRows = context.ForumBoardCategories.LatestOf(context.ForumBoardCategories).OfKeys(categoryIds);
+        categoryRows = categoryState.Match(
+            () => categoryRows,
+            state => context.InDeletionState(categoryRows, state));
+        var categories = (await categoryRows.ToKeyedAsync(cancellationToken))
             .ToDictionary(item => item.Key, item => item.Entity);
 
         return items.Select(item => item with
@@ -179,11 +183,18 @@ public sealed class ForumQueries(IForumContext context)
             }).AsNoTracking().ToListAsync(cancellationToken);
         var boardIds = items.Select(item => item.Entity.BoardId)
             .Concat(topicRows.Select(topic => topic.BoardId)).Distinct().ToArray();
-        var boards = (await BoardRows(context.ForumBoards.LatestOf(context.ForumBoards).OfKeys(boardIds), cancellationToken))
-            .ToDictionary(item => item.Key, item => item.Entity.Board);
+        var categoryState = context.SoftDelete.IncludesDeleted ? None : Some(DeletionState.Active);
+        IReadOnlyList<Keyed<ForumBoardRow>> boardRows;
+        using (context.SoftDelete.IncludeDeleted())
+        {
+            boardRows = await BoardRows(
+                context.ForumBoards.LatestOf(context.ForumBoards).OfKeys(boardIds), cancellationToken, categoryState);
+        }
+
+        var boards = boardRows.ToDictionary(item => item.Key, item => item.Entity.Board);
         var topics = topicRows.ToDictionary(item => item.Key, item => item.Post with
         {
-            Board = boards.GetValueOrDefault(item.BoardId)!
+            Board = boards[item.BoardId]
         });
 
         return items.Select(item => item with
@@ -192,7 +203,7 @@ public sealed class ForumQueries(IForumContext context)
             {
                 Post = item.Entity.Post with
                 {
-                    Board = boards.GetValueOrDefault(item.Entity.BoardId)!,
+                    Board = boards[item.Entity.BoardId],
                     Topic = item.Entity.TopicId is { } topicId && topics.TryGetValue(topicId, out var topic)
                         ? topic
                         : None

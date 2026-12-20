@@ -120,8 +120,14 @@ public sealed class ForumPostgresIntegrationTests
             var topicVersions = await context.ForumPosts.OfKey(reply).OrderBy(item => EF.Property<long>(item, VersionedColumns.Version))
                 .Select(item => EF.Property<Guid?>(item, "TopicId")).ToListAsync();
             Assert.Equal(new Guid?[] { topic, topic }, topicVersions);
-            Assert.True(await new ForumPostCommands(context, notifications).Delete(reply));
             Assert.True(await new ForumBoardCommands(context).Delete(board));
+            var retained = (await queries.Posts(new Flipper(1, 100), board, topic, true, null,
+                DeletionState.Active, default)).Items.Single(item => item.Key == reply);
+            Assert.Equal(ModerationMode.Post, retained.Entity.Post.Board.Moderation);
+            Assert.Equal(ModerationMode.Post,
+                retained.Entity.Post.Topic.Match(() => throw new InvalidOperationException(), value => value).Board.Moderation);
+            Assert.True((await queries.PublicPost(reply, default)).IsNone());
+            Assert.True(await new ForumPostCommands(context, notifications).Delete(reply));
             Assert.True(await new ForumUserModerationCommands(context, users).Delete(author));
         }
 

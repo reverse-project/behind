@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Common.Modules;
@@ -8,6 +9,7 @@ using Behind.Sport.Database.Commands;
 using Behind.Sport.Database.Postgres;
 using Behind.Sport.Domain;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Testcontainers.PostgreSql;
 
@@ -16,6 +18,64 @@ namespace Behind.Tests.Sport;
 [Trait("Category", "Integration")]
 public sealed class SportPostgresMappingIntegrationTests
 {
+    [Fact]
+    public async Task Latest_ProjectsRelationshipsFromOneReadSnapshot()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"]
+            ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
+        await using var postgres = new PostgreSqlBuilder(image)
+            .WithLabel("behind.test", "sport-read-snapshot")
+            .Build();
+        await postgres.StartAsync();
+        var connectionString = postgres.GetConnectionString();
+        var migrationOptions = new DbContextOptionsBuilder<SportContextPostgres>()
+            .UseNpgsql(
+                connectionString,
+                provider => provider.MigrationsHistoryTable(
+                    new ModuleDescriptor(SportModuleNames.Key, SportModuleNames.Name).MigrationsHistoryTable))
+            .Options;
+        await using (var migrationContext = new SportContextPostgres(migrationOptions))
+        {
+            await migrationContext.Database.MigrateAsync();
+        }
+
+        var options = new DbContextOptionsBuilder<SportMappingTestContext>()
+            .UseNpgsql(connectionString)
+            .Options;
+        var originalDisciplineId = Guid.NewGuid();
+        var updatedDisciplineId = Guid.NewGuid();
+        var playerId = Guid.NewGuid();
+        var mutationApplied = false;
+        await using (var seed = new SportMappingTestContext(options))
+        {
+            Track(seed, new Discipline("Original", "original"), originalDisciplineId);
+            Track(seed, new Discipline("Updated", "updated"), updatedDisciplineId);
+            Track(seed, new Player("Ada", "Lovelace", null, null, null, null, null, null), playerId,
+                ("DisciplineId", originalDisciplineId), ("PositionId", null));
+            await seed.SaveChangesAsync();
+        }
+
+        var readerOptions = new DbContextOptionsBuilder<SportMappingTestContext>()
+            .UseNpgsql(connectionString)
+            .AddInterceptors(new ReaderCallbackInterceptor(async () =>
+            {
+                await using var writer = new SportMappingTestContext(options);
+                Track(writer, new Player("Ada", "Lovelace", null, null, null, null, null, null), playerId, 2,
+                    ("DisciplineId", updatedDisciplineId), ("PositionId", null));
+                await writer.SaveChangesAsync();
+                mutationApplied = true;
+            }))
+            .Options;
+        await using var context = new SportMappingTestContext(readerOptions);
+
+        var player = (await new SportLookups(context).Players([playerId]))[playerId];
+
+        Assert.True(mutationApplied);
+        Assert.Equal("Original", player.Discipline.Name);
+    }
+
     [Fact]
     public async Task SportEntities_RoundTripEveryPostgresMapping()
     {
@@ -239,6 +299,25 @@ public sealed class SportPostgresMappingIntegrationTests
         Assert.True(property.Metadata.IsShadowProperty());
         Assert.Equal(nullable, property.Metadata.IsNullable);
         Assert.Equal(expected, (Guid?)property.CurrentValue);
+    }
+
+    private sealed class ReaderCallbackInterceptor(Func<Task> callback) : DbCommandInterceptor
+    {
+        private int _called;
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command,
+            CommandExecutedEventData eventData,
+            DbDataReader result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _called, 1) == 0)
+            {
+                await callback();
+            }
+
+            return result;
+        }
     }
 
     private static void Track<TEntity>(

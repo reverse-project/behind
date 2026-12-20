@@ -42,11 +42,12 @@ public sealed class SportLookups(ISportContext context)
         IEnumerable<(Guid Id, StatScope Scope)> subjects,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         var listed = subjects.Distinct().ToList();
         var players = await Players(listed.Where(subject => subject.Scope == StatScope.Player).Select(subject => subject.Id), cancellationToken);
         var teams = await Teams(listed.Where(subject => subject.Scope == StatScope.Team).Select(subject => subject.Id), cancellationToken);
 
-        return players
+        var labels = players
             .ToDictionary(
                 player => (player.Key, StatScope.Player),
                 player => new SubjectLabel(player.Value.FullName, Some(player.Value.FirstName), Some(player.Value.LastName)))
@@ -54,6 +55,9 @@ public sealed class SportLookups(ISportContext context)
                 team => (team.Key, StatScope.Team),
                 team => new SubjectLabel(team.Value.Name, None, None)))
             .ToDictionary(label => label.Key, label => label.Value);
+        await transaction.CommitAsync(cancellationToken);
+
+        return labels;
     }
 
     public async Task<IReadOnlyDictionary<Guid, TEntity>> Latest<TEntity>(
@@ -69,11 +73,13 @@ public sealed class SportLookups(ISportContext context)
             return new Dictionary<Guid, TEntity>();
         }
 
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         using var scope = context.SoftDelete.IncludeDeleted();
 
         var rows = (await set.OfKeys(keys).ToKeyedAsync(cancellationToken)).Latest().ToList();
         if (rows.Count == 0)
         {
+            await transaction.CommitAsync(cancellationToken);
             return new Dictionary<Guid, TEntity>();
         }
 
@@ -111,7 +117,7 @@ public sealed class SportLookups(ISportContext context)
             .Where(item => Required(statTypes, statTypeIds[item.Key]).Scope == StatScope.Team)
             .Select(item => item.Value)), cancellationToken);
 
-        return rows.ToDictionary(row => row.Key, row =>
+        var results = rows.ToDictionary(row => row.Key, row =>
         {
             object projected = row.Entity switch
             {
@@ -145,6 +151,9 @@ public sealed class SportLookups(ISportContext context)
                 ? result
                 : throw new InvalidOperationException($"Invalid projection for {type.Name}.");
         });
+        await transaction.CommitAsync(cancellationToken);
+
+        return results;
     }
 
     private static async Task<Dictionary<Guid, Guid>> References<TEntity>(

@@ -8,7 +8,7 @@ namespace Behind.Sport.Database.Commands;
 
 public sealed class PlayerCommands(ISportContext context) : SportCommands<Player, PlayerDraft>(context)
 {
-    private Discipline? _discipline;
+    private Option<Discipline> _discipline;
     private Option<Position> _position;
 
     protected override Player Build(PlayerDraft draft)
@@ -23,7 +23,9 @@ public sealed class PlayerCommands(ISportContext context) : SportCommands<Player
             draft.DominantSide,
             draft.Biography)
         {
-            Discipline = _discipline!,
+            Discipline = _discipline.Match(
+                () => throw new InvalidOperationException("Player discipline was not validated."),
+                value => value),
             Position = _position
         };
         WithShadow(entity, "DisciplineId", draft.DisciplineId);
@@ -36,10 +38,10 @@ public sealed class PlayerCommands(ISportContext context) : SportCommands<Player
         PlayerDraft draft,
         CancellationToken cancellationToken)
     {
-        var discipline = await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken);
-        _discipline = discipline.Match(() => null, value => value);
+        _discipline = await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken);
+        _position = None;
         return await FirstRejection(
-            () => Task.FromResult(Reject(discipline.IsNone(), SportRejections.UnknownReference)),
+            () => Task.FromResult(Reject(_discipline.IsNone(), SportRejections.UnknownReference)),
             () => PositionRejection(draft, cancellationToken));
     }
 
@@ -49,16 +51,14 @@ public sealed class PlayerCommands(ISportContext context) : SportCommands<Player
 
     private async Task<Option<string>> PositionRejection(PlayerDraft draft, CancellationToken cancellationToken)
     {
-        _position = None;
         if (draft.PositionId is null)
         {
             return None;
         }
 
-        var position = await Active(Sport.Positions, draft.PositionId, cancellationToken);
-        _position = position;
+        _position = await Active(Sport.Positions, draft.PositionId, cancellationToken);
 
-        if (position.IsNone())
+        if (_position.IsNone())
         {
             return Some(SportRejections.UnknownReference);
         }

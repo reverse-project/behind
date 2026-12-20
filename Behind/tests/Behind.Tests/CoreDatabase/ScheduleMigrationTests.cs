@@ -1,5 +1,7 @@
 using Behind.Core.Database;
 using Behind.Core.Database.Aggregates;
+using Behind.Core.Database.Commands;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Tests.Helpers;
 using Behind.Core.Database.Postgres;
 using Behind.Core.Database.Sqlite;
@@ -100,5 +102,31 @@ public sealed class ScheduleMigrationTests
         Assert.Single(await context.Schedules.ToListAsync());
         Assert.Single(await context.ScheduleRuns.ToListAsync());
         Assert.Single(await context.Roles.ToListAsync());
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Postgres_CreateNormalizesDuplicateParticipantsBeforeValidation()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]
+            ?? throw new InvalidOperationException("Postgres:Image must be configured.")).Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options;
+        var participant = new ScheduleParticipant(ScheduleParticipantKind.Email, "ops@example.test");
+        Guid key;
+        await using (var context = new CoreContextPostgres(options))
+        {
+            await context.Database.EnsureCreatedAsync();
+            var result = await new ScheduleCommands(context).Create(
+                ScheduleDraft(participants: Enumerable.Repeat(participant, 2000).ToArray()));
+            key = Assert.IsType<VersionedSaveResult.Saved>(result).Id.Key;
+        }
+
+        await using var read = new CoreContextPostgres(options);
+        var stored = await read.Schedules.OfKey(key).SingleAsync();
+        var participants = read.Entry(stored).Property<ScheduleParticipants>("Participants").CurrentValue;
+        Assert.Equal(participant, Assert.Single(participants.Items));
     }
 }

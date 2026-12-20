@@ -71,14 +71,7 @@ public sealed class PlayerSeasonQueries(ISportContext context) : ListingQueries<
                 EF.Property<Guid?>(membership, "PictureId")))
             .ToListAsync(cancellationToken);
         var playerIds = relations.Select(row => row.PlayerId).Distinct().ToArray();
-        var playerPositions = await Context.Players.LatestOf(Context.Players)
-            .Where(player => playerIds.Contains(EF.Property<Guid>(player, VersionedColumns.Key)))
-            .Select(player => new
-            {
-                Key = EF.Property<Guid>(player, VersionedColumns.Key),
-                PositionId = EF.Property<Guid?>(player, "PositionId")
-            })
-            .ToDictionaryAsync(row => row.Key, row => row.PositionId, cancellationToken);
+        var playerPositions = await PlayerPositions(playerIds, cancellationToken);
         var players = await Lookups.Players(playerIds, cancellationToken);
         var positions = await Lookups.Positions(playerPositions.Values.Where(id => id.HasValue).Select(id => id!.Value), cancellationToken);
         var seasons = await Lookups.Seasons(relations.Select(row => row.SeasonId), cancellationToken);
@@ -110,5 +103,21 @@ public sealed class PlayerSeasonQueries(ISportContext context) : ListingQueries<
                     state == DeletionState.Deleted);
             })
             .ToList();
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, Guid?>> PlayerPositions(
+        IReadOnlyCollection<Guid> playerIds,
+        CancellationToken cancellationToken)
+    {
+        using var scope = Context.SoftDelete.IncludeDeleted();
+
+        return await Context.Players.LatestOf(Context.Players)
+            .Where(player => playerIds.Contains(EF.Property<Guid>(player, VersionedColumns.Key)))
+            .Select(player => new
+            {
+                Key = EF.Property<Guid>(player, VersionedColumns.Key),
+                PositionId = EF.Property<Guid?>(player, "PositionId")
+            })
+            .ToDictionaryAsync(row => row.Key, row => row.PositionId, cancellationToken);
     }
 }

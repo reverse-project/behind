@@ -6,11 +6,16 @@ namespace Behind.Sport.Database.Commands;
 
 public sealed class SeasonCommands(ISportContext context) : SportCommands<Season, SeasonDraft>(context)
 {
-    private Discipline? _discipline;
+    private Option<Discipline> _discipline;
 
     protected override Season Build(SeasonDraft draft)
     {
-        var entity = new Season(draft.Name, draft.StartsOn, draft.EndsOn) { Discipline = _discipline! };
+        var entity = new Season(draft.Name, draft.StartsOn, draft.EndsOn)
+        {
+            Discipline = _discipline.Match(
+                () => throw new InvalidOperationException("Season discipline was not validated."),
+                value => value)
+        };
         return WithShadow(entity, "DisciplineId", draft.DisciplineId);
     }
 
@@ -19,10 +24,9 @@ public sealed class SeasonCommands(ISportContext context) : SportCommands<Season
         SeasonDraft draft,
         CancellationToken cancellationToken)
     {
-        var discipline = await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken);
-        _discipline = discipline.Match(() => null, value => value);
+        _discipline = await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken);
         return await FirstRejection(
-            () => Task.FromResult(Reject(discipline.IsNone(), SportRejections.UnknownReference)),
+            () => Task.FromResult(Reject(_discipline.IsNone(), SportRejections.UnknownReference)),
             () => Task.FromResult(Reject(
                 draft.StartsOn is { } starts && draft.EndsOn is { } ends && ends < starts,
                 SportRejections.InvalidRange)));

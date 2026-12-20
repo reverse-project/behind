@@ -200,8 +200,9 @@ public sealed class NotificationPostgresIntegrationTests
         Assert.Contains(emitted, item => item.TitleKey == "notifications.privateMessage" && item.RecipientId == recipientId);
         Assert.Contains(emitted, item => item.TitleKey == "notifications.registrationApproved" && item.RecipientId == recipientId);
         Assert.Contains(emitted, item => item.TitleKey == "notifications.report" && item.RequiredGrant == "Report.Manage");
-        Assert.DoesNotContain("Private body", System.Text.Json.JsonSerializer.Serialize(emitted));
-        Assert.DoesNotContain("Private reason", System.Text.Json.JsonSerializer.Serialize(emitted));
+        var completeNotifications = await context.Notifications.AsNoTracking().ToListAsync();
+        Assert.DoesNotContain("Private body", System.Text.Json.JsonSerializer.Serialize(completeNotifications));
+        Assert.DoesNotContain("Private reason", System.Text.Json.JsonSerializer.Serialize(completeNotifications));
     }
 
 }

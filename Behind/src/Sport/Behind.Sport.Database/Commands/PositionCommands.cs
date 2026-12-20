@@ -6,11 +6,16 @@ namespace Behind.Sport.Database.Commands;
 
 public sealed class PositionCommands(ISportContext context) : SportCommands<Position, PositionDraft>(context)
 {
-    private Discipline? _discipline;
+    private Option<Discipline> _discipline;
 
     protected override Position Build(PositionDraft draft)
     {
-        var entity = new Position(draft.Name, draft.Abbreviation, draft.SortOrder) { Discipline = _discipline! };
+        var entity = new Position(draft.Name, draft.Abbreviation, draft.SortOrder)
+        {
+            Discipline = _discipline.Match(
+                () => throw new InvalidOperationException("Position discipline was not validated."),
+                value => value)
+        };
         return WithShadow(entity, "DisciplineId", draft.DisciplineId);
     }
 
@@ -19,9 +24,8 @@ public sealed class PositionCommands(ISportContext context) : SportCommands<Posi
         PositionDraft draft,
         CancellationToken cancellationToken)
     {
-        var discipline = await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken);
-        _discipline = discipline.Match(() => null, value => value);
-        return Reject(discipline.IsNone(), SportRejections.UnknownReference);
+        _discipline = await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken);
+        return Reject(_discipline.IsNone(), SportRejections.UnknownReference);
     }
 
     protected override Task<bool> IsReferenced(Guid key, CancellationToken cancellationToken) =>

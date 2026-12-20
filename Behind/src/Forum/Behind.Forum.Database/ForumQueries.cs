@@ -169,12 +169,22 @@ public sealed class ForumQueries(IForumContext context)
                     EF.Property<Guid>(post, "AuthorId"))))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
-        var boardIds = items.Select(item => item.Entity.BoardId).Distinct().ToArray();
         var topicIds = items.Select(item => item.Entity.TopicId).OfType<Guid>().Distinct().ToArray();
-        var boards = (await context.ForumBoards.LatestOf(context.ForumBoards).OfKeys(boardIds).ToKeyedAsync(cancellationToken))
-            .ToDictionary(item => item.Key, item => item.Entity);
-        var topics = (await context.ForumPosts.LatestOf(context.ForumPosts).OfKeys(topicIds).ToKeyedAsync(cancellationToken))
-            .ToDictionary(item => item.Key, item => item.Entity);
+        var topicRows = await context.ForumPosts.LatestOf(context.ForumPosts).OfKeys(topicIds)
+            .Select(topic => new
+            {
+                Key = EF.Property<Guid>(topic, VersionedColumns.Key),
+                BoardId = EF.Property<Guid>(topic, "BoardId"),
+                Post = topic
+            }).AsNoTracking().ToListAsync(cancellationToken);
+        var boardIds = items.Select(item => item.Entity.BoardId)
+            .Concat(topicRows.Select(topic => topic.BoardId)).Distinct().ToArray();
+        var boards = (await BoardRows(context.ForumBoards.LatestOf(context.ForumBoards).OfKeys(boardIds), cancellationToken))
+            .ToDictionary(item => item.Key, item => item.Entity.Board);
+        var topics = topicRows.ToDictionary(item => item.Key, item => item.Post with
+        {
+            Board = boards.GetValueOrDefault(item.BoardId)!
+        });
 
         return items.Select(item => item with
         {

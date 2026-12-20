@@ -22,6 +22,7 @@ public sealed class SportAuditLabelSource(ISportContext context) : IAuditLabelSo
         var seasons = await lookups.Seasons(ids, cancellationToken);
         var teams = await lookups.Teams(ids, cancellationToken);
         var players = await lookups.Players(ids, cancellationToken);
+        using var scope = context.SoftDelete.IncludeDeleted();
         var membershipRows = await context.PlayerSeasons.OfKeys(ids).LatestOf(context.PlayerSeasons)
             .Select(row => new
             {
@@ -51,6 +52,9 @@ public sealed class SportAuditLabelSource(ISportContext context) : IAuditLabelSo
                 row.SubjectId,
                 statStatTypes.Find(row.StatTypeId).Map(statType => statType.Scope).GetOrElse(StatScope.Player))),
             cancellationToken);
+        var subjectScopes = statRows.ToDictionary(
+            row => row.Key,
+            row => statStatTypes.Find(row.StatTypeId).Map(statType => statType.Scope).GetOrElse(StatScope.Player));
 
         return
         [
@@ -71,7 +75,7 @@ public sealed class SportAuditLabelSource(ISportContext context) : IAuditLabelSo
                 row.Key,
                 string.Join(
                     Separator,
-                    subjects.GetValueOrDefault(row.SubjectId)?.Name,
+                    subjects.GetValueOrDefault((row.SubjectId, subjectScopes[row.Key]))?.Name,
                     statStatTypes.Find(row.StatTypeId).Match<string?>(() => null, statType => statType.Name),
                     statSeasons.Find(row.SeasonId).Match<string?>(() => null, season => season.Name))))
         ];

@@ -7,13 +7,15 @@ namespace Behind.Sport.Database.Commands;
 
 public sealed class StatTypeCommands(ISportContext context) : SportCommands<StatType, StatTypeDraft>(context)
 {
-    private Discipline? _discipline;
+    private Option<Discipline> _discipline;
 
     protected override StatType Build(StatTypeDraft draft)
     {
         var entity = new StatType(draft.Name, draft.Abbreviation, draft.Scope, draft.HigherIsBetter)
         {
-            Discipline = _discipline!
+            Discipline = _discipline.Match(
+                () => throw new InvalidOperationException("Stat type discipline was not validated."),
+                value => value)
         };
         return WithShadow(entity, "DisciplineId", draft.DisciplineId);
     }
@@ -23,10 +25,9 @@ public sealed class StatTypeCommands(ISportContext context) : SportCommands<Stat
         StatTypeDraft draft,
         CancellationToken cancellationToken)
     {
-        var discipline = await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken);
-        _discipline = discipline.Match(() => null, value => value);
+        _discipline = await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken);
         return await FirstRejection(
-            () => Task.FromResult(Reject(discipline.IsNone(), SportRejections.UnknownReference)),
+            () => Task.FromResult(Reject(_discipline.IsNone(), SportRejections.UnknownReference)),
             async () => Reject(
                 await ScopeChangesUsedStats(key, draft, cancellationToken),
                 SportRejections.Mismatch));

@@ -8,8 +8,8 @@ namespace Behind.Sport.Database.Commands;
 
 public sealed class StatCommands(ISportContext context) : SportCommands<Stat, StatDraft>(context)
 {
-    private Season? _season;
-    private StatType? _statType;
+    private Option<Season> _season;
+    private Option<StatType> _statType;
     private Option<Player> _player;
     private Option<Team> _team;
 
@@ -17,8 +17,8 @@ public sealed class StatCommands(ISportContext context) : SportCommands<Stat, St
     {
         var entity = new Stat(draft.Value)
         {
-            Season = _season!,
-            StatType = _statType!,
+            Season = _season.Match(() => throw new InvalidOperationException("Stat season was not validated."), value => value),
+            StatType = _statType.Match(() => throw new InvalidOperationException("Stat type was not validated."), value => value),
             Player = _player,
             Team = _team
         };
@@ -43,29 +43,15 @@ public sealed class StatCommands(ISportContext context) : SportCommands<Stat, St
 
     private async Task<Option<string>> ReferenceRejection(StatDraft draft, CancellationToken cancellationToken)
     {
-        var season = await Active(Sport.Seasons, draft.SeasonId, cancellationToken);
-        var statType = await Active(Sport.StatTypes, draft.StatTypeId, cancellationToken);
-        _season = season.Match(() => null, value => value);
-        _statType = statType.Match(() => null, value => value);
+        _season = await Active(Sport.Seasons, draft.SeasonId, cancellationToken);
+        _statType = await Active(Sport.StatTypes, draft.StatTypeId, cancellationToken);
         _player = None;
         _team = None;
-        if (!statType.IsNone())
-        {
-            var scope = statType.Match(() => throw new InvalidOperationException(), value => value.Scope);
-            if (scope == StatScope.Player)
-            {
-                _player = await Active(Sport.Players, draft.SubjectId, cancellationToken);
-            }
-            else
-            {
-                _team = await Active(Sport.Teams, draft.SubjectId, cancellationToken);
-            }
-        }
-        var subjectDiscipline = await statType.Match(
+        var subjectDiscipline = await _statType.Match(
             () => Task.FromResult<Option<Guid>>(None),
             found => SubjectDiscipline(found.Scope, draft.SubjectId, cancellationToken));
 
-        if (season.IsNone() || statType.IsNone() || subjectDiscipline.IsNone())
+        if (_season.IsNone() || _statType.IsNone() || subjectDiscipline.IsNone())
         {
             return Some(SportRejections.UnknownReference);
         }
@@ -83,9 +69,15 @@ public sealed class StatCommands(ISportContext context) : SportCommands<Stat, St
         CancellationToken cancellationToken)
     {
         var players = scope == StatScope.Player;
-        var exists = players
-            ? ! (await Active(Sport.Players, subjectId, cancellationToken)).IsNone()
-            : ! (await Active(Sport.Teams, subjectId, cancellationToken)).IsNone();
+        if (players)
+        {
+            _player = await Active(Sport.Players, subjectId, cancellationToken);
+        }
+        else
+        {
+            _team = await Active(Sport.Teams, subjectId, cancellationToken);
+        }
+        var exists = players ? !_player.IsNone() : !_team.IsNone();
         if (!exists)
         {
             return None;

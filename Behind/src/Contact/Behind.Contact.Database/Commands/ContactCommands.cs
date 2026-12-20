@@ -49,23 +49,44 @@ public sealed class ContactRequestCommands(IContactContext context, IModuleNotif
         Guid? readBy,
         CancellationToken cancellationToken = default)
     {
-        var id = new VersionedKey<Guid>(Guid.CreateVersion7(), 1);
-        await context.ContactRequests.AddAsync(draft, cancellationToken);
-        var entry = context.Context.Entry(draft);
-        entry.StampVersionedKey(id.Key, id.Version);
-        entry.Property<Guid>("FormId").CurrentValue = formId;
-        entry.Property<Guid?>("ReadBy").CurrentValue = readBy;
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
+        const string savepoint = "contact_request_create";
+        await transaction.CreateSavepointAsync(savepoint, cancellationToken);
+        var tracked = context.Context.ChangeTracker.Entries()
+            .Select(entry => entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
         try
         {
-            await context.Context.SaveChangesAsync(cancellationToken);
+            var id = new VersionedKey<Guid>(Guid.CreateVersion7(), 1);
+            await context.ContactRequests.AddAsync(draft, cancellationToken);
+            var entry = context.Context.Entry(draft);
+            entry.StampVersionedKey(id.Key, id.Version);
+            entry.Property<Guid>("FormId").CurrentValue = formId;
+            entry.Property<Guid?>("ReadBy").CurrentValue = readBy;
+            try
+            {
+                await context.Context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                await transaction.RollbackToSavepointAsync(savepoint);
+                context.Context.ChangeTracker.Clear();
+                return new VersionedSaveResult.VersionConflict();
+            }
+            await Saved(id, draft, cancellationToken);
+            await transaction.ReleaseSavepointAsync(savepoint, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new VersionedSaveResult.Saved(id);
         }
-        catch (DbUpdateException)
+        catch
         {
-            context.Context.ChangeTracker.Clear();
-            return new VersionedSaveResult.VersionConflict();
+            await transaction.RollbackToSavepointAsync(savepoint);
+            foreach (var entry in context.Context.ChangeTracker.Entries()
+                         .Where(entry => !tracked.Contains(entry.Entity)).ToArray())
+            {
+                entry.State = EntityState.Detached;
+            }
+            throw;
         }
-        await Saved(id, draft, cancellationToken);
-        return new VersionedSaveResult.Saved(id);
     }
 
     protected override async Task Saved(VersionedKey<Guid> id, ContactRequest draft, CancellationToken cancellationToken)

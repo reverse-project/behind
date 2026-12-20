@@ -84,6 +84,8 @@ public sealed class StatQueries(ISportContext context) : ListingQueries<Stat, St
             {
                 var relation = relations.Single(value => value.Key == row.Key);
                 var statType = statTypes.Find(relation.StatTypeId);
+                var scope = statType.Map(value => value.Scope).GetOrElse(StatScope.Player);
+                var subject = subjects.GetValueOrDefault((relation.SubjectId, scope));
 
                 return new StatListing(
                     row.Key,
@@ -92,11 +94,11 @@ public sealed class StatQueries(ISportContext context) : ListingQueries<Stat, St
                     relation.StatTypeId,
                     statType.Map(value => value.Name).GetOrElse(string.Empty),
                     statType.Map(value => value.Abbreviation).GetOrElse(string.Empty),
-                    statType.Map(value => value.Scope).GetOrElse(StatScope.Player),
+                    scope,
                     relation.SubjectId,
-                    subjects.GetValueOrDefault(relation.SubjectId)?.Name ?? string.Empty,
-                    subjects.GetValueOrDefault(relation.SubjectId)?.FirstName,
-                    subjects.GetValueOrDefault(relation.SubjectId)?.LastName,
+                    subject?.Name ?? string.Empty,
+                    subject?.FirstName.Match<string?>(() => null, value => value),
+                    subject?.LastName.Match<string?>(() => null, value => value),
                     relation.Value,
                     state == DeletionState.Deleted);
             })

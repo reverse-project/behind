@@ -10,17 +10,17 @@ namespace Behind.Sport.Database.Commands;
 public sealed class PlayerSeasonCommands(ISportContext context, IModuleFiles files)
     : SportCommands<PlayerSeason, PlayerSeasonDraft>(context)
 {
-    private Player? _player;
-    private Season? _season;
-    private Team? _team;
+    private Option<Player> _player;
+    private Option<Season> _season;
+    private Option<Team> _team;
 
     protected override PlayerSeason Build(PlayerSeasonDraft draft)
     {
         var entity = new PlayerSeason(draft.ShirtNumber)
         {
-            Player = _player!,
-            Season = _season!,
-            Team = _team!
+            Player = _player.Match(() => throw new InvalidOperationException("Player was not validated."), value => value),
+            Season = _season.Match(() => throw new InvalidOperationException("Season was not validated."), value => value),
+            Team = _team.Match(() => throw new InvalidOperationException("Team was not validated."), value => value)
         };
         WithShadow(entity, "PlayerId", draft.PlayerId);
         WithShadow(entity, "SeasonId", draft.SeasonId);
@@ -62,14 +62,11 @@ public sealed class PlayerSeasonCommands(ISportContext context, IModuleFiles fil
         PlayerSeasonDraft draft,
         CancellationToken cancellationToken)
     {
-        var player = await Active(Sport.Players, draft.PlayerId, cancellationToken);
-        var season = await Active(Sport.Seasons, draft.SeasonId, cancellationToken);
-        var team = await Active(Sport.Teams, draft.TeamId, cancellationToken);
+        _player = await Active(Sport.Players, draft.PlayerId, cancellationToken);
+        _season = await Active(Sport.Seasons, draft.SeasonId, cancellationToken);
+        _team = await Active(Sport.Teams, draft.TeamId, cancellationToken);
 
-        _player = player.Match(() => null, value => value);
-        _season = season.Match(() => null, value => value);
-        _team = team.Match(() => null, value => value);
-        if (player.IsNone() || season.IsNone() || team.IsNone())
+        if (_player.IsNone() || _season.IsNone() || _team.IsNone())
         {
             return Some(SportRejections.UnknownReference);
         }

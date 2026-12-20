@@ -31,7 +31,7 @@ public sealed class ScheduleCommands(AbstractCoreContext context)
         Guid key,
         IScheduleCommands.ScheduleDraft draft,
         CancellationToken cancellationToken) =>
-        Task.FromResult(Reason(Build(draft), draft.Participants));
+        Task.FromResult(Reason(Build(draft), draft.Participants.Normalized));
 
     protected override async Task<bool> IsReferenced(Guid key, CancellationToken cancellationToken)
     {

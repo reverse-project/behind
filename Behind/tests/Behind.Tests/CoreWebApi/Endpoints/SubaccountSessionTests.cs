@@ -228,6 +228,7 @@ public sealed class SubaccountSessionTests
             Assert.True((await queries.TryFindById(sessionId)).Match(() => false, session => session is InvalidSession));
             Assert.True((await queries.TryFindActor(next)).Match(() => false,
                 actor => actor.UserId == destinationId && actor.FamilyPrimaryUserId == Some(primaryId)));
+            Assert.True((await queries.TryFindById(next)).Match(() => false, session => session is ValidSession));
             return next;
         }
 
@@ -348,6 +349,7 @@ public sealed class SubaccountSessionTests
         var siblingSession = Guid.Parse(siblingToken.Claims.Single(claim => claim.Type == SessionClaimTypes.SessionId).Value);
         Assert.True((await queries.TryFindActor(siblingSession)).Match(() => false,
             actor => actor.UserId == secondId && actor.FamilyPrimaryUserId == Some(primary)));
+        Assert.True((await queries.TryFindById(siblingSession)).Match(() => false, session => session is ValidSession));
         if (primaryPin is not null)
         {
             var returned = Assert.IsType<JsonHttpResult<SignInEndpoints.SignInResponse>>(await Switch(siblingSession, primary, primaryPin));

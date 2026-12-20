@@ -58,6 +58,22 @@ public sealed class ScheduleCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task Create_DuplicateHeavyParticipants_AreValidatedAfterNormalization()
+    {
+        var participants = Enumerable.Repeat(
+            new ScheduleParticipant(ScheduleParticipantKind.Email, "ops@example.test"), 2000).ToArray();
+
+        var result = await _bed.WithScheduleCommandsAsync(commands =>
+            commands.Create(ScheduleDraft(participants: participants)));
+
+        var id = Assert.IsType<VersionedSaveResult.Saved>(result).Id.Key;
+        await using var context = _bed.Read();
+        var stored = await context.Schedules.OfKey(id).SingleAsync();
+        var normalized = context.Entry(stored).Property<ScheduleParticipants>("Participants").CurrentValue;
+        Assert.Equal(participants[0], Assert.Single(normalized.Items));
+    }
+
+    [Fact]
     public async Task Update_AddsANewVersion()
     {
         var key = await _bed.CreateScheduleAsync();

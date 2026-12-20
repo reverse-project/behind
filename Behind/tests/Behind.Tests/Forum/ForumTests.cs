@@ -219,6 +219,45 @@ public sealed class ForumTests : IDisposable
     }
 
     [Fact]
+    public async Task PostQueries_HydrateLatestBoardCategoryAndTopic()
+    {
+        Guid category;
+        Guid board;
+        await using (var context = _bed.Write())
+        {
+            category = Assert.IsType<VersionedSaveResult.Saved>(await new ForumBoardCategoryCommands(context)
+                .Create(new ForumBoardCategory("Original"))).Id.Key;
+            board = Assert.IsType<VersionedSaveResult.Saved>(await new ForumBoardCommands(context)
+                .Save(null, new ForumBoard("Board", "", null), category)).Id.Key;
+        }
+
+        var topic = await Post(board);
+        var reply = await Post(board, topic);
+        await using (var context = _bed.Write())
+        {
+            Assert.IsType<VersionedSaveResult.Saved>(await new ForumBoardCategoryCommands(context)
+                .Update(category, new ForumBoardCategory("Updated")));
+            var old = (await new ForumQueries(context).Post(topic, default)).Match(() => throw new InvalidOperationException(), value => value);
+            Assert.IsType<VersionedSaveResult.Saved>(await new ForumPostCommands(context, Substitute.For<IModuleNotifications>())
+                .UpdatePost(topic, old.Version, old.Entity.Post with { Title = "Updated topic" }));
+        }
+
+        await using var read = _bed.Read();
+        var queries = new ForumQueries(read);
+        var row = (await queries.Post(reply, default)).Match(() => throw new InvalidOperationException(), value => value).Entity;
+        Assert.Equal(board, row.BoardId);
+        Assert.Equal(topic, row.TopicId);
+        Assert.Equal("Updated", row.Post.Board.Category.Match(() => throw new InvalidOperationException(), value => value).Name);
+        var hydratedTopic = row.Post.Topic.Match(() => throw new InvalidOperationException(), value => value);
+        Assert.Equal("Updated topic", hydratedTopic.Title);
+        Assert.Equal("Board", hydratedTopic.Board.Name);
+        Assert.Equal("Updated", hydratedTopic.Board.Category.Match(() => throw new InvalidOperationException(), value => value).Name);
+        var listed = Assert.Single((await queries.Posts(new Flipper(1, 100), board, topic, false, null,
+            DeletionState.Active, default)).Items);
+        Assert.Equal("Updated", listed.Entity.Post.Board.Category.Match(() => throw new InvalidOperationException(), value => value).Name);
+    }
+
+    [Fact]
     public async Task Posts_SupportDeleteRestoreAndHardDelete_WithAuditLabels()
     {
         var board = await Board();

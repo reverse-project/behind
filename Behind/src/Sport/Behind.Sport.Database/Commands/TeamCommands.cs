@@ -8,7 +8,7 @@ namespace Behind.Sport.Database.Commands;
 
 public sealed class TeamCommands(ISportContext context, IModuleFiles files) : SportCommands<Team, TeamDraft>(context)
 {
-    private Discipline? _discipline;
+    private Option<Discipline> _discipline;
 
     protected override Team Build(TeamDraft draft)
     {
@@ -20,7 +20,9 @@ public sealed class TeamCommands(ISportContext context, IModuleFiles files) : Sp
             draft.FoundedYear,
             draft.Description)
         {
-            Discipline = _discipline!
+            Discipline = _discipline.Match(
+                () => throw new InvalidOperationException("Team discipline was not validated."),
+                value => value)
         };
         WithShadow(entity, "DisciplineId", draft.DisciplineId);
         WithShadow(entity, "LogoId", draft.LogoId);
@@ -29,10 +31,9 @@ public sealed class TeamCommands(ISportContext context, IModuleFiles files) : Sp
 
     protected override async Task<Option<string>> Validate(Guid key, TeamDraft draft, CancellationToken cancellationToken)
     {
-        var discipline = await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken);
-        _discipline = discipline.Match(() => null, value => value);
+        _discipline = await Active(Sport.Disciplines, draft.DisciplineId, cancellationToken);
         return await FirstRejection(
-            () => Task.FromResult(Reject(discipline.IsNone(), SportRejections.UnknownReference)),
+            () => Task.FromResult(Reject(_discipline.IsNone(), SportRejections.UnknownReference)),
             async () => Reject(
                 draft.LogoId is { } logo && !await files.Exists(SportFileTypes.Teams, logo, cancellationToken),
                 SportRejections.UnknownImage));

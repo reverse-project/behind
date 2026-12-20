@@ -7,12 +7,18 @@ public static class SensiblePropertyExtensions
 {
     private const string SensibleAnnotation = "Behind:Sensible";
 
-    public static PropertyBuilder<T> IsSensible<T>(this PropertyBuilder<T> builder)
+    extension<T>(PropertyBuilder<T> builder)
     {
-        builder.HasAnnotation(SensibleAnnotation, true);
-        return builder;
+        public PropertyBuilder<T> IsSensible()
+        {
+            builder.HasAnnotation(SensibleAnnotation, true);
+            return builder;
+        }
     }
 
-    public static bool IsSensible(this IReadOnlyPropertyBase property) =>
-        property.PropertyInfo?.IsSensible == true || property.FindAnnotation(SensibleAnnotation)?.Value is true;
+    extension(IReadOnlyPropertyBase property)
+    {
+        public bool IsSensible() =>
+            property.PropertyInfo?.IsSensible == true || property.FindAnnotation(SensibleAnnotation)?.Value is true;
+    }
 }

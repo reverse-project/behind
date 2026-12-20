@@ -4,6 +4,8 @@
     "date": "2026-12-17",
     "changes": [
       { "type": "added", "text": "Administration database migrator supports full and incremental copying between SQLite and PostgreSQL, with safe sequence tracking, accurate progress, localized status, scheduled cancellation and Settings selectors." },
+      { "type": "added", "text": "Settings changes appear in the audit log with the acting user, configuration file and changed field names, without recording values." },
+      { "type": "fixed", "text": "SQLite audit timestamps from content age option migration are repaired so the entries appear in date-filtered audit logs." },
       { "type": "fixed", "text": "Forum post queries apply the requested topic filter in public and management modes while keeping unfiltered management listings complete." },
       { "type": "fixed", "text": "Menu editing enforces the name length limit, and schedules accept repeated participants after normalization." },
       { "type": "fixed", "text": "Settings displays module-provided translations for configuration field and section labels, falling back to existing labels when unavailable." },

@@ -4,6 +4,7 @@ using Behind.Common.Modules;
 using Behind.Contact.WebApi;
 using Behind.Core.Domain;
 using Behind.Core.WebApi;
+using Behind.Core.WebApi.Auditing;
 using Behind.Forum.WebApi;
 using Behind.Quotes.WebApi;
 using Behind.Sport.WebApi;
@@ -62,5 +63,7 @@ public sealed class AuditEntityLocaleTests
             .Order(StringComparer.Ordinal)
             .ToArray();
         Assert.True(missing.Length == 0, $"Missing {locale} translations: {string.Join(", ", missing)}");
+        Assert.True(bundles["core"].TryGetValue("audit.entities." + SettingsAuditFilter.EntityName, out var settings)
+                    && !string.IsNullOrWhiteSpace(settings));
     }
 }

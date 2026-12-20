@@ -11,6 +11,16 @@
 
 Both grants belong to the `Developers` role. Administrators never have these grants.
 
+Changes saved through Settings, including generated and rotated secrets, are recorded
+in the audit log with the acting user (and impersonated user, if applicable), file
+and changed field names only. Values, credentials and provider names are not recorded.
+Rejected or unchanged writes do not produce entries. File and database writes cannot
+be atomic: if audit saving fails after a file write, the request fails explicitly but
+the file may already have changed. Check both the configuration and audit log before
+retrying. Changes made outside Settings are not covered by this audit.
+Settings requests are serialized within one application process; other processes
+and background file writers do not share that lock and can overlap an audit.
+
 ## Tabs
 
 All known settings are shown even when their JSON properties are missing or null.

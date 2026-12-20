@@ -407,7 +407,8 @@ public static class WebApiExtensions
 
             application.MapPut("/settings/forwarded-headers", SettingsEndpoints.UpdateForwardedHeaders)
                 .RequireAuthorization(configurationManage)
-                .Produces(204).Produces(400).Produces(401).Produces<ConfigurationForbiddenResponse>(403).Produces(404);
+                .AddEndpointFilter<SettingsAuditFilter>()
+                .Produces(204).Produces(400).Produces(401).Produces<ConfigurationForbiddenResponse>(403).Produces(404).Produces(500);
 
             application.MapGet("/settings/email", SettingsEndpoints.GetEmail)
                 .RequireAuthorization(GrantName.Of(GrantArea.Configuration, GrantAction.Read))
@@ -425,6 +426,7 @@ public static class WebApiExtensions
 
             application.MapPut(OidcSettingsEndpoints.Route, OidcSettingsEndpoints.Update)
                 .RequireAuthorization(configurationManage)
+                .AddEndpointFilter<SettingsAuditFilter>()
                 .WithSummary("Save OpenID Connect provider configuration")
                 .Produces(204).Produces(400).Produces(401)
                 .Produces<ConfigurationForbiddenResponse>(403)
@@ -433,6 +435,7 @@ public static class WebApiExtensions
             application.MapPut("/settings/email", SettingsEndpoints.UpdateEmail)
                 .RequireAuthorization(configurationManage)
                 .AddEndpointFilter<DataAnnotationValidationFilter<EmailSettingsRequest>>()
+                .AddEndpointFilter<SettingsAuditFilter>()
                 .Produces(204)
                 .Produces(400)
                 .Produces(401)
@@ -459,6 +462,7 @@ public static class WebApiExtensions
             application.MapPut("/settings/{file}", SettingsEndpoints.Update)
                 .RequireAuthorization(configurationManage)
                 .AddEndpointFilter<DataAnnotationValidationFilter<SettingsUpdateRequest>>()
+                .AddEndpointFilter<SettingsAuditFilter>()
                 .Produces(204)
                 .Produces(400)
                 .Produces(401)
@@ -469,6 +473,7 @@ public static class WebApiExtensions
             application.MapPost("/settings/{file}/generate", SettingsEndpoints.Generate)
                 .RequireAuthorization(configurationManage)
                 .AddEndpointFilter<DataAnnotationValidationFilter<SettingsActionRequest>>()
+                .AddEndpointFilter<SettingsAuditFilter>()
                 .Produces<SettingsActionResponse>()
                 .Produces(400)
                 .Produces(401)
@@ -479,6 +484,7 @@ public static class WebApiExtensions
             application.MapPost("/settings/{file}/rotate", SettingsEndpoints.Rotate)
                 .RequireAuthorization(configurationManage)
                 .AddEndpointFilter<DataAnnotationValidationFilter<SettingsActionRequest>>()
+                .AddEndpointFilter<SettingsAuditFilter>()
                 .Produces<SettingsActionResponse>()
                 .Produces(400)
                 .Produces(401)

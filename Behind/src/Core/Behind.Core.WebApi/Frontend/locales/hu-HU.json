@@ -2,6 +2,7 @@
   "name": "Magyar",
   "flag": "🇭🇺",
   "messages": {
+    "audit.entities.ConfigurationFile": "Konfigurációs fájl",
     "settings.structured.name": "Név",
     "settings.serilog.assemblies": "Serilog assemblyk",
     "settings.serilog.enrichers": "Gazdagítók",

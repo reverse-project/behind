@@ -23,6 +23,11 @@ define(["ko", "models/settings", "models/session", "models/i18n", "viewmodels/em
         return i18n.tOr(settingsLocaleKey("sections", section), section.split(separator).join(" \u203A "));
     };
 
+    var sectionKeyOf = function (path) {
+        var index = path.lastIndexOf(separator);
+        return index < 0 ? "" : path.substring(0, index);
+    };
+
     var initialValue = function (field) {
         if (field.type === "boolean") {
             return field.value === "true";
@@ -433,12 +438,13 @@ define(["ko", "models/settings", "models/session", "models/i18n", "viewmodels/em
 
             fields.forEach(function (field) {
                 var title = sectionOf(field.path);
+                var key = sectionKeyOf(field.path);
                 var section = sections.filter(function (item) {
-                    return item.title === title;
+                    return item.key === key;
                 })[0];
 
                 if (!section) {
-                    section = { title: title, fields: [] };
+                    section = { key: key, title: title, fields: [] };
                     sections.push(section);
                 }
 

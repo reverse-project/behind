@@ -32,6 +32,8 @@ async function main() {
         { path: "Security:Other", type: "string", value: "old", editable: true, sensitive: false, action: null },
         { path: "Module:Deep:Field", type: "string", value: "old", editable: true, sensitive: false, action: null },
         { path: "Backend:Mcp:Enabled", type: "boolean", value: "false", editable: true, sensitive: false, action: null },
+        { path: "Alpha:Enabled", type: "boolean", value: "false", editable: true, sensitive: false, action: null },
+        { path: "Beta:Enabled", type: "boolean", value: "false", editable: true, sensitive: false, action: null },
         { path: "Standalone", type: "string", value: "old", editable: true, sensitive: false, action: null }
     ] }, { name: "other.json", editor: null, fields: [] }] };
     const http = {
@@ -49,6 +51,8 @@ async function main() {
         "settings.fields.Security.Something": "Something label",
         "settings.sections.Module.Deep": "Nested section",
         "settings.fields.Module.Deep.Field": "Nested label",
+        "settings.sections.Alpha": "Access",
+        "settings.sections.Beta": "Access",
         "settings.serviceUsers.mcpEnabled": "MCP enabled"
     };
     const i18n = { t: key => messages[key] || key, tOr: (key, fallback) => messages[key] || fallback };
@@ -73,11 +77,11 @@ async function main() {
     await page.refresh();
     assert.equal(page.isOidcSelected(), true);
     assert.equal(page.isFieldTabSelected(), true);
-    assert.equal(page.selected().fields.length, 5);
+    assert.equal(page.selected().fields.length, 7);
     assert.deepEqual(Array.from(page.selected().fields, field => field.label),
-        ["Something label", "Other", "Nested label", "MCP enabled", "Standalone"]);
+        ["Something label", "Other", "Nested label", "MCP enabled", "Enabled", "Enabled", "Standalone"]);
     assert.deepEqual(Array.from(page.selected().sections, section => section.title),
-        ["Security section", "Nested section", "Backend \u203A Mcp", "settings.general"]);
+        ["Security section", "Nested section", "Backend \u203A Mcp", "Access", "Access", "settings.general"]);
     assert.deepEqual(calls.slice(0, 2).map(call => call.slice(0, 2)), [
         ["GET", "/settings"], ["GET", "/settings/security.json/oidc"]
     ]);

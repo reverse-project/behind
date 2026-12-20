@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Behind.Common.Modules;
 using Behind.Common.WebApi;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.WebApi.Scheduling;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -41,6 +43,31 @@ public sealed class DatabaseMigrationServiceTests
             Assert.NotNull(authorization);
             Assert.Equal("RawDatabase.Manage", authorization.Policy);
         });
+    }
+
+    [Fact]
+    public async Task ScheduledMigrationRejectsDisabledModule()
+    {
+        await using var services = new ServiceCollection()
+            .AddSingleton<IDatabaseMigrationOperation, FailingOperation>()
+            .BuildServiceProvider();
+        using var service = new DatabaseMigrationService(
+            services.GetRequiredService<IServiceScopeFactory>(), NullLogger<DatabaseMigrationService>.Instance);
+        await service.StartAsync(CancellationToken.None);
+        var action = new DatabaseMigratorScheduledAction(
+            service,
+            CreateModuleAvailability(
+                ("Backend:Modules:database-migrator", "false")));
+
+        var result = await action.Run(
+            new ScheduledActionInvocation(Guid.NewGuid(), "migration", DateTimeOffset.UtcNow,
+                new Dictionary<string, string>()),
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("Database migration module is disabled.", result.Summary);
+        Assert.Equal(MigrationState.Idle, service.Progress.State);
+        await service.StopAsync(CancellationToken.None);
     }
 
     [Fact]
@@ -153,7 +180,7 @@ public sealed class DatabaseMigrationServiceTests
         using var service = new DatabaseMigrationService(
             services.GetRequiredService<IServiceScopeFactory>(), NullLogger<DatabaseMigrationService>.Instance);
         await service.StartAsync(CancellationToken.None);
-        var action = new DatabaseMigratorScheduledAction(service);
+        var action = new DatabaseMigratorScheduledAction(service, CreateModuleAvailability());
         var actionTask = action.Run(
             new ScheduledActionInvocation(Guid.NewGuid(), "migration", DateTimeOffset.UtcNow, new Dictionary<string, string>()),
             CancellationToken.None);
@@ -184,7 +211,7 @@ public sealed class DatabaseMigrationServiceTests
             services.GetRequiredService<IServiceScopeFactory>(), NullLogger<DatabaseMigrationService>.Instance);
         await service.StartAsync(CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
-        var action = new DatabaseMigratorScheduledAction(service);
+        var action = new DatabaseMigratorScheduledAction(service, CreateModuleAvailability());
         var actionTask = action.Run(
             new ScheduledActionInvocation(Guid.NewGuid(), "migration", DateTimeOffset.UtcNow, new Dictionary<string, string>()),
             cancellation.Token);
@@ -211,7 +238,7 @@ public sealed class DatabaseMigrationServiceTests
             services.GetRequiredService<IServiceScopeFactory>(), NullLogger<DatabaseMigrationService>.Instance);
         await service.StartAsync(CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
-        var action = new DatabaseMigratorScheduledAction(service);
+        var action = new DatabaseMigratorScheduledAction(service, CreateModuleAvailability());
         var actionTask = action.Run(
             new ScheduledActionInvocation(Guid.NewGuid(), "migration", DateTimeOffset.UtcNow, new Dictionary<string, string>()),
             cancellation.Token);
@@ -243,7 +270,7 @@ public sealed class DatabaseMigrationServiceTests
             services.GetRequiredService<IServiceScopeFactory>(), NullLogger<DatabaseMigrationService>.Instance);
         await service.StartAsync(CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
-        var action = new DatabaseMigratorScheduledAction(service);
+        var action = new DatabaseMigratorScheduledAction(service, CreateModuleAvailability());
         Task<ScheduledActionResult> actionTask;
         Task<Action> continuation;
         using (var context = new DeferredSynchronizationContext())
@@ -278,6 +305,17 @@ public sealed class DatabaseMigrationServiceTests
         Assert.Equal(succeeded, result.Succeeded);
         Assert.Equal(summary, result.Summary);
         await service.StopAsync(CancellationToken.None);
+    }
+
+    private static ModuleAvailability CreateModuleAvailability(
+        params (string Key, string Value)[] values)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(values.ToDictionary(
+                value => value.Key,
+                value => (string?)value.Value))
+            .Build();
+        return new ModuleAvailability(configuration);
     }
 
     private sealed class DeferredSynchronizationContext : SynchronizationContext, IDisposable

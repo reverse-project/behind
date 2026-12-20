@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Behind.Common;
+using Behind.Common.Modules;
 using Behind.Common.WebApi;
 using Behind.DatabaseMigrator.Domain;
 using Behind.DatabaseMigrator.WebApi;
@@ -7,7 +8,9 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Scheduling;
 
-public sealed class DatabaseMigratorScheduledAction(DatabaseMigrationService migrator) : IScheduledAction
+public sealed class DatabaseMigratorScheduledAction(
+    DatabaseMigrationService migrator,
+    ModuleAvailability availability) : IScheduledAction
 {
     public const string ActionKey = "database-migrator.incremental";
 
@@ -30,6 +33,11 @@ public sealed class DatabaseMigratorScheduledAction(DatabaseMigrationService mig
         ScheduledActionInvocation invocation,
         CancellationToken cancellationToken)
     {
+        if (!availability.IsEnabled(DatabaseMigratorModule.Descriptor.Key))
+        {
+            return new ScheduledActionResult(false, "Database migration module is disabled.", None);
+        }
+
         return await migrator.TryStartIncremental(cancellationToken).Match(
             () => Task.FromResult(new ScheduledActionResult(false, "Database migration is already running.", None)),
             async completion =>

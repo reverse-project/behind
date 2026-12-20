@@ -114,12 +114,14 @@ public sealed class DatabaseMigrationService(
             {
                 linked.Token.ThrowIfCancellationRequested();
                 SetProgress(run, new MigrationProgress(MigrationState.Running, "starting", 0));
-                await using var scope = scopes.CreateAsyncScope();
-                var operation = scope.ServiceProvider.GetRequiredService<IDatabaseMigrationOperation>();
-                await operation.ExecuteAsync(
-                    new ProgressReporter(progress => SetProgress(run, progress)),
-                    run.Incremental,
-                    linked.Token);
+                await using (var scope = scopes.CreateAsyncScope())
+                {
+                    var operation = scope.ServiceProvider.GetRequiredService<IDatabaseMigrationOperation>();
+                    await operation.ExecuteAsync(
+                        new ProgressReporter(progress => SetProgress(run, progress)),
+                        run.Incremental,
+                        linked.Token);
+                }
                 Finish(run, MigrationState.Succeeded);
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested)

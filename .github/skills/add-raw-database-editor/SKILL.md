@@ -1,6 +1,8 @@
 ---
 name: add-raw-database-editor
 description: 'Keep the RAW database entry editor of the Behind management UI (Administration > Raw database, #/manage/raw-database, RawDatabase.Manage) working for every entity: new entities, new tables, new columns, sensitive columns, read-only tables, custom value converters. USE FOR: every new or changed persisted entity, join table or column, and any change to the raw editor itself.'
+dependencies:
+  - ../../../AGENTS.md
 ---
 
 # Raw database entry editors

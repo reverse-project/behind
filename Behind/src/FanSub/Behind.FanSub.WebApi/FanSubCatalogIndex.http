@@ -1,0 +1,29 @@
+@baseUrl = http://localhost:5000
+@propertyId = 00000000-0000-0000-0000-000000000001
+
+### Public catalog index; each card includes languages and participating teams
+GET {{baseUrl}}/fansub/catalog/intellectual-properties?page=1&pageSize=10
+
+### Search by IP name
+GET {{baseUrl}}/fansub/catalog/intellectual-properties?page=1&search=example
+
+### AND filters: one visible work matches team, genre (direct or inherited), kind and status
+GET {{baseUrl}}/fansub/catalog/intellectual-properties?page=1&pageSize=10&search=example&team=translators&genre=adventure&kind=Manga&status=Active
+
+### Team short code on a visible published release, not a work assignment
+GET {{baseUrl}}/fansub/catalog/intellectual-properties?team=FLT
+
+### Current short code after team rename; historical pinned codes also remain searchable
+GET {{baseUrl}}/fansub/catalog/intellectual-properties?team=NEW
+
+### IP or visible-work genre, including IPs without published releases
+GET {{baseUrl}}/fansub/catalog/intellectual-properties?genre=adventure&kind=AnimeSeries&status=Closed
+
+### Invalid enum name returns 400 validation Problem Details
+GET {{baseUrl}}/fansub/catalog/intellectual-properties?kind=0&status=Unknown
+
+### Public catalog details with works and published release links
+GET {{baseUrl}}/fansub/catalog/intellectual-properties/{{propertyId}}
+
+### Published translations for an IP
+GET {{baseUrl}}/fansub/catalog/intellectual-properties/{{propertyId}}/releases?page=1&pageSize=10

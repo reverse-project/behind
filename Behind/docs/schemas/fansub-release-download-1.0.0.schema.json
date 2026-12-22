@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub release archive download size-limit response 1.0.0",
+  "type": "object",
+  "properties": {
+    "maxBytes": { "type": "integer", "minimum": 1 }
+  },
+  "required": ["maxBytes"],
+  "additionalProperties": false
+}

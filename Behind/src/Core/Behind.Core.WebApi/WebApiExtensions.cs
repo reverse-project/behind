@@ -6,6 +6,7 @@ using Behind.Common.Converters;
 using Behind.Common.Logging;
 using Behind.Common.Modules;
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.ContentLinks;
 using Behind.Common.WebApi.Filters;
 using Behind.Common.WebApi.Handlers;
 using Behind.Common.WebApi.Infrastructure.Localization;
@@ -24,6 +25,7 @@ using Behind.Core.Database.Sqlite;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.Auditing;
 using Behind.Core.WebApi.Authorization;
+using Behind.Core.WebApi.ContentLinks;
 using Behind.Core.WebApi.Captcha;
 using Behind.Core.WebApi.TwoFactor;
 using Behind.Core.WebApi.EmailSender;
@@ -276,6 +278,10 @@ public static class WebApiExtensions
             builder.Services.AddScoped<INewsCategoryCommands, NewsCategoryCommands>();
             builder.Services.AddScoped<INewsCommentQueries, NewsCommentQueries>();
             builder.Services.AddScoped<INewsCommentCommands, NewsCommentCommands>();
+            builder.Services.AddScoped<INewsThankQueries, NewsThankQueries>();
+            builder.Services.AddScoped<ContentLinkProviderCatalog>();
+            builder.Services.AddScoped<IContentLinks, ContentLinkService>();
+            builder.Services.AddScoped<CoreContentLinkProvider>();
             builder.Services.AddScoped<IChatStore, ChatStore>();
             builder.Services.AddPrivateMessagingServices();
             builder.Services.AddScoped<PrivateMessageEmailStore>();
@@ -895,6 +901,12 @@ public static class WebApiExtensions
             var newsWrite = GrantName.Of(GrantArea.News, GrantAction.Write);
             var newsDelete = GrantName.Of(GrantArea.News, GrantAction.Delete);
 
+            application.MapGet("/content-links/targets", ContentLinkEndpoints.SearchTargets)
+                .WithSummary("Search public content-link targets from installed modules.")
+                .Produces<IReadOnlyList<ContentLinkTargetInfo>>()
+                .Produces(400)
+                .Produces(500);
+
             application.MapGet("/news", NewsEndpoints.List)
                 .Produces<PublicNewsListResponse>()
                 .Produces(400)
@@ -957,6 +969,16 @@ public static class WebApiExtensions
                 .Produces(404)
                 .Produces(500);
 
+            application.MapGet("/news/{id:guid}/thanks", NewsThanksEndpoints.List)
+                .WithSummary("List public thankers for the published translation announced by a live News item.")
+                .Produces<NewsThanksResponse>()
+                .Produces(404).Produces(500);
+
+            application.MapPost("/news/{id:guid}/thanks", NewsThanksEndpoints.Thank)
+                .WithSummary("Thank an exact published FanSub translation announced by a live News item.")
+                .RequireAuthorization()
+                .Produces(204).Produces(401).Produces(404).Produces(500);
+
             application.MapPost("/news", NewsEndpoints.Create)
                 .RequireAuthorization(newsWrite)
                 .AddEndpointFilter<DataAnnotationValidationFilter<NewsEndpoints.SaveNewsRequest>>()
@@ -977,6 +999,11 @@ public static class WebApiExtensions
                 .Produces(404)
                 .Produces<NewsConflictResponse>(409)
                 .Produces(500);
+
+            application.MapPost("/news/{id:guid}/links", NewsEndpoints.SaveLinks)
+                .RequireAuthorization(newsWrite)
+                .WithSummary("Set the exact published translation release announced by a News item.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409);
 
             application.MapPost("/news/{id:guid}/versions/{version:long}/activate", NewsEndpoints.Activate)
                 .RequireAuthorization(newsWrite)
@@ -1031,6 +1058,17 @@ public static class WebApiExtensions
                 .Produces(403)
                 .Produces(404)
                 .Produces<NewsConflictResponse>(409)
+                .Produces(500);
+
+            application.MapPost("/news/categories/{id:guid}/links", NewsCategoryEndpoints.SaveLinks)
+                .RequireAuthorization(newsWrite)
+                .WithSummary("Set the public module links for a News category.")
+                .Produces(204)
+                .Produces(400)
+                .Produces(401)
+                .Produces(403)
+                .Produces(404)
+                .Produces(409)
                 .Produces(500);
 
             application.MapPost("/news/categories/{id:guid}/delete", NewsCategoryEndpoints.Delete)
@@ -1124,6 +1162,9 @@ public static class WebApiExtensions
             application.MapGet("/users/profiles/{id:guid}", PublicProfileEndpoints.Get)
                 .WithSummary("Read a public profile and the current actor's moderation permissions.")
                 .Produces<PublicProfileEndpoints.ProfileResponse>().Produces(404);
+            application.MapGet("/users/profiles/{id:guid}/sections", PublicProfileEndpoints.GetSections)
+                .WithSummary("Read public profile sections from enabled modules.")
+                .Produces<PublicProfileEndpoints.ProfileSectionsResponse>().Produces(404);
             application.MapGet("/profile/details", PublicProfileEndpoints.GetDetails)
                 .WithSummary("Read your private birthday and public email visibility preference.")
                 .Produces<PublicProfileEndpoints.DetailsResponse>().Produces(401);

@@ -13,6 +13,24 @@
             <span class="badge text-bg-secondary" data-bind="visible: hasCategory, text: categoryName"></span>
         </div>
         <div class="site-content mb-5" data-bind="html: content"></div>
+        <p class="mb-4" data-bind="visible: releaseLink">
+            <span data-bind="t: 'news.translationRelease'">Translation release:</span>
+            <a class="text-break ms-1" data-bind="text: releaseLink() ? releaseLink().title : '', attr: { href: releaseLink() ? releaseLink().url : null }"></a>
+        </p>
+        <section class="mb-5" aria-labelledby="news-thanks-heading" data-bind="visible: hasReleaseLink">
+            <h2 class="h4" id="news-thanks-heading" data-bind="t: 'news.translationThanks'">Thank this translation</h2>
+            <p class="text-body-secondary" data-bind="t: 'news.thanksExplanation'">Thank the team for this published translation.</p>
+            <div class="alert alert-info" role="status" data-bind="visible: thanksMessage, text: thanksMessage"></div>
+            <button type="button" class="btn btn-outline-primary mb-3" data-bind="visible: isSignedIn() &amp;&amp; hasReleaseLink() &amp;&amp; !hasThanked(), enable: canThank, click: thank, t: 'news.thank'">Thank this translation</button>
+            <p data-bind="visible: hasThanked, t: 'news.alreadyThanked'">You have thanked this translation.</p>
+            <p data-bind="visible: !isSignedIn() &amp;&amp; hasReleaseLink()"><a href="#/sign-in" data-bind="t: 'app.signIn'">Sign in</a> <span data-bind="t: 'news.signInToThank'">to thank this translation.</span></p>
+            <h3 class="h5" data-bind="t: 'news.thankedBy'">Thanked by</h3>
+            <p class="text-body-secondary" data-bind="visible: thankerCount() === 0, t: 'news.noThankers'">No thanks yet.</p>
+            <ul class="list-group mb-3" data-bind="foreach: thankers">
+                <li class="list-group-item"><a class="text-break" data-bind="text: displayName, attr: { href: href }"></a></li>
+            </ul>
+            <pager class="d-block" params="pager: thanksPager"></pager>
+        </section>
         <section aria-labelledby="news-comments-heading" data-bind="visible: commentsEnabled">
             <h2 class="h4" id="news-comments-heading" data-bind="t: 'news.comments'">Comments</h2>
             <div class="alert alert-info" role="alert" data-bind="visible: hasCommentMessage, text: commentMessage"></div>

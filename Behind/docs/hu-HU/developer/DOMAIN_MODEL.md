@@ -1,5 +1,8 @@
 # Tartományi modell tervezése
 
+A `ContentLink` modul, erőforrástípus és azonosító alapján azonosít tulajdonost
+és célt; a cél láthatóságát modulok közötti idegen kulcs helyett szolgáltató dönti el.
+
 ## Alkalmazáson belüli értesítések
 
 A `ModuleNotification` idempotens moduleseményt, fordítási címet, biztonságos
@@ -518,6 +521,10 @@ A `Behind.Quotes.Domain.Quote(VersionedKey<Guid> Id, string Text, string Author)
 A `Behind.Sport.Domain` a megváltoztathatatlan `Discipline`, `Position`, `StatType` (`StatScope`: `Player` vagy `Team`), `Season`, `Team` (opcionális `LogoId`), `Player` (pozíció, születési dátum, nemzetiség, magasság, testsúly, `Side` és életrajz), `PlayerSeason` (játékos, szezon, csapat, mezszám és az adott szezon képe) és `Stat` (szezon, statisztikatípus, alany és érték) rekordokat tartalmazza, mindegyik `VersionedKey<Guid>` azonosítóval. Egy játékosnak szezononként egy `PlayerSeason`-ja van, így a különböző szezonoknak különböző képe és csapata lehet. A modul hozzáférési területe a `Sport` (`Sport.Read`, `Sport.Write`, `Sport.Delete`, `Sport.Manage`).
 
 ## Grantek és a hozzáférési katalógus
+
+A `ModuleUserSetting` egy modul-előtagos profilbeállítást, fordítható nevet,
+alapértéket és véges fordítható választékot ír le. A katalógus elutasítja az
+ismétlődő kulcsokat, a hibás választékot és azon kívüli alapértékeket.
 
 A Core grant-területek (`GrantArea`, `GrantAction`) és a beépített szerepkörök (`BuiltInAccess`) a hozzáférési modell Core-része. A modulok a `ModuleDescriptor` segítségével adnak hozzá grant-területeket; az `AccessCatalog` (`AccessCatalog.Core` vagy `AccessCatalog.From(moduleCatalog)`) a teljes, változtathatatlan nézet, amelyet minden fogyasztó használ: a létrehozandó grantek, korlátozások és beépített szerepkörök (`catalog.Grants`/`Restrictions`/`Roles`), `IsKnownGrant`, `IsDeveloperGrant`, `GrantsDeveloperAccess`, `IsValid(selection)`, `IsBuiltIn(roleId)` és `FindRole(roleId)` (a beépített szerepkörök visszaállítási alapértékei tartalmazzák a modulok granteit). A modulok grant-azonosítói determinisztikusak (`Guid.FromName("61000000", "<Area>.<Action>")`), így minden telepítés ugyanazokat az azonosítókat hozza létre. Éles kódban soha ne olvassa a `BuiltInAccess.Grants`, `Roles` vagy `GrantNames` tagokat: ezek csak a Core-t írják le.
 

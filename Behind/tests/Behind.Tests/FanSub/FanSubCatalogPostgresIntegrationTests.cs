@@ -1,0 +1,499 @@
+using Behind.Common.Database;
+using Behind.Common.Database.Modules;
+using Behind.Core.Database.Postgres;
+using Behind.Core.Database.Auditing;
+using Behind.FanSub.Common;
+using Behind.FanSub.Database.Commands;
+using Behind.FanSub.Database.DataTransferObjects;
+using Behind.FanSub.Database.Postgres;
+using Behind.FanSub.Database.Queries;
+using Behind.FanSub.Domain;
+using Behind.FanSub.WebApi;
+using Behind.Web.Database.Postgres;
+using Behind.Web.Tools;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using NSubstitute;
+using Testcontainers.PostgreSql;
+using static Behind.Common.FunctionalExtensions;
+
+namespace Behind.Tests.FanSub;
+
+[Trait("Category", "Integration")]
+public sealed class FanSubCatalogPostgresIntegrationTests
+{
+    [Fact]
+    public async Task MigrationCreatesAndPersistsVersionedCatalogEntities()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"]
+            ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
+        await using var postgres = new PostgreSqlBuilder(image)
+            .WithLabel("behind.test", "fansub-catalog")
+            .Build();
+        await postgres.StartAsync();
+        var coreOptions = new DbContextOptionsBuilder<CoreContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString())
+            .Options;
+        await using (var coreContext = new CoreContextPostgres(coreOptions))
+        {
+            await coreContext.Database.MigrateAsync();
+        }
+
+        var migrationOptions = new DbContextOptionsBuilder<FanSubContextPostgres>()
+            .UseNpgsql(
+                postgres.GetConnectionString(),
+                provider => provider.MigrationsHistoryTable(FanSubModule.Descriptor.MigrationsHistoryTable))
+            .Options;
+        await using (var migrationContext = new FanSubContextPostgres(migrationOptions))
+        {
+            await migrationContext.Database.MigrateAsync();
+
+            Assert.Empty(await migrationContext.Database.GetPendingMigrationsAsync());
+            Assert.False(migrationContext.Database.HasPendingModelChanges());
+        }
+
+        var webOptions = new DbContextOptionsBuilder<WebContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString())
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous),
+                TimeProvider.System))
+            .Options;
+        await using var context = new WebContextPostgres(webOptions, WebToolsModules.Catalog);
+        var properties = context.Set<IntellectualProperty>();
+        var works = context.Set<Work>();
+        var units = context.Set<WorkUnit>();
+        var relationships = context.Set<WorkRelationship>();
+        var genres = context.Set<Genre>();
+        var propertyGenres = context.Set<IntellectualPropertyGenre>();
+        var workGenres = context.Set<WorkGenre>();
+        var releases = context.Set<Release>();
+        var releasePages = context.Set<ReleasePage>();
+        var teams = context.Set<FanSubTeam>();
+        var releaseTeamMemberships = context.Set<ReleaseTeamMembership>();
+        var releaseSubmissions = context.Set<FanSubReleaseSubmission>();
+        var propertyKey = Guid.NewGuid();
+        var headerImageId = Guid.NewGuid();
+        var property = new IntellectualProperty("Example", string.Empty);
+        properties.Add(property);
+        context.Entry(property).StampVersionedKey(propertyKey, 1);
+        context.Entry(property).Property<Guid?>("HeaderImageId").CurrentValue = headerImageId;
+
+        var workKey = Guid.NewGuid();
+        var work = new Work("Adaptation", string.Empty, WorkKind.AnimeSeries);
+        works.Add(work);
+        context.Entry(work).StampVersionedKey(workKey, 1);
+        context.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyKey;
+
+        var unit = new WorkUnit("Episode 1", 1);
+        units.Add(unit);
+        var unitKey = Guid.NewGuid();
+        context.Entry(unit).StampVersionedKey(unitKey, 1);
+        context.Entry(unit).Property<Guid>("WorkId").CurrentValue = workKey;
+
+        var relationship = new WorkRelationship(WorkRelationshipKind.Adaptation);
+        relationships.Add(relationship);
+        context.Entry(relationship).StampVersionedKey(Guid.NewGuid(), 1);
+        context.Entry(relationship).Property<Guid>("SourceWorkId").CurrentValue = workKey;
+        context.Entry(relationship).Property<Guid>("TargetWorkId").CurrentValue = Guid.NewGuid();
+
+        var genreKey = Guid.NewGuid();
+        var genre = new Genre("Adventure");
+        genres.Add(genre);
+        context.Entry(genre).StampVersionedKey(genreKey, 1);
+
+        var release = new Release("en-US", ReleaseStatus.Draft, "Translation draft");
+        releases.Add(release);
+        var releaseKey = Guid.NewGuid();
+        context.Entry(release).StampVersionedKey(releaseKey, 1);
+        context.Entry(release).Property<Guid>("WorkUnitId").CurrentValue = unitKey;
+
+        var reorderRelease = new Release("hu-HU", ReleaseStatus.Draft, "Reorder test");
+        releases.Add(reorderRelease);
+        var reorderReleaseKey = Guid.NewGuid();
+        context.Entry(reorderRelease).StampVersionedKey(reorderReleaseKey, 1);
+        context.Entry(reorderRelease).Property<Guid>("WorkUnitId").CurrentValue = unitKey;
+        var reorderPages = new[]
+        {
+            new ReleasePage(Guid.NewGuid(), "01.png", 0),
+            new ReleasePage(Guid.NewGuid(), "02.png", 1)
+        };
+        var reorderPageIds = new[] { Guid.NewGuid(), Guid.NewGuid() };
+        for (var index = 0; index < reorderPages.Length; index++)
+        {
+            releasePages.Add(reorderPages[index]);
+            context.Entry(reorderPages[index]).StampVersionedKey(reorderPageIds[index], 1);
+            context.Entry(reorderPages[index]).Property<Guid>("ReleaseId").CurrentValue = reorderReleaseKey;
+            context.Entry(reorderPages[index]).Property<long>("ReleaseVersion").CurrentValue = 1;
+        }
+
+        var releasePage = new ReleasePage(Guid.NewGuid(), "001.png", 0);
+        releasePages.Add(releasePage);
+        context.Entry(releasePage).StampVersionedKey(Guid.NewGuid(), 1);
+        context.Entry(releasePage).Property<Guid>("ReleaseId").CurrentValue = releaseKey;
+        context.Entry(releasePage).Property<long>("ReleaseVersion").CurrentValue = 1;
+
+        var team = new FanSubTeam(
+            "Example Fansub",
+            "EXAMPLE",
+            ["Alice"],
+            "Translation team");
+        teams.Add(team);
+        var teamKey = Guid.NewGuid();
+        context.Entry(team).StampVersionedKey(teamKey, 1);
+        context.Entry(team).Property<string?>("WebsiteUrl").CurrentValue = "https://example.org";
+
+        var unlinkedTeamKey = Guid.NewGuid();
+        var unlinkedTeam = new FanSubTeam(
+            "Unlinked Fansub",
+            "UNLINKED",
+            ["Bob"],
+            "Another translation team");
+        teams.Add(unlinkedTeam);
+        context.Entry(unlinkedTeam).StampVersionedKey(unlinkedTeamKey, 1);
+
+        var membership = new ReleaseTeamMembership();
+        releaseTeamMemberships.Add(membership);
+        context.Entry(membership).StampVersionedKey(Guid.NewGuid(), 1);
+        context.Entry(membership).Property<Guid>("ReleaseId").CurrentValue = releaseKey;
+        context.Entry(membership).Property<long>("ReleaseVersion").CurrentValue = 1;
+        context.Entry(membership).Property<Guid>("TeamId").CurrentValue = teamKey;
+        context.Entry(membership).Property<long>("TeamVersion").CurrentValue = 1;
+
+        var submission = new FanSubReleaseSubmission(
+            Guid.NewGuid(),
+            FanSubReleaseSubmissionStatus.Approved);
+        releaseSubmissions.Add(submission);
+        var submissionKey = Guid.NewGuid();
+        var reviewerId = Guid.NewGuid();
+        var reviewedAt = new DateTimeOffset(2026, 12, 20, 16, 58, 40, TimeSpan.Zero);
+        context.Entry(submission).StampVersionedKey(submissionKey, 1);
+        context.Entry(submission).Property<Guid>("ReleaseId").CurrentValue = releaseKey;
+        context.Entry(submission).Property<long>("ReleaseVersion").CurrentValue = 1;
+        context.Entry(submission).Property<Guid>("SubmitterTeamId").CurrentValue = teamKey;
+        context.Entry(submission).Property<Guid?>("ReviewedBy").CurrentValue = reviewerId;
+        context.Entry(submission).Property<DateTimeOffset?>("ReviewedAt").CurrentValue = reviewedAt;
+        context.Entry(submission).Property<string?>("DecisionNote").CurrentValue = "Approved";
+
+        await context.SaveChangesAsync();
+
+        var savedAlias = Assert.IsType<VersionedSaveResult.Saved>(
+            await new CatalogAliasCommands(context).Create(
+                new CatalogAliasDraft(
+                    propertyKey,
+                    CatalogAliasOwnerScope.IntellectualProperty,
+                    "Original Work")));
+        var aliasPage = await new FanSubCatalogQueries(context).ListCatalogAliases(
+            CatalogAliasOwnerScope.IntellectualProperty,
+            propertyKey,
+            new ListRequest(new Flipper(1, 10), None, None));
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new IntellectualPropertyGenreCommands(context)
+                .Create(new IntellectualPropertyGenreDraft(propertyKey, genreKey)));
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new WorkGenreCommands(context).Create(new WorkGenreDraft(workKey, genreKey)));
+        var effectiveGenres = await new FanSubGenreQueries(context)
+            .ListEffectiveWorkGenres(
+                workKey,
+                new ListRequest(new Flipper(1, 10), None, None));
+        var submissionListing = await new FanSubReleaseSubmissionQueries(context).Find(submissionKey);
+        var files = Substitute.For<IModuleFiles>();
+        files.GetScoped(
+                FanSubFileTypes.ReleasePages,
+                reorderReleaseKey,
+                Arg.Any<Guid>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult<Option<IModuleFiles.FileMetadata>>(
+                Some(new IModuleFiles.FileMetadata(Guid.NewGuid(), 1, "page.png", "image/png", 1))));
+        var pageCommands = new ReleasePageCommands(
+            context,
+            files,
+            Substitute.For<IFanSubTeamMemberAccountLinkQueries>());
+        var reordered = await pageCommands.Reorder(
+            reorderReleaseKey,
+            1,
+            reorderPageIds
+                .Reverse()
+                .Select(id => new ReleasePageOrderItem(id, 1))
+                .ToArray());
+        var staleReorder = await pageCommands.Reorder(
+            reorderReleaseKey,
+            1,
+            reorderPageIds.Select(id => new ReleasePageOrderItem(id, 1)).ToArray());
+        var persistedOrder = (await new FanSubReleasePageQueries(context).ListDraft(reorderReleaseKey, 1))
+            .Match(() => [], pages => pages.ToArray());
+        var staleDelete = await pageCommands.DeleteDraftPage(
+            reorderReleaseKey,
+            1,
+            reorderPageIds[1],
+            1);
+        var currentDelete = await pageCommands.DeleteDraftPage(
+            reorderReleaseKey,
+            1,
+            reorderPageIds[1],
+            2);
+        var pagesAfterDelete = (await new FanSubReleasePageQueries(context).ListDraft(reorderReleaseKey, 1))
+            .Match(() => [], pages => pages.ToArray());
+
+        Assert.Equal(1, await properties.CountAsync());
+        Assert.Equal(
+            headerImageId,
+            await properties.Select(row => EF.Property<Guid?>(row, "HeaderImageId")).SingleAsync());
+        Assert.Equal(1, await works.CountAsync());
+        Assert.Equal(1, await units.CountAsync());
+        Assert.Equal(3, await releasePages.CountAsync());
+        Assert.Equal(1, await relationships.CountAsync());
+        Assert.Equal(1, await genres.CountAsync());
+        Assert.Equal(1, await context.Set<CatalogAlias>().CountAsync());
+        Assert.Equal("Original Work", Assert.Single(aliasPage.Results.GetOrElse([])).Name);
+        Assert.Equal(1, await propertyGenres.CountAsync());
+        Assert.Equal(1, await workGenres.CountAsync());
+        Assert.Single(effectiveGenres.Results.GetOrElse([]));
+        var savedSubmission = submissionListing.Match(
+            () => throw new InvalidOperationException("The release submission was not persisted."),
+            value => value);
+        Assert.Equal(teamKey, savedSubmission.SubmitterTeamId);
+        Assert.Equal("EXAMPLE", savedSubmission.SubmitterTeamShortCode);
+        Assert.Equal(Some(reviewerId), savedSubmission.ReviewedBy);
+        Assert.Equal(Some(reviewedAt), savedSubmission.ReviewedAt);
+        Assert.Equal(Some("Approved"), savedSubmission.DecisionNote);
+        Assert.IsType<VersionedSaveResult.Saved>(reordered);
+        Assert.IsType<VersionedSaveResult.VersionConflict>(staleReorder);
+        Assert.Equal(reorderPageIds.Reverse(), persistedOrder.Select(page => page.Id));
+        Assert.All(persistedOrder, page => Assert.Equal(2, page.Version));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(staleDelete);
+        Assert.IsType<VersionedSaveResult.Saved>(currentDelete);
+        Assert.Equal(reorderPageIds[0], Assert.Single(pagesAfterDelete).Id);
+
+        var linkedAccountId = Guid.NewGuid();
+        var accountLinkId = Guid.NewGuid();
+        var accountLink = new FanSubTeamMemberAccountLink(
+            linkedAccountId,
+            FanSubTeamMemberAccountLinkStatus.Approved);
+        context.FanSubTeamMemberAccountLinks.Add(accountLink);
+        var accountLinkEntry = context.Entry(accountLink);
+        accountLinkEntry.StampVersionedKey(accountLinkId, 1);
+        accountLinkEntry.Property<Guid>("TeamId").CurrentValue = teamKey;
+        accountLinkEntry.Property<long>("TeamVersion").CurrentValue = 1;
+        accountLinkEntry.Property<int>("MemberIndex").CurrentValue = 0;
+        accountLinkEntry.Property<Guid>("AccountId").CurrentValue = linkedAccountId;
+        accountLinkEntry.Property<Guid?>("ReviewedBy").CurrentValue = Guid.NewGuid();
+        accountLinkEntry.Property<DateTimeOffset?>("ReviewedAt").CurrentValue = DateTimeOffset.UtcNow;
+        await context.SaveChangesAsync();
+
+        var accountLinkQueries = new FanSubTeamMemberAccountLinkQueries(context);
+        var linkLabels = await new FanSubAuditLabelSource(context).LabelsAsync([accountLinkId]);
+        Assert.Contains(
+            linkLabels,
+            label => label.Id == accountLinkId && label.Label == "EXAMPLE member account link");
+        Assert.True(await accountLinkQueries.IsUploaderAccountAllowed(teamKey, 1, linkedAccountId));
+        Assert.False(await accountLinkQueries.IsUploaderAccountAllowed(teamKey, 1, Guid.NewGuid()));
+        Assert.True(await accountLinkQueries.IsUploaderAccountAllowed(unlinkedTeamKey, 1, Guid.NewGuid()));
+
+        var linkCommands = new FanSubTeamMemberAccountLinkCommands(context, TimeProvider.System);
+        var requestedAccountId = Guid.NewGuid();
+        var pendingLink = Assert.IsType<VersionedSaveResult.Saved>(
+            await linkCommands.RequestLink(
+                unlinkedTeamKey,
+                1,
+                0,
+                requestedAccountId,
+                requestedAccountId));
+        var pendingForTeam = await accountLinkQueries.ListForTeam(
+            unlinkedTeamKey,
+            1,
+            new ListRequest(new Flipper(1, 10), None, None));
+        Assert.Equal("Bob", Assert.Single(pendingForTeam.Results.GetOrElse([])).MemberName);
+        var pendingModeration = await accountLinkQueries.ListForModeration(
+            new ListRequest(new Flipper(1, 10), None, None),
+            Some(FanSubTeamMemberAccountLinkStatus.Pending));
+        Assert.Contains(pendingModeration.Results.GetOrElse([]), listing => listing.Id == pendingLink.Id.Key);
+        Assert.True(await accountLinkQueries.IsUploaderAccountAllowed(
+            unlinkedTeamKey,
+            1,
+            Guid.NewGuid()));
+
+        var approvedLink = Assert.IsType<VersionedSaveResult.Saved>(
+            await linkCommands.Review(
+                pendingLink.Id.Key,
+                pendingLink.Id.Version,
+                Guid.NewGuid(),
+                FanSubTeamMemberAccountLinkDecision.Approve,
+                None));
+        Assert.True(await accountLinkQueries.IsUploaderAccountAllowed(
+            unlinkedTeamKey,
+            1,
+            requestedAccountId));
+        Assert.False(await accountLinkQueries.IsUploaderAccountAllowed(
+            unlinkedTeamKey,
+            1,
+            Guid.NewGuid()));
+
+        var pendingRemoval = Assert.IsType<VersionedSaveResult.Saved>(
+            await linkCommands.RequestRemoval(
+                approvedLink.Id.Key,
+                approvedLink.Id.Version,
+                requestedAccountId));
+        Assert.True(await accountLinkQueries.IsUploaderAccountAllowed(
+            unlinkedTeamKey,
+            1,
+            requestedAccountId));
+        Assert.False(await accountLinkQueries.IsUploaderAccountAllowed(
+            unlinkedTeamKey,
+            1,
+            Guid.NewGuid()));
+
+        var removedLink = Assert.IsType<VersionedSaveResult.Saved>(
+            await linkCommands.Review(
+                pendingRemoval.Id.Key,
+                pendingRemoval.Id.Version,
+                Guid.NewGuid(),
+                FanSubTeamMemberAccountLinkDecision.Approve,
+                None));
+        Assert.True((await accountLinkQueries.Find(removedLink.Id.Key)).Match(
+            () => false,
+            listing => listing.Status == FanSubTeamMemberAccountLinkStatus.Removed
+                       && listing.RemovalRequestedBy == Some(requestedAccountId)));
+        Assert.False(await accountLinkQueries.IsUploaderAccountAllowed(
+            unlinkedTeamKey,
+            1,
+            requestedAccountId));
+        Assert.False(await accountLinkQueries.IsUploaderAccountAllowed(
+            unlinkedTeamKey,
+            1,
+            Guid.NewGuid()));
+
+        var removalRequest = new FanSubTeamMemberAccountLink(
+            linkedAccountId,
+            FanSubTeamMemberAccountLinkStatus.RemovalPending);
+        context.FanSubTeamMemberAccountLinks.Add(removalRequest);
+        var removalEntry = context.Entry(removalRequest);
+        removalEntry.StampVersionedKey(accountLinkId, 2);
+        removalEntry.Property<Guid>("TeamId").CurrentValue = teamKey;
+        removalEntry.Property<long>("TeamVersion").CurrentValue = 1;
+        removalEntry.Property<int>("MemberIndex").CurrentValue = 0;
+        removalEntry.Property<Guid>("AccountId").CurrentValue = linkedAccountId;
+        removalEntry.Property<Guid?>("RemovalRequestedBy").CurrentValue = linkedAccountId;
+        removalEntry.Property<DateTimeOffset?>("RemovalRequestedAt").CurrentValue = DateTimeOffset.UtcNow;
+        await context.SaveChangesAsync();
+        Assert.True(await accountLinkQueries.IsUploaderAccountAllowed(teamKey, 1, linkedAccountId));
+        Assert.False(await accountLinkQueries.IsUploaderAccountAllowed(teamKey, 1, Guid.NewGuid()));
+
+        var firstArchiveFileId = Guid.NewGuid();
+        var publishedReleaseVersion = new Release("en-US", ReleaseStatus.Published, "Published release");
+        context.Releases.Add(publishedReleaseVersion);
+        context.Entry(publishedReleaseVersion).StampVersionedKey(releaseKey, 2);
+        context.Entry(publishedReleaseVersion).Property<Guid>("WorkUnitId").CurrentValue = unitKey;
+        var firstArchive = new ReleaseArchiveRecord(firstArchiveFileId, "{}");
+        context.ReleaseArchiveRecords.Add(firstArchive);
+        context.Entry(firstArchive).StampVersionedKey(releaseKey, 2);
+        var creditedAccountId = Guid.NewGuid();
+        var credit = new ReleaseCredit("Alice", "Translation", ReleaseCreditScope.Release);
+        context.Set<ReleaseCredit>().Add(credit);
+        context.Entry(credit).StampVersionedKey(Guid.NewGuid(), 1);
+        context.Entry(credit).Property<Guid>("ReleaseId").CurrentValue = releaseKey;
+        context.Entry(credit).Property<long>("ReleaseVersion").CurrentValue = 2;
+        context.Entry(credit).Property<Guid>("OwnerId").CurrentValue = releaseKey;
+        context.Entry(credit).Property<string>("OwnerScope").CurrentValue = ReleaseCreditScope.Release.ToString();
+        context.Entry(credit).Property<Guid?>("AccountId").CurrentValue = creditedAccountId;
+        await context.SaveChangesAsync();
+        var profile = await new FanSubProfileQueries(context).Find(creditedAccountId);
+        Assert.Equal(propertyKey, Assert.Single(profile.Properties).Id);
+        Assert.Equal(workKey, Assert.Single(Assert.Single(profile.Properties).Works).Id);
+        var favourites = new FanSubFavourites(context);
+        Assert.True(await favourites.IsVisible(FanSubFavouriteKinds.IntellectualProperty, propertyKey));
+        await favourites.Add(creditedAccountId, FanSubFavouriteKinds.IntellectualProperty, propertyKey);
+        await favourites.Add(creditedAccountId, FanSubFavouriteKinds.IntellectualProperty, propertyKey);
+        Assert.Equal(1, await favourites.CountForProperty(propertyKey));
+        var favourite = Assert.Single(await favourites.ListForUser(creditedAccountId));
+        Assert.Equal(propertyKey, favourite.Id);
+        Assert.Equal(releaseKey, favourite.ReleaseId.ToNullable());
+        var catalog = new FanSubCatalogQueries(context);
+        Assert.Equal(releaseKey, Assert.Single(await catalog.ResolvePublicReleases([releaseKey])).Id);
+        Assert.Equal(releaseKey, Assert.Single(await catalog.SearchPublicReleases("en-US", 20)).Id);
+        await favourites.Remove(creditedAccountId, FanSubFavouriteKinds.IntellectualProperty, propertyKey);
+        Assert.False(await favourites.Has(creditedAccountId, FanSubFavouriteKinds.IntellectualProperty, propertyKey));
+
+        var newerDraft = new Release("en-US", ReleaseStatus.Draft, "Newer draft");
+        context.Releases.Add(newerDraft);
+        context.Entry(newerDraft).StampVersionedKey(releaseKey, 3);
+        context.Entry(newerDraft).Property<Guid>("WorkUnitId").CurrentValue = unitKey;
+        await context.SaveChangesAsync();
+
+        var catalogQueries = new FanSubCatalogQueries(context);
+        var publishedArchive = (await catalogQueries.FindPublishedReleaseArchive(firstArchiveFileId))
+            .Match(
+                () => throw new InvalidOperationException("The archive was hidden by a newer PostgreSQL draft."),
+                value => value);
+        Assert.Equal(releaseKey, publishedArchive.ReleaseId);
+        Assert.Equal(2, publishedArchive.ReleaseVersion);
+        Assert.Equal(unitKey, publishedArchive.WorkUnitId);
+        Assert.Equal(publishedArchive, (await catalogQueries.FindPublishedReleaseArchiveForRelease(releaseKey)).ToNullable());
+        Assert.True((await catalogQueries.FindPublishedReleaseArchiveForRelease(Guid.NewGuid())).IsNone());
+
+        var nextArchiveFileId = Guid.NewGuid();
+        var republishedRelease = new Release("en-US", ReleaseStatus.Published, "Republished release");
+        context.Releases.Add(republishedRelease);
+        context.Entry(republishedRelease).StampVersionedKey(releaseKey, 4);
+        context.Entry(republishedRelease).Property<Guid>("WorkUnitId").CurrentValue = unitKey;
+        var nextArchive = new ReleaseArchiveRecord(nextArchiveFileId, "{}");
+        context.ReleaseArchiveRecords.Add(nextArchive);
+        context.Entry(nextArchive).StampVersionedKey(releaseKey, 4);
+        await context.SaveChangesAsync();
+        Assert.True((await catalogQueries.FindPublishedReleaseArchive(firstArchiveFileId)).IsNone());
+        var currentArchive = (await catalogQueries.FindPublishedReleaseArchive(nextArchiveFileId))
+            .Match(
+                () => throw new InvalidOperationException("The current PostgreSQL archive was not visible."),
+                value => value);
+        Assert.Equal(4, currentArchive.ReleaseVersion);
+        Assert.Equal(currentArchive, (await catalogQueries.FindPublishedReleaseArchiveForRelease(releaseKey)).ToNullable());
+        await using (var hidden = new WebContextPostgres(webOptions, WebToolsModules.Catalog))
+        {
+            hidden.HiddenContentIds = [propertyKey];
+            Assert.True((await new FanSubCatalogQueries(hidden).FindPublishedReleaseArchiveForRelease(releaseKey)).IsNone());
+        }
+        await using (var hiddenLocale = new WebContextPostgres(webOptions, WebToolsModules.Catalog))
+        {
+            hiddenLocale.IncludeAllContentLocales = false;
+            hiddenLocale.HiddenLocaleContentKeys = [$"{nameof(WorkUnit)}:{unitKey:D}"];
+            Assert.True((await new FanSubCatalogQueries(hiddenLocale).FindPublishedReleaseArchiveForRelease(releaseKey)).IsNone());
+        }
+
+        Assert.True(await new WorkUnitCommands(context).Delete(unitKey));
+        Assert.Equal(HardDeleteResult.Rejected, await new WorkUnitCommands(context).HardDelete(unitKey));
+
+        await using (var migrationContext = new FanSubContextPostgres(migrationOptions))
+        {
+            await migrationContext.Database.MigrateAsync();
+        }
+
+        Assert.Equal(1, await works.CountAsync());
+        using (context.SoftDelete.IncludeDeleted())
+        {
+            Assert.Equal(1, await units.CountAsync());
+        }
+        Assert.Equal(1, await releaseSubmissions.CountAsync());
+        Assert.Equal(savedAlias.Id.Key, Assert.Single(aliasPage.Results.GetOrElse([])).Id);
+        await FanSubCatalogSqliteTests.VerifyPropertyLetterPaging(context);
+
+        var teamCommands = new FanSubTeamCommands(context, files);
+        var duplicateDraft = new FanSubTeamDraft("Another Fansub", "example", [], None, "Another team", None);
+        var duplicateTeam = Assert.IsType<VersionedSaveResult.Saved>(await teamCommands.Create(duplicateDraft));
+        Assert.NotEqual(teamKey, duplicateTeam.Id.Key);
+        Assert.IsType<VersionedSaveResult.Saved>(await teamCommands.Update(
+            duplicateTeam.Id.Key, duplicateTeam.Id.Version, duplicateDraft with { ShortCode = "EXAMPLE" }));
+        var matches = await catalogQueries.ListTeams(new ListRequest(new Flipper(1, 10), Some("example"), None));
+        Assert.Equal(new[] { teamKey, duplicateTeam.Id.Key }.Order(),
+            matches.Results.GetOrElse([]).Select(item => item.Id).Order());
+        await FanSubGenreTests.VerifyAssignmentFilters(context, propertyKey, workKey);
+        await using var hiddenAssignments = new WebContextPostgres(webOptions, WebToolsModules.Catalog);
+        hiddenAssignments.HiddenContentIds = [propertyKey];
+        var hiddenGenres = new FanSubGenreQueries(hiddenAssignments);
+        var genreFilter = new ListRequest(new Flipper(1, 10), Some("filter"), Some("A"));
+        Assert.Equal(0, (await hiddenGenres.ListIntellectualPropertyAssignments(propertyKey, genreFilter)).Total);
+        Assert.Equal(0, (await hiddenGenres.ListWorkAssignments(workKey, genreFilter)).Total);
+        Assert.Equal(0, (await hiddenGenres.ListEffectiveWorkGenres(workKey, genreFilter)).Total);
+    }
+}

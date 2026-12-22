@@ -16,7 +16,7 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205054550_AddNotificationsAndPush";
+    public override string LastMigrationId => "20261220215000_AddNewsThanks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -319,6 +319,52 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                 b.ToTable("ContentAgeOptions");
 
                 b.HasAnnotation("Behind:SoftDeletable", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.ContentLink", b =>
+            {
+                b.Property<string>("OwnerModuleKey")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OwnerResourceKind")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OwnerResourceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TargetModuleKey")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TargetResourceKind")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("TargetResourceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("TargetVersion")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey(
+                    "OwnerModuleKey",
+                    "OwnerResourceKind",
+                    "OwnerResourceId",
+                    "TargetModuleKey",
+                    "TargetResourceKind",
+                    "TargetResourceId",
+                    "TargetVersion");
+
+                b.HasIndex("TargetModuleKey", "TargetResourceKind", "TargetResourceId", "TargetVersion")
+                    .HasDatabaseName("IX_ContentLinks_Target");
+
+                b.ToTable("ContentLinks");
             });
 
         modelBuilder.Entity("Behind.Core.Domain.ContentLocale", b =>
@@ -791,6 +837,28 @@ partial class CoreContextSqliteModelSnapshot : ModelSnapshot
                     .HasAnnotation("Behind:AgeRestricted", true)
                     .HasAnnotation("Behind:ContentLocale", true)
                     .HasAnnotation("Behind:SoftDeletable", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.NewsThank", b =>
+            {
+                b.Property<Guid>("NewsId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("ReleaseId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("ReleaseVersion")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("NewsId", "ReleaseId", "ReleaseVersion", "UserId");
+
+                b.HasIndex("ReleaseId", "ReleaseVersion", "NewsId")
+                    .HasDatabaseName("IX_NewsThanks_Release");
+
+                b.ToTable("NewsThanks");
             });
 
         modelBuilder.Entity("Behind.Core.Domain.NewsCategory", b =>

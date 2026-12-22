@@ -80,6 +80,17 @@ public interface INewsQueries
         DateTimeOffset now,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<NewsListing>> ResolvePublic(
+        IReadOnlyCollection<Guid> ids,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<NewsListing>> SearchPublic(
+        string query,
+        int limit,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<string>> GetLiveLetters(
         Option<Guid> category,
         DateTimeOffset now,
@@ -96,6 +107,8 @@ public interface INewsQueries
         CancellationToken cancellationToken = default);
 
     Task<Option<NewsDetail>> Find(Guid id, DateTimeOffset now, CancellationToken cancellationToken = default);
+
+    Task<bool> IsActive(Guid id, CancellationToken cancellationToken = default);
 
     Task<Option<NewsHistory>> FindHistory(Guid id, CancellationToken cancellationToken = default);
 

@@ -1,0 +1,125 @@
+# FanSub release editor API 1.0.0
+
+Status: current. All routes below require an authenticated identity with
+`FanSubTranslationManagement.Write`. No FanSub catalog/team management,
+PrivateMessage, or Users grants are required for editor discovery.
+Draft discard additionally requires `FanSubTranslationManagement.Delete`.
+The existing draft-page deletion route separately requires that delete grant.
+
+## Discarding a draft
+
+`POST /fansub/manage/releases/{id}/discard` accepts
+`{"expectedVersion": 1}` and returns `{id,version}`. It atomically verifies
+the current draft version, including when submitted. A stale version returns
+`409`; a missing release returns `404`. The old submission remains in review
+history as stale and cannot be reviewed or used for publication.
+
+If a previous publication exists, it and its original pages and archive remain
+public. Management shows the publication with the new concurrency version; a
+new draft starts from that publication. Otherwise the discarded draft disappears
+from management and another draft for the same part and language can be
+created. Discard does not permanently erase historical data or files.
+
+## Release teams and checklist
+
+| Method and route | Contract |
+| --- | --- |
+| `GET /fansub/manage/releases/{releaseId}/teams?releaseVersion=1&page=1&pageSize=20` | Returns the page of team memberships attached to that exact release version. |
+| `POST /fansub/manage/releases/{releaseId}/teams` | Body: `{teamId,releaseVersion,teamVersion}`. Adds the selected active team-profile version; returns `201` and `{id,version}`. |
+| `POST /fansub/manage/releases/{releaseId}/teams/{membershipId}/delete` | Body: `{releaseVersion,expectedVersion}`. Removes only that membership version from that exact release version; returns `204`. |
+| `GET /fansub/manage/releases/{releaseId}/checklist-items?releaseVersion=1&page=1&pageSize=20` | Returns `{items,progress,isSubmitted}` for the exact release version. `progress` is `null` when the checklist is empty; `isSubmitted` indicates that the version is frozen for review. |
+| `POST /fansub/manage/releases/{releaseId}/checklist-items` | Body: `{releaseVersion,text,locale,completed}`. Adds an item to the current draft; returns `201` and `{id,version}`. |
+| `POST /fansub/manage/releases/{releaseId}/checklist-items/{itemId}` | Body: `{releaseVersion,text,locale,completed,expectedVersion}`. Creates a new item version only when both the item and release versions are current. |
+| `POST /fansub/manage/releases/{releaseId}/checklist-items/{itemId}/delete` | Body: `{releaseVersion,expectedVersion}`. Soft-deletes the exact item version only while the matching release draft is mutable; returns `204`. |
+| `POST /fansub/manage/releases/{releaseId}/submit` | Body: `{submitterTeamId,releaseVersion}`. The submitter identity is taken from the signed-in session and cannot be supplied by the caller. |
+
+Checklist writes and membership changes are rejected after submission or when
+the release is no longer the current draft. Update/delete operations check the
+release key/version and child key/version inside a serializable transaction.
+Checklist items cannot be moved between releases or release versions. Stale
+versions return `409`; missing or mismatched route resources return `404`.
+
+The teams, checklist and `GET /fansub/manage/releases/{releaseId}/credits`
+lists accept an optional `search` query (up to 100 characters). Search matches
+team name or short code, checklist text, or credit name or position,
+respectively, without case sensitivity. Checklist lists also accept
+`completed=true|false`; credit lists accept `scope=0|1|2|3` for intellectual
+property, work, work unit or release. Invalid filters return `400`. Filtering
+precedes pagination and affects list totals only: checklist progress remains
+the total progress across the entire release version. Omitting filters retains
+the previous behavior.
+
+## Page-order concurrency
+
+The legacy reorder route remains compatible:
+
+`POST /fansub/manage/releases/{releaseId}/pages/reorder`
+
+```json
+{
+  "releaseVersion": 1,
+  "pageIds": ["page-guid-2", "page-guid-1"]
+}
+```
+
+It still checks the exact release version and requires every active page ID
+exactly once, but it does not detect stale per-page edits. Existing clients
+can continue using this contract.
+
+New editors should use the exact-version route:
+
+`POST /fansub/manage/releases/{releaseId}/pages/reorder/versioned`
+
+```json
+{
+  "releaseVersion": 1,
+  "pages": [
+    { "id": "page-guid-1", "expectedVersion": 2 },
+    { "id": "page-guid-2", "expectedVersion": 1 }
+  ]
+}
+```
+
+`pages` must include every active page in the draft exactly once, with the
+version observed by the editor. The server checks the release version, page
+membership, and every page version in one serializable transaction before
+writing positions. A stale page returns `409` without applying any part of
+the requested order.
+
+Draft-page deletion remains backward compatible at
+`POST /fansub/manage/releases/{releaseId}/pages/{pageId}/delete` with
+`FanSubTranslationManagement.Delete` and `{"releaseVersion":1}`. It checks
+the release version but not the observed page version.
+
+New editors can use
+`POST /fansub/manage/releases/{releaseId}/pages/{pageId}/delete/versioned`
+with the same grant and
+`{"releaseVersion":1,"expectedPageVersion":2}`. Both values are checked
+atomically; stale page versions return `409`. Restore keeps its existing body
+and permission contract.
+
+## Editor discovery
+
+| Method and route | Contract |
+| --- | --- |
+| `GET /fansub/translation/work-units?search=episode&page=1&pageSize=20` | Returns active work units whose work and intellectual-property parents are also active. Search is limited to 100 characters and matches unit, work, or property names. |
+| `GET /fansub/translation/teams?search=example&page=1&pageSize=20` | Returns active team choices as `{id,version,fullName,shortCode}`. Search is limited to 100 characters. |
+| `GET /fansub/translation/accounts?query=alex` | Requires a 2–100 character query. Returns at most 20 `{id,label}` entries for human accounts matching the public display name. |
+
+Account labels use the existing public `displayName#tag` format. This lookup
+returns no email addresses, profile-picture identifiers, roles, private profile
+fields, or service-user credentials. It is backed by the module-neutral
+`IModuleUsers` public-label lookup, not PrivateMessage or user-management
+services. Account IDs remain optional credit links and should be resolved only
+through this endpoint when editing credits.
+
+`src/FanSub/Behind.FanSub.WebApi/FanSubReleaseEditor.http` contains example
+requests for each route.
+
+## Compatibility
+
+The exact-version reorder and page-delete routes are additive. Existing
+`/pages/reorder` `{releaseVersion,pageIds}` and `/pages/{pageId}/delete`
+`{releaseVersion}` payloads remain supported with their prior page-level
+last-write-wins behavior. The shared user-profile lookup interface has one
+additive method. No database migration or persisted-data change is required.

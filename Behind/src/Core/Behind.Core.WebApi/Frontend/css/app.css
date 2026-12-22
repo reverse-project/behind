@@ -825,6 +825,28 @@
 }
 
 @media (min-width: 768px) {
+    .navbar-collapse {
+        flex-wrap: wrap;
+    }
+
+    .navbar-collapse > menu-items {
+        flex: 1 1 30rem;
+        min-width: 0;
+    }
+
+    .navbar-collapse > menu-items > .navbar-nav,
+    .navbar-collapse > .navbar-nav {
+        flex-wrap: wrap;
+    }
+
+    .navbar-collapse > menu-items > .navbar-nav > .nav-item {
+        max-width: 100%;
+    }
+
+    .navbar-collapse .nav-link {
+        overflow-wrap: break-word;
+    }
+
     .menu-parent {
         flex-wrap: nowrap;
     }

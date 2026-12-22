@@ -1,0 +1,236 @@
+<main class="container-fluid behind-full">
+    <h1 data-bind="t: 'fansub.editor.title'">Translation releases</h1>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p class="alert alert-success" role="status" data-bind="visible: notice, text: notice"></p>
+    <p class="alert alert-warning" role="alert" data-bind="visible: recoveryRequired, t: 'fansub.editor.recoveryRequired'">Reload or reopen the release to verify its current state before making more changes.</p>
+    <p data-bind="visible: loading, t: 'content.loading'">Loading...</p>
+    <p role="status" data-bind="visible: busy, t: 'fansub.editor.working'">Working... Please wait.</p>
+    <p data-bind="t: 'fansub.editor.workflow'">Create a draft for a work part and language, add a team and track the translation. Submit the draft for review; publication requires approval.</p>
+    <p class="alert alert-info" data-bind="t: 'fansub.editor.formatLimit'">Manga and visual novels support image pages. Other translations can use files and links.</p>
+
+    <section class="mb-4">
+        <h2 class="h4" data-bind="t: 'fansub.editor.create'">Create draft</h2>
+        <div class="row g-2">
+            <label class="col-md-4"><span data-bind="t: 'fansub.editor.searchUnits'">Find a work unit</span>
+                <input class="form-control" maxlength="100" data-bind="textInput: workSearch, enable: !busy() && !loading()"></label>
+            <label class="col-md-3"><span data-bind="t: 'fansub.editor.locale'">Language</span>
+                <select class="form-select" data-bind="options: localeOptions, optionsText: 'label', optionsValue: 'code', optionsCaption: t('fansub.editor.selectLanguage'), value: locale, enable: !busy() && !loading() && hasLocaleOptions()" required></select></label>
+            <label class="col-md-5"><span data-bind="t: 'fansub.editor.description'">Description</span>
+                <input class="form-control" maxlength="8000" data-bind="textInput: newDescription, enable: !busy() && !loading()"></label>
+        </div>
+        <button type="button" class="btn btn-outline-secondary mt-2" data-bind="click: function () { findWorkUnits(1); }, enable: !busy() && !loading(), t: 'fansub.editor.search'">Search</button>
+        <ul data-bind="foreach: workChoices().items">
+            <li><button type="button" class="btn btn-link" data-bind="click: $parent.chooseUnit, enable: !$parent.busy() && !$parent.loading(), text: intellectualPropertyName + ' - ' + workName + ' - ' + name"></button></li>
+        </ul>
+        <nav class="fansub-flex gap-2" data-bind="visible: workChoices().pageCount > 1">
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findWorkUnits(workChoices().page - 1); }, enable: !busy() && !loading() && workChoices().page > 1, t: 'fansub.reader.previous'">Previous</button>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findWorkUnits(workChoices().page + 1); }, enable: !busy() && !loading() && workChoices().page < workChoices().pageCount, t: 'fansub.reader.next'">Next</button>
+        </nav>
+        <p role="status" data-bind="visible: routeMessage, text: routeMessage"></p>
+        <!-- ko if: selectedUnit --><p><strong data-bind="t: 'fansub.editor.selectedChapter'">Selected part: </strong><span data-bind="text: selectedUnit().intellectualPropertyName + ' - ' + selectedUnit().workName + ' - ' + selectedUnit().name"></span></p><!-- /ko -->
+        <p class="text-warning" data-bind="visible: !selectedUnit(), t: 'fansub.editor.chooseChapterFirst'">Choose a part of the work from the search results.</p>
+        <p class="text-warning" role="alert" data-bind="visible: !hasLocaleOptions(), t: 'fansub.editor.noLanguages'">No languages are available. Reload the page or contact an administrator.</p>
+        <p class="text-warning" data-bind="visible: selectedUnit() && hasLocaleOptions() && !hasLocale(), t: 'fansub.editor.chooseLanguageFirst'">Choose the release language before creating a draft.</p>
+        <p class="text-warning" data-bind="visible: createLocked, t: 'fansub.editor.reloadBeforeCreate'">Reload and check all release list pages before trying to create another draft.</p>
+        <button type="button" class="btn btn-outline-warning" data-bind="visible: createCanAcknowledge, click: acknowledgeCreate, enable: !busy() && !loading(), t: 'fansub.editor.checkedReleases'">I checked the release list</button>
+        <button type="button" class="btn btn-primary mt-2" data-bind="click: createRelease, enable: !busy() && !loading() && !createLocked() && !recoveryRequired() && selectedUnit() && hasLocale(), t: 'fansub.editor.create'">Create draft</button>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h4" data-bind="t: scopedToUnit ? 'fansub.editor.partReleases' : 'fansub.editor.releases'">Releases</h2>
+        <button type="button" class="btn btn-outline-secondary mb-2" data-bind="click: function () { load(releases().page); }, enable: !busy() && !loading(), t: 'fansub.editor.reload'">Reload</button>
+        <ul class="list-group" data-bind="foreach: releases().items">
+            <li class="list-group-item">
+                <button type="button" class="btn btn-link p-0" data-bind="click: $parent.selectRelease, enable: !$parent.busy() && !$parent.loading(), text: intellectualPropertyName + ' - ' + workName + ' - ' + workUnitName + ' (' + locale + ')'"></button>
+                <span class="badge" data-bind="css: { 'bg-secondary': status === 0, 'bg-success': status !== 0 }, text: status === 0 ? $parent.t('fansub.editor.draft') : $parent.t('fansub.editor.published')"></span>
+            </li>
+        </ul>
+        <p data-bind="visible: !loading() && !releases().items.length, t: 'fansub.editor.noReleases'">No releases found.</p>
+        <nav class="fansub-flex gap-2 mt-2" data-bind="visible: releases().pageCount > 1">
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: previousReleases, enable: !busy() && !loading() && releases().page > 1, t: 'fansub.reader.previous'">Previous</button>
+            <span data-bind="text: releases().page + ' / ' + releases().pageCount"></span>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: nextReleases, enable: !busy() && !loading() && releases().page < releases().pageCount, t: 'fansub.reader.next'">Next</button>
+        </nav>
+    </section>
+
+    <!-- ko if: release -->
+    <section>
+        <h2 class="h3" data-bind="text: release().intellectualPropertyName + ' - ' + release().workName + ' - ' + release().workUnitName"></h2>
+        <p><span data-bind="text: release().locale"></span> <span class="badge" data-bind="css: { 'bg-secondary': isDraft(), 'bg-success': !isDraft() }, text: isDraft() ? t('fansub.editor.draft') : t('fansub.editor.published')"></span></p>
+        <p class="alert alert-info" data-bind="visible: !isDraft(), t: 'fansub.editor.revisionInstructions'">Edit this published release by starting a draft with its existing content, teams, checklist and credits. The current release stays available until the revised draft is approved and published.</p>
+        <label class="d-block"><span data-bind="t: 'fansub.editor.description'">Description</span>
+            <textarea class="form-control" maxlength="8000" data-bind="textInput: description, enable: !busy() && !loading()"></textarea></label>
+        <button type="button" class="btn btn-primary mt-2" data-bind="click: saveDescription, enable: !busy() && !loading() && !recoveryRequired() && (!isDraft() || detailsReady()), t: isDraft() ? 'fansub.editor.saveDraft' : 'fansub.editor.editPublished'">Save draft</button>
+
+        <!-- ko if: isDraft() && detailsReady() -->
+        <p class="alert alert-info mt-3" data-bind="visible: submitted, t: 'fansub.editor.alreadySubmitted'"></p>
+        <p class="alert alert-warning mt-3" data-bind="visible: submitted() && supportsDeliveries() && !supportsPages() && !deliveries().length, t: 'fansub.delivery.submittedWithoutVisibleFiles'"></p>
+        <fieldset data-bind="disable: submitted">
+        <section class="mt-4">
+            <h3 class="h4" data-bind="t: 'fansub.editor.teams'">Participating teams</h3>
+            <p data-bind="t: 'fansub.editor.teamInstructions'">Search for an existing team and add it to this draft. Select a participating team below for upload and submission. Upload also depends on the uploader-account rule. If a team has registration history, submission requires a pending or approved registration for its participating version.</p>
+            <p class="text-warning" data-bind="visible: teams().items.length === 0 && !participantsFiltered(), t: 'fansub.editor.noParticipatingTeams'">Add a participating team before uploading or submitting.</p>
+            <!-- ko if: canManageTeams --><p><a data-bind="attr: { href: teamsHref(), 'aria-disabled': busy() || loading() }, click: navigateTeams, t: 'fansub.editor.manageTeams'">Manage teams</a></p><!-- /ko -->
+            <label><span data-bind="t: 'fansub.editor.searchParticipants'">Search participating teams</span>
+                <input class="form-control" maxlength="100" data-bind="textInput: participantSearch, enable: !busy() && !loading()"></label>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: searchParticipants, enable: !busy() && !loading(), t: 'fansub.editor.search'">Search</button>
+            <p data-bind="visible: !teams().items.length && participantsFiltered(), t: 'fansub.editor.noMatches'">No matching items.</p>
+            <ul data-bind="foreach: teams().items">
+                <li><span data-bind="text: teamFullName + ' (' + teamShortCode + ')'"></span>
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.deleteTeam, enable: !$parent.busy() && !$parent.loading(), t: 'fansub.editor.remove'">Remove</button>
+                </li>
+            </ul>
+            <nav class="fansub-flex gap-2" data-bind="visible: teams().pageCount > 1">
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { teamPage(teams().page - 1); }, enable: !busy() && !loading() && teams().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { teamPage(teams().page + 1); }, enable: !busy() && !loading() && teams().page < teams().pageCount, t: 'fansub.reader.next'">Next</button>
+            </nav>
+            <label class="d-block"><span data-bind="t: 'fansub.editor.teamId'">Participating team</span>
+                <select class="form-select" data-bind="options: teamOptions, optionsText: function (team) { return team.teamFullName + ' (' + team.teamShortCode + ')'; }, optionsValue: 'teamId', optionsCaption: t('fansub.editor.selectTeam'), value: teamId, enable: !busy() && !loading()"></select></label>
+            <p class="text-warning" data-bind="visible: !teamId(), t: 'fansub.editor.selectUploadTeam'">Select a participating team for upload and submission.</p>
+            <label><span data-bind="t: 'fansub.editor.searchTeams'">Find a team</span>
+                <input class="form-control" maxlength="100" data-bind="textInput: teamSearch, enable: !busy() && !loading()"></label>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findTeams(1); }, enable: !busy() && !loading(), t: 'fansub.editor.search'">Search</button>
+            <ul data-bind="foreach: teamChoices().items">
+                <li><span data-bind="text: fullName + ' (' + shortCode + ')'"></span>
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-bind="click: $parent.addTeam, enable: !$parent.busy() && !$parent.loading(), t: 'fansub.editor.addTeam'">Add team</button>
+                </li>
+            </ul>
+            <nav class="fansub-flex gap-2" data-bind="visible: teamChoices().pageCount > 1">
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findTeams(teamChoices().page - 1); }, enable: !busy() && !loading() && teamChoices().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findTeams(teamChoices().page + 1); }, enable: !busy() && !loading() && teamChoices().page < teamChoices().pageCount, t: 'fansub.reader.next'">Next</button>
+            </nav>
+        </section>
+
+        <section class="mt-4">
+            <h3 class="h4" data-bind="t: 'fansub.editor.checklist'">Checklist</h3>
+            <p data-bind="text: progress() ? progress().completed + ' / ' + progress().total + ' (' + progress().percentage + '%)' : t('fansub.editor.notTracked')"></p>
+            <label><span data-bind="t: 'fansub.editor.searchChecklist'">Search checklist</span>
+                <input class="form-control" maxlength="100" data-bind="textInput: checklistSearch, enable: !busy() && !loading()"></label>
+            <label><span data-bind="t: 'fansub.editor.statusFilter'">Status</span>
+                <select class="form-select" data-bind="value: checklistFilter, enable: !busy() && !loading()">
+                    <option value="" data-bind="t: 'fansub.editor.allStatuses'">All statuses</option>
+                    <option value="true" data-bind="t: 'fansub.editor.completed'">Completed</option>
+                    <option value="false" data-bind="t: 'fansub.editor.incomplete'">Incomplete</option>
+                </select></label>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: searchChecklist, enable: !busy() && !loading(), t: 'fansub.editor.search'">Search</button>
+            <p data-bind="visible: !checklist().items.length, t: 'fansub.editor.noMatches'">No matching items.</p>
+            <ul data-bind="foreach: checklist().items">
+                <li><span data-bind="text: (completed ? '[x] ' : '[ ] ') + text"></span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: $parent.editChecklist, enable: !$parent.busy() && !$parent.loading(), t: 'fansub.editor.edit'">Edit</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.deleteChecklist, enable: !$parent.busy() && !$parent.loading(), t: 'fansub.editor.remove'">Remove</button>
+                </li>
+            </ul>
+            <nav class="fansub-flex gap-2" data-bind="visible: checklist().pageCount > 1">
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { checklistPage(checklist().page - 1); }, enable: !busy() && !loading() && checklist().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { checklistPage(checklist().page + 1); }, enable: !busy() && !loading() && checklist().page < checklist().pageCount, t: 'fansub.reader.next'">Next</button>
+            </nav>
+            <label class="d-block"><span data-bind="t: 'fansub.editor.checklistText'">Checklist item</span>
+                <input class="form-control" maxlength="500" data-bind="textInput: checklistText, enable: !busy() && !loading()"></label>
+            <label><input type="checkbox" data-bind="checked: checklistCompleted, enable: !busy() && !loading()"> <span data-bind="t: 'fansub.editor.completed'">Completed</span></label>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-primary" data-bind="click: saveChecklist, enable: !busy() && !loading() && checklistText().trim(), t: 'fansub.editor.saveChecklist'">Save item</button>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: cancelChecklist, visible: editingChecklist, enable: !busy() && !loading(), t: 'fansub.editor.cancel'">Cancel</button>
+            </div>
+        </section>
+
+        <section class="mt-4" data-bind="visible: supportsPages">
+            <h3 class="h4" data-bind="t: 'fansub.editor.pages'">Pages</h3>
+            <p data-bind="t: 'fansub.editor.uploadInstructions'">Choose one image and upload it, or choose a ZIP containing pictures only and import it. Reorder the pages and check the preview below.</p>
+            <p data-bind="visible: canDelete, t: 'fansub.editor.replacePageInstructions'">To correct a page, remove it, upload the corrected image, and move it back into position.</p>
+            <label class="d-block mt-2"><span data-bind="t: 'fansub.editor.chooseFile'">Page image or ZIP</span>
+                <input type="file" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif,application/zip,.zip" data-bind="event: { change: selectFile }, enable: !busy() && !loading()"></label>
+            <p data-bind="text: file() ? file().name : ''"></p>
+            <p class="text-warning" data-bind="visible: !file(), t: 'fansub.editor.selectUploadFile'">Choose an image or picture-only ZIP to upload.</p>
+            <button type="button" class="btn btn-outline-primary" data-bind="click: function () { upload(false); }, enable: !busy() && !loading() && file() && teamId(), t: 'fansub.editor.upload'">Upload page</button>
+            <button type="button" class="btn btn-outline-primary" data-bind="click: function () { upload(true); }, enable: !busy() && !loading() && file() && teamId(), t: 'fansub.editor.import'">Import ZIP</button>
+            <p><span data-bind="t: 'fansub.editor.pageCount'">Pages:</span> <span data-bind="text: pages().length"></span></p>
+            <ol class="mt-3" data-bind="foreach: pages">
+                <li class="mb-1">
+                    <span data-bind="text: fileName"></span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: function () { $parent.movePage($data, -1); }, enable: !$parent.busy() && !$parent.loading() && $index() > 0, t: 'fansub.editor.up'">Up</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: function () { $parent.movePage($data, 1); }, enable: !$parent.busy() && !$parent.loading() && $index() < $parent.pages().length - 1, t: 'fansub.editor.down'">Down</button>
+                    <!-- ko if: $parent.canDelete -->
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.deletePage, enable: !$parent.busy() && !$parent.loading(), t: 'fansub.editor.remove'">Remove</button>
+                    <!-- /ko -->
+                </li>
+            </ol>
+        </section>
+
+        <section class="mt-4" data-bind="visible: supportsDeliveries">
+            <h3 class="h4" data-bind="t: 'fansub.delivery.title'">Files and links</h3>
+            <p data-bind="t: 'fansub.delivery.instructions'">Add one or more subtitle files, ZIPs, torrents, HTTP(S) links or magnet links. Select a participating team first.</p>
+            <label class="d-block"><span data-bind="t: 'fansub.delivery.chooseFile'">File</span>
+                <input type="file" class="form-control" accept=".srt,.zip,.torrent" multiple data-bind="event: { change: selectDeliveryFile }, enable: !busy() && !loading()"></label>
+            <p class="text-info" role="status" data-bind="visible: deliveryFiles().length, t: 'fansub.delivery.pendingUpload'"></p>
+            <ul data-bind="foreach: deliveryFiles">
+                <li><span data-bind="text: name"></span>
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.removeDeliveryFile, enable: !$parent.busy() && !$parent.loading(), t: 'fansub.editor.remove'">Remove</button>
+                </li>
+            </ul>
+            <label class="d-block mt-2"><span data-bind="t: 'fansub.delivery.name'">Link name</span>
+                <input class="form-control" maxlength="200" data-bind="textInput: deliveryName, enable: !busy() && !loading()"></label>
+            <label class="d-block mt-2"><span data-bind="t: 'fansub.delivery.address'">HTTP(S) or magnet link</span>
+                <input class="form-control" maxlength="2048" data-bind="textInput: deliveryAddress, enable: !busy() && !loading()"></label>
+            <button type="button" class="btn btn-outline-primary mt-2" data-bind="click: addDeliveryLink, enable: !busy() && !loading() && teamId() && deliveryName().trim() && deliveryAddress().trim(), t: 'fansub.delivery.addLink'">Add link</button>
+            <fansub-delivery-list params="items: deliveries, remove: deleteDelivery, canDelete: canDelete, disabled: busy"></fansub-delivery-list>
+        </section>
+
+        <section class="mt-4">
+            <h3 class="h4" data-bind="t: 'fansub.editor.credits'">Credits</h3>
+            <label><span data-bind="t: 'fansub.editor.searchCredits'">Search credits</span>
+                <input class="form-control" maxlength="100" data-bind="textInput: creditSearch, enable: !busy() && !loading()"></label>
+            <label><span data-bind="t: 'fansub.editor.scope'">Scope</span>
+                <select class="form-select" data-bind="value: creditFilter, enable: !busy() && !loading()">
+                    <option value="" data-bind="t: 'fansub.editor.allScopes'">All scopes</option>
+                    <option value="0" data-bind="t: 'fansub.editor.ip'">IP</option>
+                    <option value="1" data-bind="t: 'fansub.editor.work'">Work</option>
+                    <option value="2" data-bind="t: 'fansub.editor.unit'">Work unit</option>
+                    <option value="3" data-bind="t: 'fansub.editor.release'">Release</option>
+                </select></label>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: searchCredits, enable: !busy() && !loading(), t: 'fansub.editor.search'">Search</button>
+            <p data-bind="visible: !credits().items.length, t: 'fansub.editor.noMatches'">No matching items.</p>
+            <ul data-bind="foreach: credits().items">
+                <li><span data-bind="text: personName + ' - ' + position + ' (' + $parent.scopeName(scope) + ')'"></span>
+                    <!-- ko if: accountId --><a data-bind="attr: { href: '#/user/' + encodeURIComponent(accountId) }, t: 'fansub.editor.linkedAccount'">Linked account</a><!-- /ko -->
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.deleteCredit, enable: !$parent.busy() && !$parent.loading(), t: 'fansub.editor.remove'">Remove</button>
+                </li>
+            </ul>
+            <nav class="fansub-flex gap-2" data-bind="visible: credits().pageCount > 1">
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { creditPage(credits().page - 1); }, enable: !busy() && !loading() && credits().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { creditPage(credits().page + 1); }, enable: !busy() && !loading() && credits().page < credits().pageCount, t: 'fansub.reader.next'">Next</button>
+            </nav>
+            <div class="row g-2">
+                <label class="col-md-4"><span data-bind="t: 'fansub.editor.personName'">Name</span>
+                    <input class="form-control" maxlength="200" data-bind="textInput: personName, enable: !busy() && !loading()"></label>
+                <label class="col-md-4"><span data-bind="t: 'fansub.editor.position'">Position</span>
+                    <input class="form-control" maxlength="100" data-bind="textInput: position, enable: !busy() && !loading()"></label>
+                <label class="col-md-4"><span data-bind="t: 'fansub.editor.scope'">Scope</span>
+                    <select class="form-select" data-bind="value: scope, enable: !busy() && !loading()">
+                        <option value="0" data-bind="t: 'fansub.editor.ip'">IP</option>
+                        <option value="1" data-bind="t: 'fansub.editor.work'">Work</option>
+                        <option value="2" data-bind="t: 'fansub.editor.unit'">Work unit</option>
+                        <option value="3" data-bind="t: 'fansub.editor.release'">Release</option>
+                    </select></label>
+                <label class="col-md-8"><span data-bind="t: 'fansub.editor.accountId'">Account name (optional)</span>
+                    <input class="form-control" data-bind="textInput: accountId, enable: !busy() && !loading()"></label>
+                <div class="col-md-4 align-self-end"><button type="button" class="btn btn-outline-secondary" data-bind="click: findAccount, enable: !busy() && !loading() && accountId().trim(), t: 'fansub.editor.findAccount'">Find account</button></div>
+            </div>
+            <ul data-bind="foreach: accountChoices">
+                <li><button type="button" class="btn btn-link" data-bind="click: $parent.chooseAccount, enable: !$parent.busy() && !$parent.loading(), text: label"></button></li>
+            </ul>
+            <!-- ko if: account --><p data-bind="text: account().displayName"></p><!-- /ko -->
+            <button type="button" class="btn btn-primary mt-2" data-bind="click: addCredit, enable: !busy() && !loading() && personName().trim() && position().trim(), t: 'fansub.editor.addCredit'">Add credit</button>
+        </section>
+        </fieldset>
+        <p class="mt-4" data-bind="t: submitted() ? 'fansub.editor.publishInstructions' : 'fansub.editor.reviewInstructions'"></p>
+        <button type="button" class="btn btn-success" data-bind="click: submit, enable: !busy() && !loading() && !recoveryRequired() && (submitted() || teamId()), t: submitted() ? 'fansub.editor.publish' : 'fansub.editor.complete'">Submit or publish</button>
+        <!-- ko if: supportsPages -->
+        <fansub-draft-preview params="releaseId: release().id, releaseVersion: release().version, pages: pages"></fansub-draft-preview>
+        <!-- /ko -->
+        <!-- ko if: canDelete -->
+        <button type="button" class="btn btn-outline-danger" data-bind="click: discard, enable: !busy() && !loading(), t: 'fansub.editor.discardDraft'">Discard draft</button>
+        <!-- /ko -->
+        <!-- /ko -->
+    </section>
+    <!-- /ko -->
+</main>

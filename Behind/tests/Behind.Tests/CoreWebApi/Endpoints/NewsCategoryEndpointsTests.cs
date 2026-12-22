@@ -1,4 +1,5 @@
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.ContentLinks;
 using Behind.Core.Database;
 using Behind.Core.WebApi.Endpoints;
 using Microsoft.AspNetCore.Http;
@@ -28,6 +29,20 @@ public class NewsCategoryEndpointsTests
         return commands;
     }
 
+    private static IContentLinks EmptyContentLinks()
+    {
+        var links = Substitute.For<IContentLinks>();
+        links.Resolve(
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<Guid>>()
+                .Distinct()
+                .ToDictionary(id => id, _ => (IReadOnlyList<ContentLinkTargetInfo>)[]));
+        return links;
+    }
+
     [Fact]
     public async Task ListActive_ReturnsTheCategoriesWithTheirHeaderImageUrl()
     {
@@ -35,7 +50,7 @@ public class NewsCategoryEndpointsTests
         queries.ListActive(Arg.Any<CancellationToken>()).Returns([Listing(ImageId), Listing()]);
         var context = new DefaultHttpContext();
 
-        var result = await NewsCategoryEndpoints.ListActive(context, queries);
+        var result = await NewsCategoryEndpoints.ListActive(context, queries, EmptyContentLinks());
 
         var items = Assert.IsType<JsonHttpResult<List<NewsCategoryItem>>>(result).Value!;
         Assert.Equal("no-store", context.Response.Headers.CacheControl);
@@ -50,7 +65,8 @@ public class NewsCategoryEndpointsTests
         queries.List(default!, default, default).ReturnsForAnyArgs(Page(Listing()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs(["R"]);
 
-        var result = await NewsCategoryEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService());
+        var result = await NewsCategoryEndpoints.Manage(
+            new DefaultHttpContext(), queries, EmptyContentLinks(), new FakeAuthorizationService());
 
         var body = Assert.IsType<JsonHttpResult<NewsCategoryManageResponse>>(result).Value!;
         Assert.Equal(["R"], body.Letters);
@@ -64,7 +80,8 @@ public class NewsCategoryEndpointsTests
         queries.List(default!, default, default).ReturnsForAnyArgs(Page());
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
-        await NewsCategoryEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), 2, 5, " rel ", "r");
+        await NewsCategoryEndpoints.Manage(
+            new DefaultHttpContext(), queries, EmptyContentLinks(), new FakeAuthorizationService(), 2, 5, " rel ", "r");
 
         await queries.Received(1).List(
             new ListRequest(new Flipper(2, 5), Some("rel"), Some("R")),
@@ -77,6 +94,7 @@ public class NewsCategoryEndpointsTests
         var result = await NewsCategoryEndpoints.Manage(
             new DefaultHttpContext(),
             Substitute.For<INewsCategoryQueries>(),
+            EmptyContentLinks(),
             new FakeAuthorizationService(),
             deleted: true);
 
@@ -93,6 +111,7 @@ public class NewsCategoryEndpointsTests
         var result = await NewsCategoryEndpoints.Manage(
             new DefaultHttpContext(),
             queries,
+            EmptyContentLinks(),
             new FakeAuthorizationService(ManagedListExtensions.DeletedRecordsGrant),
             deleted: true);
 
@@ -215,6 +234,55 @@ public class NewsCategoryEndpointsTests
         var result = await NewsCategoryEndpoints.Restore(CategoryId, new DefaultHttpContext(), commands);
 
         Assert.Equal("name-taken", Assert.IsType<Conflict<NewsConflictResponse>>(result).Value!.Reason);
+    }
+
+    [Fact]
+    public async Task SaveLinks_RequiresAnActiveCategoryAndStoresResolvedTargets()
+    {
+        var queries = Substitute.For<INewsCategoryQueries>();
+        queries.IsActive(CategoryId, Arg.Any<CancellationToken>()).Returns(true);
+        var links = Substitute.For<IContentLinks>();
+        links.Replace(
+                new ContentLinkOwner("core", "news-category", CategoryId),
+                Arg.Any<IReadOnlyCollection<ContentLinkTarget>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(true);
+        var target = new ContentLinkTarget("fansub", "ip", ImageId);
+
+        var result = await NewsCategoryEndpoints.SaveLinks(
+            CategoryId,
+            new NewsCategoryEndpoints.SaveNewsCategoryLinksRequest([target]),
+            new DefaultHttpContext(),
+            queries,
+            links);
+
+        Assert.IsType<NoContent>(result);
+        await links.Received(1).Replace(
+            new ContentLinkOwner("core", "news-category", CategoryId),
+            Arg.Is<IReadOnlyCollection<ContentLinkTarget>>(targets => targets.SequenceEqual(new[] { target })),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SaveLinks_RejectsUnavailableTargetsWithoutSaving()
+    {
+        var queries = Substitute.For<INewsCategoryQueries>();
+        queries.IsActive(CategoryId, Arg.Any<CancellationToken>()).Returns(true);
+        var links = Substitute.For<IContentLinks>();
+        links.Replace(
+                Arg.Any<ContentLinkOwner>(),
+                Arg.Any<IReadOnlyCollection<ContentLinkTarget>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(false);
+
+        var result = await NewsCategoryEndpoints.SaveLinks(
+            CategoryId,
+            new NewsCategoryEndpoints.SaveNewsCategoryLinksRequest([new("fansub", "ip", ImageId)]),
+            new DefaultHttpContext(),
+            queries,
+            links);
+
+        Assert.IsType<Conflict>(result);
     }
 
     [Fact]

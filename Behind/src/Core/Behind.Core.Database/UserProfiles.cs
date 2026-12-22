@@ -32,6 +32,35 @@ public sealed class UserProfiles(AbstractCoreContext context, IModuleFiles files
             .ToList();
     }
 
+    public async Task<IReadOnlyList<IModuleUsers.PublicAccountLabel>> SearchPublicLabels(
+        string query,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var term = query.Trim();
+        if (term.Length is < 2 or > 100)
+        {
+            return [];
+        }
+
+        var users = await context.Users
+            .Where(user => user.DisplayName.ToLower().Contains(term.ToLower()))
+            .OrderBy(user => user.DisplayName.ToLower())
+            .ThenBy(user => EF.Property<Guid>(user, "Id"))
+            .Take(Math.Clamp(limit, 1, 20))
+            .Select(user => new
+            {
+                Id = EF.Property<Guid>(user, "Id"),
+                user.DisplayName
+            })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        return users.Select(user => new IModuleUsers.PublicAccountLabel(
+            user.Id,
+            user.Id.ToUserLabel(user.DisplayName))).ToList();
+    }
+
     public sealed record Details(Option<DateOnly> Birthday, bool HideEmail, bool IsChild = false);
 
     public sealed record ManagementProfile(

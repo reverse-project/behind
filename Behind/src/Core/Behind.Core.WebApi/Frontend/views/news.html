@@ -6,6 +6,9 @@
     </div>
     <letter-pager class="d-block mb-3" params="pager: letterPager"></letter-pager>
     <img class="news-header-image mb-3" data-bind="visible: hasBanner, attr: { src: bannerUrl, alt: bannerName }">
+    <div class="d-flex flex-wrap gap-2 mb-3" data-bind="visible: hasBannerLinks, foreach: bannerLinks">
+        <a class="btn btn-sm btn-outline-primary" data-bind="text: title, attr: { href: url }"></a>
+    </div>
     <p class="text-body-secondary" data-bind="visible: isEmpty, t: 'news.empty'">There is no news yet.</p>
     <div data-bind="foreach: items">
         <article class="card mb-3" data-bind="css: { 'border-warning': isHighlighted }">

@@ -1,5 +1,26 @@
 # Database Architecture
 
+Core stores module-neutral content associations in `ContentLinks`. Single-link
+mutations preserve other associations, including currently invisible targets.
+
+## FanSub catalog links
+
+The FanSub provider migrations add `FanSubCatalogLinks` with a versioned key
+and shadow owner scope and ID. Existing catalog data is preserved. Link reads
+and writes check the live IP/work/unit or IP/work/group owner chain. Public IP
+and group link reads require a visible owner; work and unit link reads also require a visible published release.
+Links are informational and do not own files or authorize downloads. See the
+[API contract](../specs/fansub-catalog-links-api-1.0.0.md).
+An owner cannot be permanently deleted while any link history refers to it.
+Restore a deleted owner to remove its links before permanently deleting it.
+
+`FanSubWorks` stores an informational status and immutable JSON translation
+progress per version. Provider migrations default historical works to Active
+and an empty array. Counts may be unknown and do not control publication.
+`FanSubWorkGroups.TotalUnits` stores each volume or season's optional total in
+every version; existing rows migrate to null. Public progress counts distinct
+units with visible published releases and does not use legacy manual counts.
+
 ## Cross-provider database transfers
 
 The administration migrator selects source and target providers independently
@@ -159,6 +180,11 @@ Scheduled content with equal start times is ordered by audit creation time befor
 Core adds nullable `Users.ProfilePictureId`, migrated for both providers. Picture metadata uses the existing versioned VFS; content is stored below `Backend:DataDirectory` from `backend.json` as `vfs/Users/<user id>/<file id>`. Uploads are attached to the session user immediately. Replaced/removed images are no longer served by the profile endpoint; existing browser caches may retain previously downloaded bytes.
 
 This document covers the database layer design, Entity Framework Core patterns, repository implementation, and data access strategies.
+
+FanSub work-group versions have a nullable `CoverImageId` shadow column. The
+SQLite and PostgreSQL `AddWorkGroupCovers` migrations preserve existing versions
+with null covers; images use group-scoped VFS metadata. Apply the module
+migrations before starting the updated host.
 
 ## Overview
 
@@ -995,6 +1021,9 @@ Behind can host more modules next to the required Core module. A module never re
 - `ConfigurationAssembly`: the assembly holding the module `IEntityTypeConfiguration<T>` classes.
 - `SoftDeletedEntities`: the root entities that get the soft delete query filter.
 - `ReadOnlyEntities`: the entity names the raw database editor must not write.
+
+Module profile preferences reuse the Core `UserSettings` per-user key/value
+store; module-prefixed keys remain stored when their module is disabled.
 
 The database is flattened in the project: one database and one DbContext per provider. The project context derives from `AbstractCoreContext` (the Core context, which is required and always loaded), implements the context interfaces of every module (`INotesContext` with its `DbSet`s) and receives the `ModuleCatalog` in its constructor (`AbstractCoreContext(options, modules)`), so `OnModelCreating` applies the entity configurations and the soft delete of every module. A module context is only ever exposed as an interface: a module registers `services.AddModuleContext<INotesContext>()`, which resolves the project context through `IUnitOfWork` and fails fast when the project context does not implement the interface.
 

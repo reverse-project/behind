@@ -1,0 +1,44 @@
+<div class="container-fluid behind-full fansub-admin" data-bind="fansubAdminDispose: $data">
+    <h1 class="fansub-admin__title" data-bind="t: 'fansub.admin.title'">FanSub administration</h1>
+    <nav class="nav nav-pills flex-wrap gap-2 fansub-admin__nav" role="group" data-bind="tAttr: { 'aria-label': 'fansub.admin.title' }, foreach: tabs">
+        <button type="button" class="nav-link" data-bind="click: $parent.choose, css: { active: $parent.active() === id }, attr: { 'aria-pressed': String($parent.active() === id) }, t: title"></button>
+    </nav>
+    <p class="alert alert-warning" data-bind="visible: !active(), t: 'fansub.admin.denied'">No FanSub management sections are available.</p>
+    <!-- ko if: hasSection('catalog') && wasOpened('catalog') -->
+    <div data-bind="visible: active() === 'catalog'">
+        <!-- ko if: catalogPage === 'catalog' -->
+        <fansub-property-manager></fansub-property-manager>
+        <!-- /ko -->
+        <!-- ko if: catalogPage === 'works' -->
+        <fansub-work-manager params="propertyId: propertyId"></fansub-work-manager>
+        <!-- /ko -->
+        <!-- ko if: catalogPage === 'units' -->
+        <fansub-unit-manager params="propertyId: propertyId, workId: workId"></fansub-unit-manager>
+        <!-- /ko -->
+        <!-- ko if: catalogPage === 'aliases' -->
+        <fansub-alias-manager params="propertyId: propertyId, workId: workId"></fansub-alias-manager>
+        <!-- /ko -->
+        <!-- ko if: catalogPage === 'relationships' -->
+        <fansub-relationship-manager params="propertyId: propertyId, workId: workId"></fansub-relationship-manager>
+        <!-- /ko -->
+        <!-- ko if: catalogPage === 'assignments' -->
+        <fansub-genre-assignment-manager params="propertyId: propertyId, workId: workId"></fansub-genre-assignment-manager>
+        <!-- /ko -->
+    </div>
+    <!-- /ko -->
+    <!-- ko if: hasSection('genres') && wasOpened('genres') -->
+    <div data-bind="visible: active() === 'genres'"><fansub-genre-manager></fansub-genre-manager></div>
+    <!-- /ko -->
+    <!-- ko if: hasSection('teams') && wasOpened('teams') -->
+    <div data-bind="visible: active() === 'teams'"><fansub-team-manager params="fromUnit: fromUnit, fromRelease: fromRelease, fromLocale: fromLocale"></fansub-team-manager></div>
+    <!-- /ko -->
+    <!-- ko if: hasSection('releases') && wasOpened('releases') -->
+    <div data-bind="visible: active() === 'releases'"><fansub-release-editor params="unitId: unitId, unitName: unitName, resumeId: resumeId, resumeLocale: resumeLocale"></fansub-release-editor></div>
+    <!-- /ko -->
+    <!-- ko if: hasSection('review') && wasOpened('review') -->
+    <div data-bind="visible: active() === 'review'"><fansub-release-review></fansub-release-review></div>
+    <!-- /ko -->
+    <!-- ko if: hasSection('wiki') && wasOpened('wiki') -->
+    <div data-bind="visible: active() === 'wiki'"><fansub-wiki-editor></fansub-wiki-editor></div>
+    <!-- /ko -->
+</div>

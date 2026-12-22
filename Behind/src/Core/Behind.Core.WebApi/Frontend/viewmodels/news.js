@@ -80,6 +80,14 @@ define(["ko", "models/news", "models/newsmeta", "models/pager", "models/letterpa
             return self.banner() === null ? "" : self.banner().name;
         });
 
+        self.bannerLinks = ko.pureComputed(function () {
+            return self.banner() === null ? [] : self.banner().links;
+        });
+
+        self.hasBannerLinks = ko.pureComputed(function () {
+            return self.bannerLinks().length > 0;
+        });
+
         self.refresh = function () {
             self.busy(true);
 
@@ -93,7 +101,12 @@ define(["ko", "models/news", "models/newsmeta", "models/pager", "models/letterpa
                     }
 
                     self.categories(result.data.categories.map(function (category) {
-                        return { id: category.id, name: category.name, headerImageUrl: category.headerImageUrl };
+                        return {
+                            id: category.id,
+                            name: category.name,
+                            headerImageUrl: category.headerImageUrl,
+                            links: category.links || []
+                        };
                     }));
 
                     if (self.pager.isOutOfRange(result.data.news)) {

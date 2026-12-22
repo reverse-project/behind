@@ -1,5 +1,9 @@
 # WebApi Conventions
 
+Cross-module associations use `IContentLinks`; callers authorize the owner,
+providers resolve current target visibility, and single-target Add/Remove
+preserve unrelated associations.
+
 ## Module services and background authorization
 
 `AddCertificateProtectedDataProtection` registers a marker for trusted modules
@@ -280,7 +284,7 @@ The frontend texts come from JSON files in `Frontend/locales/<code>.json` (`en-U
 
 Per-user key/value pairs live in the `UserSettings` table (`UserId`, `Key`, `Value`; composite key `UserId` + `Key`, cascade delete with the user), mapped as a shared-type join table like `UserGrants` (`UserConfiguration.ApplyUserSettings`, `UserSettingStore`) and read and written through `IUserSettingQueries` and `IUserSettingCommands` (an empty value removes the pair). It is not an audited entity, so it has no audit label.
 
-- `GET /profile/settings` returns the settings of the signed in user as `{ key: value }`; `PUT /profile/settings/{key}` takes `{ value }` (`204`; `401` without a valid session; `404` for a key that is not in `UserSettingKeys.Known`; `400` when `UserSettingExtensions.AcceptsAsync` refuses the value, for `locale` a locale without a file). Both use `IgnoreETag`.
+- `GET /profile/settings` returns the settings of the signed in user as `{ key: value }`; `PUT /profile/settings/{key}` takes `{ value }` (`204`; `401` without a valid session; `404` for an unknown key; `400` for an invalid value). Keys are Core `UserSettingKeys.Known` or enabled module `UserSettings` choices; an empty value clears the stored setting. Both use `IgnoreETag`. See [module discovery 1.1.0](../specs/module-discovery-1.1.0.md).
 - A new setting is one constant plus its entry in `UserSettingKeys.Known` and, when its value needs checking, a case in `AcceptsAsync`. The frontend reads them through `models/usersettings.js` (`load`, `clear`, `save`, `locale`), which `app.js` reloads when the session signs in, signs out or impersonates.
 
 ### Sites Settings

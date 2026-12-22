@@ -1,0 +1,85 @@
+<main class="container-fluid behind-full">
+    <h1 data-bind="t: 'fansub.genreAssignments.manage'">Manage genre assignments</h1>
+    <a data-bind="attr: { href: backUrl }, click: canLeave, t: 'fansub.genreAssignments.back'">Back</a>
+    <p class="text-danger" role="alert" aria-live="assertive" data-bind="visible: error, text: error"></p>
+    <p class="alert alert-success" role="status" aria-live="polite" data-bind="visible: notice, text: notice"></p>
+    <p role="status" aria-live="polite" data-bind="visible: busy, t: 'fansub.genreAssignments.loading'">Loading</p>
+
+    <section class="mt-3" aria-labelledby="direct-genres-heading">
+        <h2 id="direct-genres-heading" data-bind="t: 'fansub.genreAssignments.direct'">Direct assignments</h2>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: reload, enable: !busy(), t: 'fansub.editor.reload'">Reload</button>
+        <form class="fansub-flex gap-2" data-bind="submit: function () { goDirect(1, true); }">
+            <label><span data-bind="t: 'fansub.genreAssignments.search'">Search genres</span>
+                <input class="form-control" maxlength="200" data-bind="textInput: directSearch, enable: !busy() && ready() && canWrite()"></label>
+            <label><span data-bind="t: 'letterpager.label'">Filter by first letter</span>
+                <select class="form-select" data-bind="value: directLetter, enable: !busy() && ready() && canWrite()">
+                    <option value="" data-bind="text: t('letterpager.all')">All</option>
+                    <!-- ko foreach: letters --><option data-bind="value: $data, text: $data"></option><!-- /ko -->
+                </select></label>
+            <button type="submit" class="btn btn-outline-secondary" data-bind="enable: !busy() && ready() && canWrite(), t: 'fansub.editor.search'">Search</button>
+        </form>
+        <p data-bind="visible: ready() && !directItems().items.length, t: 'fansub.genreAssignments.emptyDirect'">No direct assignments.</p>
+        <ul data-bind="foreach: directItems().items">
+            <li data-bind="text: genreName"></li>
+        </ul>
+        <nav class="fansub-flex gap-2" data-bind="visible: directItems().pageCount > 1, attr: { 'aria-label': t('fansub.genreAssignments.directPages') }">
+            <button type="button" class="btn btn-outline-secondary"
+                data-bind="click: function () { goDirect(directItems().page - 1); }, enable: !busy() && directItems().page > 1, t: 'fansub.reader.previous'">Previous</button>
+            <span data-bind="text: directItems().page + ' / ' + directItems().pageCount"></span>
+            <button type="button" class="btn btn-outline-secondary"
+                data-bind="click: function () { goDirect(directItems().page + 1); }, enable: !busy() && directItems().page < directItems().pageCount, t: 'fansub.reader.next'">Next</button>
+        </nav>
+    </section>
+
+    <!-- ko if: workScoped -->
+    <section class="mt-3" aria-labelledby="effective-genres-heading">
+        <h2 id="effective-genres-heading" data-bind="t: 'fansub.genreAssignments.effective'">Effective genres</h2>
+        <form class="fansub-flex gap-2" data-bind="submit: function () { goEffective(1, true); }">
+            <label><span data-bind="t: 'fansub.genreAssignments.search'">Search genres</span>
+                <input class="form-control" maxlength="200" data-bind="textInput: effectiveSearch, enable: !busy() && ready() && canWrite()"></label>
+            <label><span data-bind="t: 'letterpager.label'">Filter by first letter</span>
+                <select class="form-select" data-bind="value: effectiveLetter, enable: !busy() && ready() && canWrite()">
+                    <option value="" data-bind="text: t('letterpager.all')">All</option>
+                    <!-- ko foreach: letters --><option data-bind="value: $data, text: $data"></option><!-- /ko -->
+                </select></label>
+            <button type="submit" class="btn btn-outline-secondary" data-bind="enable: !busy() && ready() && canWrite(), t: 'fansub.editor.search'">Search</button>
+        </form>
+        <p data-bind="visible: ready() && !effectiveItems().items.length, t: 'fansub.genreAssignments.emptyEffective'">No effective genres.</p>
+        <ul data-bind="foreach: effectiveItems().items">
+            <li data-bind="text: name"></li>
+        </ul>
+        <nav class="fansub-flex gap-2" data-bind="visible: effectiveItems().pageCount > 1, attr: { 'aria-label': t('fansub.genreAssignments.effectivePages') }">
+            <button type="button" class="btn btn-outline-secondary"
+                data-bind="click: function () { goEffective(effectiveItems().page - 1); }, enable: !busy() && effectiveItems().page > 1, t: 'fansub.reader.previous'">Previous</button>
+            <span data-bind="text: effectiveItems().page + ' / ' + effectiveItems().pageCount"></span>
+            <button type="button" class="btn btn-outline-secondary"
+                data-bind="click: function () { goEffective(effectiveItems().page + 1); }, enable: !busy() && effectiveItems().page < effectiveItems().pageCount, t: 'fansub.reader.next'">Next</button>
+        </nav>
+    </section>
+    <!-- /ko -->
+
+    <section class="mt-3" aria-labelledby="genre-picker-heading">
+        <h2 id="genre-picker-heading" data-bind="t: 'fansub.genreAssignments.picker'">Add a genre</h2>
+        <label>
+            <span data-bind="t: 'fansub.genreAssignments.search'">Search genres</span>
+            <input class="form-control" maxlength="200" data-bind="textInput: search, enable: !busy() && ready() && canWrite()">
+        </label>
+        <button type="button" class="btn btn-outline-secondary"
+            data-bind="click: function () { searchGenres(1, true); }, enable: !busy() && ready() && canWrite(), t: 'fansub.editor.search'">Search</button>
+        <p data-bind="visible: searched() && !choices().items.length, t: 'fansub.genreAssignments.emptyPicker'">No genres found.</p>
+        <ul data-bind="foreach: choices().items">
+            <li>
+                <span data-bind="text: name"></span>
+                <button type="button" class="btn btn-outline-primary btn-sm"
+                    data-bind="click: $parent.assign, enable: !$parent.busy() && $parent.ready() && $parent.canWrite() && !$parent.isAssigned($data), attr: { 'aria-label': $parent.t('fansub.genreAssignments.add') + ': ' + name }, text: $parent.t('fansub.genreAssignments.add')">Add</button>
+            </li>
+        </ul>
+        <nav class="fansub-flex gap-2" data-bind="visible: choices().pageCount > 1, attr: { 'aria-label': t('fansub.genreAssignments.pickerPages') }">
+            <button type="button" class="btn btn-outline-secondary"
+                data-bind="click: function () { searchGenres(choices().page - 1, false); }, enable: !busy() && choices().page > 1, t: 'fansub.reader.previous'">Previous</button>
+            <span data-bind="text: choices().page + ' / ' + choices().pageCount"></span>
+            <button type="button" class="btn btn-outline-secondary"
+                data-bind="click: function () { searchGenres(choices().page + 1, false); }, enable: !busy() && choices().page < choices().pageCount, t: 'fansub.reader.next'">Next</button>
+        </nav>
+    </section>
+</main>

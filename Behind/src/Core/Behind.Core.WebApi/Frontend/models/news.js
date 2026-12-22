@@ -77,6 +77,28 @@ define(["models/http", "models/results", "models/paging", "models/invalidation"]
         403: "content.error.categoryDeveloperRead"
     };
 
+    var categoryLinkFailures = {
+        400: "news.error.linkRequestInvalid",
+        401: sessionExpired,
+        403: "content.error.categoryWriteForbidden",
+        404: "content.error.categoryGone",
+        409: "news.error.linkUnavailable"
+    };
+
+    var linkSearchFailures = {
+        400: "news.error.linkSearchFailed",
+        401: sessionExpired,
+        500: "news.error.linkSearchFailed"
+    };
+
+    var newsLinkFailures = {
+        400: "news.error.linkRequestInvalid",
+        401: sessionExpired,
+        403: "news.error.writeForbidden",
+        404: "news.error.gone",
+        409: "news.error.linkUnavailable"
+    };
+
     var imageFailures = {
         400: "content.error.imageRequired",
         401: sessionExpired,
@@ -102,6 +124,11 @@ define(["models/http", "models/results", "models/paging", "models/invalidation"]
         401: "news.error.commentDeleteSignIn",
         403: "news.error.commentDeleteForbidden",
         404: "news.error.commentGone"
+    };
+
+    var thankFailures = {
+        401: sessionExpired,
+        404: "news.error.translationUnavailable"
     };
 
     var draft = function (fields) {
@@ -241,6 +268,28 @@ define(["models/http", "models/results", "models/paging", "models/invalidation"]
             });
         },
 
+        saveCategoryLinks: function (id, targets) {
+            return http.post("/news/categories/" + id + "/links", { targets: targets }).then(function (response) {
+                return saved(response, "content.categorySaved", categoryLinkFailures);
+            });
+        },
+
+        saveNewsLinks: function (id, targets) {
+            return http.post("/news/" + id + "/links", { targets: targets }).then(function (response) {
+                return saved(response, "news.releaseLinkSaved", newsLinkFailures);
+            });
+        },
+
+        searchLinkTargets: function (moduleKey, resourceKind, query) {
+            var url = "/content-links/targets?moduleKey=" + encodeURIComponent(moduleKey)
+                + "&resourceKind=" + encodeURIComponent(resourceKind)
+                + "&query=" + encodeURIComponent(query);
+
+            return http.get(url).then(function (response) {
+                return loaded(response, linkSearchFailures);
+            });
+        },
+
         uploadImage: function (file) {
             var form = new FormData();
 
@@ -254,6 +303,18 @@ define(["models/http", "models/results", "models/paging", "models/invalidation"]
         comments: function (id, query) {
             return http.get("/news/" + id + "/comments?" + paging(query)).then(function (response) {
                 return loaded(response, publicFailures);
+            });
+        },
+
+        thanks: function (id, query) {
+            return http.get("/news/" + id + "/thanks?" + paging(query)).then(function (response) {
+                return loaded(response, publicFailures);
+            });
+        },
+
+        thank: function (id) {
+            return http.post("/news/" + id + "/thanks").then(function (response) {
+                return outcome.saved(response, "news.thanked", thankFailures);
             });
         },
 

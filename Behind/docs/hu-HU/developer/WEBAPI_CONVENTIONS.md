@@ -1,5 +1,9 @@
 # WebApi konvenciók
 
+A modulok közötti kapcsolatokhoz az `IContentLinks` szolgál; a hívó ellenőrzi
+a tulajdonost, a szolgáltató a cél aktuális láthatóságát, az egyedi Add/Remove
+művelet pedig megőrzi a többi kapcsolatot.
+
 Az `AddCertificateProtectedDataProtection` jelölőt regisztrál a konfigurált,
 tanúsítvánnyal védett kulcstárat igénylő megbízható moduloknak. Az alapértelmezett
 Data Protection önmagában nem ad jelölőt. A tanúsítványt és
@@ -283,7 +287,7 @@ A frontend szövegei a `Frontend/locales/<code>.json` JSON-fájlokból származn
 
 A felhasználónkénti kulcs/érték párok a `UserSettings` táblában találhatók (`UserId`, `Key`, `Value`; összetett kulcs: `UserId` + `Key`, a felhasználóval együtt kaszkádolt törlés), megosztott típusú összekapcsoló táblaként leképezve, mint a `UserGrants` (`UserConfiguration.ApplyUserSettings`, `UserSettingStore`), olvasásuk és írásuk az `IUserSettingQueries` és az `IUserSettingCommands` felületen keresztül történik (az üres érték eltávolítja a párt). Nem auditált entitás, ezért nincs audit címkéje.
 
-- A `GET /profile/settings` a bejelentkezett felhasználó beállításait adja vissza `{ key: value }` alakban; a `PUT /profile/settings/{key}` `{ value }` törzset fogad (`204`; `401` érvényes munkamenet nélkül; `404` olyan kulcsra, amely nincs a `UserSettingKeys.Known` listában; `400`, ha a `UserSettingExtensions.AcceptsAsync` elutasítja az értéket, a `locale` esetén a fájl nélküli nyelvi beállítást). Mindkettő az `IgnoreETag` használja.
+- A `GET /profile/settings` a bejelentkezett felhasználó beállításait adja vissza `{ key: value }` alakban; a `PUT /profile/settings/{key}` `{ value }` törzset fogad (`204`; `401` érvényes munkamenet nélkül; `404` ismeretlen kulcsra; `400` hibás értékre). A kulcsokat a Core `UserSettingKeys.Known` listája vagy egy bekapcsolt modul `UserSettings` választéka adja; üres érték törli a tárolt beállítást. Mindkettő az `IgnoreETag` jelölést használja. Lásd a [modulfelderítés 1.1.0](../specs/module-discovery-1.1.0.md) leírását.
 - Egy új beállítás egy konstans, a `UserSettingKeys.Known` listában a bejegyzése, és ha az értékét ellenőrizni kell, egy `case` az `AcceptsAsync` metódusban. A frontend a `models/usersettings.js` (`load`, `clear`, `save`, `locale`) segítségével olvassa őket, amelyet az `app.js` újratölt, amikor a munkamenet bejelentkezik, kijelentkezik vagy megszemélyesít.
 
 ### Oldalbeállítások

@@ -1,6 +1,8 @@
 ---
 name: increase-version
 description: 'Start a new Behind version on its own development branch with the version bump and an empty changelog entry as its first commit. USE FOR: every new version (patch, minor or major), starting work on the next release, bumping Behind/Directory.Build.props.'
+dependencies:
+  - ../../../AGENTS.md
 ---
 
 # Increase the version

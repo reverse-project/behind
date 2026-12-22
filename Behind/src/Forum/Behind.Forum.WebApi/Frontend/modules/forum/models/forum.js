@@ -24,6 +24,12 @@ define(["models/http", "models/i18n", "models/invalidation"], function (http, i1
                     return data;
                 });
             });
+        },
+        searchContentLinks: function (moduleKey, resourceKind, query) {
+            var url = "/content-links/targets?moduleKey=" + encodeURIComponent(moduleKey)
+                + "&resourceKind=" + encodeURIComponent(resourceKind)
+                + "&query=" + encodeURIComponent(query);
+            return http.get(url).then(checked);
         }
     };
 });

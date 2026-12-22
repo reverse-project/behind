@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub catalog covers HTTP API 1.0.0",
+  "oneOf": [
+    { "$ref": "#/$defs/uploadResponse" },
+    { "$ref": "#/$defs/removeResponse" },
+    { "$ref": "#/$defs/uploadLimitResponse" }
+  ],
+  "$defs": {
+    "uploadResponse": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "imageId": { "type": "string", "format": "uuid" },
+        "url": { "type": "string", "format": "uri-reference" }
+      },
+      "required": ["id", "version", "imageId", "url"],
+      "additionalProperties": false
+    },
+    "removeResponse": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["id", "version"],
+      "additionalProperties": false
+    },
+    "uploadLimitResponse": {
+      "type": "object",
+      "properties": {
+        "maxBytes": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["maxBytes"],
+      "additionalProperties": false
+    }
+  }
+}

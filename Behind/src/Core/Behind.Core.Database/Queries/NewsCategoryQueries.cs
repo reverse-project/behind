@@ -55,6 +55,12 @@ public sealed class NewsCategoryQueries(AbstractCoreContext context) : INewsCate
         return rows.Select(ToListing).ToList();
     }
 
+    public Task<bool> IsActive(Guid id, CancellationToken cancellationToken = default) =>
+        context.ActiveCategories()
+            .LatestOf(context.NewsCategories)
+            .OfKey(id)
+            .AnyAsync(cancellationToken);
+
     private static IQueryable<CategoryRow> Ordered(IQueryable<NewsCategory> categories) =>
         categories
             .OrderBy(category => category.Name.ToLower())

@@ -22,5 +22,6 @@
     <ProjectReference Include="../../MarkdownViewer/Behind.MarkdownViewer.WebApi/Behind.MarkdownViewer.WebApi.csproj" />
     <ProjectReference Include="../../Quotes/Behind.Quotes.WebApi/Behind.Quotes.WebApi.csproj" />
     <ProjectReference Include="../../Sport/Behind.Sport.WebApi/Behind.Sport.WebApi.csproj" />
+    <ProjectReference Include="../../FanSub/Behind.FanSub.WebApi/Behind.FanSub.WebApi.csproj" />
   </ItemGroup>
 </Project>

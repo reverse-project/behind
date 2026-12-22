@@ -11,6 +11,9 @@ using Behind.Core.Database.Postgres;
 using Behind.Core.Database.Sqlite;
 using Behind.Core.WebApi;
 using Behind.Forum.WebApi;
+using Behind.FanSub.WebApi;
+using Behind.FanSub.Database.Sqlite;
+using Behind.FanSub.Database.Postgres;
 using Behind.Forum.Database.Sqlite;
 using Behind.Forum.Database.Postgres;
 using Behind.MarkdownViewer.WebApi;
@@ -40,7 +43,8 @@ public static class WebApiExtensions
             .AddQuotes()
             .AddSport()
             .AddForum()
-            .AddMarkdownViewer();
+            .AddMarkdownViewer()
+            .AddFanSub();
 
         WebApplicationBuilder AddWebDatabase()
         {
@@ -57,6 +61,8 @@ public static class WebApiExtensions
             database.RegisterPostgresModule<QuotesContextPostgres>(builder, QuotesModule.Descriptor);
             database.RegisterSqliteModule<SportContextSqlite>(builder, SportModule.Descriptor);
             database.RegisterPostgresModule<SportContextPostgres>(builder, SportModule.Descriptor);
+            database.RegisterSqliteModule<FanSubContextSqlite>(builder, FanSubModule.Descriptor);
+            database.RegisterPostgresModule<FanSubContextPostgres>(builder, FanSubModule.Descriptor);
 
             return builder;
         }
@@ -72,6 +78,7 @@ public static class WebApiExtensions
             application.UseSport();
             application.UseForum();
             application.UseMarkdownViewer();
+            application.UseFanSub();
             application.MapScalarApiReference();
             
             return application;

@@ -1,0 +1,237 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub catalog index HTTP API 1.0.0",
+  "type": "object",
+  "oneOf": [
+    {
+      "properties": {
+        "items": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "name": { "type": "string", "maxLength": 200 },
+                  "description": { "type": "string" },
+                  "coverImageUrl": { "type": ["string", "null"] },
+                  "languages": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+                  "teams": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string", "format": "uuid" },
+                        "name": { "type": "string" },
+                        "shortCode": { "type": "string" }
+                      },
+                      "required": ["id", "name", "shortCode"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["id", "name", "description", "coverImageUrl", "languages", "teams"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    { "$ref": "#/$defs/property" }
+  ],
+  "$defs": {
+    "filterChoices": {
+      "type": "object",
+      "properties": {
+        "teams": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+        "genres": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+        "teamItems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "format": "uuid" },
+              "name": { "type": "string" },
+              "shortCode": { "type": "string" }
+            },
+            "required": ["id", "name", "shortCode"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["teams", "genres", "teamItems"],
+      "additionalProperties": false
+    },
+    "teamPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "name": { "type": "string" },
+                  "shortCode": { "type": "string" },
+                  "description": { "type": "string" },
+                  "websiteUrl": { "type": ["string", "null"] },
+                  "logoImageUrl": { "type": ["string", "null"] },
+                  "releaseCount": { "type": "integer", "minimum": 0 },
+                  "workCount": { "type": "integer", "minimum": 0 },
+                  "languages": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }
+                },
+                "required": ["id", "name", "shortCode", "description", "websiteUrl", "logoImageUrl", "releaseCount", "workCount", "languages"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "query": {
+      "type": "object",
+      "description": "Optional AND filters for GET /fansub/catalog/intellectual-properties. Team, kind, status and work-level genre match the same visible work; IP genres are inherited by every work. Genre-only IP matches include visible IPs without works. Team requires exact visible published release and referenced team versions. Visibility precedes filtering/count/paging; invalid filters return 400 validation Problem Details.",
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "pageSize": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "search": { "type": "string", "description": "Existing trimmed IP-name substring search, normalized to at most 200 characters." },
+        "team": { "type": "string", "description": "Trimmed case-insensitive current active participating-team full-name or short-code substring, also accepting the pinned historical team name/code. The pinned version must exist; deleted releases do not match even with an older published version. Trimmed length must be at most 200. Blank is absent." },
+        "teamId": { "type": "string", "format": "uuid", "description": "Exact stable ID of a participating team." },
+        "genre": { "type": "string", "description": "Trimmed case-insensitive active IP or visible-work genre-name substring; trimmed length must be at most 200. Blank is absent." },
+        "kind": {
+          "type": "string",
+          "description": "Trimmed case-insensitive WorkKind name, or blank.",
+          "pattern": "^\\s*([Mm][Aa][Nn][Gg][Aa]|[Aa][Nn][Ii][Mm][Ee][Ss][Ee][Rr][Ii][Ee][Ss]|[Aa][Nn][Ii][Mm][Ee][Ff][Ii][Ll][Mm]|[Oo][Rr][Ii][Gg][Ii][Nn][Aa][Ll][Vv][Ii][Dd][Ee][Oo][Aa][Nn][Ii][Mm][Aa][Tt][Ii][Oo][Nn]|[Vv][Ii][Ss][Uu][Aa][Ll][Nn][Oo][Vv][Ee][Ll]|[Ll][Ii][Gg][Hh][Tt][Nn][Oo][Vv][Ee][Ll])?\\s*$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Trimmed case-insensitive WorkStatus name, or blank.",
+          "pattern": "^\\s*([Aa][Cc][Tt][Ii][Vv][Ee]|[Cc][Ll][Oo][Ss][Ee][Dd]|[Pp][Ll][Aa][Nn][Nn][Ee][Dd]|[Rr][Ee][Jj][Ee][Cc][Tt][Ee][Dd])?\\s*$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string" },
+        "headerImageUrl": { "type": ["string", "null"] },
+        "coverImageUrl": { "type": ["string", "null"] },
+        "aliases": { "type": "array", "items": { "type": "string" } },
+        "genres": { "type": "array", "items": { "type": "string" } },
+        "works": { "type": "array", "items": { "$ref": "#/$defs/work" } }
+      },
+      "required": [
+        "id", "name", "description", "headerImageUrl", "coverImageUrl",
+        "aliases", "genres", "works"
+      ],
+      "additionalProperties": false
+    },
+    "work": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "coverImageUrl": { "type": ["string", "null"] },
+        "name": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string" },
+        "kind": {
+          "type": "string",
+          "enum": ["Manga", "AnimeSeries", "AnimeFilm", "OriginalVideoAnimation", "VisualNovel", "LightNovel"]
+        },
+        "aliases": { "type": "array", "items": { "type": "string" } },
+        "genres": { "type": "array", "items": { "type": "string" } },
+        "relationships": { "type": "array", "items": { "$ref": "#/$defs/relationship" } },
+        "units": { "type": "array", "items": { "$ref": "#/$defs/unit" } },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/group" } },
+        "ungroupedUnits": { "type": "array", "items": { "$ref": "#/$defs/unit" } },
+        "status": { "type": "string", "enum": ["Active", "Closed", "Planned", "Rejected"] },
+        "translationProgress": { "type": "array", "items": { "$ref": "#/$defs/progress" } }
+      },
+      "required": ["id", "coverImageUrl", "name", "description", "kind", "aliases", "genres", "relationships", "units", "groups", "ungroupedUnits", "status", "translationProgress"],
+      "additionalProperties": false
+    },
+    "progress": {
+      "type": "object",
+      "properties": {
+        "locale": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "completedUnits": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+        "totalUnits": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+        "completedGroups": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+        "totalGroups": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 }
+      },
+      "required": ["locale", "completedUnits", "totalUnits", "completedGroups", "totalGroups"],
+      "additionalProperties": false
+    },
+    "group": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string", "maxLength": 200 },
+        "position": { "type": "integer" },
+        "totalUnits": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+        "coverImageUrl": { "type": ["string", "null"], "format": "uri-reference" },
+        "units": { "type": "array", "items": { "$ref": "#/$defs/unit" } }
+      },
+      "required": ["id", "name", "position", "units", "totalUnits", "coverImageUrl"],
+      "additionalProperties": false
+    },
+    "relationship": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["Adaptation", "Prequel", "Sequel", "SpinOff", "SourceWork", "Related"]
+        },
+        "relatedWorkName": { "type": "string" },
+        "href": { "type": "string" }
+      },
+      "required": ["kind", "relatedWorkName", "href"],
+      "additionalProperties": false
+    },
+    "unit": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string", "maxLength": 200 },
+        "position": { "type": "integer" },
+        "releases": { "type": "array", "items": { "$ref": "#/$defs/release" } },
+        "isFiller": { "type": "boolean" }
+      },
+      "required": ["id", "name", "position", "releases", "isFiller"],
+      "additionalProperties": false
+    },
+    "release": {
+      "type": "object",
+      "properties": {
+        "locale": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "href": { "type": "string" }
+      },
+      "required": ["locale", "href"],
+      "additionalProperties": false
+    }
+  }
+}

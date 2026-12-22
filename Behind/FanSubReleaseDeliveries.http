@@ -1,0 +1,62 @@
+@baseUrl = http://localhost:5000
+@releaseId = 00000000-0000-0000-0000-000000000001
+@teamId = 00000000-0000-0000-0000-000000000002
+@itemId = 00000000-0000-0000-0000-000000000003
+@submissionId = 00000000-0000-0000-0000-000000000004
+@token = replace-with-access-token
+
+### Current draft deliveries
+GET {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries?releaseVersion=1
+Authorization: Bearer {{token}}
+
+### Add a link to the current draft
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries/links
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"releaseVersion":1,"teamId":"{{teamId}}","name":"Subtitles","address":"https://example.org/subtitles.zip"}
+
+### Upload raw bytes to the current draft
+POST {{baseUrl}}/fansub/teams/{{teamId}}/releases/{{releaseId}}/deliveries/files?releaseVersion=1&fileName=subtitles.srt
+Authorization: Bearer {{token}}
+Content-Type: application/octet-stream
+
+Example subtitle file content
+
+### Submit the draft, or publish immediately if the moderator belongs to every participating team
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/complete
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"releaseVersion":1,"submitterTeamId":"{{teamId}}"}
+
+### Remove a draft item
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries/{{itemId}}/delete
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"releaseVersion":1,"expectedVersion":1}
+
+### Permanently remove a deleted, unsubmitted item (requires deleted-record permission)
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries/{{itemId}}/hard/delete
+Authorization: Bearer {{token}}
+
+### Download a current draft file
+GET {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries/{{itemId}}/file?releaseVersion=1
+Authorization: Bearer {{token}}
+
+### Published deliveries and file
+GET {{baseUrl}}/fansub/reader/releases/{{releaseId}}/deliveries
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/fansub/reader/releases/{{releaseId}}/deliveries/{{itemId}}/file
+Authorization: Bearer {{token}}
+
+### Exact submitted-version deliveries and file
+GET {{baseUrl}}/fansub/moderation/release-submissions/{{submissionId}}/deliveries
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/fansub/moderation/release-submissions/{{submissionId}}/deliveries/{{itemId}}/file
+Authorization: Bearer {{token}}

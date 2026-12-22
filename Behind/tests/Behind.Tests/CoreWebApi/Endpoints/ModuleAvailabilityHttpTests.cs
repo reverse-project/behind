@@ -4,7 +4,10 @@ using System.Text.RegularExpressions;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Tools;
 using Behind.Core.Database;
+using Behind.Core.Database.Sqlite;
+using Behind.Core.Domain;
 using Behind.Core.WebApi.Endpoints;
+using Behind.FanSub.Common;
 using Behind.Web;
 using Behind.Web.Tools;
 using Microsoft.AspNetCore.Builder;
@@ -15,6 +18,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreWebApi.Endpoints;
 
@@ -35,6 +39,7 @@ public sealed class ModuleAvailabilityHttpTests : IAsyncLifetime
         {
             ["Backend:Scheduler:Enabled"] = "false",
             ["Backend:Modules:contact"] = "false",
+            ["Backend:Modules:fansub"] = "false",
             ["Backend:Modules:quotes"] = "false",
             ["Backend:Modules:sport"] = "false",
             ["Backend:Modules:forum"] = "false",
@@ -62,11 +67,38 @@ public sealed class ModuleAvailabilityHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ProfileSectionsWorkWithFanSubEnabledAndDisabled()
+    {
+        Guid userId;
+        await using (var scope = application.Services.CreateAsyncScope())
+        {
+            var hostContext = scope.ServiceProvider.GetRequiredService<AbstractCoreContext>();
+            var options = new DbContextOptionsBuilder<CoreContextSqlite>()
+                .UseSqlite(hostContext.Database.GetConnectionString())
+                .Options;
+            await using var context = new CoreContextSqlite(options);
+            var user = new HumanUser("Profile User", [new Email("profile-sections@test.com")], None);
+            await context.Users.AddAsync(user);
+            userId = context.Entry(user).Property<Guid>("Id").CurrentValue;
+            await context.SaveChangesAsync();
+        }
+
+        var disabled = await client.GetFromJsonAsync<PublicProfileEndpoints.ProfileSectionsResponse>(
+            $"/users/profiles/{userId}/sections");
+        Assert.Empty(disabled!.Sections);
+
+        application.Configuration["Backend:Modules:fansub"] = "true";
+        var enabled = await client.GetFromJsonAsync<PublicProfileEndpoints.ProfileSectionsResponse>(
+            $"/users/profiles/{userId}/sections");
+        Assert.Empty(enabled!.Sections);
+    }
+
+    [Fact]
     public async Task EveryModuleEndpointAndFrontendAssetIsBlockedAndCoreRemainsAvailable()
     {
         var routes = ((IEndpointRouteBuilder)application).DataSources.SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>().Where(endpoint => endpoint.Metadata.GetMetadata<ModuleEndpoint>() is not null).ToArray();
-        Assert.Equal(["contact", "database-migrator", "forum", "markdownviewer", "quotes", "sport"],
+        Assert.Equal(["contact", "database-migrator", "fansub", "forum", "markdownviewer", "quotes", "sport"],
             routes.Select(route => route.Metadata.GetMetadata<ModuleEndpoint>()!.Key).Distinct().Order());
 
         foreach (var route in routes)
@@ -86,9 +118,12 @@ public sealed class ModuleAvailabilityHttpTests : IAsyncLifetime
 
         using var asset = await client.GetAsync("/modules/forum/locales/en-US.json");
         Assert.Equal(HttpStatusCode.NotFound, asset.StatusCode);
+        using var fanSubAsset = await client.GetAsync("/modules/fansub/locales/en-US.json");
+        Assert.Equal(HttpStatusCode.NotFound, fanSubAsset.StatusCode);
         var modules = await client.GetFromJsonAsync<ModulesResponse>("/modules");
         Assert.Equal("core", Assert.Single(modules!.Modules).Key);
         Assert.DoesNotContain("Forum.Read", modules.AvailableGrants);
+        Assert.DoesNotContain(FanSubModuleNames.CatalogReadGrant, modules.AvailableGrants);
         using var core = await client.GetAsync("/index.html");
         Assert.Equal(HttpStatusCode.OK, core.StatusCode);
         using var openApi = await client.GetAsync("/openapi/v1.json");
@@ -100,5 +135,37 @@ public sealed class ModuleAvailabilityHttpTests : IAsyncLifetime
         Assert.Contains("Forum.Read", modules.AvailableGrants);
         using var restored = await client.GetAsync("/modules/forum/locales/en-US.json");
         Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
+
+        application.Configuration["Backend:Modules:fansub"] = "true";
+        modules = await client.GetFromJsonAsync<ModulesResponse>("/modules");
+        Assert.Equal(["core", "fansub", "forum"], modules!.Modules.Select(module => module.Key).Order());
+        Assert.Contains(FanSubModuleNames.CatalogReadGrant, modules.AvailableGrants);
+        using var restoredFanSubAsset = await client.GetAsync("/modules/fansub/locales/en-US.json");
+        Assert.Equal(HttpStatusCode.OK, restoredFanSubAsset.StatusCode);
+        using var protectedFanSubRoute = await client.GetAsync("/fansub/manage/intellectual-properties");
+        Assert.Contains(protectedFanSubRoute.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
+        var assignmentRoutes = new (HttpMethod Method, string Path)[]
+        {
+            (HttpMethod.Get, "/fansub/manage/intellectual-properties/11111111-1111-1111-1111-111111111111/genres"),
+            (HttpMethod.Get, "/fansub/manage/works/11111111-1111-1111-1111-111111111111/genres"),
+            (HttpMethod.Get, "/fansub/manage/works/11111111-1111-1111-1111-111111111111/genres/effective"),
+            (HttpMethod.Post, "/fansub/manage/intellectual-properties/11111111-1111-1111-1111-111111111111/genres/22222222-2222-2222-2222-222222222222"),
+            (HttpMethod.Post, "/fansub/manage/works/11111111-1111-1111-1111-111111111111/genres/22222222-2222-2222-2222-222222222222")
+        };
+        foreach (var (method, path) in assignmentRoutes)
+        {
+            using var request = new HttpRequestMessage(method, path);
+            using var response = await client.SendAsync(request);
+            Assert.Contains(response.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
+        }
+        using var protectedCredits = await client.GetAsync(
+            "/fansub/manage/releases/11111111-1111-1111-1111-111111111111/credits?releaseVersion=1");
+        Assert.Contains(protectedCredits.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
+        using var protectedModerationCredits = await client.GetAsync(
+            "/fansub/moderation/releases/11111111-1111-1111-1111-111111111111/credits?releaseVersion=1");
+        Assert.Contains(protectedModerationCredits.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
+        using var anonymousFavourite = await client.PutAsync(
+            "/fansub/favourites/ip/11111111-1111-1111-1111-111111111111", null);
+        Assert.Contains(anonymousFavourite.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
     }
 }

@@ -32,6 +32,16 @@ public sealed class LayoutsFrontendTests
     }
 
     [Fact]
+    public void SiteWidgetItemsRenderOptionalImagesAlongsideTheirLinks()
+    {
+        var template = Read("components/sitewidget.html");
+
+        Assert.Contains("visible: imageUrl, attr: { src: imageUrl }", template);
+        Assert.Contains("attr: { href: href }", template);
+        Assert.Contains("text: title", template);
+    }
+
+    [Fact]
     public void VerticalMenuWidgets_RenderChildrenWithTheirOwnHierarchicalVariant()
     {
         Assert.Contains("? 'vertical' : 'nav'", Read("components/sitewidget.html"));

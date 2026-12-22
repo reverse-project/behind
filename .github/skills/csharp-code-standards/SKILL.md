@@ -1,6 +1,8 @@
 ---
 name: csharp-code-standards
 description: 'Coding rules for every C# change in the Behind repo (no comments, extension(...) blocks, records, braces, functional style, shared projects, tests, bug-fix confirmation). USE FOR: writing, reviewing or refactoring any C# code in Behind. Load before any other Behind skill.'
+dependencies:
+  - ../../../AGENTS.md
 ---
 
 # Behind C# code standards

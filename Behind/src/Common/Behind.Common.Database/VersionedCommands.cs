@@ -33,10 +33,13 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
     protected virtual Task<bool> CanDelete(Guid key, CancellationToken cancellationToken) =>
         Task.FromResult(true);
 
+    protected virtual Task<bool> CanRestore(Guid key, CancellationToken cancellationToken) =>
+        Task.FromResult(true);
+
     protected virtual Task Saved(VersionedKey<Guid> id, TDraft draft, CancellationToken cancellationToken) =>
         Task.CompletedTask;
 
-    public Task<VersionedSaveResult> Create(TDraft draft, CancellationToken cancellationToken = default) =>
+    public virtual Task<VersionedSaveResult> Create(TDraft draft, CancellationToken cancellationToken = default) =>
         AddVersion(Guid.CreateVersion7(), 0, draft, cancellationToken);
 
     public async Task<VersionedSaveResult> Update(
@@ -104,8 +107,13 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
         return deleted > 0;
     }
 
-    public async Task<bool> Restore(Guid key, CancellationToken cancellationToken = default)
+    public virtual async Task<bool> Restore(Guid key, CancellationToken cancellationToken = default)
     {
+        if (!await CanRestore(key, cancellationToken))
+        {
+            return false;
+        }
+
         var restored = await Database.MarkRestoredAsync(Rows.OfKey(key), cancellationToken);
 
         await Database.SaveChangesAsync(cancellationToken);
@@ -113,7 +121,7 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
         return restored > 0;
     }
 
-    public async Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default)
+    public virtual async Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default)
     {
         if (!await Database.HasDeletedRowsAsync(Rows.OfKey(key), cancellationToken))
         {

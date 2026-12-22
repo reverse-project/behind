@@ -1,0 +1,19 @@
+<div>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <ul data-bind="foreach: items">
+        <li>
+            <!-- ko if: kind === 0 -->
+            <button type="button" class="btn btn-link" data-bind="click: $parent.download, enable: !$parent.busy() && !$parent.disabled(), text: name"></button>
+            <!-- /ko -->
+            <!-- ko if: $parent.validLink($data) -->
+            <a target="_blank" rel="noopener noreferrer nofollow" data-bind="attr: { href: address }, text: name"></a>
+            <!-- /ko -->
+            <!-- ko if: kind !== 0 && !$parent.validLink($data) -->
+            <span data-bind="text: name"></span>
+            <!-- /ko -->
+            <!-- ko if: $parent.canDelete -->
+            <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.remove, enable: !$parent.busy() && !$parent.disabled(), t: 'fansub.editor.remove'">Remove</button>
+            <!-- /ko -->
+        </li>
+    </ul>
+</div>

@@ -1,0 +1,12 @@
+@baseUrl = http://localhost:5000
+@teamId = 00000000-0000-0000-0000-000000000001
+@logoId = 00000000-0000-0000-0000-000000000002
+
+### Public translation teams
+GET {{baseUrl}}/fansub/catalog/teams?page=1&search=translators&language=hu-HU
+
+### Authorized visible catalog filter choices
+GET {{baseUrl}}/fansub/catalog/filter-choices
+
+### Current team logo (404 for missing, removed or replaced logos)
+GET {{baseUrl}}/fansub/catalog/teams/{{teamId}}/logos/{{logoId}}

@@ -9,16 +9,28 @@ using Behind.Common.Modules;
 using Behind.Common.WebApi.Infrastructure.StaticFiles;
 using Behind.Common.Security;
 using Behind.Core.Common.Configuration;
+using Behind.Core.Database;
 using Behind.Core.Tools;
 using Behind.Core.WebApi;
 using Behind.Core.WebApi.Settings;
+using Behind.FanSub.Common;
+using Behind.FanSub.Database;
+using Behind.FanSub.Database.Postgres;
+using Behind.FanSub.Database.Sqlite;
+using Behind.FanSub.Domain;
+using Behind.FanSub.WebApi;
 using Behind.Forum.Common;
 using Behind.MarkdownViewer.Common;
 using Behind.Web;
+using Behind.Web.Database.Migrator;
 using Behind.Web.Tools;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.Tools;
@@ -264,8 +276,62 @@ public sealed class StartupSetupTests : IDisposable
         await using var scope = application.Services.CreateAsyncScope();
 
         Assert.Equal(
-            ["contact", "forum", "quotes", "sport"],
+            ["contact", "fansub", "forum", "quotes", "sport"],
             scope.ServiceProvider.GetServices<IModuleMigrator>().Select(migrator => migrator.Module).Order());
+    }
+
+    [Fact]
+    public async Task WebMigrator_AppliesFanSubMigrationsToTheHostDatabase()
+    {
+        Request().Run(TextWriter.Null);
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = ConfigDirectory });
+        builder.AddWebMigrator();
+        using var host = builder.Build();
+        await using var scope = host.Services.CreateAsyncScope();
+        var core = scope.ServiceProvider.GetRequiredService<ICoreDatabaseMigrator>();
+        var module = Assert.Single(
+            scope.ServiceProvider.GetServices<IModuleMigrator>(),
+            migrator => migrator.Module == FanSubModuleNames.Key);
+        var context = scope.ServiceProvider.GetRequiredService<AbstractCoreContext>();
+        var moduleContext = scope.ServiceProvider.GetRequiredService<FanSubContextSqlite>();
+
+        Assert.Same(context, scope.ServiceProvider.GetRequiredService<IFanSubContext>());
+        Assert.Equal(context.Database.GetConnectionString(), moduleContext.Database.GetConnectionString());
+        Assert.Contains(FanSubModule.Descriptor.MigrationsHistoryTable,
+            moduleContext.GetService<IHistoryRepository>().GetCreateScript());
+
+        await core.MigrateAsync();
+        await module.MigrateAsync();
+        await module.MigrateAsync();
+
+        Assert.Empty(await module.PendingMigrationsAsync());
+        Assert.Equal(0, await context.Set<Work>().CountAsync());
+    }
+
+    [Fact]
+    public async Task WebMigrator_RegistersThePostgresFanSubMigrationProvider()
+    {
+        Request().Run(TextWriter.Null);
+        var database = JsonNode.Parse(File.ReadAllText(DatabasePath))!;
+        database["Database"]!["Provider"] = "Postgres";
+        database["ConnectionStrings"]!["DefaultConnection"] = "Host=localhost;Database=behind;Username=test;Password=test";
+        File.WriteAllText(DatabasePath, database.ToJsonString());
+
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = ConfigDirectory });
+        builder.AddWebMigrator();
+        using var host = builder.Build();
+        await using var scope = host.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AbstractCoreContext>();
+        var moduleContext = scope.ServiceProvider.GetRequiredService<FanSubContextPostgres>();
+        var module = Assert.Single(
+            scope.ServiceProvider.GetServices<IModuleMigrator>(),
+            migrator => migrator.Module == FanSubModuleNames.Key);
+
+        Assert.Same(context, scope.ServiceProvider.GetRequiredService<IFanSubContext>());
+        Assert.Equal(context.Database.GetConnectionString(), moduleContext.Database.GetConnectionString());
+        Assert.Contains(FanSubModule.Descriptor.MigrationsHistoryTable,
+            moduleContext.GetService<IHistoryRepository>().GetCreateScript());
+        Assert.NotEmpty(module.MigrationsAsync(context.Database.GetConnectionString()!));
     }
 
     [Fact]
@@ -278,6 +344,7 @@ public sealed class StartupSetupTests : IDisposable
         {
             Behind.Contact.WebApi.ContactModule.Descriptor,
             Behind.DatabaseMigrator.WebApi.DatabaseMigratorModule.Descriptor,
+            Behind.FanSub.WebApi.FanSubModule.Descriptor,
             Behind.Forum.WebApi.ForumModule.Descriptor,
             Behind.MarkdownViewer.WebApi.MarkdownViewerModule.Descriptor,
             Behind.Quotes.WebApi.QuotesModule.Descriptor,

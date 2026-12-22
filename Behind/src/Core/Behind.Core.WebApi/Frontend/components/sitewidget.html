@@ -26,7 +26,12 @@
         <div class="site-content" data-bind="html: content"></div>
         <!-- /ko -->
         <ul class="list-group list-group-flush" data-bind="foreach: items, visible: items().length">
-            <li class="list-group-item"><a data-bind="attr: { href: href }, text: title"></a></li>
+            <li class="list-group-item">
+                <a class="d-block" data-bind="attr: { href: href }">
+                    <img class="img-fluid mb-2" alt="" data-bind="visible: imageUrl, attr: { src: imageUrl }">
+                    <span data-bind="text: title"></span>
+                </a>
+            </li>
         </ul>
         <dl class="row mb-0" data-bind="foreach: stats, visible: stats().length">
             <dt class="col-8" data-bind="text: $component.t(label)"></dt><dd class="col-4 text-end" data-bind="text: value"></dd>

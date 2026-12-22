@@ -1,4 +1,5 @@
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.ContentLinks;
 using Behind.Core.Database;
 using Behind.Core.WebApi.Endpoints;
 using Microsoft.AspNetCore.Http;
@@ -72,6 +73,20 @@ public class NewsEndpointsTests
         return queries;
     }
 
+    private static IContentLinks EmptyContentLinks()
+    {
+        var links = Substitute.For<IContentLinks>();
+        links.Resolve(
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<Guid>>()
+                .Distinct()
+                .ToDictionary(id => id, _ => (IReadOnlyList<ContentLinkTargetInfo>)[]));
+        return links;
+    }
+
     private static INewsCommands CommandsReturning(NewsSaveResult result)
     {
         var commands = Substitute.For<INewsCommands>();
@@ -99,7 +114,7 @@ public class NewsEndpointsTests
         var categories = CategoryQueries(new INewsCategoryQueries.NewsCategoryListing(new VersionedKey<Guid>(CategoryId, 1), "Releases", Some(ImageId)));
         var context = new DefaultHttpContext();
 
-        var result = await NewsEndpoints.List(context, queries, categories, Clock);
+        var result = await NewsEndpoints.List(context, queries, categories, EmptyContentLinks(), Clock);
 
         var body = Assert.IsType<JsonHttpResult<PublicNewsListResponse>>(result).Value!;
         var headerUrl = $"/news/images/{ImageId}";
@@ -113,13 +128,38 @@ public class NewsEndpointsTests
     }
 
     [Fact]
+    public async Task List_IncludesResolvedLinksOnPublicCategories()
+    {
+        var queries = Substitute.For<INewsQueries>();
+        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page<INewsQueries.NewsListing>());
+        var categories = CategoryQueries(new INewsCategoryQueries.NewsCategoryListing(
+            new VersionedKey<Guid>(CategoryId, 1),
+            "Releases",
+            Some(ImageId)));
+        var target = new ContentLinkTarget("fansub", "ip", ImageId);
+        var targetInfo = new ContentLinkTargetInfo(target, "Series", "#/fansub/catalog/series");
+        var links = Substitute.For<IContentLinks>();
+        links.Resolve("core", "news-category", Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<Guid, IReadOnlyList<ContentLinkTargetInfo>>
+            {
+                [CategoryId] = [targetInfo]
+            });
+
+        var result = await NewsEndpoints.List(new DefaultHttpContext(), queries, categories, links, Clock);
+
+        var category = Assert.Single(Assert.IsType<JsonHttpResult<PublicNewsListResponse>>(result).Value!.Categories);
+        Assert.Equal([targetInfo], category.Links);
+    }
+
+    [Fact]
     public async Task List_ItemWithoutCategoryOrUpdate_HasNullsInTheResponse()
     {
         var queries = Substitute.For<INewsQueries>();
         queries.List(default!, default, default, default, default).ReturnsForAnyArgs(
             Page(Listing() with { UpdatedAt = None, CreatedAt = None }));
 
-        var result = await NewsEndpoints.List(new DefaultHttpContext(), queries, CategoryQueries(), Clock);
+        var result = await NewsEndpoints.List(
+            new DefaultHttpContext(), queries, CategoryQueries(), EmptyContentLinks(), Clock);
 
         var item = Assert.Single(Assert.IsType<JsonHttpResult<PublicNewsListResponse>>(result).Value!.News.Items);
         Assert.Equal((null, null, null), (item.Category, item.UpdatedAt, item.CreatedAt));
@@ -131,7 +171,8 @@ public class NewsEndpointsTests
         var queries = Substitute.For<INewsQueries>();
         queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page<INewsQueries.NewsListing>());
 
-        await NewsEndpoints.List(new DefaultHttpContext(), queries, CategoryQueries(), Clock, 3, 1000, CategoryId, " r ");
+        await NewsEndpoints.List(
+            new DefaultHttpContext(), queries, CategoryQueries(), EmptyContentLinks(), Clock, 3, 1000, CategoryId, " r ");
 
         await queries.Received(1).List(
             new Flipper(3, NewsEndpoints.MaxPageSize),
@@ -151,7 +192,7 @@ public class NewsEndpointsTests
         var queries = Substitute.For<INewsQueries>();
 
         var result = await NewsEndpoints.List(
-            new DefaultHttpContext(), queries, CategoryQueries(), Clock, letter: letter);
+            new DefaultHttpContext(), queries, CategoryQueries(), EmptyContentLinks(), Clock, letter: letter);
 
         Assert.IsType<BadRequest>(result);
         await queries.DidNotReceiveWithAnyArgs().List(default!, default, default, default, default);
@@ -163,7 +204,8 @@ public class NewsEndpointsTests
         var queries = Substitute.For<INewsQueries>();
         queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page<INewsQueries.NewsListing>());
 
-        await NewsEndpoints.List(new DefaultHttpContext(), queries, CategoryQueries(), Clock, letter: "  ");
+        await NewsEndpoints.List(
+            new DefaultHttpContext(), queries, CategoryQueries(), EmptyContentLinks(), Clock, letter: "  ");
 
         await queries.Received(1).List(Arg.Any<Flipper>(), None, None, Now, Arg.Any<CancellationToken>());
     }
@@ -176,7 +218,8 @@ public class NewsEndpointsTests
             Listing() with { IsHighlighted = true, EndAt = Some(Now.AddDays(1)) },
             Listing()));
 
-        var result = await NewsEndpoints.List(new DefaultHttpContext(), queries, CategoryQueries(), Clock);
+        var result = await NewsEndpoints.List(
+            new DefaultHttpContext(), queries, CategoryQueries(), EmptyContentLinks(), Clock);
 
         var items = Assert.IsType<JsonHttpResult<PublicNewsListResponse>>(result).Value!.News.Items;
         Assert.Equal([true, false], items.Select(item => item.IsHighlighted));

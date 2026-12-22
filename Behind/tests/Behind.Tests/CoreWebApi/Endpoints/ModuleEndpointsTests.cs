@@ -16,7 +16,12 @@ public class ModuleEndpointsTests
     {
         var module = NotesModule.Descriptor with
         {
-            Frontend = new ModuleFrontend(typeof(NotesModule).Assembly, ["modules/notes/css/notes.css"])
+            Frontend = new ModuleFrontend(typeof(NotesModule).Assembly, ["modules/notes/css/notes.css"]),
+            UserSettings =
+            [
+                new("notes.layout", "notes.layout", "list",
+                    [new("list", "notes.list"), new("grid", "notes.grid")])
+            ]
         };
         var catalog = ModuleCatalog.Create([module]).GetOrElse(ModuleCatalog.Empty);
 
@@ -38,7 +43,13 @@ public class ModuleEndpointsTests
             [new ModuleAdministrationPageResponse("notes.administration", "fa-note-sticky", "#/manage/notes", "Notes.Write")],
             notes.AdministrationPages);
         Assert.Equal(["modules/notes/css/notes.css"], notes.Styles);
+        var setting = Assert.Single(notes.UserSettings);
+        Assert.Equal("notes.layout", setting.Key);
+        Assert.Equal("list", setting.DefaultValue);
+        Assert.Equal(new[] { "list", "grid" }, setting.Options.Select(option => option.Value));
         Assert.True(JsonSchemas.IsValid("module-discovery-1.0.0",
+            JsonSerializer.SerializeToNode(body, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+        Assert.True(JsonSchemas.IsValid("module-discovery-1.1.0",
             JsonSerializer.SerializeToNode(body, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
     }
 

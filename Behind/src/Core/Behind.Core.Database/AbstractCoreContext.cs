@@ -27,6 +27,10 @@ public partial class AbstractCoreContext(DbContextOptions options, ModuleCatalog
 
     public DbSet<ContentRestriction> ContentRestrictions => Set<ContentRestriction>();
 
+    public DbSet<ContentLink> ContentLinks => Set<ContentLink>();
+
+    public DbSet<NewsThank> NewsThanks => Set<NewsThank>();
+
     public DbSet<UserSwitchPin> UserSwitchPins => Set<UserSwitchPin>();
 
     public DbSet<Subaccount> Subaccounts => Set<Subaccount>();

@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub wiki HTTP API 1.0.0",
+  "$defs": {
+    "wikiPage": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 100000, "description": "Plain wiki text or fansub-wiki-delta-v1: followed by a supported Quill Delta JSON document." },
+        "status": { "type": "integer", "enum": [0, 1] },
+        "intellectualPropertyId": { "type": ["string", "null"], "format": "uuid" },
+        "workId": { "type": ["string", "null"], "format": "uuid" },
+        "coreArticleUrl": { "type": ["string", "null"], "maxLength": 2048 },
+        "isDeleted": { "type": "boolean" }
+      },
+      "required": [
+        "id", "version", "title", "body", "status", "intellectualPropertyId",
+        "workId", "coreArticleUrl", "isDeleted"
+      ],
+      "additionalProperties": false
+    },
+    "page": {
+      "type": "object",
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "page": { "type": "integer", "minimum": 1 },
+        "pageCount": { "type": "integer", "minimum": 0 },
+        "pageSize": { "type": "integer", "minimum": 1 },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/wikiPage" } }
+      },
+      "required": ["total", "page", "pageCount", "pageSize", "items"],
+      "additionalProperties": false
+    },
+    "wikiPagesResponse": {
+      "type": "object",
+      "properties": { "items": { "$ref": "#/$defs/page" } },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "createWikiPageRequest": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 100000, "description": "Plain wiki text or fansub-wiki-delta-v1: followed by a supported Quill Delta JSON document." },
+        "intellectualPropertyId": { "type": ["string", "null"], "format": "uuid" },
+        "workId": { "type": ["string", "null"], "format": "uuid" },
+        "coreArticleUrl": { "type": ["string", "null"], "maxLength": 2048 }
+      },
+      "required": ["title", "body", "intellectualPropertyId", "workId", "coreArticleUrl"],
+      "additionalProperties": false
+    },
+    "updateWikiPageRequest": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 100000, "description": "Plain wiki text or fansub-wiki-delta-v1: followed by a supported Quill Delta JSON document." },
+        "intellectualPropertyId": { "type": ["string", "null"], "format": "uuid" },
+        "workId": { "type": ["string", "null"], "format": "uuid" },
+        "coreArticleUrl": { "type": ["string", "null"], "maxLength": 2048 },
+        "expectedVersion": { "type": "integer", "minimum": 1 }
+      },
+      "required": [
+        "title", "body", "intellectualPropertyId", "workId", "coreArticleUrl", "expectedVersion"
+      ],
+      "additionalProperties": false
+    },
+    "publishWikiPageRequest": {
+      "type": "object",
+      "properties": { "expectedVersion": { "type": "integer", "minimum": 1 } },
+      "required": ["expectedVersion"],
+      "additionalProperties": false
+    },
+    "wikiPageLifecycleRequest": {
+      "type": "object",
+      "properties": { "expectedVersion": { "type": "integer", "minimum": 1 } },
+      "required": ["expectedVersion"],
+      "additionalProperties": false
+    },
+    "versionedSavedResponse": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["id", "version"],
+      "additionalProperties": false
+    },
+    "propertyChoice": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string" }
+      },
+      "required": ["id", "name"],
+      "additionalProperties": false
+    },
+    "workChoice": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string" },
+        "intellectualPropertyId": { "type": "string", "format": "uuid" },
+        "intellectualPropertyName": { "type": "string" }
+      },
+      "required": ["id", "name", "intellectualPropertyId", "intellectualPropertyName"],
+      "additionalProperties": false
+    },
+    "propertyChoicesResponse": {
+      "type": "object",
+      "properties": { "items": { "$ref": "#/$defs/propertyChoicesPage" } },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "workChoicesResponse": {
+      "type": "object",
+      "properties": { "items": { "$ref": "#/$defs/workChoicesPage" } },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "propertyChoicesPage": {
+      "type": "object",
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "page": { "type": "integer", "minimum": 1 },
+        "pageCount": { "type": "integer", "minimum": 0 },
+        "pageSize": { "type": "integer", "minimum": 1 },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/propertyChoice" } }
+      },
+      "required": ["total", "page", "pageCount", "pageSize", "items"],
+      "additionalProperties": false
+    },
+    "workChoicesPage": {
+      "type": "object",
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "page": { "type": "integer", "minimum": 1 },
+        "pageCount": { "type": "integer", "minimum": 0 },
+        "pageSize": { "type": "integer", "minimum": 1 },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/workChoice" } }
+      },
+      "required": ["total", "page", "pageCount", "pageSize", "items"],
+      "additionalProperties": false
+    }
+  }
+}

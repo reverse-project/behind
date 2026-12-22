@@ -1,0 +1,124 @@
+<main class="fansub-team-manager">
+    <header class="fansub-team-manager__header" data-bind="visible: canWrite()">
+        <div>
+            <h1 data-bind="t: 'fansub.teamManager.title'">Manage teams</h1>
+            <p data-bind="t: 'fansub.teams.workflow'">Create an active team here, then search for and add it to a draft in the release editor. Team selection requires the current team version; search again if it changed.</p>
+        </div>
+        <a class="fansub-team-manager__back" href="#/manage/fansub/releases" data-bind="attr: { href: backUrl }, t: 'fansub.teams.backToEditor'">Back to release editor</a>
+    </header>
+    <p class="fansub-team-manager__guidance" data-bind="visible: canWrite(), t: 'fansub.teams.eligibility'">For submission, the team must be an active participant. If it has any registration records, a pending or approved request for the participating team version is also required. If no team can submit, check the team version and registration status under FanSub administration > Teams.</p>
+    <p class="text-danger" role="alert" data-bind="visible: canWrite() && error(), text: error"></p>
+    <p class="alert alert-success" role="status" data-bind="visible: canWrite() && notice(), text: notice"></p>
+    <p role="status" data-bind="visible: canWrite() && busy(), t: 'fansub.teams.loading'">Loading or saving…</p>
+    <div class="fansub-team-manager__layout" data-bind="visible: canWrite()">
+    <section class="fansub-team-manager__panel fansub-team-manager__directory">
+        <label class="fansub-team-manager__label"><span data-bind="t: 'fansub.teams.search'">Search team name or short code</span>
+            <input class="form-control" maxlength="200" data-bind="textInput: search, enable: !busy() && canWrite()"></label>
+        <button type="button" class="btn btn-outline-secondary fansub-team-manager__search-button" data-bind="click: find, enable: !busy() && canWrite(), t: 'fansub.teams.find'">Search / reload</button>
+        <p class="fansub-team-manager__empty" data-bind="visible: ready() && !items().items.length, t: 'fansub.teams.empty'">No active teams found. Change the search or create a team below.</p>
+        <ul class="fansub-team-manager__list" data-bind="foreach: items().items">
+            <li class="fansub-team-manager__item" data-bind="css: { 'is-selected': $parent.selected() && $parent.selected().id === id }">
+                <!-- ko if: $parent.logoUrl($data) -->
+                <fansub-authenticated-image params="src: $parent.logoUrl($data), alt: '', className: 'fansub-team-manager__thumbnail', width: 48, height: 48, deniedKey: 'fansub.teams.logoPreviewDenied', unavailableKey: 'fansub.teams.logoPreviewUnavailable'"></fansub-authenticated-image>
+                <!-- /ko -->
+                <button type="button" class="fansub-team-manager__team-button" data-bind="click: $parent.select, enable: !$parent.busy() && $parent.ready() && $parent.canWrite(), attr: { 'aria-pressed': String(!!$parent.selected() && $parent.selected().id === id) }">
+                    <span data-bind="text: fullName"></span>
+                    <small data-bind="text: shortCode"></small>
+                </button>
+            </li>
+        </ul>
+        <!-- ko if: items().pageCount > 1 -->
+        <nav class="fansub-team-manager__pagination">
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page - 1); }, enable: !busy() && items().page > 1, t: 'fansub.reader.previous'">Previous</button>
+            <span data-bind="text: items().page + ' / ' + items().pageCount"></span>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page + 1); }, enable: !busy() && items().page < items().pageCount, t: 'fansub.reader.next'">Next</button>
+        </nav>
+        <!-- /ko -->
+        <button type="button" class="btn btn-outline-primary fansub-team-manager__new" data-bind="click: newTeam, enable: !busy() && ready() && canWrite(), t: 'fansub.teams.new'">New team</button>
+    </section>
+    <section class="fansub-team-manager__panel fansub-team-manager__editor">
+        <h2 class="h4" data-bind="visible: selected, text: selected() ? selected().fullName : ''"></h2>
+        <p data-bind="t: 'fansub.teams.requirements'">Enter a name, a unique short code and a description. You can add roster names now or later.</p>
+        <fieldset data-bind="disable: busy() || !canWrite()">
+            <label class="d-block"><span data-bind="t: 'fansub.teams.fullName'">Full name (required)</span>
+                <input class="form-control" required maxlength="200" data-bind="textInput: fullName, attr: { readonly: !ready() }"></label>
+            <label class="d-block"><span data-bind="t: 'fansub.teams.shortCode'">Short code (required)</span>
+                <input class="form-control" required maxlength="32" data-bind="textInput: shortCode, attr: { readonly: !ready() }"></label>
+            <label class="d-block"><span data-bind="t: 'fansub.teams.description'">Description (required)</span>
+                <textarea class="form-control" required maxlength="2000" rows="4" data-bind="textInput: description, attr: { readonly: !ready() }"></textarea></label>
+            <label class="d-block"><span data-bind="t: 'fansub.teams.website'">Website URL (optional, HTTP or HTTPS; up to 2,048 characters)</span>
+                <input type="url" class="form-control" maxlength="2048" data-bind="textInput: websiteUrl, attr: { readonly: !ready() }"></label>
+            <section class="fansub-team-manager__subsection fansub-team-manager__logo-section">
+                <h3 class="h5" data-bind="t: 'fansub.teams.logoTitle'">Team logo</h3>
+                <!-- ko if: logoPreviewUrl() -->
+                <fansub-authenticated-image params="src: logoPreviewUrl, alt: '', className: 'fansub-team-manager__logo', width: 96, height: 96, deniedKey: 'fansub.teams.logoPreviewDenied', unavailableKey: 'fansub.teams.logoPreviewUnavailable'"></fansub-authenticated-image>
+                <!-- /ko -->
+                <!-- ko ifnot: logoPreviewUrl() -->
+                <p class="text-muted" data-bind="t: 'fansub.teams.noLogo'">No team logo</p>
+                <!-- /ko -->
+                <label class="d-block"><span data-bind="t: 'fansub.teams.logoChoose'">Choose a team logo</span>
+                    <input type="file" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif" data-bind="event: { change: selectLogoFile }, enable: !busy() && ready() && canWrite() && selected()"></label>
+                <p data-bind="visible: logoFile, text: logoFile() ? logoFile().name : ''"></p>
+                <div class="fansub-team-manager__logo-actions">
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: clearLogoFile, enable: !busy() && logoFile(), t: 'fansub.teams.logoClear'">Clear logo selection</button>
+                <button type="button" class="btn btn-outline-primary" data-bind="click: uploadLogo, enable: !busy() && ready() && canWrite() && selected() && logoFile() && !profileDirty(), t: 'fansub.teams.logoUpload'">Upload or replace logo</button>
+                <button type="button" class="btn btn-outline-danger" data-bind="click: removeLogo, enable: !busy() && ready() && canWrite() && logoId() && !logoFile() && !profileDirty(), t: 'fansub.teams.logoRemove'">Remove logo</button>
+                </div>
+                <p class="form-text" data-bind="t: 'fansub.teams.logoSaveText'">Save profile changes before uploading or removing a logo.</p>
+            </section>
+            <section class="fansub-team-manager__subsection">
+                <h3 class="h5" data-bind="t: 'fansub.teams.members'">Roster names</h3>
+                <p class="form-text" data-bind="t: 'fansub.teams.membersHelp'">Roster names do not grant account access. Assign accounts explicitly below.</p>
+                <p data-bind="visible: members().length === 0, t: 'fansub.teams.noMembers'">No roster names yet. You can add them later.</p>
+                <ul data-bind="foreach: members">
+                    <li><span data-bind="text: $data"></span>
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.removeMember, enable: $parent.ready() && !$parent.busy(), t: 'fansub.editor.remove'">Remove</button></li>
+                </ul>
+                <label class="d-block"><span data-bind="t: 'fansub.teams.memberName'">Member name</span>
+                    <input class="form-control" maxlength="120" data-bind="textInput: newMember, attr: { readonly: !ready() }"></label>
+                <button type="button" class="btn btn-outline-secondary mt-2" data-bind="click: addMember, enable: ready() && newMember().trim(), t: 'fansub.teams.addMember'">Add member</button>
+                <section class="fansub-team-manager__accounts" data-bind="visible: selected">
+                    <h4 class="h6" data-bind="t: 'fansub.teams.accountLinksTitle'">Account membership</h4>
+                    <p class="form-text" data-bind="t: 'fansub.teams.accountLinksHelp'">Assignments grant upload access immediately. Removal takes effect immediately and keeps the versioned audit history. Save roster edits before managing accounts.</p>
+                    <p class="text-danger" role="alert" data-bind="visible: accountLinksError, text: accountLinksError"></p>
+                    <p class="alert alert-success" role="status" data-bind="visible: accountNotice, text: accountNotice"></p>
+                    <p role="status" data-bind="visible: accountLinksBusy() || accountMutationBusy(), t: 'fansub.teams.accountLoading'">Loading or changing account links…</p>
+                    <button type="button" class="btn btn-outline-secondary" data-bind="click: reloadAccountLinks, visible: selected() && !accountLinksReady() && !accountLinksBusy() && !accountMutationBusy(), enable: canWrite(), t: 'fansub.teams.accountReload'">Reload account links</button>
+                    <label class="d-block"><span data-bind="t: 'fansub.teams.accountMember'">Roster entry</span>
+                        <select class="form-select" data-bind="options: accountMemberOptions, optionsText: 'name', optionsValue: 'index', value: accountMemberIndex, enable: canManageAccountLinks()"></select></label>
+                    <label class="d-block"><span data-bind="t: 'fansub.teams.accountSearch'">Search public account labels</span>
+                        <input class="form-control" maxlength="100" data-bind="textInput: accountSearchQuery, enable: canManageAccountLinks()"></label>
+                    <button type="button" class="btn btn-outline-secondary mt-2" data-bind="click: searchAccounts, enable: canManageAccountLinks() && !accountSearchBusy(), t: 'fansub.teams.accountSearchButton'">Search accounts</button>
+                    <p class="text-danger" role="alert" data-bind="visible: accountSearchError, text: accountSearchError"></p>
+                    <ul data-bind="foreach: accountSearchResults">
+                        <li><span data-bind="text: label + ' (' + id + ')'"></span>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bind="click: function () { $parent.assignAccount($data); }, enable: $parent.canManageAccountLinks() && !$parent.accountLinkIsAssigned($data), t: 'fansub.teams.accountAssign'">Assign account</button></li>
+                    </ul>
+                    <p data-bind="visible: accountSearchCompleted() && !accountSearchResults().length, t: 'fansub.teams.accountSearchEmpty'">No accounts found.</p>
+                    <label class="d-block"><span data-bind="t: 'fansub.editor.search'">Search</span>
+                        <input class="form-control" maxlength="200" data-bind="textInput: accountLinkSearch, enable: canManageAccountLinks()"></label>
+                    <label class="d-block"><span data-bind="t: 'fansub.registrationReview.status'">Status</span>
+                        <select class="form-select" data-bind="options: accountLinkStatuses, optionsText: 'label', optionsValue: 'value', value: accountLinkStatus, enable: canManageAccountLinks()"></select></label>
+                    <button type="button" class="btn btn-outline-secondary mt-2" data-bind="click: findAccountLinks, enable: canManageAccountLinks(), t: 'fansub.teams.find'">Search / reload</button>
+                    <p data-bind="visible: accountLinksReady() && !accountLinks().items.length, t: 'fansub.teams.accountLinksEmpty'">No account links for this team.</p>
+                    <ul data-bind="foreach: accountLinks().items">
+                        <li><span data-bind="text: memberName + ' (v' + teamVersion + ') | ' + (accountLabel || accountId) + ' | ' + $parent.accountStatusText(status)"></span>
+                            <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.removeAccountLink, enable: $parent.canManageAccountLinks() && ['Pending', 'Approved', 'RemovalPending'].indexOf(status) >= 0, t: 'fansub.teams.accountRemove'">Remove access now</button></li>
+                    </ul>
+                    <!-- ko if: accountLinks().pageCount > 1 -->
+                    <nav class="fansub-team-manager__pagination">
+                        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { goAccountLinks(accountLinks().page - 1); }, enable: canManageAccountLinks() && accountLinks().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                        <span data-bind="text: accountLinks().page + ' / ' + accountLinks().pageCount"></span>
+                        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { goAccountLinks(accountLinks().page + 1); }, enable: canManageAccountLinks() && accountLinks().page < accountLinks().pageCount, t: 'fansub.reader.next'">Next</button>
+                    </nav>
+                    <!-- /ko -->
+                </section>
+            </section>
+            <button type="button" class="btn btn-primary mt-2" data-bind="click: save, enable: ready(), t: 'fansub.teams.save'">Save team</button>
+        </fieldset>
+    </section>
+    </div>
+    <!-- ko if: canModerate() -->
+    <fansub-registration-review></fansub-registration-review>
+    <!-- /ko -->
+</main>

@@ -1,5 +1,8 @@
 # Projekt áttekintés
 
+A modulok a közös tartalomhivatkozási szolgáltatással kapcsolják látható
+erőforrásaikat más modulokhoz közvetlen projektfüggőség nélkül.
+
 ## Modulkonfigurációs mezők
 
 A modul a leírójában nem érzékeny `ModuleConfigurationField` mezőket
@@ -275,6 +278,7 @@ A modul egyetlen megváltoztathatatlan `ModuleDescriptor` objektumban (`Behind.C
 | Oldalak | `Routes` (`#/` útvonal, vezérlő, `Open`) | a frontend útválasztó regisztrálja őket az útvonal-alias tartalék előtt |
 | Frontend-fájlok és stílusok | `Frontend` | beágyazott `Frontend/` fájlok, amelyek összeolvadnak a Core statikus fájljaival, a `modules/<key>/` alatti névtérben |
 | Beállítások | `ConfigurationFiles`, `ConfigurationFields` | a meglévő modulfájlok fület kapnak a Beállítások oldalon; a leíró mezői adják az alapértékeket és ellenőrzik a módosításokat akkor is, ha a modul le van tiltva |
+| Profilbeállítások | `UserSettings` | a bekapcsolt modulok fordítható, véges választékú beállításokat adnak a bejelentkezett felhasználó profiljához |
 | Adatbázis | `Database` | az egybeolvasztott DbContext entitáskonfigurációi, soft delete-je és csak olvasható nyers táblái |
 
 A Beállítások a mezők és szakaszok címkéit a `settings.fields.<path>` és `settings.sections.<section>` nyelvi kulcsokból olvassa; a kettőspontokat pontokra cseréli, a kis- és nagybetűket megőrzi. Hiányzó kulcs esetén a meglévő címkét használja; a letiltott modulok frontend-fordításai nem érhetők el.

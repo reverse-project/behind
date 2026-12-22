@@ -7,6 +7,8 @@ define(["ko", "models/profiles", "models/auth", "models/i18n", "models/modules"]
         self.busy = ko.observable(false);
         self.message = ko.observable("");
         self.profile = ko.observable(null);
+        self.sections = ko.observableArray([]);
+        self.sectionsMessage = ko.observable("");
         self.banning = ko.observable(false);
         self.banMessage = ko.observable("");
         self.t = i18n.t;
@@ -16,6 +18,8 @@ define(["ko", "models/profiles", "models/auth", "models/i18n", "models/modules"]
         self.refresh = function () {
             self.busy(true);
             self.profile(null);
+            self.sections([]);
+            self.sectionsMessage("");
 
             return profiles.get(id).then(function (result) {
                 self.message(result.message);
@@ -27,6 +31,14 @@ define(["ko", "models/profiles", "models/auth", "models/i18n", "models/modules"]
                         });
                     }
                     self.profile(result.data);
+                    return profiles.sections(id).then(function (sections) {
+                        if (sections.ok) {
+                            self.sections(sections.data.sections);
+                        } else {
+                            self.sectionsMessage(sections.message);
+                        }
+                        return result;
+                    });
                 }
 
                 return result;

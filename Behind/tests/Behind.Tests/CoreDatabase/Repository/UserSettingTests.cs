@@ -95,6 +95,32 @@ public sealed class UserSettingTests : IDisposable
     }
 
     [Fact]
+    public async Task Set_FanSubReaderMode_IsStoredPerAccount()
+    {
+        var ada = await SeedUserAsync("reader-ada@test.com");
+        var bob = await SeedUserAsync("reader-bob@test.com");
+
+        await SetAsync(ada, UserSettingKeys.FanSubReaderMode, "spread");
+        await SetAsync(bob, UserSettingKeys.FanSubReaderMode, "single");
+
+        Assert.Equal("spread", (await AllOf(ada))[UserSettingKeys.FanSubReaderMode]);
+        Assert.Equal("single", (await AllOf(bob))[UserSettingKeys.FanSubReaderMode]);
+    }
+
+    [Fact]
+    public async Task Set_FanSubReaderFit_IsStoredIndependentlyPerAccount()
+    {
+        var ada = await SeedUserAsync("reader-fit-ada@test.com");
+        var bob = await SeedUserAsync("reader-fit-bob@test.com");
+
+        await SetAsync(ada, "fansub.reader.fit", "screen");
+        await SetAsync(bob, "fansub.reader.fit", "width");
+
+        Assert.Equal("screen", (await AllOf(ada))["fansub.reader.fit"]);
+        Assert.Equal("width", (await AllOf(bob))["fansub.reader.fit"]);
+    }
+
+    [Fact]
     public async Task HardDeletingTheUser_RemovesItsSettings()
     {
         var userId = await SeedUserAsync("gone@test.com");

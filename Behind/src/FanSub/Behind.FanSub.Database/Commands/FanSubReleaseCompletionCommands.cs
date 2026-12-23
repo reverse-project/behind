@@ -10,6 +10,13 @@ public sealed class FanSubReleaseCompletionCommands(
     IFanSubReleaseSubmissionCommands submissions,
     IFanSubReleaseCommands releases) : IFanSubReleaseCompletionCommands
 {
+    public Task<bool> CanPublishImmediately(
+        Guid releaseId, long releaseVersion, Guid accountId, bool canModerate,
+        CancellationToken cancellationToken = default) =>
+        canModerate
+            ? IsMemberOfParticipatingTeam(releaseId, releaseVersion, accountId, cancellationToken)
+            : Task.FromResult(false);
+
     public async Task<(VersionedSaveResult Result, bool Published)> Complete(
         Guid releaseId, long releaseVersion, Guid teamId, Guid accountId, bool canModerate,
         int maximumPageBytes, long maximumArchiveBytes, CancellationToken cancellationToken = default)
@@ -19,7 +26,8 @@ public sealed class FanSubReleaseCompletionCommands(
         {
             throw new InvalidOperationException("Release completion requires its own transaction.");
         }
-        var publish = canModerate && await IsMemberOfEveryTeam(releaseId, releaseVersion, accountId, cancellationToken);
+        var publish = canModerate && await IsMemberOfParticipatingTeam(
+            releaseId, releaseVersion, accountId, cancellationToken);
         var submitted = await submissions.Submit(releaseId, releaseVersion, teamId, accountId, cancellationToken);
         if (submitted is not VersionedSaveResult.Saved saved)
         {
@@ -50,7 +58,7 @@ public sealed class FanSubReleaseCompletionCommands(
         return (published, true);
     }
 
-    private async Task<bool> IsMemberOfEveryTeam(
+    private async Task<bool> IsMemberOfParticipatingTeam(
         Guid releaseId, long releaseVersion, Guid accountId, CancellationToken cancellationToken)
     {
         var memberships = context.ReleaseTeamMemberships.IgnoreQueryFilters();
@@ -76,7 +84,7 @@ public sealed class FanSubReleaseCompletionCommands(
                 .Where(team => EF.Property<Guid>(team, VersionedColumns.Key) == teamId)
                 .Select(team => EF.Property<long>(team, VersionedColumns.Version))
                 .SingleOrDefaultAsync(cancellationToken);
-            if (currentVersion == 0 || !await context.InDeletionState(links, DeletionState.Active)
+            if (currentVersion != 0 && await context.InDeletionState(links, DeletionState.Active)
                     .LatestOf(links)
                     .AnyAsync(link => EF.Property<Guid>(link, "TeamId") == teamId
                                       && EF.Property<long>(link, "TeamVersion") == currentVersion
@@ -85,9 +93,9 @@ public sealed class FanSubReleaseCompletionCommands(
                                           || link.Status == FanSubTeamMemberAccountLinkStatus.RemovalPending),
                         cancellationToken))
             {
-                return false;
+                return true;
             }
         }
-        return true;
+        return false;
     }
 }

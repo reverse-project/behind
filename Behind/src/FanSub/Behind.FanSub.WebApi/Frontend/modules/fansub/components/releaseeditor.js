@@ -99,6 +99,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
         var creditFilter = "";
         self.progress = ko.observable(null);
         self.submitted = ko.observable(false);
+        self.canPublishImmediately = ko.observable(false);
         self.workSearch = ko.observable(validRouteUnit ? routeHint : "");
         self.workChoices = ko.observable({ items: [], page: 1, pageCount: 0 });
         self.selectedUnit = ko.observable(null);
@@ -214,6 +215,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             self.checklist({ items: [], page: 1, pageCount: 0 });
             self.progress(null);
             self.submitted(false);
+            self.canPublishImmediately(false);
             self.teamChoices({ items: [], page: 1, pageCount: 0 });
             self.teamSearch("");
             self.participantSearch(""); self.checklistSearch(""); self.checklistFilter("");
@@ -294,6 +296,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                     self.checklist(results[3].items);
                     self.progress(results[3].progress);
                     self.submitted(results[3].isSubmitted);
+                    self.canPublishImmediately(!!results[3].canPublishImmediately);
                     self.deliveries(results[4].items);
                     self.detailsReady(true);
                 }
@@ -1012,6 +1015,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                     self.checklist(data.items);
                     self.progress(data.progress);
                     self.submitted(data.isSubmitted);
+                    self.canPublishImmediately(!!data.canPublishImmediately);
                 }, true);
         };
         self.searchChecklist = function () {
@@ -1022,6 +1026,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                 function (data) {
                     checklistSearch = search; checklistFilter = filter;
                     self.checklist(data.items); self.progress(data.progress); self.submitted(data.isSubmitted);
+                    self.canPublishImmediately(!!data.canPublishImmediately);
                 }, true);
         };
         self.addCredit = function () {

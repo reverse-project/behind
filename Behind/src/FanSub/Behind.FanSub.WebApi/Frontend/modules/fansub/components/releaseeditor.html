@@ -263,8 +263,8 @@
             <button type="button" class="btn btn-primary mt-2" data-bind="click: addCredit, enable: !busy() && !loading() && personName().trim() && position().trim(), t: 'fansub.editor.addCredit'">Add credit</button>
         </section>
         </fieldset>
-        <p class="mt-4" data-bind="t: submitted() ? 'fansub.editor.publishInstructions' : 'fansub.editor.reviewInstructions'"></p>
-        <button type="button" class="btn btn-success" data-bind="click: submit, enable: !busy() && !loading() && !recoveryRequired() && (submitted() || teamId()), t: submitted() ? 'fansub.editor.publish' : 'fansub.editor.complete'">Submit or publish</button>
+        <p class="mt-4" data-bind="t: submitted() ? 'fansub.editor.publishInstructions' : (canPublishImmediately() ? 'fansub.editor.immediatePublishInstructions' : 'fansub.editor.reviewInstructions')"></p>
+        <button type="button" class="btn btn-success" data-bind="click: submit, enable: !busy() && !loading() && !recoveryRequired() && (submitted() || teamId()), t: submitted() ? 'fansub.editor.publish' : (canPublishImmediately() ? 'fansub.editor.completeAndPublish' : 'fansub.editor.complete')">Submit or publish</button>
         <!-- ko if: supportsPages() && !showDeletedPages() -->
         <fansub-draft-preview params="releaseId: release().id, releaseVersion: release().version, pages: pages"></fansub-draft-preview>
         <!-- /ko -->

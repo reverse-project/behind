@@ -42,7 +42,8 @@ public sealed record DeleteReleaseChecklistItemRequest(
 public sealed record ReleaseChecklistItemsResponse(
     PageResponse<ReleaseChecklistItemListing> Items,
     ReleaseChecklistProgress? Progress,
-    bool IsSubmitted);
+    bool IsSubmitted,
+    bool CanPublishImmediately);
 
 /// <summary>Payload for adding a team profile version to a release draft.</summary>
 public sealed record AddReleaseTeamMembershipRequest(
@@ -101,6 +102,9 @@ public static class FanSubReleaseEditorEndpoints
         HttpContext http,
         IFanSubCatalogQueries queries,
         IFanSubReleaseSubmissionQueries submissions,
+        IModuleIdentity identity,
+        IAuthorizationService authorization,
+        IFanSubReleaseCompletionCommands completion,
         [FromQuery] int? page = null,
         [FromQuery] int? pageSize = null,
         [FromQuery] string? search = null,
@@ -122,10 +126,18 @@ public static class FanSubReleaseEditorEndpoints
             completed: completed.ToOption());
         var progress = await queries.GetReleaseChecklistProgress(releaseId, releaseVersion, cancellationToken);
         var isSubmitted = await submissions.IsSubmitted(releaseId, releaseVersion, cancellationToken);
+        var accountId = (await identity.UserId(http)).ToNullable();
+        var canModerate = accountId is { } id
+            && (await authorization.AuthorizeAsync(
+                http.User, null, FanSubModuleNames.ReleaseSubmissionModerationGrant)).Succeeded;
+        var canPublishImmediately = accountId is { } actor
+            && await completion.CanPublishImmediately(
+                releaseId, releaseVersion, actor, canModerate, cancellationToken);
         return Results.Json(new ReleaseChecklistItemsResponse(
             checklist.ToPageResponse(item => item),
             progress.ToNullable(),
-            isSubmitted));
+            isSubmitted,
+            canPublishImmediately));
     }
 
     [IgnoreETag]

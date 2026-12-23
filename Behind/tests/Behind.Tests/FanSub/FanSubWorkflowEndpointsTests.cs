@@ -51,6 +51,10 @@ public sealed class FanSubWorkflowEndpointsTests
             .Returns(new PagedResult<ReleaseCreditListing>(0, 1, 0, 10, None));
         queries.GetReleaseChecklistProgress(Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns((Option<ReleaseChecklistProgress>)None);
+        var identity = Substitute.For<IModuleIdentity>();
+        identity.UserId(Arg.Any<HttpContext>()).Returns(None);
+        var authorization = Substitute.For<IAuthorizationService>();
+        var completion = Substitute.For<IFanSubReleaseCompletionCommands>();
         var id = Guid.NewGuid();
         using var cancellation = new CancellationTokenSource();
         var http = new DefaultHttpContext { RequestAborted = cancellation.Token };
@@ -59,7 +63,8 @@ public sealed class FanSubWorkflowEndpointsTests
         await queries.Received(1).ListReleaseTeamMemberships(id, 1,
             Arg.Is<ListRequest>(request => request.Search == Some("alpha") && request.Flipper.Index == 2),
             DeletionState.Active, cancellation.Token);
-        await FanSubReleaseEditorEndpoints.ListChecklistItems(id, 1, http, queries, submissions, 2, 10,
+        await FanSubReleaseEditorEndpoints.ListChecklistItems(id, 1, http, queries, submissions,
+            identity, authorization, completion, 2, 10,
             "proof", false, cancellation.Token);
         await queries.Received(1).ListReleaseChecklistItems(id, 1,
             Arg.Is<ListRequest>(request => request.Search == Some("proof") && request.Flipper.Index == 2),
@@ -71,7 +76,8 @@ public sealed class FanSubWorkflowEndpointsTests
         Assert.IsType<BadRequest>(await FanSubReleaseEditorEndpoints.ListTeamMemberships(
             id, 1, http, queries, search: new string('x', 101)));
         Assert.IsType<BadRequest>(await FanSubReleaseEditorEndpoints.ListChecklistItems(
-            id, 1, http, queries, submissions, search: new string('x', 101)));
+            id, 1, http, queries, submissions, identity, authorization, completion,
+            search: new string('x', 101)));
         Assert.IsType<BadRequest>(await FanSubReleaseCreditEndpoints.List(id, 1, http, queries, search: new string('x', 101)));
         Assert.IsType<BadRequest>(await FanSubReleaseCreditEndpoints.List(id, 1, http, queries, scope: (ReleaseCreditScope)99));
         Assert.Equal("no-store", http.Response.Headers.CacheControl);

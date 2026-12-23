@@ -15,6 +15,26 @@
 @deliveryLifecycleToken = 0
 @deletedDeliveryLifecycleToken = 1
 
+### List current draft pages and their observed lifecycle state
+GET {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages?releaseVersion={{releaseVersion}}
+Authorization: Bearer {{token}}
+
+### Add an HTTP(S) or magnet delivery link
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries/links
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "releaseVersion": {{releaseVersion}},
+  "teamId": "{{teamId}}",
+  "name": "Download",
+  "address": "https://example.com/download"
+}
+
+### List current draft delivery items
+GET {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries?releaseVersion={{releaseVersion}}
+Authorization: Bearer {{token}}
+
 ### Read a release's latest version and lifecycle token
 GET {{baseUrl}}/fansub/manage/releases/{{releaseId}}/lifecycle
 Authorization: Bearer {{token}}

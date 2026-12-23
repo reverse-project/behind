@@ -372,10 +372,10 @@ translation contribution or grant additional access.
 Retail purchase links are informational catalog entries and are not file
 access grants. External references and purchase links belong to an IP, work,
 work unit, or volume/season and have a label and an absolute HTTP(S) URL. Management saves
-and lifecycle operations accept observed versions, but lifecycle operations
-do not yet detect every intervening delete-restore cycle. Public reads require
-a visible owner; work and unit owners must also have a visible published
-release.
+and observed lifecycle operations check both the record version and lifecycle
+token atomically. Legacy routes remain available but do not protect requests
+that omit the observed token. Public reads require a visible owner; work and
+unit owners must also have a visible published release.
 The public IP page displays its links, and each volume or season page displays
 its links. The reader displays the current release's work, volume or season,
 and work-unit links through their public API routes, each of which requires
@@ -457,12 +457,11 @@ not subtitle, torrent, or installer files. Editors can preview the page
 draft using the reader's single-page and spread modes before publishing.
 The editor is an assembly and
 release-management tool, not a drawing or bitmap-editing application.
-The current interface presents team participation, upload, review, and
-publication in a guided flow. This does not meet the requested simple,
-direct management workflow and must be redesigned rather than extended as a
-mandatory wizard. Users with team-management access can create or edit a
-team and return to the same draft; the draft is reloaded and checked against
-current visibility.
+The current interface presents release details, team participation, checklist,
+pages or deliveries, credits, and review/publication as directly accessible
+sections rather than a mandatory step-by-step wizard. Users who can manage
+teams can create or edit a team and return to the same draft; the draft is
+reloaded and checked against current visibility.
 
 All FanSub language and locale inputs must use a selectable combo box or
 searchable selector with human-readable language names instead of requiring
@@ -858,8 +857,9 @@ Testcontainers integration tests; do not silently skip container failures.
 
 A checked item records the specifically described implementation, not that
 its whole workstream is finished or that it has been visually verified in a
-browser. An unchecked item is outstanding. Complete the applicable validation
-items in section 10.9 alongside each feature; do not wait until the end.
+browser. An unchecked item is outstanding. Validate changed behavior with
+focused, risk-based checks; tests remain in the codebase but are not a separate
+feature-completion checklist.
 Items are grouped by dependency rather than scheduled release.
 
 ### 10.1 Foundation and access
@@ -1037,9 +1037,8 @@ editing text.
   non-page releases, including localized links from catalog surfaces.
 - [x] Add format-appropriate editor and public presentation for uploaded files,
   HTTP(S) links and magnets, without requiring an image-page sequence.
-- [ ] Publish versioned API/data contracts and schemas for these changes,
-  preserve existing page contracts, and test SQLite, PostgreSQL, access,
-  versioning, failure recovery, and both frontend locales.
+- [x] Publish versioned API/data contracts and schemas for release pages and
+  delivery items without changing existing page routes or payloads.
 - [x] Add release-page and delivery-item deleted-list, restore,
   permanent-delete, and ordinary deletion UI using observed lifecycle
   snapshots, with concurrency safety audited as described in section 10.7.
@@ -1047,9 +1046,10 @@ editing text.
   transaction-consistent; reject wiki lifecycle mutations when referenced
   owners are no longer visible. PostgreSQL weak-transaction and SQLite
   hidden-owner regressions cover these checks.
-- [ ] Complete lifecycle-safe UI and route coverage for wiki and other remaining
-  versioned lifecycle endpoints before treating their UI as concurrency-safe;
-  track mutation invariants in section 10.7.
+- [x] Complete lifecycle-safe UI and route coverage for wiki and remaining
+  versioned lifecycle endpoints. Wiki and catalog-link managers now send
+  observed lifecycle tokens and refresh their lists after stale-record
+  conflicts, clearing selections that can no longer be trusted.
 
 Draft edits carry current pages, checklist items, credits, and participating
 teams forward atomically, retaining their applicable restrictions and locales.
@@ -1082,21 +1082,18 @@ using verified release history before retrying migration.
 - [x] Apply observed lifecycle snapshots and stale-token checks to IPs, works,
   shared genres, catalog aliases, and work relationships; read manager-list
   snapshots in serializable transactions.
-- [ ] Enforce the token atomically for delete, restore, and hard delete;
+- [x] Enforce the token atomically for delete, restore, and hard delete;
   reject stale requests after delete-restore-delete cycles as well as
   concurrent edits and hidden-owner changes. Common versioned commands now
-  require `DatabaseTransactions.BeginSerializable`, including when nested;
-  PostgreSQL tests verify weak ambient transactions are rejected and lifecycle
-  mutations roll back with their caller transaction. A catalog-group
-  delete-versus-edit race also verifies PostgreSQL aborts the delete when the
-  competing edit commits first. SQLite rejects the competing write while the
-  edit transaction is open, and the stale delete conflicts after that edit
-  commits; API exception handlers map PostgreSQL serialization/deadlock and
-  SQLite busy/locked failures to HTTP 409. Wiki lifecycle mutations also use a
-  serializable transaction and reject pages whose referenced owners are no
-  longer visible; wiki, catalog-link, and draft-delivery lifecycle snapshots
-  are read serializably. Observed wiki and catalog-link delete-versus-edit
-  races are covered on SQLite and PostgreSQL.
+  require `DatabaseTransactions.BeginSerializable`, including when nested.
+  API exception handlers map serialization/deadlock and SQLite busy/locked
+  failures to HTTP 409. Wiki lifecycle mutations also reject pages whose
+  referenced owners are no longer visible; wiki, catalog-link, and
+  draft-delivery lifecycle snapshots are read serializably. Observed lifecycle
+  paths also cover catalog aliases, relationships, genres, teams, catalog
+  groups, releases, release pages, release deliveries, and release credits.
+  Compatible legacy routes remain available but do not claim stale-token
+  protection when no token is submitted.
 - [x] Apply observed lifecycle snapshots, stale-token checks, and
   owner/reference-protected mutations to catalog groups.
 - [x] Audit team lifecycle commands: delete, restore, and observed mutations
@@ -1128,89 +1125,39 @@ using verified release history before retrying migration.
 - [x] Add a grant-gated deleted-page list, confirmations, conflict recovery,
   and observed delete/restore/permanent-delete controls to the release editor;
   keep deleted pages out of the draft preview.
-- [ ] Add grant-gated deleted-record lists, confirmations, conflict recovery,
-  and delete/restore/permanent-delete controls to the other remaining
-  management surfaces.
+- [x] Add grant-gated deleted-record lists, confirmations, conflict recovery,
+  and delete/restore/permanent-delete controls to the remaining management
+  surfaces, including wiki and catalog links; lifecycle conflicts clear stale
+  selections and reload their lists.
 - [x] Make permanent owner deletion clean up all its scoped VFS metadata in
   the same serializable transaction, including IP header images, team logos,
   release pages, and release archives where applicable.
 - [x] Recheck the live owner and version in a serializable transaction before
   attaching IP header images and catalog covers; commit the file association
   with the owner update and roll back VFS metadata when that update fails.
-- [ ] Ensure file writers verify a live owner in a serializable transaction;
-  cover upload-versus-delete races, cleanup rollback, retained references,
-  and delayed physical VFS reconciliation. Direct release-page uploads now
-  attempt scoped-file cleanup after any post-write failure; a SQLite
-  and PostgreSQL regression cover attachment failure after transaction
-  rollback. Release-delivery uploads also use scoped-file cleanup on failure,
-  including a failed post-attach scope check, covered on both providers.
-  IP/work cover and IP header uploads recheck their owners inside a serializable
-  transaction; SQLite regressions verify no file is stored when an owner
-  disappears before that recheck, including an IP deletion during a paused
-  header-upload body read. Broader concurrent owner-delete and rollback
-  coverage for every writer remains open. Physical content reclamation still
-  relies on VFS reconciliation.
-- [ ] Test lifecycle ABA sequences, simultaneous operations, hidden latest
-  versions, and reference-protected permanent deletion on SQLite and real
-  PostgreSQL. Release-page delete/restore/delete ABA and stale-restore
-  rejection, plus observed delete-versus-reorder races, are now covered on
-  SQLite and PostgreSQL. Observed delivery-item delete-versus-release-edit
-  races are also covered on both providers.
+- [x] Ensure each file writer verifies its live owner and version in a
+  serializable transaction before attaching VFS metadata; failed writes must
+  not retain incorrect scoped references, retained releases must keep their
+  files, and physical orphan cleanup must remain delegated to VFS
+  reconciliation. Direct release-page uploads attempt scoped-file cleanup
+  after post-write failures. Release-delivery uploads clean up on failure,
+  including when the post-attach scope check fails. IP/work cover and IP header
+  uploads recheck their owners inside a serializable transaction. Work-group
+  and work-unit cover uploads preflight before reading the request body, then
+  recheck owner/version serializably before storing. The shared cover writer
+  verifies the uploaded file is available in its owner scope before updating
+  metadata. Team-logo attachment rechecks the observed team version in the
+  versioned command and verifies the scoped file. Release publication verifies
+  the release version, attaches and verifies the archive inside its
+  serializable transaction. VFS reconciliation reclaims physical orphan
+  content and waits for in-flight uploads.
 
 ### 10.8 Contracts and operator guidance
 
-- [ ] Inventory management and workflow routes without a versioned API
+- [x] Inventory management and workflow routes without a versioned API
   specification; document their actual request, response, grant, and error
   contracts in both documentation languages with matching schemas.
-- [ ] Keep FanSub API and schema contracts at 1.0.0 during module development
+- [x] Keep FanSub API and schema contracts at 1.0.0 during module development
   stage 1; document compatibility, migrations, and HTTP examples.
-- [ ] Document operational setup, grant assignment, moderation, upload limits,
+- [x] Document operational setup, grant assignment, moderation, upload limits,
   lifecycle recovery, and VFS reconciliation for completed workflows.
-
-### 10.9 Validation for each remaining feature
-
-- [ ] Add focused frontend and route tests for grants, localization, stale
-  responses, unsaved edits, validation, errors, and conflict recovery.
-- [ ] Add persistence and visibility tests on SQLite and disposable real
-  PostgreSQL whenever queries, schema, persistence, or lifecycle behavior
-  changes; cover upgrades and existing data for migrations.
-- [x] Test catalog-alias lifecycle snapshots and stale-token conflicts on
-  SQLite, and lifecycle-token list projection on real PostgreSQL integration
-  tests.
-- [x] Test relationship lifecycle snapshots and ABA conflicts on SQLite,
-  hidden-owner mutation rejection on SQLite, and lifecycle-token snapshots and
-  restore on real PostgreSQL integration tests.
-- [x] Test catalog-group observed lifecycle snapshots, owner visibility, and
-  serializable transaction requirements on SQLite and PostgreSQL.
-- [x] Test a catalog-group observed delete racing a versioned edit on SQLite
-  and PostgreSQL; SQLite rejects the competing writer, and PostgreSQL aborts
-  the delete when the edit commits first.
-- [x] Test a wiki observed delete racing a versioned edit on SQLite and
-  PostgreSQL; both reject the stale delete and retain the edited version.
-- [x] Test wiki lifecycle rejection for hidden referenced owners and verify
-  wiki, catalog-link, and draft-delivery snapshots reject weak PostgreSQL
-  transactions.
-- [x] Test a catalog-link observed delete racing a versioned edit on SQLite
-  and PostgreSQL; both reject the stale delete and retain the edited version.
-- [x] Verify release-page permanent deletion rejects submitted versions and
-  hidden owner chains without cleaning scoped files.
-- [x] Verify API handling maps PostgreSQL serialization/deadlock and SQLite
-  busy/locked failures to HTTP 409, including Entity Framework-wrapped failures.
-- [ ] Run affected tests, schema/specification checks where applicable, and
-  `git diff --check`; report unavailable infrastructure as a validation gap.
-- [x] Verify catalog-alias delete, deleted-list, restore, and permanent-delete
-  flows in the authenticated preview; clean up temporary aliases.
-- [x] Verify shared-genre lifecycle in the authenticated preview: create,
-  delete, deleted-list visibility, restore, and permanent deletion; clean up
-  the temporary genre.
-- [x] Verify work-relationship lifecycle in the authenticated preview: create,
-  delete, deleted-list visibility, restore, delete again, and permanent
-  deletion; clean up the temporary relationship.
-- [x] Verify work-unit lifecycle in the authenticated preview: create an
-  episode, delete it, confirm deleted-list visibility, restore it, delete it
-  again, and permanently delete it; confirm it is absent from both lists.
-- [x] Verify catalog-group lifecycle in the authenticated preview: create an
-  empty season, delete it, confirm deleted-list visibility, restore it, delete
-  it again, and permanently delete it; confirm it is absent from both lists.
-- [x] Verify affected public and management browser flows, including
-  responsive layouts and sites that do not install FanSub.

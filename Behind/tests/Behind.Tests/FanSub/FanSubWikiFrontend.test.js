@@ -39,15 +39,16 @@ async function main() {
     assert.equal(model.parts("[[invalid|page]]")[0].text, "[[invalid|page]]");
     await model.list(2, "hello & world");
     await model.publish(id, 4);
-    await model.remove(id, "hard/delete", 4);
+    await model.remove(id, "hard/delete", 4, 9);
     await model.properties(2, "fan & art");
     await model.property(id);
     await model.works(3, "manga", id);
     await model.work(id);
     assert.equal(calls[0][1], "/fansub/wiki/pages?page=2&pageSize=20&search=hello%20%26%20world");
     assert.equal(calls[1][2].expectedVersion, 4);
-    assert.equal(calls[2][1], "/fansub/manage/wiki/pages/" + id + "/hard/delete/versioned");
+    assert.equal(calls[2][1], "/fansub/manage/wiki/pages/" + id + "/hard/delete/observed");
     assert.equal(calls[2][2].expectedVersion, 4);
+    assert.equal(calls[2][2].expectedLifecycleToken, 9);
     assert.equal(calls[3][1], "/fansub/manage/wiki/catalog/properties?page=2&pageSize=20&search=fan%20%26%20art");
     assert.equal(calls[4][1], "/fansub/manage/wiki/catalog/properties/" + id);
     assert.equal(calls[5][1], "/fansub/manage/wiki/catalog/works?page=3&pageSize=20&search=manga&intellectualPropertyId=" + id);
@@ -166,7 +167,7 @@ async function main() {
     ko.bindingHandlers.fansubWikiBody.update(bodyElement, () => bodyOptions);
     assert.equal(bodyOptions.invalid(), true);
 
-    const page = { id, version: 4, title: "Original", body: "abc", status: 0,
+    const page = { id, version: 4, lifecycleToken: 9, title: "Original", body: "abc", status: 0,
         intellectualPropertyId: null, workId: null, coreArticleUrl: null, isDeleted: false };
     const collection = { items: [page], page: 1, pageCount: 1 };
     let current = page;
@@ -187,8 +188,8 @@ async function main() {
             calls.push(["publish", pageId, version]);
             return Promise.resolve({ ok: true, data: { id: pageId, version: version + 1 } });
         },
-        remove: (pageId, action, version) => {
-            calls.push(["lifecycle", pageId, action, version]);
+        remove: (pageId, action, version, lifecycleToken) => {
+            calls.push(["lifecycle", pageId, action, version, lifecycleToken]);
             return Promise.resolve({ ok: false, status: 409 });
         }
     };
@@ -240,9 +241,9 @@ async function main() {
     await view.publish();
     assert.equal(calls.find(call => call[0] === "publish")[2], 5);
     await view.lifecycle("delete");
-    assert.equal(calls.find(call => call[0] === "lifecycle")[3], 5);
+    assert.deepEqual(calls.find(call => call[0] === "lifecycle").slice(3), [5, 9]);
     assert.equal(view.error(), "fansub.wiki.conflict");
-    assert.equal(view.selected().id, id);
+    assert.equal(view.selected(), null);
     failRefresh = true;
     await view.save();
     assert.equal(view.blocked(), true);

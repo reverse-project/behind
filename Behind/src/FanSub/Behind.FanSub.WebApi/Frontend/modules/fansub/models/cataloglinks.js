@@ -28,9 +28,9 @@ define(["models/http"], function (http) {
         },
         create: function (draft) { return http.post(managePath, draft); },
         update: function (id, draft) { return http.post(managePath + "/" + encodeURIComponent(id), draft); },
-        lifecycle: function (id, action, version) {
-            return http.post(managePath + "/" + encodeURIComponent(id) + "/" + action + "/versioned",
-                { expectedVersion: version });
+        lifecycle: function (id, action, version, lifecycleToken) {
+            return http.post(managePath + "/" + encodeURIComponent(id) + "/" + action + "/observed",
+                { expectedVersion: version, expectedLifecycleToken: lifecycleToken });
         }
     };
 });

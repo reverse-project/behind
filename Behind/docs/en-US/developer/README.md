@@ -18,6 +18,7 @@ Comprehensive documentation for the Behind project - a modern, clean architectur
 
 ### Operational Guides
 - **[Limitations and Issues](./LIMITATIONS_AND_ISSUES.md)** - Known limitations, current issues, and dependency vulnerabilities
+- **[FanSub Operations](./FANSUB_OPERATIONS.md)** - Deployment, grant assignment, moderation, upload limits, lifecycle recovery, and VFS cleanup
 - **[Getting Started](./GETTING_STARTED.md)** - Setup, build, run, and development workflow
 - **[Behind Core Tools](./tools/README.md)** - Commands for startup configuration, TOTP secrets, and release notes
 - **[Container Publishing Scripts](./tools/container-publishing.md)** - Build and publish the application's container images
@@ -33,6 +34,8 @@ Comprehensive documentation for the Behind project - a modern, clean architectur
 **Building APIs?** Check [Web API Conventions](./WEBAPI_CONVENTIONS.md)
 
 **Aware of current issues?** Review [Limitations and Issues](./LIMITATIONS_AND_ISSUES.md)
+
+**Operating FanSub?** See [FanSub Operations](./FANSUB_OPERATIONS.md)
 
 **Need command-line setup or release notes?** See [Behind Core Tools](./tools/README.md)
 

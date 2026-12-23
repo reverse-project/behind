@@ -52,9 +52,9 @@ define(["models/http"], function (http) {
         publish: function (id, version) {
             return http.post(managePath + "/" + encodeURIComponent(id) + "/publish", { expectedVersion: version });
         },
-        remove: function (id, action, version) {
-            return http.post(managePath + "/" + encodeURIComponent(id) + "/" + action + "/versioned",
-                { expectedVersion: version });
+        remove: function (id, action, version, lifecycleToken) {
+            return http.post(managePath + "/" + encodeURIComponent(id) + "/" + action + "/observed",
+                { expectedVersion: version, expectedLifecycleToken: lifecycleToken });
         },
         link: function (page) {
             return "[[" + page.id + "|" + page.title.replace(/[\\\]]/g, "\\$&") + "]]";

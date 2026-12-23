@@ -7,6 +7,8 @@ PrivateMessage vagy Users jogosultságra.
 A piszkozat elvetéséhez ezen felül `FanSubTranslationManagement.Delete`
 jogosultság is szükséges. A meglévő piszkozatoldal-törlési végponthoz külön
 ez a törlési jogosultság kell.
+A következő oldal- és kézbesítési payloadok verziózott JSON-sémája:
+[`fansub-release-editor-api-1.0.0.schema.json`](../../schemas/fansub-release-editor-api-1.0.0.schema.json).
 
 ## Piszkozat elvetése
 
@@ -159,6 +161,30 @@ jogosultságot igényel. A törlés, a visszaállítás és a végleges törlés
 megtartja a meglévő, hatókörhöz kötött fájltakarítást. A visszaállítás csak az
 aktuális, nem befagyasztott piszkozatban engedélyezett, és ellenőrzi, hogy a
 kézbesítési fájl továbbra is a kiadás hatókörében található.
+
+## Oldal- és kézbesítési fájlok
+
+| Metódus és útvonal | Szerződés |
+| --- | --- |
+| `GET /fansub/manage/releases/{releaseId}/pages?releaseVersion=1` | `{pages}` választ ad. Minden oldal mezői: `id`, `version`, `releaseId`, `releaseVersion`, `imageId`, `fileName`, `position` és `lifecycleToken`. A törölt oldalak listázásához `deleted=true` kell; ehhez `RawDatabase.Manage` jogosultság szükséges. |
+| `POST /fansub/teams/{teamId}/releases/{releaseId}/pages?releaseVersion=1&fileName=page.jpg` | Egy képet tölt fel a nyers kérés-törzsben. `201` választ és `{id,version,imageId,fileName,position}` értéket ad. Nem támogatott képadat esetén `415`, túl nagy kép esetén `413` és `{maxBytes}` érkezik. |
+| `POST /fansub/teams/{teamId}/releases/{releaseId}/pages/import?releaseVersion=1` | Kizárólag képeket tartalmazó ZIP-et importál a nyers kérés-törzsből. A könyvtárbejegyzéseket figyelmen kívül hagyja; minden fájlbejegyzésnek támogatott képnek kell lennie. Csak üres aktuális piszkozatba importálható. `201` választ és az oldallista alakú `{pages}` értéket ad. Hibás archívum esetén `400`, nem támogatott archívum/kép esetén `415`, a méret- vagy darabszámkorlát túllépésekor `413` és `{maxArchiveBytes,maxExpandedBytes,maxPageBytes,maxPages}` érkezik. |
+| `POST /fansub/manage/releases/{releaseId}/deliveries/links` | Törzs: `{releaseVersion,teamId,name,address}`. HTTP(S)- vagy magnet-hivatkozást ad hozzá; a `name` legfeljebb 200, az `address` legfeljebb 2048 karakter lehet. `201` választ és `{id,version}` értéket ad. |
+| `POST /fansub/teams/{teamId}/releases/{releaseId}/deliveries/files?releaseVersion=1&fileName=archive.zip` | Fájlt tölt fel a nyers kérés-törzsben. `201` választ és `{id,version}` értéket ad. Túl nagy tartalom esetén `413` és `{maxBytes}` érkezik. |
+| `GET /fansub/manage/releases/{releaseId}/deliveries?releaseVersion=1` | `{items,release}` választ ad. A piszkozat elemei tartalmazzák az `id`, `version`, numerikus `kind` (`0` fájl, `1` webes hivatkozás, `2` magnet), `name`, nullable `address`, nullable `downloadUrl` és `lifecycleToken` mezőket; a `release` értéke `null`. Törölt elemek listázásához `deleted=true` kell; ehhez `RawDatabase.Manage` jogosultság szükséges. |
+| `GET /fansub/reader/releases/{releaseId}/deliveries` | Ugyanezt a `{items,release}` burkot adja vissza a legutóbbi nyilvános kiadáshoz. A `release` tartalmazza a kiadás listanézetét; a fájloknak `downloadUrl`, a hivatkozásoknak `address` mezőjük van. |
+| `GET /fansub/moderation/release-submissions/{submissionId}/deliveries` | Ugyanezt a burkot adja vissza a pontos beküldött kiadásverzióhoz; `release` értéke `null`. |
+| `GET /fansub/manage/releases/{releaseId}/deliveries/{itemId}/file?releaseVersion=1` | Letölti a fájlt az aktuális piszkozatból. `FanSubTranslationManagement.Write` jogosultság kell; hiányzó vagy nem fájl típusú elem esetén `404` érkezik. |
+| `GET /fansub/reader/releases/{releaseId}/deliveries/{itemId}/file` | Fájlt tölt le a legutóbb közzétett kiadásból. `FanSubTranslationManagement.Read` jogosultság kell. |
+| `GET /fansub/moderation/release-submissions/{submissionId}/deliveries/{itemId}/file` | Fájlt tölt le a pontosan beküldött verzióból. A kiadásbeküldés elbírálói jogosultság szükséges. |
+
+Az oldal feltöltéséhez/importjához és a kézbesítési fájl feltöltéséhez is
+`FanSubTranslationManagement.Write` jogosultság kell; az útvonal csapatazonosítója
+határozza meg a csapathoz kötött jogosultság-ellenőrzést. A fájlletöltések
+`application/octet-stream` tartalomtípust használnak. A hivatkozások a
+kézbesítési listában jelennek meg, fájlletöltési útvonaluk nincs. Minden
+fájlírás betartja a konfigurált bájt-, dekódolt képpont-, archívumkibontási és
+oldaldarabszám-korlátokat; a szerverkorlátokat a `413` válaszok tartalmazzák.
 
 ## Szerkesztői keresés
 

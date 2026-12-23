@@ -32,12 +32,13 @@ async function main() {
     await api.manage(2, id, 3, true);
     await api.manage(2, id, 1, false, "shop & buy", "0");
     await api.list("ip", id, 2);
-    await api.lifecycle(id, "hard/delete", 7);
+    await api.lifecycle(id, "hard/delete", 7, 42);
     assert.equal(calls[0][1], "/fansub/manage/catalog-links?ownerScope=2&ownerId=" + id + "&page=3&deleted=true");
     assert.equal(calls[1][1], "/fansub/manage/catalog-links?ownerScope=2&ownerId=" + id + "&page=1&deleted=false&search=shop%20%26%20buy&kind=0");
     assert.equal(calls[2][1], "/fansub/catalog/ip/" + id + "/links?page=2");
-    assert.equal(calls[3][1], "/fansub/manage/catalog-links/" + id + "/hard/delete/versioned");
+    assert.equal(calls[3][1], "/fansub/manage/catalog-links/" + id + "/hard/delete/observed");
     assert.equal(calls[3][2].expectedVersion, 7);
+    assert.equal(calls[3][2].expectedLifecycleToken, 42);
 
     const session = { generation: ko.observable(1), grants: ko.observable(["write", "delete", "raw"]),
         hasGrant: grant => session.grants().includes({ "FanSubCatalogManagement.Write": "write", "FanSubCatalogManagement.Delete": "delete", "RawDatabase.Manage": "raw" }[grant]) };
@@ -45,7 +46,7 @@ async function main() {
     const deps = { ko, "models/i18n": { t: key => key }, "models/session": session,
         "models/contentlocale": locale, "modules/fansub/models/cataloglinks": api,
         "text!modules/fansub/components/cataloglinksmanager.html": "", "text!modules/fansub/components/cataloglinks.html": "" };
-    const item = { id, version: 7, ownerScope: 0, ownerId: id, kind: 1, label: "Shop", url: "https://example.com", isDeleted: false };
+    const item = { id, version: 7, lifecycleToken: 42, ownerScope: 0, ownerId: id, kind: 1, label: "Shop", url: "https://example.com", isDeleted: false };
     let collection = { items: [item], page: 1, pageCount: 2, total: 2 };
     let nextManage;
     let refreshFails = false;
@@ -57,7 +58,10 @@ async function main() {
     api.create = draft => { calls.push(["create", draft]); return Promise.resolve({ ok: true }); };
     api.update = (key, draft) => { calls.push(["update", key, draft]); return Promise.resolve({ ok: true }); };
     let lifecycleResult = { ok: true };
-    api.lifecycle = (key, action, version) => { calls.push(["lifecycle", key, action, version]); return Promise.resolve(lifecycleResult); };
+    api.lifecycle = (key, action, version, lifecycleToken) => {
+        calls.push(["lifecycle", key, action, version, lifecycleToken]);
+        return Promise.resolve(lifecycleResult);
+    };
     const Manager = moduleOf("components/cataloglinksmanager.js", deps).viewModel;
     let childGuard;
     const parentBusy = ko.observable(false);
@@ -102,19 +106,21 @@ async function main() {
     lifecycleResult = { ok: false, status: 409 };
     await manager.lifecycle("delete");
     assert.equal(manager.error(), "fansub.catalogLinks.conflict");
-    assert.equal(manager.selected().id, id);
+    assert.equal(manager.selected(), null);
     lifecycleResult = { ok: true };
+    manager.select(item);
     await manager.lifecycle("delete");
-    assert.equal(calls.filter(call => call[0] === "lifecycle").at(-1)[3], 7);
+    assert.deepEqual(calls.filter(call => call[0] === "lifecycle").at(-1).slice(3), [7, 42]);
     manager.deleted(true);
-    collection = { ...collection, items: [{ ...item, isDeleted: true, version: 8 }] };
+    collection = { ...collection, items: [{ ...item, isDeleted: true, version: 8, lifecycleToken: 49 }] };
     await manager.load(1);
     manager.select(collection.items[0]);
     await manager.lifecycle("restore");
     assert.equal(calls.filter(call => call[0] === "lifecycle").at(-1)[2], "restore");
+    assert.equal(calls.filter(call => call[0] === "lifecycle").at(-1)[4], 49);
     manager.select(collection.items[0]);
     await manager.lifecycle("hard/delete");
-    assert.equal(calls.filter(call => call[0] === "lifecycle").at(-1)[3], 8);
+    assert.deepEqual(calls.filter(call => call[0] === "lifecycle").at(-1).slice(3), [8, 49]);
     manager.select(collection.items[0]);
     session.grants(["write", "delete"]);
     assert.equal(manager.deleted(), false);

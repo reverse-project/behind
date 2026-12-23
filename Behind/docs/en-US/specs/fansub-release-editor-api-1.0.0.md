@@ -5,6 +5,8 @@ Status: current. All routes below require an authenticated identity with
 PrivateMessage, or Users grants are required for editor discovery.
 Draft discard additionally requires `FanSubTranslationManagement.Delete`.
 The existing draft-page deletion route separately requires that delete grant.
+The versioned JSON Schema for the page and delivery payloads below is
+[`fansub-release-editor-api-1.0.0.schema.json`](../../schemas/fansub-release-editor-api-1.0.0.schema.json).
 
 ## Discarding a draft
 
@@ -149,6 +151,30 @@ These routes check the token atomically with the release/item state, and
 restoration is limited to the current unfrozen draft and verifies any delivery
 file remains in its release scope. Permanent deletion preserves the existing
 scoped-file cleanup.
+
+## Page and delivery files
+
+| Method and route | Contract |
+| --- | --- |
+| `GET /fansub/manage/releases/{releaseId}/pages?releaseVersion=1` | Returns `{pages}`. Each page contains `id`, `version`, `releaseId`, `releaseVersion`, `imageId`, `fileName`, `position`, and `lifecycleToken`. Append `deleted=true` to list removed pages; that requires `RawDatabase.Manage`. |
+| `POST /fansub/teams/{teamId}/releases/{releaseId}/pages?releaseVersion=1&fileName=page.jpg` | Upload one image as the raw request body. Returns `201` and `{id,version,imageId,fileName,position}`. Unsupported image data returns `415`; an oversized image returns `413` and `{maxBytes}`. |
+| `POST /fansub/teams/{teamId}/releases/{releaseId}/pages/import?releaseVersion=1` | Import a picture-only ZIP as the raw request body. Directory entries are ignored; all file entries must be supported images. The current draft must be empty. Returns `201` and `{pages}` using the page-list shape. Invalid archives return `400`, unsupported archive/image content returns `415`, and size/count limits return `413` with `{maxArchiveBytes,maxExpandedBytes,maxPageBytes,maxPages}`. |
+| `POST /fansub/manage/releases/{releaseId}/deliveries/links` | Body: `{releaseVersion,teamId,name,address}`. Adds an HTTP(S) or magnet link; `name` is limited to 200 characters and `address` to 2048. Returns `201` and `{id,version}`. |
+| `POST /fansub/teams/{teamId}/releases/{releaseId}/deliveries/files?releaseVersion=1&fileName=archive.zip` | Upload a file as the raw request body. Returns `201` and `{id,version}`. Oversized content returns `413` and `{maxBytes}`. |
+| `GET /fansub/manage/releases/{releaseId}/deliveries?releaseVersion=1` | Returns `{items,release}`. Draft lists include the items' `id`, `version`, numeric `kind` (`0` file, `1` web link, `2` magnet), `name`, nullable `address`, nullable `downloadUrl`, and `lifecycleToken`; `release` is `null`. Append `deleted=true` to list removed items; that requires `RawDatabase.Manage`. |
+| `GET /fansub/reader/releases/{releaseId}/deliveries` | Returns the same `{items,release}` envelope for the latest public release. `release` contains its listing; file entries have `downloadUrl`, and links have `address`. |
+| `GET /fansub/moderation/release-submissions/{submissionId}/deliveries` | Returns the same envelope for the exact submitted release version; `release` is `null`. |
+| `GET /fansub/manage/releases/{releaseId}/deliveries/{itemId}/file?releaseVersion=1` | Downloads the file from the current draft. Requires `FanSubTranslationManagement.Write`. Missing/non-file items return `404`. |
+| `GET /fansub/reader/releases/{releaseId}/deliveries/{itemId}/file` | Downloads a file in the latest published release. Requires `FanSubTranslationManagement.Read`. |
+| `GET /fansub/moderation/release-submissions/{submissionId}/deliveries/{itemId}/file` | Downloads a file in the exact submitted version. Requires the release-submission moderation grant. |
+
+Page upload/import and delivery-file upload also require
+`FanSubTranslationManagement.Write`; the team ID in the route is used for
+team-scoped authorization. File downloads return `application/octet-stream`.
+Links are represented in delivery list responses and do not have file-download
+routes. All file writes enforce configured byte, decoded-image, archive
+expansion, and page-count limits; server limit values are returned in `413`
+responses.
 
 ## Editor discovery
 

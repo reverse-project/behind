@@ -78,7 +78,7 @@ function (ko, i18n, session, contentLocale, wiki, wikiBody, template) {
                 : response.status === 404 ? "fansub.wiki.unavailable"
                 : response.status === 400 ? "fansub.wiki.invalid" : "fansub.wiki.error");
         }
-        function run(action, after) {
+        function run(action, after, recover) {
             if (self.busy()) {
                 return Promise.resolve();
             }
@@ -93,7 +93,7 @@ function (ko, i18n, session, contentLocale, wiki, wikiBody, template) {
                 }
                 if (!response.ok) {
                     self.error(failure(response));
-                    return;
+                    return recover ? recover(response, ticket) : undefined;
                 }
                 completed = true;
                 return after(response.data, ticket);
@@ -120,6 +120,10 @@ function (ko, i18n, session, contentLocale, wiki, wikiBody, template) {
                     return;
                 }
                 self.pages(response.data.items);
+            }).catch(function () {
+                if (!disposed && ticket === generation) {
+                    self.error(i18n.t("fansub.wiki.refreshFailed"));
+                }
             });
         }
         function resolveReferences(page, ticket) {
@@ -319,14 +323,26 @@ function (ko, i18n, session, contentLocale, wiki, wikiBody, template) {
                 "restore": "fansub.wiki.confirmRestore",
                 "hard/delete": "fansub.wiki.confirmHardDelete"
             }[action];
-            if (!selected || !key || self.blocked() || !mayDiscard() || !window.confirm(i18n.t(key))) {
+            if (!selected || !key || !Number.isSafeInteger(selected.version) || selected.version < 1
+                || !Number.isSafeInteger(selected.lifecycleToken) || selected.lifecycleToken < 0
+                || self.blocked() || !mayDiscard() || !window.confirm(i18n.t(key))) {
                 return Promise.resolve();
             }
-            return run(function () { return wiki.remove(selected.id, action, selected.version); },
+            return run(function () {
+                return wiki.remove(selected.id, action, selected.version, selected.lifecycleToken);
+            },
                 function (_, ticket) {
                     emptyForm();
                     self.notice(i18n.t("fansub.wiki.lifecycleDone"));
                     return loadPages(self.pages().page, ticket);
+                },
+                function (response, ticket) {
+                    if (response.status !== 409 && response.status !== 404) {
+                        return;
+                    }
+                    var page = self.pages().page;
+                    emptyForm();
+                    return loadPages(page, ticket);
                 });
         };
         self.findLinks = function (page) {

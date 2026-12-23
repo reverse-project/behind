@@ -139,7 +139,7 @@ function (ko, i18n, session, contentLocale, api, template) {
             self.deleted(!self.deleted());
             return self.load(1);
         };
-        function mutate(action) {
+        function mutate(action, recoverConflict) {
             var ticket = generation;
             self.busy(true);
             self.error("");
@@ -150,6 +150,11 @@ function (ko, i18n, session, contentLocale, api, template) {
                 }
                 if (!response.ok) {
                     self.error(failure(response));
+                    if (recoverConflict && (response.status === 409 || response.status === 404)) {
+                        clearForm();
+                        self.ready(false);
+                        return refresh(self.items().page, ticket, true);
+                    }
                     return;
                 }
                 clearForm();
@@ -188,11 +193,15 @@ function (ko, i18n, session, contentLocale, api, template) {
             var keys = { "delete": "fansub.catalogLinks.confirmDelete", "restore": "fansub.catalogLinks.confirmRestore",
                 "hard/delete": "fansub.catalogLinks.confirmHardDelete" };
             if (!selected || !keys[action] || self.busy() || self.parentBusy() || !self.ready() || !self.canWrite()
+                || !Number.isSafeInteger(selected.version) || selected.version < 1
+                || !Number.isSafeInteger(selected.lifecycleToken) || selected.lifecycleToken < 0
                 || (action === "delete" ? !self.canDelete() || selected.isDeleted : !self.canRestore() || !selected.isDeleted)
                 || !window.confirm(i18n.t(keys[action]))) {
                 return Promise.resolve();
             }
-            return mutate(function () { return api.lifecycle(selected.id, action, selected.version); });
+            return mutate(function () {
+                return api.lifecycle(selected.id, action, selected.version, selected.lifecycleToken);
+            }, true);
         };
         var ownerScope = self.ownerScope.subscribe(reset);
         var owner = self.ownerId.subscribe(reset);

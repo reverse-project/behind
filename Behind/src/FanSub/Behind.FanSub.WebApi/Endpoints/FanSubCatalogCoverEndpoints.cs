@@ -74,14 +74,6 @@ public static class FanSubCatalogCoverEndpoints
             id,
             upload!,
             httpContext.RequestAborted);
-        if ((await files.GetScoped(
-                FanSubFileTypes.IntellectualPropertyCovers,
-                id,
-                imageId,
-                httpContext.RequestAborted)).IsNone())
-        {
-            throw new InvalidOperationException("The uploaded cover is unavailable in the IP file scope.");
-        }
 
         var result = await commands.Update(
             id,
@@ -186,14 +178,6 @@ public static class FanSubCatalogCoverEndpoints
             id,
             upload!,
             httpContext.RequestAborted);
-        if ((await files.GetScoped(
-                FanSubFileTypes.WorkCovers,
-                id,
-                imageId,
-                httpContext.RequestAborted)).IsNone())
-        {
-            throw new InvalidOperationException("The uploaded cover is unavailable in the work file scope.");
-        }
 
         var result = await commands.Update(
             id,
@@ -267,7 +251,6 @@ public static class FanSubCatalogCoverEndpoints
         {
             return Results.BadRequest();
         }
-        await using var transaction = await DatabaseTransactions.BeginSerializable(context, httpContext.RequestAborted);
         var group = (await queries.FindWorkGroup(id, httpContext.RequestAborted)).ToNullable();
         if (group is null || group.WorkId != workId)
         {
@@ -282,9 +265,19 @@ public static class FanSubCatalogCoverEndpoints
         {
             return error;
         }
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, httpContext.RequestAborted);
+        var currentGroup = (await queries.FindWorkGroup(id, httpContext.RequestAborted)).ToNullable();
+        if (currentGroup is null || currentGroup.WorkId != workId)
+        {
+            return Results.NotFound();
+        }
+        if (currentGroup.Version != expectedVersion)
+        {
+            return new VersionedSaveResult.VersionConflict().ToResult();
+        }
         var imageId = await StoreCover(files, FanSubFileTypes.WorkGroupCovers, id, upload!, httpContext.RequestAborted);
         var result = await commands.Update(id, expectedVersion,
-            new WorkGroupDraft(group.Name, group.Position, workId, group.TotalUnits, Some(imageId)),
+            new WorkGroupDraft(currentGroup.Name, currentGroup.Position, workId, currentGroup.TotalUnits, Some(imageId)),
             httpContext.RequestAborted);
         if (result is not VersionedSaveResult.Saved saved)
         {
@@ -376,7 +369,6 @@ public static class FanSubCatalogCoverEndpoints
         {
             return Results.BadRequest();
         }
-        await using var transaction = await DatabaseTransactions.BeginSerializable(context, httpContext.RequestAborted);
         var unit = (await queries.FindWorkUnit(id, httpContext.RequestAborted)).ToNullable();
         if (unit is null || unit.WorkId != workId)
         {
@@ -391,14 +383,24 @@ public static class FanSubCatalogCoverEndpoints
         {
             return error;
         }
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, httpContext.RequestAborted);
+        var currentUnit = (await queries.FindWorkUnit(id, httpContext.RequestAborted)).ToNullable();
+        if (currentUnit is null || currentUnit.WorkId != workId)
+        {
+            return Results.NotFound();
+        }
+        if (currentUnit.Version != expectedVersion)
+        {
+            return new VersionedSaveResult.VersionConflict().ToResult();
+        }
         var imageId = await StoreCover(files, FanSubFileTypes.WorkUnitCovers, id, upload!, httpContext.RequestAborted);
         var result = await commands.Update(id, expectedVersion,
             new WorkUnitDraft(
-                unit.Name,
-                unit.Position,
+                currentUnit.Name,
+                currentUnit.Position,
                 workId,
-                GroupId: Some(unit.GroupId.ToOption()),
-                IsFiller: Some(unit.IsFiller),
+                GroupId: Some(currentUnit.GroupId.ToOption()),
+                IsFiller: Some(currentUnit.IsFiller),
                 CoverImageId: Some(Some(imageId))),
             httpContext.RequestAborted);
         if (result is not VersionedSaveResult.Saved saved)
@@ -652,6 +654,10 @@ public static class FanSubCatalogCoverEndpoints
             new IModuleFiles.Upload(fileType, upload.FileName, upload.ContentType, upload.Content),
             cancellationToken);
         await files.Attach(fileType, ownerId, [imageId], cancellationToken);
+        if ((await files.GetScoped(fileType, ownerId, imageId, cancellationToken)).IsNone())
+        {
+            throw new InvalidOperationException("The uploaded cover is unavailable in its owner file scope.");
+        }
         return imageId;
     }
 

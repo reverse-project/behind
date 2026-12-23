@@ -6,12 +6,15 @@ using Behind.Common.Database.Modules;
 using Behind.Common.WebApi;
 using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Database;
+using Behind.FanSub.Database.Commands;
 using Behind.FanSub.Database.Queries;
 using Behind.FanSub.Database.Sqlite;
 using Behind.FanSub.Domain;
 using Behind.FanSub.WebApi.Configuration;
 using Behind.FanSub.WebApi.Endpoints;
 using Behind.Tests.Helpers;
+using Behind.Web.Database.Sqlite;
+using Behind.Web.Tools;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Data.Sqlite;
@@ -194,6 +197,203 @@ public sealed class FanSubCatalogCoverEndpointsTests
     }
 
     [Fact]
+    public async Task WorkCoverUploadDoesNotStoreFileWhenOwnerIsDeletedDuringBodyRead()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var database = new WebContextSqlite(
+            new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(connection).Options,
+            WebToolsModules.Catalog);
+        await database.Database.EnsureCreatedAsync();
+        var propertyId = Guid.NewGuid();
+        var property = new IntellectualProperty("Example", "Description");
+        database.IntellectualProperties.Add(property);
+        database.Entry(property).StampVersionedKey(propertyId, 1);
+        var workId = Guid.NewGuid();
+        var work = new Work("Manga", "Description", WorkKind.Manga);
+        database.Works.Add(work);
+        database.Entry(work).StampVersionedKey(workId, 1);
+        database.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
+        await database.SaveChangesAsync();
+
+        var files = Substitute.For<IModuleFiles>();
+        var commands = new WorkCommands(database, files);
+        var catalogQueries = new FanSubCatalogQueries(database);
+        var lookupCount = 0;
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindWork(workId, Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                lookupCount++;
+                if (lookupCount == 2)
+                {
+                    Assert.NotNull(database.Database.CurrentTransaction);
+                    Assert.Equal(
+                        System.Data.IsolationLevel.Serializable,
+                        database.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel);
+                }
+
+                return catalogQueries.FindWork(workId, call.Arg<CancellationToken>());
+            });
+
+        var content = TestImages.Png(16, 16);
+        var body = new PausingReadStream(content);
+        var httpContext = RequestWith(content);
+        httpContext.Request.Body = body;
+        var upload = FanSubCatalogCoverEndpoints.UploadWorkCoverImage(
+            propertyId,
+            workId,
+            httpContext,
+            1,
+            "cover.png",
+            queries,
+            commands,
+            database,
+            files,
+            Configuration());
+
+        var deleted = false;
+        try
+        {
+            await body.ReadStarted.WaitAsync(TimeSpan.FromSeconds(5));
+            deleted = await commands.Delete(workId);
+        }
+        finally
+        {
+            body.ContinueReading();
+        }
+
+        var result = await upload;
+        Assert.True(deleted);
+        Assert.IsType<NotFound>(result);
+        Assert.Equal(2, lookupCount);
+        await files.DidNotReceive().Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>());
+        Assert.Null(database.Database.CurrentTransaction);
+    }
+
+    [Fact]
+    public async Task GroupAndUnitCoverUploadsCheckOwnersInsideSerializableTransactions()
+    {
+        var testContext = await CreateContext();
+        await using var connection = testContext.Connection;
+        await using var database = testContext.Database;
+        var context = testContext.Module;
+        var workId = Guid.NewGuid();
+        var groupId = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        var group = new WorkGroupListing(groupId, 1, workId, WorkKind.Manga, "Volume", 1, 12);
+        var unit = new WorkUnitListing(unitId, 1, workId, "Work", "Chapter", 1, false,
+            null, null, false, null);
+        var content = TestImages.Png(16, 16);
+        var groupRequest = RequestWith(content);
+        var unitRequest = RequestWith(content);
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        var groupReads = 0;
+        queries.FindWorkGroup(groupId, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                groupReads++;
+                if (groupReads == 1)
+                {
+                    Assert.Null(database.Database.CurrentTransaction);
+                }
+                else
+                {
+                    AssertSerializableTransaction(database);
+                    Assert.Equal(content.Length, groupRequest.Request.Body.Position);
+                }
+                return Task.FromResult(groupReads == 1 ? Some(group) : None);
+            });
+        var unitReads = 0;
+        queries.FindWorkUnit(unitId, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                unitReads++;
+                if (unitReads == 1)
+                {
+                    Assert.Null(database.Database.CurrentTransaction);
+                }
+                else
+                {
+                    AssertSerializableTransaction(database);
+                    Assert.Equal(content.Length, unitRequest.Request.Body.Position);
+                }
+                return Task.FromResult(unitReads == 1 ? Some(unit) : None);
+            });
+        var files = Substitute.For<IModuleFiles>();
+        var groupCommands = Substitute.For<IVersionedCommands<WorkGroupDraft>>();
+        var unitCommands = Substitute.For<IVersionedCommands<WorkUnitDraft>>();
+
+        var groupResult = await FanSubCatalogCoverEndpoints.UploadWorkGroupCoverImage(
+            workId, groupId, groupRequest, 1, "cover.png",
+            queries, groupCommands, context, files, Configuration());
+        var unitResult = await FanSubCatalogCoverEndpoints.UploadWorkUnitCoverImage(
+            workId, unitId, unitRequest, 1, "cover.png",
+            queries, unitCommands, context, files, Configuration());
+
+        Assert.IsType<NotFound>(groupResult);
+        Assert.IsType<NotFound>(unitResult);
+        Assert.Equal(2, groupReads);
+        Assert.Equal(2, unitReads);
+        await files.DidNotReceive().Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>());
+        await groupCommands.DidNotReceive().Update(
+            Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<WorkGroupDraft>(), Arg.Any<CancellationToken>());
+        await unitCommands.DidNotReceive().Update(
+            Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<WorkUnitDraft>(), Arg.Any<CancellationToken>());
+        Assert.Null(database.Database.CurrentTransaction);
+    }
+
+    [Fact]
+    public async Task GroupAndUnitCoverUploadsRejectFilesUnavailableInOwnerScope()
+    {
+        var testContext = await CreateContext();
+        await using var connection = testContext.Connection;
+        await using var database = testContext.Database;
+        var workId = Guid.NewGuid();
+        var groupId = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        var groupImageId = Guid.NewGuid();
+        var unitImageId = Guid.NewGuid();
+        var content = TestImages.Png(16, 16);
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindWorkGroup(groupId, Arg.Any<CancellationToken>())
+            .Returns(Some(new WorkGroupListing(groupId, 1, workId, WorkKind.Manga, "Volume", 1, 12)));
+        queries.FindWorkUnit(unitId, Arg.Any<CancellationToken>())
+            .Returns(Some(new WorkUnitListing(unitId, 1, workId, "Work", "Chapter", 1, false,
+                null, null, false, null)));
+        var files = Substitute.For<IModuleFiles>();
+        var imageIds = new Queue<Guid>([groupImageId, unitImageId]);
+        files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(imageIds.Dequeue()));
+        files.Attach(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        files.GetScoped(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Option<IModuleFiles.FileMetadata>>(None));
+        var groupCommands = Substitute.For<IVersionedCommands<WorkGroupDraft>>();
+        var unitCommands = Substitute.For<IVersionedCommands<WorkUnitDraft>>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            FanSubCatalogCoverEndpoints.UploadWorkGroupCoverImage(
+                workId, groupId, RequestWith(content), 1, "cover.png",
+                queries, groupCommands, testContext.Module, files, Configuration()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            FanSubCatalogCoverEndpoints.UploadWorkUnitCoverImage(
+                workId, unitId, RequestWith(content), 1, "cover.png",
+                queries, unitCommands, testContext.Module, files, Configuration()));
+
+        await files.Received(1).GetScoped(
+            FanSubFileTypes.WorkGroupCovers, groupId, groupImageId, Arg.Any<CancellationToken>());
+        await files.Received(1).GetScoped(
+            FanSubFileTypes.WorkUnitCovers, unitId, unitImageId, Arg.Any<CancellationToken>());
+        await groupCommands.DidNotReceive().Update(
+            Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<WorkGroupDraft>(), Arg.Any<CancellationToken>());
+        await unitCommands.DidNotReceive().Update(
+            Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<WorkUnitDraft>(), Arg.Any<CancellationToken>());
+        Assert.Null(database.Database.CurrentTransaction);
+    }
+
+    [Fact]
     public async Task WorkCoverUploadChecksRouteOwnerAndVersionsTheCover()
     {
         var testContext = await CreateContext();
@@ -366,6 +566,8 @@ public sealed class FanSubCatalogCoverEndpointsTests
         queries.FindWorkGroup(groupId, Arg.Any<CancellationToken>()).Returns(Some(group));
         var files = Substitute.For<IModuleFiles>();
         files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(imageId);
+        files.GetScoped(FanSubFileTypes.WorkGroupCovers, groupId, imageId, Arg.Any<CancellationToken>())
+            .Returns(Some(new IModuleFiles.FileMetadata(imageId, 1, "cover.png", "image/png", content.Length)));
         var commands = Substitute.For<IVersionedCommands<WorkGroupDraft>>();
         commands.Update(groupId, 3, Arg.Any<WorkGroupDraft>(), Arg.Any<CancellationToken>())
             .Returns(new VersionedSaveResult.Saved(new VersionedKey<Guid>(groupId, 4)));
@@ -492,6 +694,8 @@ public sealed class FanSubCatalogCoverEndpointsTests
                 unitId, 3, workId, "Work", "Episode", 7, false, groupId, "Season", true, existingCoverId)));
         var files = Substitute.For<IModuleFiles>();
         files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(imageId);
+        files.GetScoped(FanSubFileTypes.WorkUnitCovers, unitId, imageId, Arg.Any<CancellationToken>())
+            .Returns(Some(new IModuleFiles.FileMetadata(imageId, 1, "chapter.png", "image/png", content.Length)));
         var commands = Substitute.For<IVersionedCommands<WorkUnitDraft>>();
         commands.Update(unitId, 3, Arg.Any<WorkUnitDraft>(), Arg.Any<CancellationToken>())
             .Returns(new VersionedSaveResult.Saved(new VersionedKey<Guid>(unitId, 4)));
@@ -586,5 +790,13 @@ public sealed class FanSubCatalogCoverEndpointsTests
         var options = Substitute.For<IOptionsSnapshot<FanSubConfiguration>>();
         options.Value.Returns(new FanSubConfiguration());
         return options;
+    }
+
+    private static void AssertSerializableTransaction(FanSubContextSqlite database)
+    {
+        Assert.NotNull(database.Database.CurrentTransaction);
+        Assert.Equal(
+            System.Data.IsolationLevel.Serializable,
+            database.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel);
     }
 }

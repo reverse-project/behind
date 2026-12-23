@@ -18,6 +18,7 @@
 
 ### Üzemeltetési útmutatók
 - **[Korlátozások és problémák](./LIMITATIONS_AND_ISSUES.md)** - Ismert korlátozások, aktuális hibák és függőségi sebezhetőségek
+- **[FanSub üzemeltetése](./FANSUB_OPERATIONS.md)** - Telepítés, jogosultságok, moderáció, feltöltési korlátok, életciklus-helyreállítás és VFS-takarítás
 - **[Első lépések](./GETTING_STARTED.md)** - Telepítés, fordítás, futtatás és fejlesztési munkafolyamat
 - **[Behind Core Tools](./tools/README.md)** - Indítási konfigurációhoz, TOTP titkokhoz és kiadási jegyzetekhez használható parancsok
 - **[Konténerközzétételi szkriptek](./tools/container-publishing.md)** - Az alkalmazás konténerképeinek elkészítése és közzététele
@@ -33,6 +34,8 @@
 **API-kat fejleszt?** Tekintse meg a [Web API-konvenciókat](./WEBAPI_CONVENTIONS.md)
 
 **Tisztában van az aktuális hibákkal?** Nézze át a [Korlátozásokat és problémákat](./LIMITATIONS_AND_ISSUES.md)
+
+**A FanSubot üzemelteti?** Lásd a [FanSub üzemeltetése](./FANSUB_OPERATIONS.md) útmutatót
 
 **Parancssori konfigurációra vagy kiadási jegyzetekre van szüksége?** Lásd a [Behind Core Tools](./tools/README.md) útmutatót
 

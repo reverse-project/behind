@@ -19,4 +19,5 @@ public sealed record WikiPageListing(
     Option<Guid> IntellectualPropertyId,
     Option<Guid> WorkId,
     Option<string> CoreArticleUrl,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken = 0);

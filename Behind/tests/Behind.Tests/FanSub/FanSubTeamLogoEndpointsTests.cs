@@ -32,8 +32,6 @@ public sealed class FanSubTeamLogoEndpointsTests
         queries.FindTeam(id, Arg.Any<CancellationToken>()).Returns(Some(team));
         var files = Substitute.For<IModuleFiles>();
         files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(logoId);
-        files.GetScoped(FanSubFileTypes.TeamLogos, id, logoId, Arg.Any<CancellationToken>())
-            .Returns(Some(new IModuleFiles.FileMetadata(logoId, 1, "logo.png", "image/png", content.Length)));
         var commands = Substitute.For<IVersionedCommands<FanSubTeamDraft>>();
         commands.Update(id, 4, Arg.Any<FanSubTeamDraft>(), Arg.Any<CancellationToken>())
             .Returns(new VersionedSaveResult.Saved(new VersionedKey<Guid>(id, 5)));
@@ -59,11 +57,11 @@ public sealed class FanSubTeamLogoEndpointsTests
                 && upload.ContentType == "image/png"
                 && upload.Content.SequenceEqual(content)),
             httpContext.RequestAborted);
-        await files.Received(1).Attach(
-            FanSubFileTypes.TeamLogos,
-            id,
-            Arg.Is<IReadOnlyCollection<Guid>>(keys => keys.SequenceEqual(new[] { logoId })),
-            httpContext.RequestAborted);
+        await files.DidNotReceive().Attach(
+            Arg.Any<string>(),
+            Arg.Any<Guid>(),
+            Arg.Any<IReadOnlyCollection<Guid>>(),
+            Arg.Any<CancellationToken>());
         await commands.Received(1).Update(
             id,
             4,
@@ -75,6 +73,73 @@ public sealed class FanSubTeamLogoEndpointsTests
                 && draft.Description == team.Description
                 && draft.LogoId == Some(logoId)),
             httpContext.RequestAborted);
+    }
+
+    [Fact]
+    public async Task RejectedUploadRemovesTheUnscopedVfsFile()
+    {
+        var id = Guid.NewGuid();
+        var logoId = Guid.NewGuid();
+        var content = TestImages.Png(16, 16);
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindTeam(id, Arg.Any<CancellationToken>()).Returns(Some(Team(id, null)));
+        var files = Substitute.For<IModuleFiles>();
+        files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(logoId);
+        files.DeleteUnscopedFile(FanSubFileTypes.TeamLogos, logoId, CancellationToken.None).Returns(true);
+        var commands = Substitute.For<IVersionedCommands<FanSubTeamDraft>>();
+        commands.Update(id, 4, Arg.Any<FanSubTeamDraft>(), Arg.Any<CancellationToken>())
+            .Returns(new VersionedSaveResult.VersionConflict());
+
+        var result = await FanSubTeamLogoEndpoints.Upload(
+            id, RequestWith(content), 4, "logo.png", queries, commands, files, Configuration());
+
+        Assert.IsType<Conflict<VersionedConflictResponse>>(result);
+        await files.Received(1).DeleteUnscopedFile(
+            FanSubFileTypes.TeamLogos, logoId, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task UploadExceptionStillCleansUpTheUnscopedVfsFile()
+    {
+        var id = Guid.NewGuid();
+        var logoId = Guid.NewGuid();
+        var content = TestImages.Png(16, 16);
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindTeam(id, Arg.Any<CancellationToken>()).Returns(Some(Team(id, null)));
+        var files = Substitute.For<IModuleFiles>();
+        files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(logoId);
+        files.DeleteUnscopedFile(FanSubFileTypes.TeamLogos, logoId, CancellationToken.None).Returns(true);
+        var commands = Substitute.For<IVersionedCommands<FanSubTeamDraft>>();
+        commands.Update(id, 4, Arg.Any<FanSubTeamDraft>(), Arg.Any<CancellationToken>())
+            .Returns<Task<VersionedSaveResult>>(_ => throw new InvalidOperationException("update failed"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => FanSubTeamLogoEndpoints.Upload(
+            id, RequestWith(content), 4, "logo.png", queries, commands, files, Configuration()));
+        await files.Received(1).DeleteUnscopedFile(
+            FanSubFileTypes.TeamLogos, logoId, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task UploadToleratesOwnerDeletionWinningTheCleanupRace()
+    {
+        var id = Guid.NewGuid();
+        var logoId = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindTeam(id, Arg.Any<CancellationToken>()).Returns(Some(Team(id, null)));
+        var files = Substitute.For<IModuleFiles>();
+        files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(logoId);
+        files.DeleteUnscopedFile(FanSubFileTypes.TeamLogos, logoId, CancellationToken.None).Returns(false);
+        files.Exists(FanSubFileTypes.TeamLogos, logoId, Arg.Any<CancellationToken>()).Returns(false);
+        var commands = Substitute.For<IVersionedCommands<FanSubTeamDraft>>();
+        commands.Update(id, 4, Arg.Any<FanSubTeamDraft>(), Arg.Any<CancellationToken>())
+            .Returns(new VersionedSaveResult.NotFound());
+
+        var result = await FanSubTeamLogoEndpoints.Upload(
+            id, RequestWith(TestImages.Png(16, 16)), 4, "logo.png", queries, commands, files, Configuration());
+
+        Assert.IsType<NotFound>(result);
+        await files.Received(1).DeleteUnscopedFile(
+            FanSubFileTypes.TeamLogos, logoId, CancellationToken.None);
     }
 
     [Fact]
@@ -186,6 +251,43 @@ public sealed class FanSubTeamLogoEndpointsTests
             id, logoId, new DefaultHttpContext(), queries, files, Configuration()));
         await files.DidNotReceive().OpenScoped(
             Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PublicLogoServesOnlyTheCurrentScopedImageForAVisibleTeam()
+    {
+        var id = Guid.NewGuid();
+        var logoId = Guid.NewGuid();
+        var image = TestImages.Png(16, 16);
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindPublicTeam(id, Arg.Any<CancellationToken>()).Returns(Some(Team(id, logoId)));
+        var files = Substitute.For<IModuleFiles>();
+        files.OpenScoped(FanSubFileTypes.TeamLogos, id, logoId, Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Some(new IModuleFiles.FileContent("image/png", image)));
+        var context = new DefaultHttpContext();
+
+        var result = Assert.IsType<FileContentHttpResult>(
+            await FanSubPublicTeamEndpoints.Logo(id, logoId, context, queries, files, Configuration()));
+
+        Assert.Equal("image/png", result.ContentType);
+        Assert.Equal(image, result.FileContents);
+        Assert.Equal("no-store", context.Response.Headers.CacheControl);
+        await files.Received(1).OpenScoped(
+            FanSubFileTypes.TeamLogos,
+            id,
+            logoId,
+            Arg.Any<int>(),
+            context.RequestAborted);
+
+        var stale = await FanSubPublicTeamEndpoints.Logo(
+            id, Guid.NewGuid(), new DefaultHttpContext(), queries, files, Configuration());
+        Assert.IsType<NotFound>(stale);
+        await files.DidNotReceive().OpenScoped(
+            FanSubFileTypes.TeamLogos,
+            id,
+            Arg.Is<Guid>(key => key != logoId),
+            Arg.Any<int>(),
+            Arg.Any<CancellationToken>());
     }
 
     private static FanSubTeamListing Team(Guid id, Guid? logoId) =>

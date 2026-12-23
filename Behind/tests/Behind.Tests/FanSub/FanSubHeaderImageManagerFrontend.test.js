@@ -36,8 +36,14 @@ async function main() {
     const session = { generation: ko.observable(1), grants: ko.observable(["write"]),
         hasGrant: grant => grant === "FanSubCatalogManagement.Write" && session.grants().includes("write") };
     const locale = { current: ko.observable(null) };
-    const item = { id: "ip/1", version: 4, name: "Original", description: "Description", coverImageUrl: "/cover" };
-    const other = { id: "ip2", version: 8, name: "Other", description: "Other description" };
+    const item = {
+        id: "ip/1", version: 4, name: "Original", description: "Description",
+        isDeleted: false, lifecycleToken: 1, coverImageUrl: "/cover"
+    };
+    const other = {
+        id: "ip2", version: 8, name: "Other", description: "Other description",
+        isDeleted: false, lifecycleToken: 2
+    };
     let items = [item, other];
     let result = { ok: true };
     let refreshFails = false;

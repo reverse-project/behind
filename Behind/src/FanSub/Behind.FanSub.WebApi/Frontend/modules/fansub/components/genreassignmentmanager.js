@@ -38,8 +38,11 @@ function (ko, i18n, session, contentLocale, api, genres, template) {
         self.t = i18n.t;
         self.workScoped = workScoped;
         self.ownerId = ownerId || "";
+        self.propertyName = params.propertyName || "";
+        self.workName = params.workName || "";
         self.backUrl = workScoped
             ? "#/manage/fansub/intellectual-properties/" + encodeURIComponent(propertyId) + "/works"
+                + (self.propertyName ? "?propertyName=" + encodeURIComponent(self.propertyName) : "")
             : "#/manage/fansub/intellectual-properties";
         self.directItems = ko.observable(emptyPage());
         self.effectiveItems = ko.observable(emptyPage());

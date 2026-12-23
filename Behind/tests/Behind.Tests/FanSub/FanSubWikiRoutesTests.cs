@@ -1,5 +1,6 @@
 using Behind.Common.WebApi.Middleware;
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.ContentLinks;
 using Behind.FanSub.Common;
 using Behind.FanSub.WebApi;
 using Behind.Common.Database.Modules;
@@ -21,6 +22,8 @@ public sealed class FanSubWikiRoutesTests
         builder.AddFanSub();
         builder.Services.AddSingleton(Substitute.For<IModuleUsers>());
         builder.Services.AddSingleton(Substitute.For<IModuleIdentity>());
+        builder.Services.AddSingleton(Substitute.For<IModuleFiles>());
+        builder.Services.AddSingleton(Substitute.For<IContentLinks>());
         builder.Services.AddAuthorization();
         await using var application = builder.Build();
         application.UseFanSub();
@@ -31,7 +34,7 @@ public sealed class FanSubWikiRoutesTests
             .Where(endpoint => endpoint.RoutePattern.RawText?.Contains("/wiki/", StringComparison.Ordinal) == true)
             .ToArray();
 
-        Assert.Equal(14, endpoints.Length);
+        Assert.Equal(17, endpoints.Length);
         foreach (var endpoint in endpoints)
         {
             Assert.Equal(
@@ -60,6 +63,18 @@ public sealed class FanSubWikiRoutesTests
             ManagedListExtensions.DeletedRecordsGrant);
         AssertGrant(
             "/fansub/manage/wiki/pages/{id:guid}/hard/delete/versioned",
+            "POST",
+            ManagedListExtensions.DeletedRecordsGrant);
+        AssertGrant(
+            "/fansub/manage/wiki/pages/{id:guid}/delete/observed",
+            "POST",
+            FanSubModuleNames.WikiDeleteGrant);
+        AssertGrant(
+            "/fansub/manage/wiki/pages/{id:guid}/restore/observed",
+            "POST",
+            ManagedListExtensions.DeletedRecordsGrant);
+        AssertGrant(
+            "/fansub/manage/wiki/pages/{id:guid}/hard/delete/observed",
             "POST",
             ManagedListExtensions.DeletedRecordsGrant);
 

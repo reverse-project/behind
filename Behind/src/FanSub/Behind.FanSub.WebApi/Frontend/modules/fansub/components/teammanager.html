@@ -15,16 +15,36 @@
         <label class="fansub-team-manager__label"><span data-bind="t: 'fansub.teams.search'">Search team name or short code</span>
             <input class="form-control" maxlength="200" data-bind="textInput: search, enable: !busy() && canWrite()"></label>
         <button type="button" class="btn btn-outline-secondary fansub-team-manager__search-button" data-bind="click: find, enable: !busy() && canWrite(), t: 'fansub.teams.find'">Search / reload</button>
-        <p class="fansub-team-manager__empty" data-bind="visible: ready() && !items().items.length, t: 'fansub.teams.empty'">No active teams found. Change the search or create a team below.</p>
+        <button type="button" class="btn btn-outline-secondary ms-2"
+            data-bind="click: toggleDeleted, enable: !busy() && canRestore(), text: t(showDeleted() ? 'fansub.properties.showActive' : 'fansub.properties.showDeleted')">Show deleted</button>
+        <p class="fansub-team-manager__empty"
+            data-bind="visible: ready() && !items().items.length, text: t(showDeleted() ? 'fansub.teams.deletedEmpty' : 'fansub.teams.empty')">No active teams found. Change the search or create a team below.</p>
         <ul class="fansub-team-manager__list" data-bind="foreach: items().items">
             <li class="fansub-team-manager__item" data-bind="css: { 'is-selected': $parent.selected() && $parent.selected().id === id }">
-                <!-- ko if: $parent.logoUrl($data) -->
+                <!-- ko if: !$parent.showDeleted() && $parent.logoUrl($data) -->
                 <fansub-authenticated-image params="src: $parent.logoUrl($data), alt: '', className: 'fansub-team-manager__thumbnail', width: 48, height: 48, deniedKey: 'fansub.teams.logoPreviewDenied', unavailableKey: 'fansub.teams.logoPreviewUnavailable'"></fansub-authenticated-image>
                 <!-- /ko -->
+                <!-- ko ifnot: $parent.showDeleted -->
                 <button type="button" class="fansub-team-manager__team-button" data-bind="click: $parent.select, enable: !$parent.busy() && $parent.ready() && $parent.canWrite(), attr: { 'aria-pressed': String(!!$parent.selected() && $parent.selected().id === id) }">
                     <span data-bind="text: fullName"></span>
                     <small data-bind="text: shortCode"></small>
                 </button>
+                <!-- ko if: $parent.canDelete -->
+                <button type="button" class="btn btn-outline-danger"
+                    data-bind="click: function () { $parent.lifecycle($data, 'delete'); }, enable: !$parent.busy(), t: 'fansub.properties.delete'">Delete</button>
+                <!-- /ko -->
+                <!-- /ko -->
+                <!-- ko if: $parent.showDeleted -->
+                <strong data-bind="text: fullName"></strong>
+                <small data-bind="text: shortCode"></small>
+                <span class="badge text-bg-warning" data-bind="t: 'fansub.properties.deleted'">Deleted</span>
+                <!-- ko if: $parent.canRestore -->
+                <button type="button" class="btn btn-outline-primary"
+                    data-bind="click: function () { $parent.lifecycle($data, 'restore'); }, enable: !$parent.busy(), t: 'fansub.properties.restore'">Restore</button>
+                <button type="button" class="btn btn-outline-danger"
+                    data-bind="click: function () { $parent.lifecycle($data, 'hard/delete'); }, enable: !$parent.busy(), t: 'fansub.properties.hardDelete'">Delete permanently</button>
+                <!-- /ko -->
+                <!-- /ko -->
             </li>
         </ul>
         <!-- ko if: items().pageCount > 1 -->
@@ -34,9 +54,9 @@
             <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page + 1); }, enable: !busy() && items().page < items().pageCount, t: 'fansub.reader.next'">Next</button>
         </nav>
         <!-- /ko -->
-        <button type="button" class="btn btn-outline-primary fansub-team-manager__new" data-bind="click: newTeam, enable: !busy() && ready() && canWrite(), t: 'fansub.teams.new'">New team</button>
+        <button type="button" class="btn btn-outline-primary fansub-team-manager__new" data-bind="click: newTeam, visible: !showDeleted(), enable: !busy() && ready() && canWrite(), t: 'fansub.teams.new'">New team</button>
     </section>
-    <section class="fansub-team-manager__panel fansub-team-manager__editor">
+    <section class="fansub-team-manager__panel fansub-team-manager__editor" data-bind="visible: !showDeleted()">
         <h2 class="h4" data-bind="visible: selected, text: selected() ? selected().fullName : ''"></h2>
         <p data-bind="t: 'fansub.teams.requirements'">Enter a name, a unique short code and a description. You can add roster names now or later.</p>
         <fieldset data-bind="disable: busy() || !canWrite()">

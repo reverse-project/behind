@@ -91,29 +91,35 @@ public static class FanSubTeamLogoEndpoints
         var logoId = await files.Add(
             new IModuleFiles.Upload(FanSubFileTypes.TeamLogos, storedFileName, contentType, content),
             httpContext.RequestAborted);
-        await files.Attach(FanSubFileTypes.TeamLogos, id, [logoId], httpContext.RequestAborted);
-        if ((await files.GetScoped(
-                FanSubFileTypes.TeamLogos,
+        if (logoId == Guid.Empty)
+        {
+            throw new InvalidOperationException("The team logo storage returned an empty file ID.");
+        }
+
+        var savedLogo = false;
+        try
+        {
+            var result = await commands.Update(
                 id,
-                logoId,
-                httpContext.RequestAborted)).IsNone())
-        {
-            throw new InvalidOperationException("The uploaded team logo is unavailable in the team file scope.");
-        }
+                expectedVersion,
+                ToDraft(team, Some(logoId)),
+                httpContext.RequestAborted);
+            if (result is not VersionedSaveResult.Saved saved)
+            {
+                return result.ToResult();
+            }
 
-        var result = await commands.Update(
-            id,
-            expectedVersion,
-            ToDraft(team, Some(logoId)),
-            httpContext.RequestAborted);
-        if (result is not VersionedSaveResult.Saved saved)
-        {
-            await RemoveRejectedLogo(files, id, logoId, httpContext.RequestAborted);
-            return result.ToResult();
+            savedLogo = true;
+            var url = TeamLogoUrl(id, logoId);
+            return Results.Created(url, new FanSubTeamLogoUploadResponse(id, saved.Id.Version, logoId, url));
         }
-
-        var url = TeamLogoUrl(id, logoId);
-        return Results.Created(url, new FanSubTeamLogoUploadResponse(id, saved.Id.Version, logoId, url));
+        finally
+        {
+            if (!savedLogo)
+            {
+                await RemoveUncommittedLogo(files, FanSubFileTypes.TeamLogos, logoId, CancellationToken.None);
+            }
+        }
     }
 
     [IgnoreETag]
@@ -184,15 +190,16 @@ public static class FanSubTeamLogoEndpoints
     private static FanSubTeamDraft ToDraft(FanSubTeamListing team, Option<Guid> logoId) =>
         new(team.FullName, team.ShortCode, team.Members, team.WebsiteUrl, team.Description, logoId);
 
-    private static async Task RemoveRejectedLogo(
+    private static async Task RemoveUncommittedLogo(
         IModuleFiles files,
-        Guid teamId,
+        string fileType,
         Guid logoId,
         CancellationToken cancellationToken)
     {
-        if (!await files.DeleteScopedFile(FanSubFileTypes.TeamLogos, teamId, logoId, cancellationToken))
+        if (!await files.DeleteUnscopedFile(fileType, logoId, cancellationToken)
+            && await files.Exists(fileType, logoId, cancellationToken))
         {
-            throw new InvalidOperationException("The rejected team logo could not be removed.");
+            throw new InvalidOperationException("The rejected team logo could not be removed from VFS.");
         }
     }
 }

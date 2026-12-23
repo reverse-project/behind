@@ -94,6 +94,27 @@ public static class FanSubWikiRoutesExtensions
                 .Produces<VersionedConflictResponse>(409)
                 .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
                 .AddEndpointFilter<DataAnnotationValidationFilter<WikiPageLifecycleRequest>>();
+            wiki.MapPost("/manage/wiki/pages/{id:guid}/delete/observed", FanSubWikiEndpoints.DeleteObserved)
+                .WithSummary("Soft-delete a wiki page using its observed lifecycle token.")
+                .Produces(StatusCodes.Status204NoContent)
+                .Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(FanSubModuleNames.WikiDeleteGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<WikiPageObservedLifecycleRequest>>();
+            wiki.MapPost("/manage/wiki/pages/{id:guid}/restore/observed", FanSubWikiEndpoints.RestoreObserved)
+                .WithSummary("Restore a wiki page using its observed lifecycle token.")
+                .Produces(StatusCodes.Status204NoContent)
+                .Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<WikiPageObservedLifecycleRequest>>();
+            wiki.MapPost("/manage/wiki/pages/{id:guid}/hard/delete/observed", FanSubWikiEndpoints.HardDeleteObserved)
+                .WithSummary("Permanently delete a wiki page using its observed lifecycle token.")
+                .Produces(StatusCodes.Status204NoContent)
+                .Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<WikiPageObservedLifecycleRequest>>();
         }
     }
 }

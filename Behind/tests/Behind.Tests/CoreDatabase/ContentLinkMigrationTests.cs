@@ -44,6 +44,7 @@ public sealed class ContentLinkMigrationTests
         Assert.True(await thanks.HasThanked(newsId, releaseId, 3, userId));
         Assert.Equal(2, (await thanks.ListUsers(newsId, releaseId, 3, 1, 50)).Count);
         Assert.Single(await thanks.ListUsers(newsId, releaseId, 3, 2, 1));
+        Assert.Empty(await context.EntityLifecycleStates.ToListAsync());
         Assert.False(context.Database.HasPendingModelChanges());
     }
 
@@ -53,12 +54,13 @@ public sealed class ContentLinkMigrationTests
         using var context = new CoreContextPostgresFactory().CreateDbContext([]);
         var sql = context.GetService<IMigrator>().GenerateScript(
             "20261205054553_AddNotificationsAndPush",
-            "20261220215001_AddNewsThanks");
+            "20261224120001_AddEntityLifecycleStates");
 
         Assert.Contains("CREATE TABLE \"ContentLinks\"", sql);
         Assert.Contains("IX_ContentLinks_Target", sql);
         Assert.Contains("CREATE TABLE \"NewsThanks\"", sql);
         Assert.Contains("IX_NewsThanks_Release", sql);
+        Assert.Contains("CREATE TABLE \"EntityLifecycleStates\"", sql);
         Assert.False(context.Database.HasPendingModelChanges());
     }
 }

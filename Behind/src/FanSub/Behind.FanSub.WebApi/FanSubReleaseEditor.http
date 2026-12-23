@@ -2,9 +2,32 @@
 @token = replace-me
 @releaseId = 11111111-1111-1111-1111-111111111111
 @releaseVersion = 1
+@lifecycleToken = 0
 @teamId = 22222222-2222-2222-2222-222222222222
 @membershipId = 33333333-3333-3333-3333-333333333333
 @checklistItemId = 44444444-4444-4444-4444-444444444444
+@releaseCreditId = 55555555-5555-4555-8555-555555555555
+@pageId = 66666666-6666-4666-8666-666666666666
+@pageLifecycleToken = 0
+@deletedPageLifecycleToken = 1
+@latestDeletedPageLifecycleToken = 3
+@deliveryId = 77777777-7777-4777-8777-777777777777
+@deliveryLifecycleToken = 0
+@deletedDeliveryLifecycleToken = 1
+
+### Read a release's latest version and lifecycle token
+GET {{baseUrl}}/fansub/manage/releases/{{releaseId}}/lifecycle
+Authorization: Bearer {{token}}
+
+### Soft-delete the release using its observed lifecycle token
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/delete/observed
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{releaseVersion}},
+  "expectedLifecycleToken": {{lifecycleToken}}
+}
 
 ### Discard the observed draft, invalidating any review but retaining publication
 POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/discard
@@ -13,6 +36,20 @@ Content-Type: application/json
 
 {
   "expectedVersion": {{releaseVersion}}
+}
+
+### Read a release credit's latest version and lifecycle token
+GET {{baseUrl}}/fansub/manage/release-credits/{{releaseCreditId}}/lifecycle
+Authorization: Bearer {{token}}
+
+### Remove a release credit using its observed lifecycle token
+POST {{baseUrl}}/fansub/manage/release-credits/{{releaseCreditId}}/delete/observed
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": 1,
+  "expectedLifecycleToken": {{lifecycleToken}}
 }
 
 ### Find active work units for a translation release
@@ -26,6 +63,87 @@ Authorization: Bearer {{token}}
 ### Search safe public account labels for a credit
 GET {{baseUrl}}/fansub/translation/accounts?query=alex
 Authorization: Bearer {{token}}
+
+### List pages with lifecycle tokens
+GET {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages?releaseVersion={{releaseVersion}}
+Authorization: Bearer {{token}}
+
+### Soft-delete a page with its observed lifecycle token
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages/{{pageId}}/delete/observed
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "releaseVersion": {{releaseVersion}},
+  "expectedPageVersion": 1,
+  "expectedLifecycleToken": {{pageLifecycleToken}}
+}
+
+### List deleted pages and obtain their updated lifecycle tokens
+GET {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages?releaseVersion={{releaseVersion}}&deleted=true
+Authorization: Bearer {{token}}
+
+### Restore a page using the token from the deleted-page list
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages/{{pageId}}/restore/observed
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "releaseVersion": {{releaseVersion}},
+  "expectedPageVersion": 1,
+  "expectedLifecycleToken": {{deletedPageLifecycleToken}}
+}
+
+### Permanently delete a page using the token from the deleted-page list
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages/{{pageId}}/hard/delete/observed
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "releaseVersion": {{releaseVersion}},
+  "expectedPageVersion": 1,
+  "expectedLifecycleToken": {{latestDeletedPageLifecycleToken}}
+}
+
+### List delivery items with lifecycle tokens
+GET {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries?releaseVersion={{releaseVersion}}
+Authorization: Bearer {{token}}
+
+### Remove a delivery item using its observed lifecycle token
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries/{{deliveryId}}/delete/observed
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "releaseVersion": {{releaseVersion}},
+  "expectedVersion": 1,
+  "expectedLifecycleToken": {{deliveryLifecycleToken}}
+}
+
+### List deleted delivery items and obtain their updated lifecycle tokens
+GET {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries?releaseVersion={{releaseVersion}}&deleted=true
+Authorization: Bearer {{token}}
+
+### Restore a deleted delivery item using its observed lifecycle token
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries/{{deliveryId}}/restore/observed
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "releaseVersion": {{releaseVersion}},
+  "expectedVersion": 1,
+  "expectedLifecycleToken": {{deletedDeliveryLifecycleToken}}
+}
+
+### Permanently delete a delivery item using the token from the deleted-item list
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/deliveries/{{deliveryId}}/hard/delete/observed
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": 1,
+  "expectedLifecycleToken": {{deletedDeliveryLifecycleToken}}
+}
 
 ### List release team memberships for an exact release version
 GET {{baseUrl}}/fansub/manage/releases/{{releaseId}}/teams?releaseVersion={{releaseVersion}}

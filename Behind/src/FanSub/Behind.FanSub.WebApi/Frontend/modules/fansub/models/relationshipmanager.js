@@ -3,9 +3,14 @@ define(["models/http"], function (http) {
         return "/fansub/manage/works/" + encodeURIComponent(source) + "/relationships";
     }
     return {
-        list: function (workId, page, search, kind) { return http.get(path(workId) + "?page=" + encodeURIComponent(page)
+        list: function (workId, page, search, kind, deleted) { return http.get(path(workId) + "?page=" + encodeURIComponent(page)
             + "&search=" + encodeURIComponent(search || "")
-            + (kind === "" || kind == null ? "" : "&kind=" + encodeURIComponent(kind))); },
+            + (kind === "" || kind == null ? "" : "&kind=" + encodeURIComponent(kind))
+            + (deleted ? "&deleted=true" : "")); },
+        lifecycle: function (id, action, version, lifecycleToken) {
+            return http.post("/fansub/manage/work-relationships/" + encodeURIComponent(id) + "/" + action + "/observed",
+                { expectedVersion: version, expectedLifecycleToken: lifecycleToken });
+        },
         works: function (page, search) {
             return http.get("/fansub/manage/works?page=" + encodeURIComponent(page)
                 + "&search=" + encodeURIComponent(search));

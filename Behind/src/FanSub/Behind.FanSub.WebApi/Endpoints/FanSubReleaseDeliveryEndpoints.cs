@@ -11,6 +11,7 @@ using Behind.FanSub.Database.Queries;
 using Behind.FanSub.Domain;
 using Behind.FanSub.WebApi.Configuration;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -20,7 +21,13 @@ namespace Behind.FanSub.WebApi.Endpoints;
 
 /// <summary>One file or external address belonging to an exact release version.</summary>
 public sealed record ReleaseDeliveryResponse(
-    Guid Id, long Version, ReleaseDeliveryKind Kind, string Name, string? Address, string? DownloadUrl);
+    Guid Id,
+    long Version,
+    ReleaseDeliveryKind Kind,
+    string Name,
+    string? Address,
+    string? DownloadUrl,
+    long LifecycleToken = 0);
 
 /// <summary>Delivery items belonging to a release version.</summary>
 public sealed record ReleaseDeliveriesResponse(
@@ -38,16 +45,37 @@ public sealed record DeleteReleaseDeliveryRequest(
     [property: Range(1, long.MaxValue)] long ReleaseVersion,
     [property: Range(1, long.MaxValue)] long ExpectedVersion);
 
+public sealed record DeleteReleaseDeliveryObservedRequest(
+    [property: Range(1, long.MaxValue)] long ReleaseVersion,
+    [property: Range(1, long.MaxValue)] long ExpectedVersion,
+    [property: Range(0, long.MaxValue)] long ExpectedLifecycleToken);
+
+public sealed record RestoreReleaseDeliveryObservedRequest(
+    [property: Range(1, long.MaxValue)] long ReleaseVersion,
+    [property: Range(1, long.MaxValue)] long ExpectedVersion,
+    [property: Range(0, long.MaxValue)] long ExpectedLifecycleToken);
+
+public sealed record HardDeleteReleaseDeliveryObservedRequest(
+    [property: Range(1, long.MaxValue)] long ExpectedVersion,
+    [property: Range(0, long.MaxValue)] long ExpectedLifecycleToken);
+
 public static class FanSubReleaseDeliveryEndpoints
 {
     [IgnoreETag]
     public static async Task<IResult> ListDraft(
-        Guid releaseId, long releaseVersion, HttpContext http, IFanSubReleaseDeliveryQueries queries)
+        Guid releaseId,
+        long releaseVersion,
+        HttpContext http,
+        IFanSubReleaseDeliveryQueries queries,
+        IAuthorizationService authorization,
+        [FromQuery] bool deleted = false)
     {
         http.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
         if (releaseVersion < 1) return Results.BadRequest();
-        return ToResponse(await queries.ListDraft(releaseId, releaseVersion, http.RequestAborted),
-            item => $"/fansub/manage/releases/{releaseId}/deliveries/{item.Id}/file?releaseVersion={releaseVersion}");
+        return await http.WithDeletionState(authorization, deleted, async state =>
+            ToResponse(
+                await queries.ListDraft(releaseId, releaseVersion, http.RequestAborted, state),
+                item => $"/fansub/manage/releases/{releaseId}/deliveries/{item.Id}/file?releaseVersion={releaseVersion}"));
     }
 
     [IgnoreETag]
@@ -126,11 +154,63 @@ public static class FanSubReleaseDeliveryEndpoints
     }
 
     [IgnoreETag]
+    public static async Task<IResult> DeleteObserved(
+        Guid releaseId,
+        Guid itemId,
+        DeleteReleaseDeliveryObservedRequest request,
+        HttpContext http,
+        IFanSubReleaseDeliveryCommands commands)
+    {
+        http.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
+        var result = await commands.DeleteObserved(
+            releaseId,
+            request.ReleaseVersion,
+            itemId,
+            request.ExpectedVersion,
+            request.ExpectedLifecycleToken,
+            http.RequestAborted);
+        return result is VersionedSaveResult.Saved ? Results.NoContent() : result.ToResult();
+    }
+
+    [IgnoreETag]
+    public static async Task<IResult> RestoreObserved(
+        Guid releaseId,
+        Guid itemId,
+        RestoreReleaseDeliveryObservedRequest request,
+        HttpContext http,
+        IFanSubReleaseDeliveryCommands commands)
+    {
+        http.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
+        var result = await commands.RestoreObserved(
+            releaseId,
+            request.ReleaseVersion,
+            itemId,
+            request.ExpectedVersion,
+            request.ExpectedLifecycleToken,
+            http.RequestAborted);
+        return result is VersionedSaveResult.Saved ? Results.NoContent() : result.ToResult();
+    }
+
+    [IgnoreETag]
     public static async Task<IResult> HardDelete(
         Guid releaseId, Guid itemId, HttpContext http, IFanSubReleaseDeliveryCommands commands)
     {
         http.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
         return (await commands.HardDeleteItem(releaseId, itemId, http.RequestAborted)).ToResult();
+    }
+
+    [IgnoreETag]
+    public static async Task<IResult> HardDeleteObserved(
+        Guid releaseId,
+        Guid itemId,
+        HardDeleteReleaseDeliveryObservedRequest request,
+        HttpContext http,
+        IFanSubReleaseDeliveryCommands commands)
+    {
+        http.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
+        return (await commands.HardDeleteItemObserved(
+            releaseId, itemId, request.ExpectedVersion, request.ExpectedLifecycleToken, http.RequestAborted))
+            .ToResult();
     }
 
     [IgnoreETag]
@@ -160,7 +240,7 @@ public static class FanSubReleaseDeliveryEndpoints
         items.Match(() => Results.NotFound(), found => Results.Json(new ReleaseDeliveriesResponse(
             found.Select(item => new ReleaseDeliveryResponse(
                 item.Id, item.Version, item.Kind, item.Name, item.Address,
-                item.Kind == ReleaseDeliveryKind.File ? url(item) : null)).ToArray(), release)));
+                item.Kind == ReleaseDeliveryKind.File ? url(item) : null, item.LifecycleToken)).ToArray(), release)));
 
     private static IResult Created(VersionedSaveResult result, string location) =>
         result is VersionedSaveResult.Saved saved

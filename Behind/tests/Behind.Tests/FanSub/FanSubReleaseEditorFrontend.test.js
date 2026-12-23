@@ -12,20 +12,65 @@ async function settled() {
 async function main() {
     const calls = [];
     let confirmed = false;
+    const grantOverride = ko.observable(null);
     let pageFailure = false;
+    let pageLifecycleResponse = { ok: true };
     let submitted = false;
+    let activePages = [
+        { id: "p1", version: 1, lifecycleToken: 5, fileName: "1.png" },
+        { id: "p2", version: 2, lifecycleToken: 6, fileName: "2.png" }
+    ];
+    let deletedPages = [];
+    const pageListCalls = [];
+    let activeDeliveries = [
+        { id: "d1", version: 1, lifecycleToken: 11, kind: 1, name: "Subtitles", address: "https://example.org/subtitles" }
+    ];
+    let deletedDeliveries = [];
+    let deliveryLifecycleResponse = { ok: true };
+    const deliveryListCalls = [];
     let updateResponse = { ok: true, data: { id: "r", version: 3 } };
     const release = {
         id: "r", version: 2, status: 0, description: "before", locale: "en-US",
-        intellectualPropertyId: "ip", workId: "w", workUnitId: "u", workKind: 0
+        intellectualPropertyId: "ip", workId: "w", workUnitId: "u", workKind: 0,
+        isDeleted: false, lifecycleToken: 0
     };
     const list = { items: [release], page: 1, pageCount: 1 };
     const editor = {
         releases: () => Promise.resolve({ ok: true, data: { items: list } }),
-        pages: (_, version) => Promise.resolve(pageFailure ? { ok: false, status: 500 } : { ok: true, data: {
-            pages: [{ id: "p1", version: 1, fileName: "1.png" }, { id: "p2", version: 2, fileName: "2.png" }], version
-        } }),
-        deliveries: () => Promise.resolve({ ok: true, data: { items: [{ id: "file", name: "subtitle.srt" }] } }),
+        pages: (_, version, deleted) => {
+            pageListCalls.push([version, !!deleted]);
+            return Promise.resolve(pageFailure ? { ok: false, status: 500 } : { ok: true, data: {
+                pages: deleted ? deletedPages : activePages, version
+            } });
+        },
+        deliveries: (_, version, deleted) => {
+            deliveryListCalls.push([version, !!deleted]);
+            return Promise.resolve({ ok: true, data: { items: (deleted ? deletedDeliveries : activeDeliveries).slice() } });
+        },
+        deleteDelivery: (id, version, item) => {
+            calls.push(["deleteDelivery", id, version, item.id, item.version, item.lifecycleToken]);
+            if (deliveryLifecycleResponse.ok) {
+                const index = activeDeliveries.findIndex(delivery => delivery.id === item.id);
+                if (index >= 0) { deletedDeliveries.push(Object.assign({}, activeDeliveries.splice(index, 1)[0], { lifecycleToken: item.lifecycleToken + 1 })); }
+            }
+            return Promise.resolve(deliveryLifecycleResponse);
+        },
+        restoreDelivery: (id, version, item) => {
+            calls.push(["restoreDelivery", id, version, item.id, item.version, item.lifecycleToken]);
+            if (deliveryLifecycleResponse.ok) {
+                const index = deletedDeliveries.findIndex(delivery => delivery.id === item.id);
+                if (index >= 0) { activeDeliveries.push(Object.assign({}, deletedDeliveries.splice(index, 1)[0], { lifecycleToken: item.lifecycleToken + 1 })); }
+            }
+            return Promise.resolve(deliveryLifecycleResponse);
+        },
+        hardDeleteDelivery: (id, version, item) => {
+            calls.push(["hardDeleteDelivery", id, item.id, item.version, item.lifecycleToken]);
+            if (deliveryLifecycleResponse.ok) {
+                const index = deletedDeliveries.findIndex(delivery => delivery.id === item.id);
+                if (index >= 0) { deletedDeliveries.splice(index, 1); }
+            }
+            return Promise.resolve(deliveryLifecycleResponse);
+        },
         credits: () => Promise.resolve({ ok: true, data: {
             credits: { items: [], page: 1, pageCount: 0 }
         } }),
@@ -44,9 +89,29 @@ async function main() {
             calls.push(["reorder", id, version, JSON.parse(JSON.stringify(pages))]);
             return Promise.resolve({ ok: true });
         },
-        deletePage: (id, version, pageId, pageVersion) => {
-            calls.push(["deletePage", id, version, pageId, pageVersion]);
-            return Promise.resolve({ ok: true });
+        deletePage: (id, version, page) => {
+            calls.push(["deletePage", id, version, page.id, page.version, page.lifecycleToken]);
+            if (pageLifecycleResponse.ok) {
+                const index = activePages.findIndex(item => item.id === page.id);
+                if (index >= 0) { deletedPages.push(activePages.splice(index, 1)[0]); }
+            }
+            return Promise.resolve(pageLifecycleResponse);
+        },
+        restorePage: (id, version, page) => {
+            calls.push(["restorePage", id, version, page.id, page.version, page.lifecycleToken]);
+            if (pageLifecycleResponse.ok) {
+                const index = deletedPages.findIndex(item => item.id === page.id);
+                if (index >= 0) { activePages.push(deletedPages.splice(index, 1)[0]); }
+            }
+            return Promise.resolve(pageLifecycleResponse);
+        },
+        hardDeletePage: (id, version, page) => {
+            calls.push(["hardDeletePage", id, version, page.id, page.version, page.lifecycleToken]);
+            if (pageLifecycleResponse.ok) {
+                const index = deletedPages.findIndex(item => item.id === page.id);
+                if (index >= 0) { deletedPages.splice(index, 1); }
+            }
+            return Promise.resolve(pageLifecycleResponse);
         },
         addCredit: (id, body) => { calls.push(["credit", id, body]); return Promise.resolve({ ok: true }); },
         publish: () => Promise.resolve({ ok: false, status: 409, data: {
@@ -63,7 +128,15 @@ async function main() {
         },
         accounts: () => Promise.resolve({ ok: true, data: { items: [{ id: "account", label: "Person#tag" }] } })
     };
-    const session = { generation: ko.observable(1), grants: ko.observable([]), hasGrant: () => true };
+    const session = {
+        generation: ko.observable(1),
+        grants: ko.observable([]),
+        hasGrant: grant => {
+            session.grants();
+            const grants = grantOverride();
+            return grants === null || grants.includes(grant);
+        }
+    };
     const contentLocale = {
         current: ko.observable(null),
         locales: ko.observableArray([
@@ -75,8 +148,62 @@ async function main() {
     const languageI18n = { locale: ko.observable("en-US") };
     let languages;
     vm.runInNewContext(fs.readFileSync(path.join(frontend, "modules/fansub/models/languages.js"), "utf8"), {
-        define: (names, factory) => { languages = factory(contentLocale, languageI18n); }
+        define: (names, factory) => { languages = factory(...names.map(name => ({
+            "models/i18n": languageI18n, "models/contentlocale": contentLocale
+        })[name])); }
     });
+    const apiCalls = [];
+    let editorApi;
+    vm.runInNewContext(fs.readFileSync(path.join(frontend, "modules/fansub/models/editor.js"), "utf8"), {
+        define: (_, factory) => {
+            editorApi = factory({
+                get: path => { apiCalls.push(["get", path]); return Promise.resolve({}); },
+                post: (path, body) => { apiCalls.push(["post", path, body]); return Promise.resolve({}); }
+            }, { upload: () => Promise.resolve({}) });
+        },
+        encodeURIComponent, Promise
+    });
+    await editorApi.releases(2, { workUnitId: "unit", locale: "en-US", deleted: true });
+    assert.equal(apiCalls[0][1],
+        "/fansub/manage/releases?page=2&pageSize=20&workUnitId=unit&locale=en-US&deleted=true");
+    await editorApi.deleteRelease("r", 3, 5);
+    await editorApi.restoreRelease("r", 3, 6);
+    await editorApi.hardDeleteRelease("r", 3, 7);
+    assert.deepEqual(JSON.parse(JSON.stringify(apiCalls.slice(1).map(call => call.slice(1)))), [
+        ["/fansub/manage/releases/r/delete/observed", { expectedVersion: 3, expectedLifecycleToken: 5 }],
+        ["/fansub/manage/releases/r/restore/observed", { expectedVersion: 3, expectedLifecycleToken: 6 }],
+        ["/fansub/manage/releases/r/hard/delete/observed", { expectedVersion: 3, expectedLifecycleToken: 7 }]
+    ]);
+    await editorApi.pages("r", 3);
+    await editorApi.pages("r", 3, true);
+    await editorApi.deletePage("r", 3, { id: "page", version: 4, lifecycleToken: 8 });
+    await editorApi.restorePage("r", 3, { id: "page", version: 4, lifecycleToken: 9 });
+    await editorApi.hardDeletePage("r", 3, { id: "page", version: 4, lifecycleToken: 10 });
+    assert.deepEqual(JSON.parse(JSON.stringify(apiCalls.slice(4).map(call => call.slice(1)))), [
+        ["/fansub/manage/releases/r/pages?releaseVersion=3"],
+        ["/fansub/manage/releases/r/pages?releaseVersion=3&deleted=true"],
+        ["/fansub/manage/releases/r/pages/page/delete/observed",
+            { releaseVersion: 3, expectedPageVersion: 4, expectedLifecycleToken: 8 }],
+        ["/fansub/manage/releases/r/pages/page/restore/observed",
+            { releaseVersion: 3, expectedPageVersion: 4, expectedLifecycleToken: 9 }],
+        ["/fansub/manage/releases/r/pages/page/hard/delete/observed",
+            { releaseVersion: 3, expectedPageVersion: 4, expectedLifecycleToken: 10 }]
+    ]);
+    await editorApi.deliveries("r", 3);
+    await editorApi.deliveries("r", 3, true);
+    await editorApi.deleteDelivery("r", 3, { id: "delivery", version: 4, lifecycleToken: 11 });
+    await editorApi.restoreDelivery("r", 3, { id: "delivery", version: 4, lifecycleToken: 12 });
+    await editorApi.hardDeleteDelivery("r", 3, { id: "delivery", version: 4, lifecycleToken: 13 });
+    assert.deepEqual(JSON.parse(JSON.stringify(apiCalls.slice(9).map(call => call.slice(1)))), [
+        ["/fansub/manage/releases/r/deliveries?releaseVersion=3"],
+        ["/fansub/manage/releases/r/deliveries?releaseVersion=3&deleted=true"],
+        ["/fansub/manage/releases/r/deliveries/delivery/delete/observed",
+            { releaseVersion: 3, expectedVersion: 4, expectedLifecycleToken: 11 }],
+        ["/fansub/manage/releases/r/deliveries/delivery/restore/observed",
+            { releaseVersion: 3, expectedVersion: 4, expectedLifecycleToken: 12 }],
+        ["/fansub/manage/releases/r/deliveries/delivery/hard/delete/observed",
+            { expectedVersion: 4, expectedLifecycleToken: 13 }]
+    ]);
     const deps = {
         ko, "models/i18n": { t: key => key }, "models/session": session,
         "models/contentlocale": contentLocale,
@@ -91,11 +218,15 @@ async function main() {
     });
     const view = new component.viewModel();
     await settled();
-    assert.deepEqual(Array.from(view.localeOptions().slice(0, 3), option => [option.code, option.label]), [
-        ["en-US", "English (International) (en-US)"],
-        ["hu", "Magyar (hu)"],
-        ["hu-HU", "Magyar (hu-HU)"]
-    ]);
+    assert.equal(view.localeOptions().find(option => option.code === "en").label, "English (en)");
+    assert.equal(view.localeOptions().find(option => option.code === "hu").label, "Hungarian (hu)");
+    assert.ok(view.localeOptions().every(option => /^[a-z]{2}$/.test(option.code)));
+    assert.equal(languages.label("en-US"), "American English (en-US)");
+    assert.equal(languages.label("en US&x"), "en US&x");
+    languageI18n.locale("hu-HU");
+    assert.equal(view.localeOptions().find(option => option.code === "en").label, "angol (en)");
+    assert.equal(view.localeOptions().find(option => option.code === "hu").label, "magyar (hu)");
+    languageI18n.locale("en-US");
     assert.ok(view.localeOptions().some(option => option.code === "ja"));
     assert.ok(view.localeOptions().some(option => option.code === "es"));
     assert.equal(view.hasLocaleOptions(), true);
@@ -168,10 +299,123 @@ async function main() {
     assert.equal(calls.length, 1);
     confirmed = true;
     await view.deletePage(view.pages()[0]);
-    assert.deepEqual(calls[1], ["deletePage", "r", 2, "p1", 1]);
+    assert.deepEqual(calls[1], ["deletePage", "r", 2, "p1", 1, 5]);
+    const pageListCallsBeforeDeniedToggle = pageListCalls.length;
+    grantOverride(["FanSubTranslationManagement.Delete"]);
+    await view.toggleDeletedPages();
+    assert.equal(view.showDeletedPages(), false);
+    assert.equal(pageListCalls.length, pageListCallsBeforeDeniedToggle);
+    grantOverride(null);
+    await view.toggleDeletedPages();
+    assert.equal(view.showDeletedPages(), true);
+    assert.deepEqual(pageListCalls.at(-1), [2, true]);
+    assert.deepEqual(Array.from(view.pages(), page => page.id), ["p1"]);
+    grantOverride(["FanSubTranslationManagement.Delete"]);
+    await view.restorePage(view.pages()[0]);
+    assert.equal(calls.length, 2);
+    grantOverride(null);
+    confirmed = false;
+    await view.restorePage(view.pages()[0]);
+    assert.equal(calls.length, 2);
+    confirmed = true;
+    await view.restorePage(view.pages()[0]);
+    assert.deepEqual(calls[2], ["restorePage", "r", 2, "p1", 1, 5]);
+    assert.equal(view.notice(), "fansub.editor.pageRestored");
+    assert.equal(view.pages().length, 0);
+
+    await view.toggleDeletedPages();
+    await view.deletePage(view.pages()[0]);
+    await view.toggleDeletedPages();
+    grantOverride(["FanSubTranslationManagement.Delete"]);
+    await view.hardDeletePage(view.pages()[0]);
+    assert.equal(calls.length, 4);
+    grantOverride(null);
+    confirmed = false;
+    await view.hardDeletePage(view.pages()[0]);
+    assert.equal(calls.length, 4);
+    confirmed = true;
+    await view.hardDeletePage(view.pages()[0]);
+    assert.deepEqual(calls[4], ["hardDeletePage", "r", 2, "p2", 2, 6]);
+    assert.equal(view.notice(), "fansub.editor.pagePermanentlyDeleted");
+    await view.toggleDeletedPages();
+    pageLifecycleResponse = { ok: false, status: 409 };
+    await view.deletePage(view.pages()[0]);
+    assert.deepEqual(calls[5], ["deletePage", "r", 2, "p1", 1, 5]);
+    assert.equal(view.error(), "fansub.editor.conflict");
+    assert.equal(view.detailsReady(), true);
+    assert.equal(view.recoveryRequired(), false);
+    pageLifecycleResponse = { ok: true };
+    activePages = [
+        { id: "p1", version: 1, lifecycleToken: 5, fileName: "1.png" },
+        { id: "p2", version: 2, lifecycleToken: 6, fileName: "2.png" }
+    ];
+    activeDeliveries = [];
+    deletedDeliveries = [
+        { id: "d1", version: 1, lifecycleToken: 11, kind: 1, name: "Subtitles", address: "https://example.org/subtitles" }
+    ];
+    list.items = [Object.assign({}, release, { workKind: 1 })];
+    await view.selectRelease(Object.assign({}, release, { workKind: 1 }));
+    grantOverride(["FanSubTranslationManagement.Delete"]);
+    const deliveryListCallsBeforeDeniedToggle = deliveryListCalls.length;
+    await view.toggleDeletedDeliveries();
+    assert.equal(view.showDeletedDeliveries(), false);
+    assert.equal(deliveryListCalls.length, deliveryListCallsBeforeDeniedToggle);
+    grantOverride(null);
+    await view.toggleDeletedDeliveries();
+    assert.equal(view.showDeletedDeliveries(), true);
+    assert.deepEqual(deliveryListCalls.at(-1), [2, true]);
+    grantOverride(["FanSubTranslationManagement.Delete"]);
+    await view.restoreDelivery(view.deliveries()[0]);
+    assert.equal(calls.filter(call => call[0] === "restoreDelivery").length, 0);
+    grantOverride(null);
+    confirmed = false;
+    await view.restoreDelivery(view.deliveries()[0]);
+    assert.equal(calls.filter(call => call[0] === "restoreDelivery").length, 0);
+    confirmed = true;
+    await view.restoreDelivery(view.deliveries()[0]);
+    assert.deepEqual(calls.find(call => call[0] === "restoreDelivery"),
+        ["restoreDelivery", "r", 2, "d1", 1, 11]);
+    assert.equal(view.notice(), "fansub.delivery.restored");
+    assert.equal(view.deliveries().length, 0);
+
+    await view.toggleDeletedDeliveries();
+    grantOverride(["RawDatabase.Manage"]);
+    await view.deleteDelivery(view.deliveries()[0]);
+    assert.equal(calls.filter(call => call[0] === "deleteDelivery").length, 0);
+    grantOverride(null);
+    confirmed = false;
+    await view.deleteDelivery(view.deliveries()[0]);
+    assert.equal(calls.filter(call => call[0] === "deleteDelivery").length, 0);
+    confirmed = true;
+    await view.deleteDelivery(view.deliveries()[0]);
+    assert.deepEqual(calls.find(call => call[0] === "deleteDelivery"),
+        ["deleteDelivery", "r", 2, "d1", 1, 12]);
+    assert.equal(view.notice(), "fansub.delivery.removed");
+    await view.toggleDeletedDeliveries();
+    deliveryLifecycleResponse = { ok: false, status: 409 };
+    await view.restoreDelivery(view.deliveries()[0]);
+    assert.equal(view.error(), "fansub.editor.conflict");
+    assert.equal(view.detailsReady(), true);
+    assert.equal(view.recoveryRequired(), false);
+    deliveryLifecycleResponse = { ok: true };
+    grantOverride(["FanSubTranslationManagement.Delete"]);
+    await view.hardDeleteDelivery(view.deliveries()[0]);
+    assert.equal(calls.filter(call => call[0] === "hardDeleteDelivery").length, 0);
+    grantOverride(null);
+    confirmed = false;
+    await view.hardDeleteDelivery(view.deliveries()[0]);
+    assert.equal(calls.filter(call => call[0] === "hardDeleteDelivery").length, 0);
+    confirmed = true;
+    await view.hardDeleteDelivery(view.deliveries()[0]);
+    assert.deepEqual(calls.find(call => call[0] === "hardDeleteDelivery"),
+        ["hardDeleteDelivery", "r", "d1", 1, 13]);
+    assert.equal(view.notice(), "fansub.delivery.permanentlyDeleted");
+    assert.equal(view.deliveries().length, 0);
+    await view.toggleDeletedDeliveries();
+
     view.description("after");
     await view.saveDescription();
-    assert.equal(calls[2][2].expectedVersion, 2);
+    assert.equal(calls.find(call => call[0] === "update")[2].expectedVersion, 2);
     assert.equal(view.release().version, 3);
     updateResponse = { ok: false, status: 409 };
     await view.saveDescription();
@@ -438,9 +682,19 @@ async function main() {
     editor.create = body => { creates++; createBodies.push(body); return Promise.resolve(createResult); };
     pageFailure = false;
     submitted = false;
-    const linked = new component.viewModel({ unitId, unitName: "Untrusted hint" });
+    const linked = new component.viewModel({ unitId, unitName: "Untrusted hint",
+        returnPropertyId: unitId, returnWorkId: createdId, returnPropertyName: "Series & more", returnWorkName: "Work / one" });
     await settled();
     assert.equal(linked.scopedToUnit, true);
+    assert.equal(linked.canReturnToCatalog(), true);
+    assert.equal(linked.catalogBackUrl, "#/manage/fansub/intellectual-properties/" + unitId
+        + "/works/" + createdId + "/units?propertyName=Series%20%26%20more&workName=Work%20%2F%20one");
+    linked.newDescription("Unsaved");
+    confirmed = false;
+    assert.equal(linked.navigateCatalog(), false);
+    confirmed = true;
+    assert.equal(linked.navigateCatalog(), true);
+    linked.newDescription("");
     assert.equal(releaseCalls[0].filters.workUnitId, unitId);
     assert.equal(releaseCalls[0].filters.locale, undefined);
     assert.equal(linked.releases().items[0].id, createdId);
@@ -459,12 +713,46 @@ async function main() {
     assert.equal(creates, 1);
     assert.equal(createBodies[0].locale, "en-US");
     assert.equal(linked.release().id, createdId);
+    assert.equal(linked.teamsHref(), "#/manage/fansub/teams?fromUnit=" + unitId
+        + "&fromRelease=" + createdId + "&fromLocale=en-US&returnPropertyId=" + unitId
+        + "&returnWorkId=" + createdId + "&returnPropertyName=Series%20%26%20more&returnWorkName=Work%20%2F%20one");
+    const linkedRelease = linked.release();
+    linked.release(Object.assign({}, linkedRelease, { workUnitId: otherUnit.id }));
+    assert.doesNotMatch(linked.teamsHref(), /returnPropertyId/);
+    linked.release(linkedRelease);
     assert.equal(linked.releases().page, 1);
     assert.equal(releaseCalls.filter(call => call.filters && call.filters.locale).length, 1);
     assert.equal(releaseCalls.find(call => call.filters && call.filters.locale).filters.workUnitId, unitId);
     assert.equal(releaseCalls.find(call => call.filters && call.filters.locale).filters.locale, "en-US");
     assert.equal(linked.detailsReady(), true);
     assert.equal(linked.createLocked(), false);
+    let teamComponent;
+    const teamDeps = {
+        ko, "models/i18n": deps["models/i18n"], "models/session": session, "models/contentlocale": contentLocale,
+        "modules/fansub/models/teammanager": { list: () => Promise.resolve({ ok: true, data: {
+            items: { items: [], page: 1, pageCount: 0, total: 0 }
+        } }) }, "text!modules/fansub/components/teammanager.html": ""
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(frontend, "modules/fansub/components/teammanager.js"), "utf8"), {
+        define: (names, factory) => { teamComponent = factory(...names.map(name => teamDeps[name])); },
+        Promise, URL, URLSearchParams, encodeURIComponent,
+        window: { addEventListener() {}, removeEventListener() {} },
+        document: { addEventListener() {}, removeEventListener() {} }
+    });
+    const teamParams = Object.fromEntries(new URLSearchParams(linked.teamsHref().split("?")[1]));
+    const teamJourney = new teamComponent.viewModel(teamParams);
+    await settled();
+    const resumedParams = Object.fromEntries(new URLSearchParams(teamJourney.backUrl.split("?")[1]));
+    teamJourney.dispose();
+    const returned = new component.viewModel(Object.assign({}, resumedParams, {
+        unitId, resumeId: resumedParams.resume, resumeLocale: resumedParams.locale
+    }));
+    await settled();
+    assert.equal(returned.release().id, createdId);
+    assert.equal(returned.catalogBackUrl, linked.catalogBackUrl);
+    assert.equal(returned.selectedUnit().id, unitId);
+    assert.equal(returned.workSearch(), unit.name);
+    returned.dispose();
     linked.description("new text");
     await linked.saveDescription();
     assert.equal(linked.release().id, createdId);
@@ -494,6 +782,7 @@ async function main() {
     await invalid.createRelease();
     assert.equal(creates, 2);
     assert.equal(invalid.routeMessage(), "fansub.editor.linkedUnitInvalid");
+    assert.equal(invalid.canReturnToCatalog(), false);
     invalid.dispose();
 
     const uncertain = new component.viewModel({ unitId });
@@ -601,7 +890,8 @@ async function main() {
     await settled();
     assert.equal(resumed.release().id, createdId);
     assert.equal(resumed.detailsReady(), true);
-    assert.equal(searches.length, searchesBeforeResume);
+    assert.deepEqual(searches.slice(searchesBeforeResume), [[unit.name, 1]]);
+    assert.equal(resumed.selectedUnit().id, unitId);
     assert.equal(resumed.routeMessage(), "");
     assert.equal(resumed.teamsHref(), "#/manage/fansub/teams?fromUnit=" + unitId
         + "&fromRelease=" + createdId + "&fromLocale=en%20US%26x");
@@ -610,11 +900,63 @@ async function main() {
     assert.equal(resumeCalls[0].page, 1);
     assert.equal(resumeCalls[0].filters.locale, "en US&x");
     resumed.dispose();
+    unitFirst = false;
+    const unmatchedResume = new component.viewModel({ unitId, resumeId: createdId, resumeLocale: "en US&x" });
+    await settled();
+    assert.equal(unmatchedResume.release().id, createdId);
+    assert.equal(unmatchedResume.selectedUnit(), null);
+    assert.equal(unmatchedResume.routeMessage(), "fansub.editor.linkedUnitUnavailable");
+    unmatchedResume.dispose();
+    unitFirst = true;
+    const savedWorkUnits = editor.workUnits;
+    editor.workUnits = () => Promise.reject(new Error("lookup failed"));
+    const failedUnitResume = new component.viewModel({ unitId, resumeId: createdId, resumeLocale: "en US&x" });
+    await settled();
+    assert.equal(failedUnitResume.release().id, createdId);
+    assert.equal(failedUnitResume.detailsReady(), true);
+    assert.equal(failedUnitResume.selectedUnit(), null);
+    assert.equal(failedUnitResume.routeMessage(), "fansub.editor.linkedUnitUnavailable");
+    failedUnitResume.dispose();
+    const pendingUnits = [];
+    editor.workUnits = () => new Promise(resolve => pendingUnits.push(resolve));
+    const previousLocale = contentLocale.current();
+    const staleUnitResume = new component.viewModel({ unitId, resumeId: createdId, resumeLocale: "en US&x" });
+    await settled();
+    contentLocale.current("fr-FR");
+    await settled();
+    assert.equal(pendingUnits.length, 2);
+    pendingUnits[1]({ ok: true, data: { items: { items: [unit], page: 1, pageCount: 1 } } });
+    await settled();
+    pendingUnits[0]({ ok: true, data: { items: { items: [otherUnit], page: 1, pageCount: 1 } } });
+    await settled();
+    assert.equal(staleUnitResume.selectedUnit().id, unitId);
+    assert.equal(staleUnitResume.routeMessage(), "");
+    staleUnitResume.dispose();
+    contentLocale.current(previousLocale);
+    editor.workUnits = savedWorkUnits;
     session.hasGrant = grant => grant !== "FanSubTeamManagement.Write";
     const withoutTeamGrant = new component.viewModel({ unitId, resumeId: createdId, resumeLocale: "en US&x" });
     await settled();
     assert.equal(withoutTeamGrant.canManageTeams(), false);
     withoutTeamGrant.dispose();
+    session.hasGrant = grant => grant !== "FanSubCatalogManagement.Write";
+    const withoutCatalogGrant = new component.viewModel({
+        unitId, returnPropertyId: unitId, returnWorkId: createdId
+    });
+    await settled();
+    assert.equal(withoutCatalogGrant.canReturnToCatalog(), false);
+    withoutCatalogGrant.dispose();
+    const invalidReturn = new component.viewModel({
+        unitId, returnPropertyId: "../other", returnWorkId: createdId
+    });
+    assert.equal(invalidReturn.catalogBackUrl, "");
+    assert.equal(invalidReturn.canReturnToCatalog(), false);
+    invalidReturn.dispose();
+    const malformedName = new component.viewModel({
+        unitId, returnPropertyId: unitId, returnWorkId: createdId, returnPropertyName: "x\uD800"
+    });
+    assert.match(malformedName.catalogBackUrl, /propertyName=x%EF%BF%BD/);
+    malformedName.dispose();
     session.hasGrant = () => true;
 
     for (const bad of [
@@ -699,13 +1041,87 @@ async function main() {
     assert.equal(stale.release(), null);
     stale.dispose();
 
+    session.hasGrant = grant => {
+        session.grants();
+        const grants = grantOverride();
+        return grants === null || grants.includes(grant);
+    };
+    let activeReleases = [Object.assign({}, release, { lifecycleToken: 12 })];
+    let deletedReleases = [];
+    const lifecycleListCalls = [];
+    const lifecycleCalls = [];
+    editor.releases = (page, filters) => {
+        lifecycleListCalls.push(filters);
+        const items = filters && filters.deleted ? deletedReleases : activeReleases;
+        return Promise.resolve({ ok: true, data: { items: { items, page, pageCount: 1 } } });
+    };
+    let lifecycleDeleteResponse = { ok: false, status: 409 };
+    editor.deleteRelease = (id, version, token) => {
+        lifecycleCalls.push(["delete", id, version, token]);
+        if (lifecycleDeleteResponse.ok) {
+            deletedReleases = [Object.assign({}, activeReleases[0], { isDeleted: true, lifecycleToken: 13 })];
+            activeReleases = [];
+        }
+        return Promise.resolve(lifecycleDeleteResponse);
+    };
+    editor.restoreRelease = (id, version, token) => {
+        lifecycleCalls.push(["restore", id, version, token]);
+        activeReleases = [Object.assign({}, deletedReleases[0], { isDeleted: false, lifecycleToken: 14 })];
+        deletedReleases = [];
+        return Promise.resolve({ ok: true });
+    };
+    editor.hardDeleteRelease = (id, version, token) => {
+        lifecycleCalls.push(["hardDelete", id, version, token]);
+        deletedReleases = [];
+        return Promise.resolve({ ok: true });
+    };
+    const lifecycleView = new component.viewModel();
+    await settled();
+    const activeRelease = lifecycleView.releases().items[0];
+    confirmed = false;
+    await lifecycleView.deleteRelease(activeRelease);
+    assert.equal(lifecycleCalls.length, 0);
+    confirmed = true;
+    await lifecycleView.deleteRelease(activeRelease);
+    assert.deepEqual(lifecycleCalls[0], ["delete", "r", 2, 12]);
+    assert.equal(lifecycleListCalls.length, 2);
+    assert.equal(lifecycleView.error(), "fansub.editor.conflict");
+    lifecycleDeleteResponse = { ok: true };
+    await lifecycleView.deleteRelease(lifecycleView.releases().items[0]);
+    assert.equal(lifecycleView.releases().items.length, 0);
+    assert.equal(lifecycleView.notice(), "fansub.editor.releaseDeleted");
+    await lifecycleView.toggleDeleted();
+    assert.equal(lifecycleListCalls.at(-1).deleted, true);
+    const deletedRelease = lifecycleView.releases().items[0];
+    await lifecycleView.restoreRelease(deletedRelease);
+    assert.deepEqual(lifecycleCalls[2], ["restore", "r", 2, 13]);
+    assert.equal(lifecycleView.releases().items.length, 0);
+    assert.equal(lifecycleView.notice(), "fansub.editor.releaseRestored");
+
+    deletedReleases = [Object.assign({}, release, { isDeleted: true, lifecycleToken: 15 })];
+    await lifecycleView.load(1);
+    grantOverride([]);
+    assert.equal(lifecycleView.canManageDeletedRecords(), false);
+    await lifecycleView.hardDeleteRelease(lifecycleView.releases().items[0]);
+    assert.equal(lifecycleCalls.length, 3);
+    grantOverride(null);
+    confirmed = false;
+    await lifecycleView.hardDeleteRelease(lifecycleView.releases().items[0]);
+    assert.equal(lifecycleCalls.length, 3);
+    confirmed = true;
+    await lifecycleView.hardDeleteRelease(lifecycleView.releases().items[0]);
+    assert.deepEqual(lifecycleCalls[3], ["hardDelete", "r", 2, 15]);
+    assert.equal(lifecycleView.releases().items.length, 0);
+    assert.equal(lifecycleView.notice(), "fansub.editor.releasePermanentlyDeleted");
+    lifecycleView.dispose();
+
     let controllerPage;
     vm.runInNewContext(fs.readFileSync(path.join(frontend, "modules/fansub/controllers/releaseeditor.js"), "utf8"), {
         define: (_, factory) => { controllerPage = factory({ subpage: page => page }); }
     });
     assert.equal(controllerPage, "releases");
     assert.match(fs.readFileSync(path.join(frontend, "modules/fansub/views/admin.html"), "utf8"),
-        /params="unitId: unitId, unitName: unitName, resumeId: resumeId, resumeLocale: resumeLocale"/);
+        /params="unitId: unitId, unitName: unitName, resumeId: resumeId, resumeLocale: resumeLocale, returnPropertyId: returnPropertyId/);
 }
 
 main().catch(error => {

@@ -1,5 +1,6 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -17,7 +18,7 @@ public static class DbContextAuditExtensions
         )
         {
             var entries = context.ChangeTracker.Entries()
-                .Where(entry => entry.Entity is not AuditLogEntry and not ServiceUserVersion)
+                .Where(entry => entry.Entity is not AuditLogEntry and not ServiceUserVersion and not EntityLifecycleState)
                 .Where(entry =>
                     entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
                     || (entry.State == EntityState.Unchanged && entry.IsRestored))
@@ -26,16 +27,44 @@ public static class DbContextAuditExtensions
             foreach (var entry in entries)
             {
                 var action = await entry.ToAuditActionAsync(cancellationToken);
+                var value = action.Match(
+                    () => (AuditLogEntry.AuditAction?)null,
+                    auditAction => auditAction);
+                if (value is null)
+                {
+                    continue;
+                }
 
-                action.Match(
-                    () => { },
-                    value => context.AddAuditEntry(
-                        new AuditLogEntry(entry.AuditEntityName, entry.AuditEntityKey, value, timestamp),
-                        value is AuditLogEntry.ImpersonationStarted
-                            ? actor.OnBehalfOf(entry.SessionUserId)
-                            : actor
-                    )
-                );
+                context.AddAuditEntry(
+                    new AuditLogEntry(entry.AuditEntityName, entry.AuditEntityKey, value, timestamp),
+                    value is AuditLogEntry.ImpersonationStarted
+                        ? actor.OnBehalfOf(entry.SessionUserId)
+                        : actor);
+
+                if (value is AuditLogEntry.Deleted or AuditLogEntry.Restored or AuditLogEntry.HardDeleted)
+                {
+                    await context.AdvanceLifecycleTokenAsync(
+                        entry.AuditEntityName, entry.AuditEntityKey, cancellationToken);
+                }
+            }
+        }
+
+        public async Task AdvanceLifecycleTokenAsync(
+            string entityName,
+            string entityKey,
+            CancellationToken cancellationToken)
+        {
+            var state = await context.Set<EntityLifecycleState>().SingleOrDefaultAsync(
+                item => item.EntityName == entityName && item.EntityKey == entityKey,
+                cancellationToken);
+            if (state is null)
+            {
+                await context.Set<EntityLifecycleState>()
+                    .AddAsync(new EntityLifecycleState(entityName, entityKey, 1), cancellationToken);
+            }
+            else
+            {
+                state.Advance();
             }
         }
 

@@ -69,6 +69,24 @@ public static class FanSubCatalogLinkRoutesExtensions
                 .Produces<VersionedConflictResponse>(409)
                 .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
                 .AddEndpointFilter<DataAnnotationValidationFilter<CatalogLinkLifecycleRequest>>();
+            links.MapPost("/manage/catalog-links/{id:guid}/delete/observed", FanSubCatalogLinkEndpoints.DeleteObserved)
+                .WithSummary("Soft-delete a catalog link using its observed lifecycle token.")
+                .Produces(StatusCodes.Status204NoContent).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(FanSubModuleNames.CatalogDeleteGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<CatalogLinkObservedLifecycleRequest>>();
+            links.MapPost("/manage/catalog-links/{id:guid}/restore/observed", FanSubCatalogLinkEndpoints.RestoreObserved)
+                .WithSummary("Restore a catalog link using its observed lifecycle token.")
+                .Produces(StatusCodes.Status204NoContent).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<CatalogLinkObservedLifecycleRequest>>();
+            links.MapPost("/manage/catalog-links/{id:guid}/hard/delete/observed", FanSubCatalogLinkEndpoints.HardDeleteObserved)
+                .WithSummary("Permanently delete a catalog link using its observed lifecycle token.")
+                .Produces(StatusCodes.Status204NoContent).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<CatalogLinkObservedLifecycleRequest>>();
         }
     }
 }

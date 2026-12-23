@@ -1,8 +1,8 @@
 # FanSub genre-assignment management HTTP API 1.0.0
 
-Status: current. All routes require FanSub to be installed and enabled and the
-`FanSubCatalogManagement.Write` grant. Unauthenticated requests return `401`;
-requests without access return `403`.
+Status: current. Routes require FanSub to be installed and enabled. Assignment
+reads and writes require the `FanSubCatalogManagement.Write` grant.
+Unauthenticated requests return `401`; requests without access return `403`.
 
 ## Read assignments
 
@@ -29,6 +29,27 @@ property, deduplicating genres shared by both sources before paging.
 `id` and `version` identify the assignment in direct lists and the genre in
 the effective list.
 
+## Manage shared genres
+
+`GET /fansub/manage/genres` accepts `page`, `pageSize`, `search`, and
+`deleted`. It returns `200` with `Cache-Control: no-store`; each row includes
+`id`, `version`, `name`, `isDeleted`, and `lifecycleToken`. The `deleted=true`
+view additionally requires `RawDatabase.Manage`.
+
+The management list includes a lifecycle token from the same serializable
+snapshot as the row version. Observed lifecycle requests require both values:
+
+| Method and route | Grant | Result |
+| --- | --- | --- |
+| `GET /fansub/manage/genres/{id}/lifecycle` | `FanSubCatalogManagement.Write` | Current `{version,isDeleted,lifecycleToken}` snapshot. |
+| `POST /fansub/manage/genres/{id}/delete/observed` | `FanSubCatalogManagement.Delete` | Soft-delete using `{expectedVersion,expectedLifecycleToken}`. |
+| `POST /fansub/manage/genres/{id}/restore/observed` | `RawDatabase.Manage` | Restore using the observed lifecycle values. |
+| `POST /fansub/manage/genres/{id}/hard/delete/observed` | `RawDatabase.Manage` | Permanently delete an unreferenced genre. |
+
+Stale versions or lifecycle tokens return `409`. Permanent deletion returns
+`409` while any genre assignment still references the genre. The UI confirms
+each action and reloads the list after mutations.
+
 ## Assign a genre
 
 | Method and route | Result |
@@ -43,12 +64,13 @@ against current live visibility filters.
 
 ## Scope and compatibility
 
-This contract introduces no update, removal or deleted-list operations, and
-no lifecycle concurrency guarantee. It uses the existing data store; no
-migration is required.
+Genre lifecycle controls and observed routes use the existing data store; no
+migration is required. Existing non-observed lifecycle routes remain for
+compatibility, but the management UI uses observed requests.
 
 Response schemas are in
 [`fansub-genre-assignments-api-1.0.0.schema.json`](../../schemas/fansub-genre-assignments-api-1.0.0.schema.json):
+`managedGenresResponse`, `lifecycleRequest`, `lifecycleSnapshot`,
 `assignmentListResponse`, `effectiveGenresResponse`, `versionedSavedResponse`
 and `conflictResponse`. Request examples are in
 `src/FanSub/Behind.FanSub.WebApi/FanSubGenreAssignments.http`.

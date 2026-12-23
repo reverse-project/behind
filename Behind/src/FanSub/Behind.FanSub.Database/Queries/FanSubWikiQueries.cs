@@ -11,9 +11,19 @@ public sealed class FanSubWikiQueries(IFanSubContext context) : IFanSubWikiQueri
 {
     public async Task<Option<WikiPageListing>> Find(Guid id, CancellationToken cancellationToken = default)
     {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         var row = await Project(VisibleReferences(ActiveLatest(context.WikiPages)).OfKey(id))
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        return row is null ? None : Some(ToListing(row));
+        if (row is null)
+        {
+            return None;
+        }
+
+        var lifecycleToken = await context.LifecycleTokenAsync(
+            nameof(WikiPage), LifecycleEntityKey(row.Id, row.Version), cancellationToken);
+        var result = Some(ToListing(row, lifecycleToken: lifecycleToken));
+        await transaction.CommitAsync(cancellationToken);
+        return result;
     }
 
     public async Task<Option<WikiPageListing>> FindPublished(Guid id, CancellationToken cancellationToken = default)
@@ -29,16 +39,23 @@ public sealed class FanSubWikiQueries(IFanSubContext context) : IFanSubWikiQueri
         using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var pages = VisibleReferences(context.InDeletionState(context.WikiPages, state)
             .LatestOf(context.WikiPages));
-        return await Page(pages, request, state == DeletionState.Deleted, cancellationToken);
+        return await Page(pages, request, state == DeletionState.Deleted, true, cancellationToken);
     }
 
     public async Task<PagedResult<WikiPageListing>> ListPublished(
         ListRequest request, CancellationToken cancellationToken = default) =>
-        await Page(Published(), request, false, cancellationToken);
+        await Page(Published(), request, false, false, cancellationToken);
 
-    private static async Task<PagedResult<WikiPageListing>> Page(
-        IQueryable<WikiPage> pages, ListRequest request, bool deleted, CancellationToken cancellationToken)
+    private async Task<PagedResult<WikiPageListing>> Page(
+        IQueryable<WikiPage> pages,
+        ListRequest request,
+        bool deleted,
+        bool includeLifecycleTokens,
+        CancellationToken cancellationToken)
     {
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
         pages = request.Search.Match(
             () => pages,
             term => string.IsNullOrWhiteSpace(term)
@@ -49,7 +66,22 @@ public sealed class FanSubWikiQueries(IFanSubContext context) : IFanSubWikiQueri
                 pages.OrderBy(page => page.Title)
                     .ThenBy(page => EF.Property<Guid>(page, VersionedColumns.Key))))
             .AsNoTracking().ToListAsync(cancellationToken);
-        return request.Flipper.ToPage(total, rows.Select(row => ToListing(row, deleted)).ToList());
+        var lifecycleTokens = includeLifecycleTokens
+            ? await context.LifecycleTokensAsync(
+                nameof(WikiPage),
+                rows.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+                cancellationToken)
+            : new Dictionary<string, long>();
+        var result = request.Flipper.ToPage(total, rows
+            .Select(row => ToListing(
+                row, deleted,
+                includeLifecycleTokens ? lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)] : 0))
+            .ToList());
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        return result;
     }
 
     private IQueryable<WikiPage> Published()
@@ -100,9 +132,11 @@ public sealed class FanSubWikiQueries(IFanSubContext context) : IFanSubWikiQueri
             Url = EF.Property<string?>(page, "CoreArticleUrl")
         });
 
-    private static WikiPageListing ToListing(Row row, bool deleted = false) =>
+    private static WikiPageListing ToListing(Row row, bool deleted = false, long lifecycleToken = 0) =>
         new(row.Id, row.Version, row.Title, row.Body, row.Status,
-            row.PropertyId.ToOption(), row.WorkId.ToOption(), row.Url.ToOption(), deleted);
+            row.PropertyId.ToOption(), row.WorkId.ToOption(), row.Url.ToOption(), deleted, lifecycleToken);
+
+    private static string LifecycleEntityKey(Guid id, long version) => $"{id}:{version}";
 
     private sealed class Row
     {

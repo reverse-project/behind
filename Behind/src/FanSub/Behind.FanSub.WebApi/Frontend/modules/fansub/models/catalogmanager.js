@@ -16,6 +16,7 @@ function (ko, i18n, session, contentLocale) {
         self.formOpen = ko.observable(false);
         self.items = ko.observable(emptyPage());
         self.selected = ko.observable(null);
+        self.showDeleted = ko.observable(false);
         self.name = ko.observable("");
         self.description = ko.observable("");
         self.busy = ko.observable(false);
@@ -23,6 +24,9 @@ function (ko, i18n, session, contentLocale) {
         self.error = ko.observable("");
         self.notice = ko.observable("");
         self.canWrite = ko.pureComputed(function () { return session.hasGrant("FanSubCatalogManagement.Write"); });
+        self.canDelete = ko.pureComputed(function () { return session.hasGrant("FanSubCatalogManagement.Delete"); });
+        self.canRestore = ko.pureComputed(function () { return session.hasGrant("RawDatabase.Manage"); });
+        self.lifecycleEnabled = !!options.lifecycle;
         self.registerChildGuard = function (guard) {
             childGuards.push(guard);
             return function () {
@@ -40,7 +44,7 @@ function (ko, i18n, session, contentLocale) {
             var selected = self.selected();
             return !!selected && typeof selected.id === "string" && !!selected.id && listVerified
                 && (self.items().items.indexOf(selected) !== -1 || selected === recentlySaved)
-                && self.ready() && !self.busy() && self.canWrite() && !self.dirty();
+                && self.ready() && !self.busy() && self.canWrite() && !self.showDeleted() && !self.dirty();
         });
         function clearForm() {
             recentlySaved = null;
@@ -56,6 +60,7 @@ function (ko, i18n, session, contentLocale) {
         }
         function reset() {
             generation++;
+            if (!self.canRestore()) { self.showDeleted(false); }
             listVerified = false;
             self.busy(false);
             self.ready(false);
@@ -71,7 +76,7 @@ function (ko, i18n, session, contentLocale) {
                     : response.status === 400 ? options.invalidMessage || "fansub.properties.invalid" : "fansub.properties.error");
         }
         function refresh(page, ticket, afterMutation) {
-            return options.list(page, appliedSearch, appliedLetter).then(function (response) {
+            return options.list(page, appliedSearch, appliedLetter, self.showDeleted()).then(function (response) {
                 if (disposed || ticket !== generation) { return; }
                 if (response.stale) {
                     if (options.journey) {
@@ -88,7 +93,16 @@ function (ko, i18n, session, contentLocale) {
                     self.error(afterMutation ? i18n.t("fansub.properties.refreshFailed") : failure(response));
                     return;
                 }
-                self.items(response.data.items);
+                var resultItems = response.data && response.data.items;
+                if (!resultItems || !Array.isArray(resultItems.items)
+                    || (options.lifecycle && resultItems.items.some(function (item) {
+                        return !item || typeof item.isDeleted !== "boolean"
+                            || !Number.isSafeInteger(item.version) || item.version < 1
+                            || !Number.isSafeInteger(item.lifecycleToken) || item.lifecycleToken < 0;
+                    }))) {
+                    throw new Error("Invalid catalog management list response.");
+                }
+                self.items(resultItems);
                 listVerified = true;
                 self.ready(true);
             }).catch(function () {
@@ -108,7 +122,10 @@ function (ko, i18n, session, contentLocale) {
             clearForm();
             self.error("");
             self.notice("");
-            var error = !self.canWrite() ? "fansub.properties.denied" : options.loadError();
+            if (self.showDeleted() && !self.canRestore()) { self.showDeleted(false); }
+            var error = !self.canWrite() ? "fansub.properties.denied"
+                : self.showDeleted() && !self.lifecycleEnabled ? "fansub.properties.denied"
+                    : options.loadError();
             if (error) {
                 self.busy(false);
                 self.error(i18n.t(error));
@@ -130,6 +147,13 @@ function (ko, i18n, session, contentLocale) {
             if (self.busy() || !mayDiscard()) { return Promise.resolve(); }
             return load(page);
         };
+        self.toggleDeleted = function () {
+            if (!self.lifecycleEnabled || self.busy() || !self.canRestore() || !mayDiscard()) {
+                return Promise.resolve();
+            }
+            self.showDeleted(!self.showDeleted());
+            return load(1);
+        };
         self.chooseLetter = function (letter) {
             if (self.busy() || !mayDiscard()) { return Promise.resolve(); }
             appliedLetter = letter;
@@ -138,7 +162,7 @@ function (ko, i18n, session, contentLocale) {
         };
         self.canLeave = function () { return !self.busy() && mayDiscard(); };
         self.select = function (item) {
-            if (self.busy() || !self.ready() || !mayDiscard()) { return; }
+            if (self.busy() || !self.ready() || self.showDeleted() || !mayDiscard()) { return; }
             recentlySaved = null;
             self.selected(item);
             self.formOpen(true);
@@ -149,7 +173,7 @@ function (ko, i18n, session, contentLocale) {
             self.notice("");
         };
         self.newItem = function () {
-            if (self.busy() || !mayDiscard()) { return; }
+            if (self.busy() || self.showDeleted() || !mayDiscard()) { return; }
             clearForm();
             self.formOpen(true);
             self.error("");
@@ -224,7 +248,7 @@ function (ko, i18n, session, contentLocale) {
             });
         }
         self.runMutation = function (request, specificFailure, expectedId, searchName, draft, previous) {
-            if (self.busy() || !self.ready() || !self.canWrite()
+            if (self.busy() || !self.ready() || self.showDeleted() || !self.canWrite()
                 || !childGuards.every(function (guard) { return guard(); })) { return Promise.resolve(); }
             var ticket = generation;
             self.busy(true);
@@ -279,7 +303,7 @@ function (ko, i18n, session, contentLocale) {
                 });
         };
         self.save = function () {
-            if (self.busy() || !self.ready() || !self.canWrite()) { return Promise.resolve(); }
+            if (self.busy() || !self.ready() || self.showDeleted() || !self.canWrite()) { return Promise.resolve(); }
             var selected = self.selected();
             var draft = { name: self.name().trim() };
             if (hasDescription) { draft.description = self.description(); }
@@ -292,6 +316,56 @@ function (ko, i18n, session, contentLocale) {
                 return selected ? options.update(selected.id, draft) : options.create(draft);
             }, null, selected && selected.id, draft.name, draft, selected);
         };
+        self.lifecycle = function (item, action) {
+            var isDelete = action === "delete";
+            var isRestore = action === "restore";
+            var isHardDelete = action === "hard/delete";
+            var confirmationKey = isDelete ? "fansub.properties.confirmDelete"
+                : isRestore ? "fansub.properties.confirmRestore"
+                    : isHardDelete ? "fansub.properties.confirmHardDelete" : null;
+            if (!self.lifecycleEnabled || !item || !confirmationKey || self.busy() || !self.ready()
+                || !self.canWrite() || (isDelete && (!self.canDelete() || self.showDeleted() || item.isDeleted))
+                || ((isRestore || isHardDelete) && (!self.canRestore() || !self.showDeleted() || !item.isDeleted))
+                || !Number.isSafeInteger(item.version) || item.version < 1
+                || !Number.isSafeInteger(item.lifecycleToken) || item.lifecycleToken < 0
+                || !mayDiscard() || !window.confirm(i18n.t(confirmationKey))) {
+                return Promise.resolve();
+            }
+            var ticket = generation;
+            var page = self.items().page;
+            self.busy(true);
+            self.error("");
+            self.notice("");
+            return Promise.resolve().then(function () {
+                return options.lifecycle(item.id, action, item.version, item.lifecycleToken);
+            }).then(function (response) {
+                if (disposed || ticket !== generation || response.stale) { return; }
+                if (!response.ok) {
+                    var message = response.status === 409
+                        ? isHardDelete ? "fansub.properties.lifecycleRejected" : "fansub.properties.lifecycleConflict"
+                        : response.status === 403 ? "fansub.properties.denied"
+                            : response.status === 404 ? "fansub.properties.lifecycleMissing"
+                                : response.status === 0 || response.status >= 500
+                                    ? "fansub.properties.lifecycleUncertain"
+                                    : "fansub.properties.lifecycleError";
+                    self.error(i18n.t(message));
+                    if (response.status === 409 || response.status === 404) { clearForm(); }
+                    self.ready(false);
+                    return refresh(page, ticket, true);
+                }
+                clearForm();
+                self.ready(false);
+                self.notice(i18n.t("fansub.properties.lifecycleSaved"));
+                return refresh(page, ticket, true);
+            }).catch(function () {
+                if (!disposed && ticket === generation) {
+                    self.ready(false);
+                    self.error(i18n.t("fansub.properties.lifecycleUncertain"));
+                }
+            }).finally(function () {
+                if (!disposed && ticket === generation) { self.busy(false); }
+            });
+        };
         var identity = session.generation.subscribe(reset);
         var grants = session.grants.subscribe(reset);
         var locale = contentLocale.current.subscribe(reset);
@@ -300,6 +374,7 @@ function (ko, i18n, session, contentLocale) {
             generation++;
             identity.dispose(); grants.dispose(); locale.dispose();
             self.canProceed.dispose(); self.dirty.dispose(); self.canWrite.dispose();
+            self.canDelete.dispose(); self.canRestore.dispose();
         };
         load(1);
     };

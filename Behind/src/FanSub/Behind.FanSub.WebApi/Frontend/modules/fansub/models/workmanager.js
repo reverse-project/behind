@@ -43,13 +43,18 @@ define(["models/http", "modules/fansub/models/editorio"], function (http, io) {
         return response;
     }
     return {
-        list: function (propertyId, page, search) {
+        list: function (propertyId, page, search, deleted) {
             return http.get("/fansub/manage/works?intellectualPropertyId=" + encodeURIComponent(propertyId)
-                + "&page=" + encodeURIComponent(page) + "&search=" + encodeURIComponent(search));
+                + "&page=" + encodeURIComponent(page) + "&search=" + encodeURIComponent(search)
+                + (deleted ? "&deleted=true" : ""));
         },
         create: function (propertyId, draft) { return http.post(path(propertyId), draft); },
         update: function (propertyId, id, draft) {
             return http.post(path(propertyId) + "/" + encodeURIComponent(id), draft);
+        },
+        lifecycle: function (id, action, version, lifecycleToken) {
+            return http.post("/fansub/manage/works/" + encodeURIComponent(id) + "/" + action + "/observed",
+                { expectedVersion: version, expectedLifecycleToken: lifecycleToken });
         },
         uploadCoverImage: function (propertyId, id, version, file) {
             return io.upload(path(propertyId) + "/" + encodeURIComponent(id) + "/cover-image?expectedVersion="

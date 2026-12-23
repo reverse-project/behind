@@ -1,5 +1,16 @@
 <main class="container-fluid behind-full">
-    <h1 data-bind="t: 'fansub.catalogUi.partsTitle'">Chapters, episodes and other parts</h1>
+    <h1 data-bind="text: partLabel(false)">Chapters, episodes and other parts</h1>
+    <nav class="my-2" role="navigation" data-bind="tAttr: { 'aria-label': 'fansub.admin.title' }">
+        <ol class="breadcrumb mb-2">
+            <li class="breadcrumb-item"><a href="#/manage/fansub/admin?tab=catalog" data-bind="click: canLeave, t: 'fansub.properties.manage'">Stories and franchises</a></li>
+            <!-- ko if: propertyName -->
+            <li class="breadcrumb-item"><a data-bind="attr: { href: backUrl }, click: canLeave, text: propertyName"></a></li>
+            <!-- /ko -->
+            <!-- ko if: workName -->
+            <li class="breadcrumb-item active" aria-current="page" data-bind="text: workName"></li>
+            <!-- /ko -->
+        </ol>
+    </nav>
     <a class="btn btn-outline-secondary" data-bind="attr: { href: backUrl }, click: canLeave, t: 'fansub.units.back'">Back to works</a>
     <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
     <p class="alert alert-success" role="status" data-bind="visible: notice, text: notice"></p>
@@ -9,6 +20,10 @@
             <input type="search" class="form-control" maxlength="200" data-bind="textInput: search, enable: !busy() && !groupsBusy()"></label>
         <button type="button" class="btn btn-primary" data-bind="click: find, enable: !busy() && !groupsBusy(), t: 'fansub.editor.search'">Search</button>
         <button type="button" class="btn btn-outline-secondary" data-bind="click: find, enable: !busy() && !groupsBusy(), t: 'fansub.editor.reload'">Reload</button>
+        <!-- ko if: lifecycleEnabled -->
+        <button type="button" class="btn btn-outline-secondary ms-2"
+            data-bind="click: toggleDeleted, enable: !busy() && !groupsBusy() && canRestore(), text: t(showDeleted() ? 'fansub.properties.showActive' : 'fansub.properties.showDeleted')">Show deleted</button>
+        <!-- /ko -->
         <!-- ko if: groupAvailable -->
         <p class="mt-2"><span data-bind="t: 'fansub.units.filterLabel'">Showing parts:</span>
             <strong data-bind="text: unitGroupFilter() ? unitGroupFilter().name || t('fansub.units.ungrouped') : t('fansub.units.allGroups')"></strong></p>
@@ -25,14 +40,33 @@
         <p data-bind="visible: ready() && !items().items.length, t: 'fansub.units.empty'">No work units found.</p>
         <ul class="list-group" data-bind="foreach: items().items">
             <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                <!-- ko if: $data.coverImageUrl -->
+                <fansub-authenticated-image params="src: coverImageUrl, alt: '', className: 'img-thumbnail object-fit-cover', width: 48, height: 64"></fansub-authenticated-image>
+                <!-- /ko -->
                 <strong class="me-auto" data-bind="text: position + ' - ' + name"></strong>
-                <span class="badge text-bg-secondary" data-bind="visible: isFiller, t: 'fansub.units.filler'">Filler</span>
+                <!-- ko if: $parent.workKind() === 1 -->
+                <span class="badge text-bg-secondary" data-bind="t: isFiller ? 'fansub.units.filler' : 'fansub.units.nonFiller'">Filler</span>
+                <!-- /ko -->
                 <!-- ko if: $parent.groupAvailable -->
                 <span data-bind="text: groupName || $parent.t('fansub.units.ungrouped')"></span>
                 <!-- /ko -->
-                <button type="button" class="btn btn-outline-secondary" data-bind="click: $parent.select, enable: !$parent.busy() && !$parent.groupsBusy(), t: 'fansub.catalogLinks.editPart'">Edit and manage links</button>
+                <!-- ko if: $parent.showDeleted -->
+                <span class="badge text-bg-warning" data-bind="t: 'fansub.properties.deleted'">Deleted</span>
+                <!-- /ko -->
+                <!-- ko ifnot: $parent.showDeleted -->
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: $parent.select, enable: !$parent.busy() && !$parent.groupsBusy() && !$parent.unitCoverBusy(), t: 'fansub.catalogLinks.editPart'">Edit and manage links</button>
                 <!-- ko if: $parent.canUpload -->
-                <a class="btn btn-primary" data-bind="attr: { href: '#/manage/fansub/releases/unit/' + encodeURIComponent(id) + '?name=' + encodeURIComponent(name) }, click: $parent.canLeave, css: { disabled: $parent.busy() || $parent.groupsBusy() }, t: 'fansub.editor.viewPartReleases'">View translations</a>
+                <a class="btn btn-primary" data-bind="attr: { href: $parent.releaseHref($data) }, click: $parent.canLeave, css: { disabled: $parent.busy() || $parent.groupsBusy() }, t: 'fansub.editor.viewPartReleases'">View translations</a>
+                <!-- /ko -->
+                <!-- ko if: $parent.canDelete -->
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'delete'); }, enable: !$parent.busy(), t: 'fansub.properties.delete'">Delete</button>
+                <!-- /ko -->
+                <!-- /ko -->
+                <!-- ko if: $parent.showDeleted -->
+                <!-- ko if: $parent.canRestore -->
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { $parent.lifecycle($data, 'restore'); }, enable: !$parent.busy(), t: 'fansub.properties.restore'">Restore</button>
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'hard/delete'); }, enable: !$parent.busy(), t: 'fansub.properties.hardDelete'">Delete permanently</button>
+                <!-- /ko -->
                 <!-- /ko -->
             </li>
         </ul>
@@ -52,15 +86,43 @@
             <input type="search" class="form-control" maxlength="200" data-bind="textInput: groupSearch, enable: !groupsBusy() && !busy()"></label>
         <button type="button" class="btn btn-primary" data-bind="click: findGroups, enable: !groupsBusy() && !busy() && canWrite(), t: 'fansub.editor.search'">Search</button>
         <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { loadGroups(1); }, enable: !groupsBusy() && !busy() && canWrite(), t: 'fansub.editor.reload'">Reload</button>
+        <!-- ko if: lifecycleEnabled -->
+        <button type="button" class="btn btn-outline-secondary ms-2"
+            data-bind="click: toggleDeletedGroups, enable: !groupsBusy() && !busy() && canRestore(), text: t(groupsDeleted() ? 'fansub.properties.showActive' : 'fansub.properties.showDeleted')">Show deleted</button>
+        <!-- /ko -->
+        <!-- ko if: workKind() === 1 -->
+        <div class="mt-2" role="group" data-bind="attr: { 'aria-label': t('fansub.units.fillerFilter') }">
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { filterGroupFiller(null); }, enable: !groupsBusy() && !busy(), attr: { 'aria-pressed': groupFillerFilter() === null }, t: 'fansub.units.allSeasons'">All seasons</button>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { filterGroupFiller(false); }, enable: !groupsBusy() && !busy(), attr: { 'aria-pressed': groupFillerFilter() === false }, t: 'fansub.units.nonFiller'">Non-filler</button>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { filterGroupFiller(true); }, enable: !groupsBusy() && !busy(), attr: { 'aria-pressed': groupFillerFilter() === true }, t: 'fansub.units.filler'">Filler</button>
+        </div>
+        <!-- /ko -->
         <!-- ko if: groupAvailable -->
         <p data-bind="visible: groupsReady() && !groups().items.length, t: 'fansub.units.groupsEmpty'">No groups found.</p>
         <ul class="list-group mt-2" data-bind="foreach: groups().items">
             <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
                 <span class="me-auto" data-bind="text: position + ' - ' + name"></span>
+                <!-- ko if: $parent.groupsDeleted -->
+                <span class="badge text-bg-warning" data-bind="t: 'fansub.properties.deleted'">Deleted</span>
+                <!-- /ko -->
+                <!-- ko if: $parent.workKind() === 1 && $parent.seasonFillerKey($data) -->
+                <span class="badge text-bg-secondary" data-bind="t: $parent.seasonFillerKey($data)"></span>
+                <!-- /ko -->
+                <!-- ko ifnot: $parent.groupsDeleted -->
                 <button type="button" class="btn btn-outline-secondary" data-bind="click: $parent.filterUnits, enable: !$parent.groupsBusy() && !$parent.busy() && $parent.groupsReady(), t: 'fansub.units.filterGroup'">Show parts in group</button>
                 <button type="button" class="btn btn-outline-secondary" data-bind="click: $parent.editGroup, enable: !$parent.groupsBusy() && !$parent.busy() && $parent.groupsReady(), t: 'fansub.catalogLinks.editPart'">Edit and manage links</button>
+                <!-- ko if: $parent.canDelete -->
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycleGroup($data, 'delete'); }, enable: !$parent.groupsBusy(), t: 'fansub.properties.delete'">Delete</button>
+                <!-- /ko -->
                 <!-- ko if: $parent.selected -->
                 <button type="button" class="btn btn-outline-primary" data-bind="click: $parent.chooseGroup, enable: !$parent.groupsBusy() && !$parent.busy() && $parent.groupsReady(), t: 'fansub.units.chooseGroup'">Choose for part</button>
+                <!-- /ko -->
+                <!-- /ko -->
+                <!-- ko if: $parent.groupsDeleted -->
+                <!-- ko if: $parent.canRestore -->
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { $parent.lifecycleGroup($data, 'restore'); }, enable: !$parent.groupsBusy(), t: 'fansub.properties.restore'">Restore</button>
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycleGroup($data, 'hard/delete'); }, enable: !$parent.groupsBusy(), t: 'fansub.properties.hardDelete'">Delete permanently</button>
+                <!-- /ko -->
                 <!-- /ko -->
             </li>
         </ul>
@@ -69,8 +131,8 @@
             <span data-bind="text: groups().page + ' / ' + groups().pageCount"></span>
             <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { loadGroups(groups().page + 1); }, enable: !groupsBusy() && !busy() && groups().page < groups().pageCount, t: 'fansub.reader.next'">Next</button>
         </nav>
-        <button type="button" class="btn btn-outline-primary mt-2" data-bind="click: newGroup, enable: !groupsBusy() && !busy() && groupsReady(), text: workKind() === 1 ? t('fansub.units.newSeason') : t('fansub.units.newVolume')"></button>
-        <div class="mt-3" data-bind="visible: groupFormOpen">
+        <button type="button" class="btn btn-outline-primary mt-2" data-bind="click: newGroup, visible: !groupsDeleted(), enable: !groupsBusy() && !busy() && groupsReady(), text: workKind() === 1 ? t('fansub.units.newSeason') : t('fansub.units.newVolume')"></button>
+        <div class="mt-3" data-bind="visible: groupFormOpen() && !groupsDeleted()">
             <h3 class="h5" data-bind="text: selectedGroup() ? selectedGroup().name : workKind() === 1 ? t('fansub.units.newSeason') : t('fansub.units.newVolume')"></h3>
             <label class="d-block"><span data-bind="t: 'fansub.properties.name'">Name</span>
                 <input class="form-control" maxlength="200" data-bind="textInput: groupName, enable: !groupsBusy() && !busy() && groupsReady() && canWrite()"></label>
@@ -116,27 +178,45 @@
         <!-- /ko -->
     </section>
     <!-- /ko -->
-    <button type="button" class="btn btn-outline-primary mt-3" data-bind="click: newUnit, enable: !busy() && !groupsBusy() && ready(), t: 'fansub.journey.newUnit'">Add a part</button>
-    <section class="mt-3" data-bind="visible: formOpen">
-        <h2 class="h4" data-bind="text: selected() ? selected().name : t('fansub.units.new')"></h2>
+    <button type="button" class="btn btn-outline-primary mt-3" data-bind="click: newUnit, visible: !showDeleted(), enable: !busy() && !groupsBusy() && ready(), text: partLabel(true)">Add a part</button>
+    <section class="mt-3" data-bind="visible: formOpen() && !showDeleted()">
+        <h2 class="h4" data-bind="text: selected() ? selected().name : partLabel(true)"></h2>
         <label class="d-block"><span data-bind="t: 'fansub.properties.name'">Name</span>
-            <input class="form-control" maxlength="200" data-bind="textInput: name, enable: !busy() && ready() && canWrite()"></label>
+            <input class="form-control" maxlength="200" data-bind="textInput: name, enable: !busy() && !unitCoverBusy() && ready() && canWrite()"></label>
         <label class="d-block mt-2"><span data-bind="t: 'fansub.units.position'">Position</span>
-            <input type="number" class="form-control" min="0" max="2147483647" step="1" data-bind="textInput: position, enable: !busy() && ready() && canWrite()"></label>
+            <input type="number" class="form-control" min="0" max="2147483647" step="1" data-bind="textInput: position, enable: !busy() && !unitCoverBusy() && ready() && canWrite()"></label>
         <p class="form-text" data-bind="t: 'fansub.journey.positionHelp'">Order controls where this part appears in the work. Use a whole number; it can differ from the part's name.</p>
         <!-- ko if: workKind() === 1 -->
         <label class="form-check mt-2">
-            <input type="checkbox" class="form-check-input" data-bind="checked: isFiller, enable: !busy() && !groupsBusy() && ready() && canWrite()">
+            <input type="checkbox" class="form-check-input" data-bind="checked: isFiller, enable: !busy() && !groupsBusy() && !unitCoverBusy() && ready() && canWrite()">
             <span class="form-check-label" data-bind="t: 'fansub.units.markFiller'">Filler episode</span>
         </label>
         <!-- /ko -->
-        <button type="button" class="btn btn-primary mt-3" data-bind="click: save, enable: !busy() && !groupsBusy() && ready() && canWrite() && name().trim(), t: 'fansub.properties.save'">Save</button>
+        <!-- ko if: selected -->
+        <section class="mt-3">
+            <h3 class="h5" data-bind="t: 'fansub.covers.title'">Cover</h3>
+            <!-- ko if: selected().coverImageUrl -->
+            <fansub-authenticated-image params="src: selected().coverImageUrl, alt: '', className: 'img-thumbnail object-fit-cover d-block mb-2', width: 120, height: 160"></fansub-authenticated-image>
+            <!-- /ko -->
+            <!-- ko ifnot: selected().coverImageUrl -->
+            <p class="text-muted" data-bind="t: 'fansub.covers.noCover'">No cover</p>
+            <!-- /ko -->
+            <label><span data-bind="t: 'fansub.covers.choose'">Choose a cover image</span>
+                <input type="file" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif" data-bind="event: { change: selectUnitCover }, enable: !busy() && !unitCoverBusy() && ready() && canWrite() && !dirty() && !groupAssignmentDirty()"></label>
+            <p data-bind="visible: unitCoverFile, text: unitCoverFile() ? unitCoverFile().name : ''"></p>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: clearUnitCover, enable: !unitCoverBusy() && unitCoverFile(), t: 'fansub.covers.clear'">Clear cover selection</button>
+            <button type="button" class="btn btn-outline-primary" data-bind="click: uploadUnitCover, enable: !busy() && !groupsBusy() && !unitCoverBusy() && ready() && canWrite() && unitCoverFile() && !dirty() && !groupAssignmentDirty(), t: 'fansub.covers.upload'">Upload or replace cover</button>
+            <button type="button" class="btn btn-outline-danger" data-bind="click: removeUnitCover, enable: !busy() && !groupsBusy() && !unitCoverBusy() && ready() && canWrite() && selected().coverImageUrl && !unitCoverFile() && !dirty() && !groupAssignmentDirty(), t: 'fansub.covers.remove'">Remove cover</button>
+            <p class="form-text" data-bind="t: 'fansub.covers.saveText'">Save text changes before uploading or removing a cover.</p>
+        </section>
+        <!-- /ko -->
+        <button type="button" class="btn btn-primary mt-3" data-bind="click: save, enable: !busy() && !groupsBusy() && !unitCoverBusy() && !unitCoverFile() && ready() && canWrite() && name().trim(), t: 'fansub.properties.save'">Save</button>
         <p class="form-text" role="status" data-bind="visible: dirty, t: 'fansub.journey.unsaved'">You have unsaved changes. Save or discard them before continuing.</p>
         <!-- ko if: selected() && !canProceed() -->
         <p class="form-text" data-bind="t: 'fansub.journey.nextUnavailable'">Save changes and reload if needed before continuing.</p>
         <!-- /ko -->
         <!-- ko if: canProceed() && canUpload() -->
-        <a class="btn btn-primary mt-3" data-bind="attr: { href: '#/manage/fansub/releases/unit/' + encodeURIComponent(selected().id) + '?name=' + encodeURIComponent(selected().name) }, click: canLeave, t: 'fansub.catalogUi.createDraft'">Create translation draft</a>
+        <a class="btn btn-primary mt-3" data-bind="attr: { href: releaseHref(selected()) }, click: canLeave, t: 'fansub.catalogUi.createDraft'">Create translation draft</a>
         <!-- /ko -->
         <!-- ko if: selected() && !canUpload() -->
         <p class="form-text" data-bind="t: 'fansub.journey.uploadAccess'">Translation write access is needed to create a draft.</p>

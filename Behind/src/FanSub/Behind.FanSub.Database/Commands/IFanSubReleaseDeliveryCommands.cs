@@ -16,6 +16,29 @@ public interface IFanSubReleaseDeliveryCommands
         Guid releaseId, long releaseVersion, Guid itemId, long expectedVersion,
         CancellationToken cancellationToken = default);
 
+    Task<VersionedSaveResult> DeleteObserved(
+        Guid releaseId,
+        long releaseVersion,
+        Guid itemId,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default);
+
+    Task<VersionedSaveResult> RestoreObserved(
+        Guid releaseId,
+        long releaseVersion,
+        Guid itemId,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default);
+
     Task<HardDeleteResult> HardDeleteItem(
         Guid releaseId, Guid itemId, CancellationToken cancellationToken = default);
+
+    Task<HardDeleteResult> HardDeleteItemObserved(
+        Guid releaseId,
+        Guid itemId,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default);
 }

@@ -1,6 +1,7 @@
 <main class="container-fluid behind-full">
     <h1 data-bind="t: 'fansub.relationships.manage'">Manage work relationships</h1>
     <a class="btn btn-outline-secondary" data-bind="attr: { href: backUrl }, click: canLeave, t: 'fansub.units.back'">Back to works</a>
+    <p class="fw-bold mt-2" data-bind="visible: propertyName || workName, text: workName ? (propertyName ? propertyName + ' - ' : '') + workName : propertyName"></p>
     <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
     <p class="alert alert-success" role="status" data-bind="visible: notice, text: notice"></p>
     <section class="mt-3">
@@ -18,11 +19,30 @@
                 <option value="5" data-bind="t: 'fansub.relationships.related'">Related</option>
             </select></label>
         <button type="button" class="btn btn-primary" data-bind="click: findRelationships, enable: !busy() && canWrite(), t: 'fansub.editor.search'">Search</button>
+            <!-- ko if: lifecycleEnabled -->
+            <button type="button" class="btn btn-outline-secondary"
+                data-bind="click: toggleDeleted, enable: !busy() && canRestore(), text: t(showDeleted() ? 'fansub.properties.showActive' : 'fansub.properties.showDeleted')">Show deleted</button>
+            <!-- /ko -->
         <button type="button" class="btn btn-outline-secondary" data-bind="click: reload, enable: !busy(), t: 'fansub.editor.reload'">Reload</button>
         </div>
         <p class="mt-3" data-bind="visible: ready() && !items().items.length, t: 'fansub.relationships.empty'">No relationships found.</p>
         <ul class="list-group mt-3" data-bind="foreach: items().items">
-            <li class="list-group-item"><button type="button" class="btn btn-outline-secondary w-100 text-start" data-bind="click: $parent.select, enable: !$parent.busy(), text: sourceWorkName + ' → ' + targetWorkName + ' (' + $parent.kindLabel(kind) + ')'"></button></li>
+            <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                <!-- ko ifnot: $parent.showDeleted -->
+                <button type="button" class="btn btn-outline-secondary flex-grow-1 text-start" data-bind="click: $parent.select, enable: !$parent.busy(), text: sourceWorkName + ' → ' + targetWorkName + ' (' + $parent.kindLabel(kind) + ')'"></button>
+                <!-- ko if: $parent.canDelete -->
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'delete'); }, enable: !$parent.busy(), t: 'fansub.properties.delete'">Delete</button>
+                <!-- /ko -->
+                <!-- /ko -->
+                <!-- ko if: $parent.showDeleted -->
+                <strong data-bind="text: sourceWorkName + ' → ' + targetWorkName + ' (' + $parent.kindLabel(kind) + ')'"></strong>
+                <span class="badge text-bg-warning" data-bind="t: 'fansub.properties.deleted'">Deleted</span>
+                <!-- ko if: $parent.canRestore -->
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { $parent.lifecycle($data, 'restore'); }, enable: !$parent.busy(), t: 'fansub.properties.restore'">Restore</button>
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'hard/delete'); }, enable: !$parent.busy(), t: 'fansub.properties.hardDelete'">Delete permanently</button>
+                <!-- /ko -->
+                <!-- /ko -->
+            </li>
         </ul>
         <nav class="fansub-flex gap-2" data-bind="visible: items().pageCount > 1">
             <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page - 1); }, enable: !busy() && items().page > 1, t: 'fansub.reader.previous'">Previous</button>
@@ -30,8 +50,8 @@
             <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page + 1); }, enable: !busy() && items().page < items().pageCount, t: 'fansub.reader.next'">Next</button>
         </nav>
     </section>
-    <button type="button" class="btn btn-outline-primary mt-3" data-bind="click: newRelationship, enable: !busy() && ready(), t: 'fansub.relationships.new'">New relationship</button>
-    <section class="mt-3">
+    <button type="button" class="btn btn-outline-primary mt-3" data-bind="click: newRelationship, visible: !showDeleted(), enable: !busy() && ready(), t: 'fansub.relationships.new'">New relationship</button>
+    <section class="mt-3" data-bind="visible: !showDeleted()">
         <h2 class="h4" data-bind="text: selected() ? t('fansub.relationships.edit') : t('fansub.relationships.new')"></h2>
         <!-- ko if: selected -->
         <p data-bind="text: selected().sourceWorkName + ' → ' + selected().targetWorkName"></p>

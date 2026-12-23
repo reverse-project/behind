@@ -1,8 +1,10 @@
+using System.Text.Json.Serialization;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Common.WebApi;
 using Behind.Common.WebApi.Middleware;
+using Behind.FanSub.Database;
 using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Database.Queries;
 using Behind.FanSub.Domain;
@@ -59,7 +61,8 @@ public sealed record PublicCatalogWorkUnitResponse(
     string Name,
     int Position,
     IReadOnlyList<PublicCatalogPublishedReleaseResponse> Releases,
-    bool IsFiller = false);
+    bool IsFiller = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CoverImageUrl = null);
 
 public sealed record PublicCatalogPublishedReleaseResponse(string Locale, string Href);
 
@@ -211,6 +214,7 @@ public static class FanSubPublicCatalogEndpoints
         [FromQuery] string? fileName,
         IFanSubCatalogQueries queries,
         IVersionedCommands<IntellectualPropertyDraft> commands,
+        IFanSubContext context,
         [FromServices] IModuleFiles files,
         IOptionsSnapshot<FanSubConfiguration> configuration)
     {
@@ -272,6 +276,18 @@ public static class FanSubPublicCatalogEndpoints
             return Results.BadRequest();
         }
 
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, httpContext.RequestAborted);
+        var currentProperty = (await queries.FindIntellectualProperty(id, httpContext.RequestAborted))
+            .ToNullable();
+        if (currentProperty is null)
+        {
+            return Results.NotFound();
+        }
+        if (currentProperty.Version != expectedVersion)
+        {
+            return new VersionedSaveResult.VersionConflict().ToResult();
+        }
+
         var imageId = await files.Add(
             new IModuleFiles.Upload(
                 FanSubFileTypes.IntellectualPropertyHeaderImages,
@@ -297,25 +313,17 @@ public static class FanSubPublicCatalogEndpoints
             id,
             expectedVersion,
             new IntellectualPropertyDraft(
-                property.Name,
-                property.Description,
+                currentProperty.Name,
+                currentProperty.Description,
                 Some(imageId),
-                property.CoverImageId is { } coverImageId ? Some(coverImageId) : None),
+                currentProperty.CoverImageId is { } coverImageId ? Some(coverImageId) : None),
             httpContext.RequestAborted);
         if (result is not VersionedSaveResult.Saved saved)
         {
-            if (!await files.DeleteScopedFile(
-                    FanSubFileTypes.IntellectualPropertyHeaderImages,
-                    id,
-                    imageId,
-                    httpContext.RequestAborted))
-            {
-                throw new InvalidOperationException("The rejected header image could not be removed.");
-            }
-
             return result.ToResult();
         }
 
+        await transaction.CommitAsync(httpContext.RequestAborted);
         var url = HeaderImageUrl(id, imageId);
         return Results.Created(
             url,
@@ -493,7 +501,7 @@ public static class FanSubPublicCatalogEndpoints
             group.Name,
             group.Position,
             work.Units.Where(unit => unit.GroupId == group.Id)
-                .Select(ToPublicCatalogWorkUnitResponse).ToArray(),
+                .Select(unit => ToPublicCatalogWorkUnitResponse(propertyId, work.Id, unit)).ToArray(),
             group.Id,
             group.TotalUnits,
             group.CoverImageId is { } groupImageId
@@ -510,10 +518,10 @@ public static class FanSubPublicCatalogEndpoints
                 relationship.Kind.ToString(),
                 relationship.RelatedWorkName,
                 $"#/fansub/catalog/{relationship.RelatedIntellectualPropertyId}")).ToArray(),
-            work.Units.Select(ToPublicCatalogWorkUnitResponse).ToArray(),
+            work.Units.Select(unit => ToPublicCatalogWorkUnitResponse(propertyId, work.Id, unit)).ToArray(),
             groups,
             work.Units.Where(unit => unit.GroupId is not { } id || !groupIds.Contains(id))
-                .Select(ToPublicCatalogWorkUnitResponse).ToArray(),
+                .Select(unit => ToPublicCatalogWorkUnitResponse(propertyId, work.Id, unit)).ToArray(),
             work.Status.ToString(),
             FanSubCatalogEndpoints.ProgressResponse(work.TranslationProgress),
             work.Id,
@@ -522,10 +530,16 @@ public static class FanSubPublicCatalogEndpoints
                 : null);
     }
 
-    private static PublicCatalogWorkUnitResponse ToPublicCatalogWorkUnitResponse(PublicCatalogWorkUnitListing unit) =>
+    private static PublicCatalogWorkUnitResponse ToPublicCatalogWorkUnitResponse(
+        Guid propertyId,
+        Guid workId,
+        PublicCatalogWorkUnitListing unit) =>
         new(unit.Id, unit.Name, unit.Position, unit.Releases.Select(release => new PublicCatalogPublishedReleaseResponse(
             release.Locale,
-            $"#/fansub/reader/{release.Id}")).ToArray(), unit.IsFiller);
+            $"#/fansub/reader/{release.Id}")).ToArray(), unit.IsFiller,
+            unit.CoverImageId is { } imageId
+                ? FanSubCatalogCoverEndpoints.WorkUnitCoverUrl(propertyId, workId, unit.Id, imageId)
+                : null);
 
     internal static bool IsUsableImage(IModuleFiles.FileContent image, long maximumPixels) =>
         image.Bytes.DetectImageContentType().Match<bool>(

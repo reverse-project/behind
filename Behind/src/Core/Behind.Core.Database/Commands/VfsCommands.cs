@@ -188,6 +188,42 @@ public sealed class VfsCommands(AbstractCoreContext context, IContentStore store
         return matches;
     }
 
+    public async Task<bool> DeleteUnscopedFile(
+        string type, Guid key, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(type);
+        if (key == Guid.Empty)
+        {
+            throw new ArgumentException("An unscoped VFS file key is required.", nameof(key));
+        }
+        if (context.Database.CurrentTransaction is { } current
+            && current.GetDbTransaction().IsolationLevel != IsolationLevel.Serializable)
+        {
+            throw new InvalidOperationException("Unscoped VFS deletion requires a serializable transaction.");
+        }
+
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+        await VfsFileLock.Acquire(context, key, cancellationToken);
+        var source = context.VfsFiles.IgnoreQueryFilters();
+        var matches = await source.LatestOf(source).OfKey(key)
+            .AnyAsync(file => file.Type == type
+                              && EF.Property<Guid?>(file, VfsFileConfiguration.ParentIdProperty) == null,
+                cancellationToken);
+        if (matches)
+        {
+            var files = await context.VfsFiles.IgnoreQueryFilters().OfKey(key).ToListAsync(cancellationToken);
+            context.VfsFiles.RemoveRange(files);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        return matches;
+    }
+
     private IQueryable<VfsFile> LatestScoped(string type, Guid parentId)
     {
         var source = context.VfsFiles.IgnoreQueryFilters();

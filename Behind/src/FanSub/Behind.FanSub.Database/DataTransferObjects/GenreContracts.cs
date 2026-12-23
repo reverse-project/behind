@@ -35,7 +35,8 @@ public sealed record WorkUnitDraft(
     int Position,
     Guid WorkId,
     Option<Option<Guid>> GroupId = default,
-    Option<bool> IsFiller = default);
+    Option<bool> IsFiller = default,
+    Option<Option<Guid>> CoverImageId = default);
 
 public sealed record WorkRelationshipDraft(
     Guid SourceWorkId,
@@ -65,7 +66,8 @@ public sealed record ReleasePageListing(
     long ReleaseVersion,
     Guid ImageId,
     string FileName,
-    int Position);
+    int Position,
+    long LifecycleToken = 0);
 
 public abstract record ReleasePageUploadResult
 {
@@ -117,7 +119,7 @@ public sealed record IntellectualPropertyGenreDraft(Guid IntellectualPropertyId,
 
 public sealed record WorkGenreDraft(Guid WorkId, Guid GenreId);
 
-public sealed record GenreListing(Guid Id, long Version, string Name, bool IsDeleted);
+public sealed record GenreListing(Guid Id, long Version, string Name, bool IsDeleted, long LifecycleToken = 0);
 
 public sealed record CatalogAliasListing(
     Guid Id,
@@ -125,7 +127,8 @@ public sealed record CatalogAliasListing(
     Guid OwnerId,
     CatalogAliasOwnerScope OwnerScope,
     string Name,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken = 0);
 
 public sealed record GenreAssignmentListing(
     Guid Id,
@@ -142,7 +145,8 @@ public sealed record IntellectualPropertyListing(
     string Description,
     Guid? HeaderImageId,
     bool IsDeleted,
-    Guid? CoverImageId = null);
+    Guid? CoverImageId = null,
+    long LifecycleToken = 0);
 
 public sealed record PublicCatalogCardData(
     Guid IntellectualPropertyId,
@@ -160,7 +164,8 @@ public sealed record WorkListing(
     bool IsDeleted,
     Guid? CoverImageId = null,
     WorkStatus Status = WorkStatus.Active,
-    ImmutableArray<WorkTranslationProgress> TranslationProgress = default);
+    ImmutableArray<WorkTranslationProgress> TranslationProgress = default,
+    long LifecycleToken = 0);
 
 public sealed record WorkUnitListing(
     Guid Id,
@@ -172,7 +177,9 @@ public sealed record WorkUnitListing(
     bool IsDeleted,
     Guid? GroupId = null,
     string? GroupName = null,
-    bool IsFiller = false);
+    bool IsFiller = false,
+    Guid? CoverImageId = null,
+    long LifecycleToken = 0);
 
 public sealed record WorkGroupListing(
     Guid Id,
@@ -182,7 +189,11 @@ public sealed record WorkGroupListing(
     string Name,
     int Position,
     int? TotalUnits = null,
-    Guid? CoverImageId = null);
+    Guid? CoverImageId = null,
+    bool HasFiller = false,
+    bool HasNonFiller = false,
+    bool IsDeleted = false,
+    long LifecycleToken = 0);
 
 public sealed record PublicIntellectualPropertyCatalogListing(
     IntellectualPropertyListing IntellectualProperty,
@@ -231,7 +242,8 @@ public sealed record PublicCatalogWorkUnitListing(
     int Position,
     IReadOnlyList<PublicCatalogReleaseListing> Releases,
     Guid? GroupId = null,
-    bool IsFiller = false);
+    bool IsFiller = false,
+    Guid? CoverImageId = null);
 
 public sealed record PublicCatalogReleaseListing(Guid WorkUnitId, Guid Id, string Locale);
 
@@ -253,7 +265,8 @@ public sealed record WorkRelationshipListing(
     Guid TargetWorkId,
     string TargetWorkName,
     WorkRelationshipKind Kind,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken = 0);
 
 public sealed record ReleaseListing(
     Guid Id,
@@ -268,7 +281,8 @@ public sealed record ReleaseListing(
     ReleaseStatus Status,
     string Description,
     bool IsDeleted,
-    WorkKind? WorkKind = null);
+    WorkKind? WorkKind = null,
+    long LifecycleToken = 0);
 
 public sealed record PublishedReleasePageSet(
     ReleaseListing Release,
@@ -311,7 +325,8 @@ public sealed record FanSubTeamListing(
     Option<string> WebsiteUrl,
     string Description,
     Option<Guid> LogoId,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken = 0);
 
 public sealed record FanSubTeamMemberAccountLinkDraft(
     Guid TeamId,

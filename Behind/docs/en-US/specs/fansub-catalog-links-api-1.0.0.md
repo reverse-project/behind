@@ -11,7 +11,9 @@ Links are informational; they do not grant rights to host or distribute files.
 | `GET /fansub/manage/catalog-links?ownerScope=0&ownerId={id}&page=1&deleted=false&search=shop&kind=1` | `FanSubCatalogManagement.Write` | Returns a page of links for the selected owner. Listing deleted links also requires `RawDatabase.Manage`. |
 
 Both responses use `{items:{total,page,pageCount,pageSize,items:[...]}}`.
-A link is `{id,version,ownerScope,ownerId,kind,label,url,isDeleted}`.
+A link is `{id,version,ownerScope,ownerId,kind,label,url,isDeleted,lifecycleToken}`.
+The lifecycle token is a monotonically increasing generation for the specific
+entity version; it is not an authorization credential.
 `ownerScope` is `0` for an intellectual property, `1` for a work, and `2`
 for a work unit, and `3` for a volume or season. `kind` is `0` for an external reference and `1` for a
 purchase link. URLs are absolute HTTP or HTTPS URLs.
@@ -37,9 +39,15 @@ be visible. Deleted links are never exposed.
 | `POST /fansub/manage/catalog-links/{id}/delete/versioned` | `FanSubCatalogManagement.Delete` | Soft-deletes the observed version using `{expectedVersion}`. |
 | `POST /fansub/manage/catalog-links/{id}/restore/versioned` | `RawDatabase.Manage` | Restores the observed deleted version using `{expectedVersion}`. |
 | `POST /fansub/manage/catalog-links/{id}/hard/delete/versioned` | `RawDatabase.Manage` | Permanently deletes the observed deleted version using `{expectedVersion}`. |
+| `POST /fansub/manage/catalog-links/{id}/delete/observed` | `FanSubCatalogManagement.Delete` | Soft-deletes using `{expectedVersion,expectedLifecycleToken}` and rejects stale lifecycle tokens. |
+| `POST /fansub/manage/catalog-links/{id}/restore/observed` | `RawDatabase.Manage` | Restores using `{expectedVersion,expectedLifecycleToken}` and rejects stale lifecycle tokens. |
+| `POST /fansub/manage/catalog-links/{id}/hard/delete/observed` | `RawDatabase.Manage` | Permanently deletes using `{expectedVersion,expectedLifecycleToken}` and rejects stale lifecycle tokens. |
 
 Stale versions and rejected saves return `409`; inaccessible or absent records
 return `404`. The server validates link content and the owner chain on writes.
+The `/versioned` lifecycle routes remain for compatibility but check only
+`expectedVersion`; only `/observed` routes also reject delete-restore-delete
+ABA requests using the lifecycle token.
 An owner with link history cannot be permanently deleted until its links are
 permanently deleted. Restore a deleted owner before managing its links.
 See `src/FanSub/Behind.FanSub.WebApi/FanSubCatalogLinks.http` for examples and

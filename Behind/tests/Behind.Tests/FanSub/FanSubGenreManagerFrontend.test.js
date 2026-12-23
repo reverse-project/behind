@@ -27,10 +27,17 @@ async function main() {
     await api.list(1, "slice of life");
     await api.create({ name: "Comedy" });
     await api.update("genre /id", { name: "Drama", expectedVersion: 7 });
+    await api.list(1, "deleted genres", true);
+    await api.lifecycle("genre /id", "hard/delete", 7, 4);
     assert.equal(calls[0][1], base + "?page=2&search=a%20%26%20%2Fgenre");
     assert.equal(calls[1][1], base + "?page=1&search=slice%20of%20life");
     assert.deepEqual(calls[2], ["post", base, { name: "Comedy" }]);
     assert.deepEqual(calls[3], ["post", base + "/genre%20%2Fid", { name: "Drama", expectedVersion: 7 }]);
+    assert.equal(calls[4][1], base + "?page=1&search=deleted%20genres&deleted=true");
+    assert.equal(calls[5][0], "post");
+    assert.equal(calls[5][1], base + "/genre%20%2Fid/hard/delete/observed");
+    assert.equal(calls[5][2].expectedVersion, 7);
+    assert.equal(calls[5][2].expectedLifecycleToken, 4);
 
     const genres = { items: [{ id: "genre-1", name: "Comedy", version: 3 }], page: 2, pageCount: 4, total: 31 };
     httpResponse = { ok: true, status: 200, data: { genres } };
@@ -49,30 +56,41 @@ async function main() {
     httpResponse = { ok: true, data: {} };
     await assert.rejects(api.list(1, ""), /Invalid genre list response/);
 
+    let listedDeleted = false;
     const session = {
         generation: ko.observable(1),
-        grants: ko.observable(["write"]),
+        grants: ko.observable(["write", "delete", "manage"]),
         hasGrant: grant => grant === "FanSubCatalogManagement.Write" && session.grants().includes("write")
+            || grant === "FanSubCatalogManagement.Delete" && session.grants().includes("delete")
+            || grant === "RawDatabase.Manage" && session.grants().includes("manage")
     };
     const locale = { current: ko.observable(null) };
-    const item = { id: "genre-1", version: 7, name: "Original" };
+    const item = { id: "genre-1", version: 7, name: "Original", isDeleted: false, lifecycleToken: 0 };
     let pendingList = null;
     let pendingWrite = null;
     let refreshFails = false;
     let staleList = false;
     let result = { ok: true };
-    api.list = (page, search) => {
-        calls.push(["list", page, search]);
+    api.list = (page, search, deleted) => {
+        calls.push(deleted ? ["list", page, search, true] : ["list", page, search]);
         if (pendingList) { return new Promise(resolve => { pendingList.resolve = resolve; }); }
         if (staleList) { return Promise.resolve({ ok: true, stale: true, data: { items: { items: [item], page, pageCount: 1 } } }); }
+        const items = deleted
+            ? listedDeleted ? [{ ...item, isDeleted: true, lifecycleToken: 1 }] : []
+            : listedDeleted ? [] : [item];
         return Promise.resolve(refreshFails ? { ok: false, status: 500 } :
-            { ok: true, data: { items: { items: [item], page, pageCount: 3, total: 9 } } });
+            { ok: true, data: { items: { items, page, pageCount: 3, total: 9 } } });
     };
     api.create = draft => {
         calls.push(["create", draft]);
         return pendingWrite ? new Promise(resolve => { pendingWrite.resolve = resolve; }) : Promise.resolve(result);
     };
     api.update = (id, draft) => { calls.push(["update", id, draft]); return Promise.resolve(result); };
+    api.lifecycle = (id, action, version, lifecycleToken) => {
+        calls.push(["lifecycle", id, action, version, lifecycleToken]);
+        listedDeleted = action === "delete";
+        return Promise.resolve(result);
+    };
     const common = moduleOf("models/catalogmanager.js", {
         ko, "models/i18n": { t: key => key }, "models/session": session, "models/contentlocale": locale
     });
@@ -201,6 +219,22 @@ async function main() {
     assert.equal(manager.ready(), false);
     await manager.find();
     manager.select(item);
+    await manager.lifecycle(item, "delete");
+    assert.deepEqual(calls.filter(call => call[0] === "lifecycle").at(-1),
+        ["lifecycle", item.id, "delete", item.version, item.lifecycleToken]);
+    assert.equal(manager.items().items.length, 0);
+    await manager.toggleDeleted();
+    assert.deepEqual(calls.filter(call => call[0] === "list").at(-1),
+        ["list", 1, "action & comedy", true]);
+    const deletedItem = manager.items().items[0];
+    assert.equal(deletedItem.isDeleted, true);
+    assert.equal(deletedItem.lifecycleToken, 1);
+    await manager.lifecycle(deletedItem, "restore");
+    assert.deepEqual(calls.filter(call => call[0] === "lifecycle").at(-1),
+        ["lifecycle", item.id, "restore", item.version, 1]);
+    assert.equal(manager.items().items.length, 0);
+    await manager.toggleDeleted();
+    manager.select(manager.items().items[0]);
     session.grants([]);
     assert.equal(manager.selected(), null);
     assert.equal(manager.ready(), false);

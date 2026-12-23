@@ -158,7 +158,8 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                 GroupId = EF.Property<Guid?>(unit, "WorkGroupId"),
                 unit.Name,
                 unit.Position,
-                unit.IsFiller
+                unit.IsFiller,
+                CoverImageId = EF.Property<Guid?>(unit, IntellectualPropertyConfiguration.CoverImageIdProperty)
             })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
@@ -280,7 +281,8 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                     unitReleases.GetValueOrDefault(unit.Id, []),
                     groups.Any(group => group.WorkId == work.Id && group.Id == unit.GroupId)
                         ? unit.GroupId : null,
-                    unit.IsFiller))
+                    unit.IsFiller,
+                    unit.CoverImageId))
                 .ToArray();
             var workGroups = groupsByWorkId.GetValueOrDefault(work.Id, [])
                 .Select(group => new PublicCatalogWorkGroupListing(group.Id, group.Name, group.Position, group.TotalUnits, group.CoverImageId))
@@ -650,7 +652,8 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                                         && EF.Property<Guid>(group, "WorkId") == row.WorkId
                                         && (row.Work.Kind == WorkKind.Manga || row.Work.Kind == WorkKind.AnimeSeries || row.Work.Kind == WorkKind.LightNovel || row.Work.Kind == WorkKind.VisualNovel))
                         .Select(group => group.Name).FirstOrDefault(),
-                    row.Unit.IsFiller))
+                    row.Unit.IsFiller,
+                    EF.Property<Guid?>(row.Unit, IntellectualPropertyConfiguration.CoverImageIdProperty)))
             .AsNoTracking()
             .SingleOrDefaultAsync(cancellationToken);
         return row is null ? None : Some(row);
@@ -683,18 +686,33 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
     }
 
     public async Task<PagedResult<WorkGroupListing>> ListWorkGroups(
-        Guid workId, ListRequest request, CancellationToken cancellationToken = default)
+        Guid workId,
+        ListRequest request,
+        CancellationToken cancellationToken = default,
+        Option<bool> isFiller = default,
+        DeletionState state = DeletionState.Active,
+        bool includeLifecycleTokens = false)
     {
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
+        using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var owner = (await FindWork(workId, cancellationToken)).ToNullable();
         if (owner is null || owner.Kind is not (WorkKind.Manga or WorkKind.AnimeSeries or WorkKind.LightNovel or WorkKind.VisualNovel))
         {
             return request.Flipper.ToPage<WorkGroupListing>(0, []);
         }
-        var rows = InState(context.WorkGroups, DeletionState.Active)
+        var rows = InState(context.WorkGroups, state)
             .Where(group => EF.Property<Guid>(group, "WorkId") == workId);
         var term = request.Search.Map(value => value.Trim().ToLowerInvariant());
         rows = term.Match(() => rows, value => string.IsNullOrEmpty(value)
             ? rows : rows.Where(group => group.Name.ToLower().Contains(value)));
+        var units = InState(context.WorkUnits, DeletionState.Active)
+            .Where(unit => EF.Property<Guid>(unit, "WorkId") == workId);
+        rows = isFiller.Match(() => rows, value => owner.Kind == WorkKind.AnimeSeries
+            ? rows.Where(group => units.Any(unit => EF.Property<Guid?>(unit, "WorkGroupId")
+                    == EF.Property<Guid>(group, VersionedColumns.Key) && unit.IsFiller == value))
+            : rows.Where(group => false));
         var total = await rows.LongCountAsync(cancellationToken);
         var ordered = rows.OrderBy(group => group.Position)
             .ThenBy(group => EF.Property<Guid>(group, VersionedColumns.Key));
@@ -702,8 +720,26 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                 EF.Property<Guid>(group, VersionedColumns.Key),
                 EF.Property<long>(group, VersionedColumns.Version),
                 workId, owner.Kind, group.Name, group.Position, EF.Property<int?>(group, "TotalUnits"),
-                EF.Property<Guid?>(group, IntellectualPropertyConfiguration.CoverImageIdProperty))))
+                EF.Property<Guid?>(group, IntellectualPropertyConfiguration.CoverImageIdProperty),
+                owner.Kind == WorkKind.AnimeSeries && units.Any(unit =>
+                    EF.Property<Guid?>(unit, "WorkGroupId") == EF.Property<Guid>(group, VersionedColumns.Key) && unit.IsFiller),
+                owner.Kind == WorkKind.AnimeSeries && units.Any(unit =>
+                    EF.Property<Guid?>(unit, "WorkGroupId") == EF.Property<Guid>(group, VersionedColumns.Key) && !unit.IsFiller),
+                state == DeletionState.Deleted,
+                LifecycleToken: 0)))
             .AsNoTracking().ToListAsync(cancellationToken);
+        if (includeLifecycleTokens)
+        {
+            var lifecycleTokens = await context.LifecycleTokensAsync(
+                nameof(WorkGroup),
+                groups.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+                cancellationToken);
+            groups = groups.Select(row => row with
+            {
+                LifecycleToken = lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)]
+            }).ToList();
+            await transaction!.CommitAsync(cancellationToken);
+        }
         return request.Flipper.ToPage(total, groups);
     }
 
@@ -1022,7 +1058,8 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
             value =>
             {
                 var teamIds = PublicTeamReleaseRows()
-                    .Where(release => release.Locale.ToLower() == value)
+                    .Where(release => release.Locale.ToLower() == value
+                        || (value.Length == 2 && release.Locale.ToLower().StartsWith(value + "-")))
                     .Select(release => release.TeamId);
                 return rows.Where(team => teamIds.Contains(EF.Property<Guid>(team, VersionedColumns.Key)));
             });
@@ -1137,8 +1174,12 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
     public async Task<PagedResult<FanSubTeamListing>> ListTeams(
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false)
     {
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
         using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var page = request.Flipper;
         var rows = InState(context.FanSubTeams, state);
@@ -1162,9 +1203,22 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                         EF.Property<string?>(team, "WebsiteUrl").ToOption(),
                         team.Description,
                         EF.Property<Guid?>(team, "LogoId").ToOption(),
-                        state == DeletionState.Deleted)))
+                        state == DeletionState.Deleted,
+                        LifecycleToken: 0)))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
+        if (includeLifecycleTokens)
+        {
+            var lifecycleTokens = await context.LifecycleTokensAsync(
+                nameof(FanSubTeam),
+                results.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+                cancellationToken);
+            results = results.Select(row => row with
+            {
+                LifecycleToken = lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)]
+            }).ToList();
+            await transaction!.CommitAsync(cancellationToken);
+        }
         return page.ToPage(total, results);
     }
 
@@ -1173,8 +1227,12 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
         Option<Guid> workUnitId = default,
         Option<string> locale = default,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false)
     {
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
         using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var page = request.Flipper;
         var rows = InState(context.Releases, state)
@@ -1226,9 +1284,22 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                         row.Release.Status == ReleaseStatus.Reverted ? ReleaseStatus.Published : row.Release.Status,
                         row.Release.Description,
                         state == DeletionState.Deleted,
-                        row.Work.Kind)))
+                        row.Work.Kind,
+                        LifecycleToken: 0)))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
+        if (includeLifecycleTokens)
+        {
+            var lifecycleTokens = await context.LifecycleTokensAsync(
+                nameof(Release),
+                results.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+                cancellationToken);
+            results = results.Select(row => row with
+            {
+                LifecycleToken = lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)]
+            }).ToList();
+            await transaction!.CommitAsync(cancellationToken);
+        }
         return page.ToPage(total, results);
     }
 
@@ -1406,8 +1477,12 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
     public async Task<PagedResult<IntellectualPropertyListing>> ListIntellectualProperties(
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false)
     {
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
         using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var page = request.Flipper;
         var rows = InState(context.IntellectualProperties, state);
@@ -1432,6 +1507,21 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                         EF.Property<Guid?>(row, IntellectualPropertyConfiguration.CoverImageIdProperty))))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
+        if (includeLifecycleTokens)
+        {
+            var lifecycleTokens = await context.LifecycleTokensAsync(
+                nameof(IntellectualProperty),
+                results.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+                cancellationToken);
+            results = results.Select(row => row with
+            {
+                LifecycleToken = lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)]
+            }).ToList();
+        }
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
         return page.ToPage(total, results);
     }
 
@@ -1439,8 +1529,12 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
         ListRequest request,
         Option<Guid> intellectualPropertyId = default,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false)
     {
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
         using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var page = request.Flipper;
         var rows = InState(context.Works, state);
@@ -1477,8 +1571,25 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                         row.Work.TranslationProgress)))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
+        if (includeLifecycleTokens)
+        {
+            var lifecycleTokens = await context.LifecycleTokensAsync(
+                nameof(Work),
+                results.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+                cancellationToken);
+            results = results.Select(row => row with
+            {
+                LifecycleToken = lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)]
+            }).ToList();
+        }
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
         return page.ToPage(total, results);
     }
+
+    private static string LifecycleEntityKey(Guid id, long version) => $"{id}:{version}";
 
     public async Task<PagedResult<WorkUnitListing>> ListWorkUnits(
         Guid workId,
@@ -1487,8 +1598,12 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
         CancellationToken cancellationToken = default,
         Option<Guid> groupId = default,
         bool ungrouped = false,
-        Option<bool> isFiller = default)
+        Option<bool> isFiller = default,
+        bool includeLifecycleTokens = false)
     {
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
         using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var page = request.Flipper;
         var workVisible = await InState(context.Works, DeletionState.Active).OfKey(workId)
@@ -1498,6 +1613,10 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                 (work, property) => work).AnyAsync(cancellationToken);
         if (!workVisible)
         {
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
             return page.ToPage<WorkUnitListing>(0, []);
         }
         var workName = await InState(context.Works, DeletionState.Active).OfKey(workId)
@@ -1553,9 +1672,26 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                                             && EF.Property<Guid>(group, "WorkId") == workId
                                             && (workKind == WorkKind.Manga || workKind == WorkKind.AnimeSeries || workKind == WorkKind.LightNovel || workKind == WorkKind.VisualNovel))
                             .Select(group => group.Name).FirstOrDefault(),
-                        row.IsFiller)))
+                        row.IsFiller,
+                        EF.Property<Guid?>(row, IntellectualPropertyConfiguration.CoverImageIdProperty),
+                        LifecycleToken: 0)))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
+        if (includeLifecycleTokens)
+        {
+            var lifecycleTokens = await context.LifecycleTokensAsync(
+                nameof(WorkUnit),
+                results.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+                cancellationToken);
+            results = results.Select(row => row with
+            {
+                LifecycleToken = lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)]
+            }).ToList();
+        }
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
         return page.ToPage(total, results);
     }
 
@@ -1610,13 +1746,21 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
         ListRequest request,
         DeletionState state = DeletionState.Active,
         CancellationToken cancellationToken = default,
-        Option<WorkRelationshipKind> kind = default)
+        Option<WorkRelationshipKind> kind = default,
+        bool includeLifecycleTokens = false)
     {
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
         using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var page = request.Flipper;
         var visibleWorks = InState(context.Works, DeletionState.Active);
         if (!await visibleWorks.OfKey(workId).AnyAsync(cancellationToken))
         {
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
             return page.ToPage<WorkRelationshipListing>(0, []);
         }
         var rows = InState(context.WorkRelationships, state).Where(row =>
@@ -1654,9 +1798,22 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                         EF.Property<Guid>(row.Relationship, "TargetWorkId"),
                         row.Target.Name,
                         row.Relationship.Kind,
-                        state == DeletionState.Deleted)))
+                        state == DeletionState.Deleted,
+                        LifecycleToken: 0)))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
+        if (includeLifecycleTokens)
+        {
+            var lifecycleTokens = await context.LifecycleTokensAsync(
+                nameof(WorkRelationship),
+                results.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+                cancellationToken);
+            results = results.Select(row => row with
+            {
+                LifecycleToken = lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)]
+            }).ToList();
+            await transaction!.CommitAsync(cancellationToken);
+        }
         return page.ToPage(total, results);
     }
 
@@ -1665,17 +1822,25 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
         Guid ownerId,
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false)
     {
         if (!Enum.IsDefined(ownerScope))
         {
             throw new ArgumentOutOfRangeException(nameof(ownerScope));
         }
 
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
         using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var page = request.Flipper;
         if (!await IsVisibleAliasOwner(ownerScope, ownerId, cancellationToken))
         {
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
             return page.ToPage<CatalogAliasListing>(0, []);
         }
 
@@ -1699,9 +1864,23 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                         ownerId,
                         ownerScope,
                         alias.Name,
-                        state == DeletionState.Deleted)))
+                        state == DeletionState.Deleted,
+                        LifecycleToken: 0)))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
+
+        if (includeLifecycleTokens)
+        {
+            var lifecycleTokens = await context.LifecycleTokensAsync(
+                nameof(CatalogAlias),
+                results.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+                cancellationToken);
+            results = results.Select(row => row with
+            {
+                LifecycleToken = lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)]
+            }).ToList();
+            await transaction!.CommitAsync(cancellationToken);
+        }
 
         return page.ToPage(total, results);
     }

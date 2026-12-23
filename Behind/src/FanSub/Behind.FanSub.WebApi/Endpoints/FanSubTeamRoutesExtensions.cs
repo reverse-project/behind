@@ -61,6 +61,14 @@ public static class FanSubTeamRoutesExtensions
     private static void MapLifecycle(RouteGroupBuilder teams)
     {
         const string path = "/manage/teams/{id:guid}";
+        teams.MapGet(path + "/lifecycle", async (
+                Guid id,
+                IVersionedCommands<FanSubTeamDraft> commands,
+                CancellationToken cancellationToken) =>
+                (await commands.ObserveLifecycle(id, cancellationToken)).ToResult())
+            .WithSummary("Read the current version and lifecycle token for a team profile.")
+            .Produces<VersionedLifecycleSnapshot>().Produces(401).Produces(403).Produces(404)
+            .RequireAuthorization(FanSubModuleNames.TeamWriteGrant);
         teams.MapPost(path + "/delete", async (
                 Guid id,
                 IVersionedCommands<FanSubTeamDraft> commands,
@@ -85,5 +93,41 @@ public static class FanSubTeamRoutesExtensions
             .WithSummary("Permanently delete an unreferenced team profile.")
             .Produces(204).Produces(401).Produces(403).Produces(404).Produces(409)
             .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant);
+        teams.MapPost(path + "/delete/observed", async (
+                Guid id,
+                VersionedLifecycleRequest request,
+                IVersionedCommands<FanSubTeamDraft> commands,
+                CancellationToken cancellationToken) =>
+                (await commands.DeleteObserved(
+                    id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+            .WithSummary("Soft-delete a team profile using its observed lifecycle token.")
+            .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+            .Produces<VersionedConflictResponse>(409)
+            .RequireAuthorization(FanSubModuleNames.TeamDeleteGrant)
+            .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
+        teams.MapPost(path + "/restore/observed", async (
+                Guid id,
+                VersionedLifecycleRequest request,
+                IVersionedCommands<FanSubTeamDraft> commands,
+                CancellationToken cancellationToken) =>
+                (await commands.RestoreObserved(
+                    id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+            .WithSummary("Restore a team profile using its observed lifecycle token.")
+            .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+            .Produces<VersionedConflictResponse>(409)
+            .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+            .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
+        teams.MapPost(path + "/hard/delete/observed", async (
+                Guid id,
+                VersionedLifecycleRequest request,
+                IVersionedCommands<FanSubTeamDraft> commands,
+                CancellationToken cancellationToken) =>
+                (await commands.HardDeleteObserved(
+                    id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+            .WithSummary("Permanently delete a team profile using its observed lifecycle token.")
+            .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+            .Produces<VersionedConflictResponse>(409)
+            .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+            .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
     }
 }

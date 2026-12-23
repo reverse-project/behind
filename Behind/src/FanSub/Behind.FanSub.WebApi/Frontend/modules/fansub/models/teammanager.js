@@ -46,8 +46,9 @@ define(["models/http", "modules/fansub/models/editorio"], function (http, io) {
         return response;
     }
     return {
-        list: function (page, search) {
-            return http.get(path + "?page=" + encodeURIComponent(page) + "&search=" + encodeURIComponent(search))
+        list: function (page, search, deleted) {
+            return http.get(path + "?page=" + encodeURIComponent(page) + "&search=" + encodeURIComponent(search)
+                + (deleted ? "&deleted=true" : ""))
                 .then(function (response) {
                     if (!response.ok || response.stale) { return response; }
                     var page = response.data && response.data.items;
@@ -60,7 +61,8 @@ define(["models/http", "modules/fansub/models/editorio"], function (http, io) {
                                 || typeof item.description !== "string"
                                 || !(item.websiteUrl === null || typeof item.websiteUrl === "string")
                                 || !(item.logoId === null || typeof item.logoId === "string")
-                                || item.isDeleted !== false;
+                                || item.isDeleted !== !!deleted
+                                || !Number.isSafeInteger(item.lifecycleToken) || item.lifecycleToken < 0;
                         })) {
                         throw new Error("Invalid team list response.");
                     }
@@ -69,6 +71,10 @@ define(["models/http", "modules/fansub/models/editorio"], function (http, io) {
         },
         create: function (draft) { return http.post(path, draft); },
         update: function (id, draft) { return http.post(path + "/" + encodeURIComponent(id), draft); },
+        lifecycle: function (id, action, version, lifecycleToken) {
+            return http.post(path + "/" + encodeURIComponent(id) + "/" + action + "/observed",
+                { expectedVersion: version, expectedLifecycleToken: lifecycleToken });
+        },
         uploadLogo: function (id, version, file) {
             var url = path + "/" + encodeURIComponent(id) + "/logo?expectedVersion="
                 + encodeURIComponent(version) + "&fileName=" + encodeURIComponent(file.name);

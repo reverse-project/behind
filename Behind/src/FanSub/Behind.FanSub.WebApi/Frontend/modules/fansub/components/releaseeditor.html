@@ -1,5 +1,8 @@
 <main class="container-fluid behind-full">
     <h1 data-bind="t: 'fansub.editor.title'">Translation releases</h1>
+    <!-- ko if: canReturnToCatalog -->
+    <a class="btn btn-outline-secondary mb-3" data-bind="attr: { href: catalogBackUrl }, click: navigateCatalog, t: 'fansub.editor.backToParts'">Back to parts</a>
+    <!-- /ko -->
     <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
     <p class="alert alert-success" role="status" data-bind="visible: notice, text: notice"></p>
     <p class="alert alert-warning" role="alert" data-bind="visible: recoveryRequired, t: 'fansub.editor.recoveryRequired'">Reload or reopen the release to verify its current state before making more changes.</p>
@@ -8,7 +11,7 @@
     <p data-bind="t: 'fansub.editor.workflow'">Create a draft for a work part and language, add a team and track the translation. Submit the draft for review; publication requires approval.</p>
     <p class="alert alert-info" data-bind="t: 'fansub.editor.formatLimit'">Manga and visual novels support image pages. Other translations can use files and links.</p>
 
-    <section class="mb-4">
+    <section class="mb-4" data-bind="visible: !showDeleted()">
         <h2 class="h4" data-bind="t: 'fansub.editor.create'">Create draft</h2>
         <div class="row g-2">
             <label class="col-md-4"><span data-bind="t: 'fansub.editor.searchUnits'">Find a work unit</span>
@@ -38,14 +41,34 @@
 
     <section class="mb-4">
         <h2 class="h4" data-bind="t: scopedToUnit ? 'fansub.editor.partReleases' : 'fansub.editor.releases'">Releases</h2>
+        <button type="button" class="btn btn-outline-secondary mb-2"
+                data-bind="visible: canManageDeletedRecords, click: toggleDeleted, enable: !busy() && !loading(),
+                    t: showDeleted() ? 'fansub.editor.showActiveReleases' : 'fansub.editor.showDeletedReleases'">
+            Show deleted releases
+        </button>
         <button type="button" class="btn btn-outline-secondary mb-2" data-bind="click: function () { load(releases().page); }, enable: !busy() && !loading(), t: 'fansub.editor.reload'">Reload</button>
         <ul class="list-group" data-bind="foreach: releases().items">
             <li class="list-group-item">
-                <button type="button" class="btn btn-link p-0" data-bind="click: $parent.selectRelease, enable: !$parent.busy() && !$parent.loading(), text: intellectualPropertyName + ' - ' + workName + ' - ' + workUnitName + ' (' + locale + ')'"></button>
+                <button type="button" class="btn btn-link p-0" data-bind="visible: !isDeleted, click: $parent.selectRelease, enable: !$parent.busy() && !$parent.loading(), text: intellectualPropertyName + ' - ' + workName + ' - ' + workUnitName + ' (' + locale + ')'"></button>
+                <span data-bind="visible: isDeleted, text: intellectualPropertyName + ' - ' + workName + ' - ' + workUnitName + ' (' + locale + ')'"></span>
                 <span class="badge" data-bind="css: { 'bg-secondary': status === 0, 'bg-success': status !== 0 }, text: status === 0 ? $parent.t('fansub.editor.draft') : $parent.t('fansub.editor.published')"></span>
+                <span class="badge bg-danger" data-bind="visible: isDeleted, t: 'fansub.editor.deleted'">Deleted</span>
+                <button type="button" class="btn btn-sm btn-outline-danger"
+                        data-bind="visible: !$parent.showDeleted() && !$data.isDeleted && status === 0 && $parent.canDelete(),
+                            click: $parent.deleteRelease, enable: !$parent.busy() && !$parent.loading() && !$parent.recoveryRequired(),
+                            t: 'fansub.editor.deleteRelease'">Delete</button>
+                <button type="button" class="btn btn-sm btn-outline-primary"
+                        data-bind="visible: $parent.showDeleted() && isDeleted && $parent.canManageDeletedRecords(),
+                            click: $parent.restoreRelease, enable: !$parent.busy() && !$parent.loading() && !$parent.recoveryRequired(),
+                            t: 'fansub.editor.restoreRelease'">Restore</button>
+                <button type="button" class="btn btn-sm btn-outline-danger"
+                        data-bind="visible: $parent.showDeleted() && isDeleted && $parent.canManageDeletedRecords(),
+                            click: $parent.hardDeleteRelease, enable: !$parent.busy() && !$parent.loading() && !$parent.recoveryRequired(),
+                            t: 'fansub.editor.hardDeleteRelease'">Permanently delete</button>
             </li>
         </ul>
-        <p data-bind="visible: !loading() && !releases().items.length, t: 'fansub.editor.noReleases'">No releases found.</p>
+        <p data-bind="visible: !loading() && !releases().items.length,
+            t: showDeleted() ? 'fansub.editor.noDeletedReleases' : 'fansub.editor.noReleases'">No releases found.</p>
         <nav class="fansub-flex gap-2 mt-2" data-bind="visible: releases().pageCount > 1">
             <button type="button" class="btn btn-outline-secondary" data-bind="click: previousReleases, enable: !busy() && !loading() && releases().page > 1, t: 'fansub.reader.previous'">Previous</button>
             <span data-bind="text: releases().page + ' / ' + releases().pageCount"></span>
@@ -135,22 +158,36 @@
 
         <section class="mt-4" data-bind="visible: supportsPages">
             <h3 class="h4" data-bind="t: 'fansub.editor.pages'">Pages</h3>
-            <p data-bind="t: 'fansub.editor.uploadInstructions'">Choose one image and upload it, or choose a ZIP containing pictures only and import it. Reorder the pages and check the preview below.</p>
-            <p data-bind="visible: canDelete, t: 'fansub.editor.replacePageInstructions'">To correct a page, remove it, upload the corrected image, and move it back into position.</p>
-            <label class="d-block mt-2"><span data-bind="t: 'fansub.editor.chooseFile'">Page image or ZIP</span>
-                <input type="file" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif,application/zip,.zip" data-bind="event: { change: selectFile }, enable: !busy() && !loading()"></label>
-            <p data-bind="text: file() ? file().name : ''"></p>
-            <p class="text-warning" data-bind="visible: !file(), t: 'fansub.editor.selectUploadFile'">Choose an image or picture-only ZIP to upload.</p>
-            <button type="button" class="btn btn-outline-primary" data-bind="click: function () { upload(false); }, enable: !busy() && !loading() && file() && teamId(), t: 'fansub.editor.upload'">Upload page</button>
-            <button type="button" class="btn btn-outline-primary" data-bind="click: function () { upload(true); }, enable: !busy() && !loading() && file() && teamId(), t: 'fansub.editor.import'">Import ZIP</button>
-            <p><span data-bind="t: 'fansub.editor.pageCount'">Pages:</span> <span data-bind="text: pages().length"></span></p>
+            <button type="button" class="btn btn-outline-secondary mb-2"
+                    data-bind="visible: canManageDeletedRecords, click: toggleDeletedPages,
+                        enable: !busy() && !loading() && detailsReady() && !recoveryRequired(),
+                        t: showDeletedPages() ? 'fansub.editor.showActivePages' : 'fansub.editor.showDeletedPages'">
+                Show deleted pages
+            </button>
+            <div data-bind="visible: !showDeletedPages()">
+                <p data-bind="t: 'fansub.editor.uploadInstructions'">Choose one image and upload it, or choose a ZIP containing pictures only and import it. Reorder the pages and check the preview below.</p>
+                <p data-bind="visible: canDelete, t: 'fansub.editor.replacePageInstructions'">To correct a page, remove it, upload the corrected image, and move it back into position.</p>
+                <label class="d-block mt-2"><span data-bind="t: 'fansub.editor.chooseFile'">Page image or ZIP</span>
+                    <input type="file" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif,application/zip,.zip" data-bind="event: { change: selectFile }, enable: !busy() && !loading()"></label>
+                <p data-bind="text: file() ? file().name : ''"></p>
+                <p class="text-warning" data-bind="visible: !file(), t: 'fansub.editor.selectUploadFile'">Choose an image or picture-only ZIP to upload.</p>
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { upload(false); }, enable: !busy() && !loading() && file() && teamId(), t: 'fansub.editor.upload'">Upload page</button>
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { upload(true); }, enable: !busy() && !loading() && file() && teamId(), t: 'fansub.editor.import'">Import ZIP</button>
+                <p><span data-bind="t: 'fansub.editor.pageCount'">Pages:</span> <span data-bind="text: pages().length"></span></p>
+            </div>
+            <p data-bind="visible: showDeletedPages() && !pages().length, t: 'fansub.editor.noDeletedPages'">No deleted pages found.</p>
             <ol class="mt-3" data-bind="foreach: pages">
                 <li class="mb-1">
                     <span data-bind="text: fileName"></span>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: function () { $parent.movePage($data, -1); }, enable: !$parent.busy() && !$parent.loading() && $index() > 0, t: 'fansub.editor.up'">Up</button>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="click: function () { $parent.movePage($data, 1); }, enable: !$parent.busy() && !$parent.loading() && $index() < $parent.pages().length - 1, t: 'fansub.editor.down'">Down</button>
-                    <!-- ko if: $parent.canDelete -->
+                    <span class="badge bg-danger" data-bind="visible: $parent.showDeletedPages(), t: 'fansub.editor.deleted'">Deleted</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="visible: !$parent.showDeletedPages(), click: function () { $parent.movePage($data, -1); }, enable: !$parent.busy() && !$parent.loading() && $index() > 0, t: 'fansub.editor.up'">Up</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bind="visible: !$parent.showDeletedPages(), click: function () { $parent.movePage($data, 1); }, enable: !$parent.busy() && !$parent.loading() && $index() < $parent.pages().length - 1, t: 'fansub.editor.down'">Down</button>
+                    <!-- ko if: !$parent.showDeletedPages() && $parent.canDelete() -->
                     <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.deletePage, enable: !$parent.busy() && !$parent.loading(), t: 'fansub.editor.remove'">Remove</button>
+                    <!-- /ko -->
+                    <!-- ko if: $parent.showDeletedPages() && $parent.canManageDeletedRecords() -->
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-bind="click: $parent.restorePage, enable: !$parent.busy() && !$parent.loading() && !$parent.recoveryRequired(), t: 'fansub.editor.restorePage'">Restore</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.hardDeletePage, enable: !$parent.busy() && !$parent.loading() && !$parent.recoveryRequired(), t: 'fansub.editor.hardDeletePage'">Permanently delete</button>
                     <!-- /ko -->
                 </li>
             </ol>
@@ -159,6 +196,9 @@
         <section class="mt-4" data-bind="visible: supportsDeliveries">
             <h3 class="h4" data-bind="t: 'fansub.delivery.title'">Files and links</h3>
             <p data-bind="t: 'fansub.delivery.instructions'">Add one or more subtitle files, ZIPs, torrents, HTTP(S) links or magnet links. Select a participating team first.</p>
+            <button type="button" class="btn btn-outline-secondary mb-2"
+                data-bind="click: toggleDeletedDeliveries, visible: canManageDeletedRecords, enable: !busy() && !loading() && !recoveryRequired() && detailsReady() && isDraft() && supportsDeliveries(), t: showDeletedDeliveries() ? 'fansub.delivery.showActive' : 'fansub.delivery.showDeleted'">Show deleted deliveries</button>
+            <!-- ko ifnot: showDeletedDeliveries -->
             <label class="d-block"><span data-bind="t: 'fansub.delivery.chooseFile'">File</span>
                 <input type="file" class="form-control" accept=".srt,.zip,.torrent" multiple data-bind="event: { change: selectDeliveryFile }, enable: !busy() && !loading()"></label>
             <p class="text-info" role="status" data-bind="visible: deliveryFiles().length, t: 'fansub.delivery.pendingUpload'"></p>
@@ -172,7 +212,8 @@
             <label class="d-block mt-2"><span data-bind="t: 'fansub.delivery.address'">HTTP(S) or magnet link</span>
                 <input class="form-control" maxlength="2048" data-bind="textInput: deliveryAddress, enable: !busy() && !loading()"></label>
             <button type="button" class="btn btn-outline-primary mt-2" data-bind="click: addDeliveryLink, enable: !busy() && !loading() && teamId() && deliveryName().trim() && deliveryAddress().trim(), t: 'fansub.delivery.addLink'">Add link</button>
-            <fansub-delivery-list params="items: deliveries, remove: deleteDelivery, canDelete: canDelete, disabled: busy"></fansub-delivery-list>
+            <!-- /ko -->
+            <fansub-delivery-list params="items: deliveries, remove: deleteDelivery, canDelete: canDelete, showDeleted: showDeletedDeliveries, restore: restoreDelivery, hardDelete: hardDeleteDelivery, canManageDeletedRecords: canManageDeletedRecords, disabled: busy"></fansub-delivery-list>
         </section>
 
         <section class="mt-4">
@@ -224,7 +265,7 @@
         </fieldset>
         <p class="mt-4" data-bind="t: submitted() ? 'fansub.editor.publishInstructions' : 'fansub.editor.reviewInstructions'"></p>
         <button type="button" class="btn btn-success" data-bind="click: submit, enable: !busy() && !loading() && !recoveryRequired() && (submitted() || teamId()), t: submitted() ? 'fansub.editor.publish' : 'fansub.editor.complete'">Submit or publish</button>
-        <!-- ko if: supportsPages -->
+        <!-- ko if: supportsPages() && !showDeletedPages() -->
         <fansub-draft-preview params="releaseId: release().id, releaseVersion: release().version, pages: pages"></fansub-draft-preview>
         <!-- /ko -->
         <!-- ko if: canDelete -->

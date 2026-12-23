@@ -61,12 +61,35 @@ async function main() {
     await api.list(workId, 1, "", null, true);
     assert.equal(calls[13][1], base + "?page=2&search=episode&groupId=group%2Fid&isFiller=false");
     assert.equal(calls[14][1], base + "?page=1&search=&isFiller=true");
+    await api.listGroups(workId, 2, "season", false);
+    assert.equal(calls.at(-1)[1], "/fansub/manage/works/" + workId + "/groups?page=2&search=season&isFiller=false");
+    const coverApiStart = calls.length;
+    await api.uploadUnitCover(workId, "unit/id", 5, { name: "chapter cover.png" });
+    await api.removeUnitCover(workId, "unit/id", 6);
+    assert.equal(calls[coverApiStart][1],
+        base + "/unit%2Fid/cover-image?expectedVersion=5&fileName=chapter%20cover.png");
+    assert.equal(calls[coverApiStart + 1][1],
+        base + "/unit%2Fid/cover-image/remove?expectedVersion=6");
+    await api.list(workId, 1, "", null, null, true);
+    assert.equal(calls.at(-1)[1], base + "?page=1&search=&deleted=true");
+    await api.lifecycle("unit/id", "delete", 5, 3);
+    assert.equal(calls.at(-1)[1], "/fansub/manage/work-units/unit%2Fid/delete/observed");
+    assert.equal(calls.at(-1)[2].expectedVersion, 5);
+    assert.equal(calls.at(-1)[2].expectedLifecycleToken, 3);
+    await api.listGroups(workId, 2, "season", null, true);
+    assert.equal(calls.at(-1)[1], "/fansub/manage/works/" + workId + "/groups?page=2&search=season&deleted=true");
+    await api.groupLifecycle("group/id", "hard/delete", 7, 11);
+    assert.equal(calls.at(-1)[1], "/fansub/manage/work-groups/group%2Fid/hard/delete/observed");
+    assert.equal(calls.at(-1)[2].expectedVersion, 7);
+    assert.equal(calls.at(-1)[2].expectedLifecycleToken, 11);
 
     const session = { generation: ko.observable(1), grants: ko.observable(["write"]),
         hasGrant: grant => grant === "FanSubCatalogManagement.Write" && session.grants().includes("write")
+            || grant === "FanSubCatalogManagement.Delete" && session.grants().includes("delete")
+            || grant === "RawDatabase.Manage" && session.grants().includes("restore")
             || grant === "FanSubTranslationManagement.Write" && session.grants().includes("upload") };
     const locale = { current: ko.observable(null) };
-    const item = { id: "unit-id", version: 4, name: "Original", position: 3, workName: "Work" };
+    const item = { id: "unit-id", version: 4, name: "Original", position: 3, workName: "Work", isDeleted: false, lifecycleToken: 0 };
     api.listGroups = (owner, page) => Promise.resolve({ ok: true, data: {
         workKind: 0, items: { items: [], page, pageCount: 0, total: 0, pageSize: 10 }
     } });
@@ -75,7 +98,7 @@ async function main() {
     let result = { ok: true };
     let lastFilter = null;
     let lastFiller = null;
-    api.list = (owner, page, search, group, filler) => {
+    api.list = (owner, page, search, group, filler, deleted) => {
         lastFilter = group;
         lastFiller = filler;
         calls.push(["list", owner, page]);
@@ -85,6 +108,10 @@ async function main() {
     };
     api.create = (owner, draft) => { calls.push(["create", owner, draft]); return Promise.resolve(result); };
     api.update = (owner, id, draft) => { calls.push(["update", owner, id, draft]); return Promise.resolve(result); };
+    api.lifecycle = (id, action, version, lifecycleToken) => {
+        calls.push(["lifecycle", id, action, version, lifecycleToken]);
+        return Promise.resolve({ ok: true });
+    };
     const common = moduleOf("models/catalogmanager.js", {
         ko, "models/i18n": { t: key => key }, "models/session": session, "models/contentlocale": locale
     });
@@ -92,11 +119,19 @@ async function main() {
         ko, "models/session": session, "models/contentlocale": locale, "modules/fansub/models/catalogmanager": common, "modules/fansub/models/unitmanager": api,
         "text!modules/fansub/components/unitmanager.html": ""
     }).viewModel;
-    const manager = new Manager({ propertyId, workId });
+    const manager = new Manager({ propertyId, workId, propertyName: "Series & franchise", workName: "Cowboy / Bebop" });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(manager.ready(), true);
-    assert.equal(manager.backUrl, "#/manage/fansub/intellectual-properties/" + propertyId + "/works");
+    assert.equal(manager.propertyName, "Series & franchise");
+    assert.equal(manager.workName, "Cowboy / Bebop");
+    assert.equal(manager.backUrl, "#/manage/fansub/intellectual-properties/" + propertyId
+        + "/works?propertyName=Series%20%26%20franchise");
+    assert.equal(manager.releaseHref({ id: "unit/id", name: "Episode & 1" }),
+        "#/manage/fansub/releases/unit/unit%2Fid?name=Episode%20%26%201&returnPropertyId=" + propertyId
+        + "&returnWorkId=" + workId + "&returnPropertyName=Series%20%26%20franchise&returnWorkName=Cowboy%20%2F%20Bebop");
     manager.workKind(1);
+    assert.equal(manager.partLabel(false), "fansub.catalog.episodes");
+    assert.equal(manager.partLabel(true), "fansub.units.newEpisode");
     manager.select(item);
     manager.isFiller(true);
     assert.equal(manager.dirty(), true);
@@ -112,6 +147,13 @@ async function main() {
     await manager.filterFiller(false);
     assert.equal(lastFiller, false);
     await manager.filterFiller(null);
+    manager.workKind(0);
+    assert.equal(manager.partLabel(false), "fansub.catalog.chapters");
+    assert.equal(manager.partLabel(true), "fansub.units.newChapter");
+    manager.workKind(4);
+    assert.equal(manager.partLabel(true), "fansub.units.newChapter");
+    manager.workKind(2);
+    assert.equal(manager.partLabel(true), "fansub.journey.newUnit");
     manager.workKind(0);
     manager.name("Unsaved");
     confirm = false;
@@ -226,13 +268,38 @@ async function main() {
     assert.equal(fillerUpdate.expectedVersion, item.version);
     result = { ok: true };
     manager.dispose();
+    session.grants(["write", "delete", "restore"]);
+    const deletedItem = Object.assign({}, item, { isDeleted: true, lifecycleToken: 1 });
+    let lastDeleted = false;
+    api.list = (owner, page, search, group, filler, deleted) => {
+        lastDeleted = !!deleted;
+        const row = deleted ? deletedItem : item;
+        return Promise.resolve({ ok: true, data: { items: { items: [row], page, pageCount: 1, total: 1 } } });
+    };
+    const lifecycleManager = new Manager({ propertyId, workId });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(lifecycleManager.canDelete(), true);
+    assert.equal(lifecycleManager.canRestore(), true);
+    await lifecycleManager.toggleDeleted();
+    assert.equal(lifecycleManager.showDeleted(), true);
+    assert.equal(lastDeleted, true);
+    await lifecycleManager.lifecycle(deletedItem, "restore");
+    assert.deepEqual(calls.filter(call => call[0] === "lifecycle").at(-1),
+        ["lifecycle", item.id, "restore", item.version, 1]);
+    await lifecycleManager.toggleDeleted();
+    assert.equal(lifecycleManager.showDeleted(), false);
+    assert.equal(lastDeleted, false);
+    await lifecycleManager.lifecycle(item, "delete");
+    assert.deepEqual(calls.filter(call => call[0] === "lifecycle").at(-1),
+        ["lifecycle", item.id, "delete", item.version, 0]);
+    lifecycleManager.dispose();
     session.grants(["write"]);
     const invalid = new Manager({ propertyId, workId: "invalid" });
     assert.equal(invalid.error(), "fansub.units.invalidWork");
     assert.equal(invalid.ready(), false);
     invalid.dispose();
 
-    const savedUnit = { id: "01234567-89ab-cdef-0123-456789abcdef", version: 8, name: "Chapter 2", position: 2, workName: "Work" };
+    const savedUnit = { id: "01234567-89ab-cdef-0123-456789abcdef", version: 8, name: "Chapter 2", position: 2, workName: "Work", isDeleted: false, lifecycleToken: 0 };
     let unitListCalls = [];
     api.list = (owner, page) => {
         unitListCalls.push(page);
@@ -274,8 +341,8 @@ async function main() {
 
     const group1 = { id: "group-1", version: 2, workId, name: "Volume one", position: 1 };
     const group2 = { id: "group-2", version: 5, workId, name: "Volume two", position: 2 };
-    const unit = { id: savedUnit.id, version: 8, name: "Chapter", position: 1, groupId: null, groupName: null };
-    const otherUnit = { id: "other-unit", version: 1, name: "Other", position: 2, groupId: group1.id, groupName: group1.name };
+    const unit = { id: savedUnit.id, version: 8, name: "Chapter", position: 1, groupId: null, groupName: null, isDeleted: false, lifecycleToken: 0 };
+    const otherUnit = { id: "other-unit", version: 1, name: "Other", position: 2, groupId: group1.id, groupName: group1.name, isDeleted: false, lifecycleToken: 0 };
     let groupResponse = null;
     let groupPending = null;
     let kind = 0;
@@ -538,6 +605,104 @@ async function main() {
     assert.deepEqual(searches.filter(call => call[0] === "group").at(-1), ["group", 1, ""]);
     searching.dispose();
 
+    const seasonCalls = [];
+    let seasonUnit = { id: savedUnit.id, version: 1, name: "Episode", position: 1,
+        isFiller: false, isDeleted: false, lifecycleToken: 0, groupId: "season", groupName: "Season" };
+    api.list = (owner, page) => Promise.resolve({ ok: true, data: { items: {
+        items: [seasonUnit], page, pageCount: 1, total: 1
+    } } });
+    api.listGroups = (owner, page, search, filler) => {
+        seasonCalls.push({ page, search, filler });
+        return Promise.resolve({ ok: true, data: { workKind: 1, items: {
+            items: [{ id: "season", name: "Season", position: 1, version: 1,
+                hasFiller: seasonUnit.groupId === "season" && seasonUnit.isFiller,
+                hasNonFiller: seasonUnit.groupId === "season" && !seasonUnit.isFiller }],
+            page, pageCount: 2, total: 2
+        } } });
+    };
+    api.update = (owner, id, draft) => {
+        seasonUnit = Object.assign({}, seasonUnit, draft, { version: seasonUnit.version + 1 });
+        return Promise.resolve({ ok: true, data: { id, version: seasonUnit.version } });
+    };
+    const seasons = new Manager({ propertyId, workId });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(seasons.seasonFillerKey({ hasFiller: true, hasNonFiller: true }), "fansub.units.containsFiller");
+    assert.equal(seasons.seasonFillerKey({ hasFiller: true, hasNonFiller: false }), "fansub.units.filler");
+    assert.equal(seasons.seasonFillerKey({ hasFiller: false, hasNonFiller: true }), "fansub.units.nonFiller");
+    assert.equal(seasons.seasonFillerKey({ hasFiller: false, hasNonFiller: false }), "");
+    seasons.newGroup();
+    seasons.groupName("Unsaved");
+    confirm = false;
+    await seasons.filterGroupFiller(true);
+    assert.equal(seasons.groupFillerFilter(), null);
+    assert.equal(seasons.groupName(), "Unsaved");
+    confirm = true;
+    await seasons.filterGroupFiller(true);
+    assert.equal(seasonCalls.at(-1).filler, true);
+    await seasons.loadGroups(2);
+    assert.equal(seasonCalls.at(-1).filler, true);
+    await seasons.filterGroupFiller(false);
+    assert.equal(seasonCalls.at(-1).filler, false);
+    await seasons.filterGroupFiller(null);
+    seasons.select(seasonUnit);
+    seasons.isFiller(true);
+    await seasons.save();
+    assert.equal(seasons.seasonFillerKey(seasons.groups().items[0]), "fansub.units.filler");
+    assert.equal(seasonCalls.at(-1).filler, null);
+    api.assignGroup = (owner, id, draft) => {
+        seasonUnit = Object.assign({}, seasonUnit, { groupId: draft.groupId, groupName: null, version: seasonUnit.version + 1 });
+        return Promise.resolve({ ok: true, data: { id, version: seasonUnit.version } });
+    };
+    seasons.chooseGroup(null);
+    await seasons.assignGroup();
+    assert.equal(seasons.seasonFillerKey(seasons.groups().items[0]), "");
+    seasons.dispose();
+
+    const coverUnit = { id: "cover-unit", version: 5, name: "Chapter", position: 1, workName: "Work", isDeleted: false, lifecycleToken: 0 };
+    let updatedCoverUnit = coverUnit;
+    api.list = (owner, page) => Promise.resolve({ ok: true, data: { items: {
+        items: [updatedCoverUnit], page, pageCount: 1, total: 1
+    } } });
+    api.listGroups = (owner, page) => Promise.resolve({ ok: true, data: { workKind: 0, items: {
+        items: [], page, pageCount: 0, total: 0, pageSize: 10
+    } } });
+    let uploadedUnitCover;
+    api.uploadUnitCover = (owner, id, version, file) => {
+        uploadedUnitCover = { owner, id, version, file };
+        updatedCoverUnit = Object.assign({}, coverUnit, { version: 6, coverImageUrl: "/unit-cover" });
+        return Promise.resolve({ ok: true });
+    };
+    let removedUnitCover;
+    api.removeUnitCover = (owner, id, version) => {
+        removedUnitCover = { owner, id, version };
+        updatedCoverUnit = Object.assign({}, coverUnit, { version: 7 });
+        return Promise.resolve({ ok: true });
+    };
+    const artwork = new Manager({ propertyId, workId });
+    await new Promise(resolve => setImmediate(resolve));
+    artwork.select(coverUnit);
+    artwork.chosenGroupId("pending-group");
+    artwork.selectUnitCover(null, { target: { files: [{ name: "chapter.png" }], value: "x" } });
+    await artwork.uploadUnitCover();
+    assert.equal(uploadedUnitCover, undefined);
+    artwork.chosenGroupId("");
+    await artwork.uploadUnitCover();
+    assert.deepEqual(uploadedUnitCover, {
+        owner: workId, id: coverUnit.id, version: 5, file: { name: "chapter.png" }
+    });
+    assert.equal(artwork.selected().coverImageUrl, "/unit-cover");
+    confirm = false;
+    const confirmsBeforeRemove = confirmCount;
+    await artwork.removeUnitCover();
+    assert.equal(confirmCount, confirmsBeforeRemove + 1);
+    assert.equal(removedUnitCover, undefined);
+    confirm = true;
+    await artwork.removeUnitCover();
+    assert.deepEqual(removedUnitCover, { owner: workId, id: coverUnit.id, version: 6 });
+    assert.equal(artwork.selected().coverImageUrl, undefined);
+    assert.equal(artwork.selected().version, 7);
+    artwork.dispose();
+
     assert.equal(moduleOf("controllers/unitmanager.js", {
         "modules/fansub/controllers/admin": { subpage: page => page }
     }), "units");
@@ -545,7 +710,17 @@ async function main() {
     assert.match(markup, /canProceed\(\) && canUpload\(\)/);
     assert.match(markup, /if: \$parent\.canUpload/);
     assert.match(markup, /fansub\.editor\.viewPartReleases/);
-    assert.match(markup, /#\/manage\/fansub\/releases\/unit\/' \+ encodeURIComponent\(selected\(\)\.id\)/);
+    assert.match(markup, /href: releaseHref\(selected\(\)\)/);
+    assert.match(markup, /href: \$parent\.releaseHref\(\$data\)/);
+    assert.match(markup, /selectUnitCover/);
+    assert.match(markup, /removeUnitCover/);
+    assert.match(markup, /fansub-authenticated-image params="src: selected\(\)\.coverImageUrl/);
+    const unitList = markup.split('foreach: items().items')[1].split("</ul>")[0];
+    const coverBinding = unitList.match(/<!-- ko (if: [^>]+) -->/)[1];
+    assert.equal(ko.bindingProvider.instance.parseBindingsString(coverBinding, { $data: {} }, null).if, undefined);
+    assert.equal(ko.bindingProvider.instance.parseBindingsString(coverBinding, { $data: { coverImageUrl: "/cover" } }, null).if, "/cover");
+    assert.match(markup, /breadcrumb-item"><a href="#\/manage\/fansub\/admin\?tab=catalog" data-bind="click: canLeave/);
+    assert.match(markup, /href: backUrl }, click: canLeave, text: propertyName/);
     const script = fs.readFileSync(path.join(root, "components/unitmanager.js"), "utf8");
     for (const match of markup.matchAll(/data-bind="([^"]+)"/g)) {
         assert.doesNotThrow(() => new Function("$context", "$data", "with($context){with($data || {}){return ({" + match[1] + "});}}"));
@@ -559,6 +734,6 @@ async function main() {
             assert.ok(messages[key], key);
         }
     }
-    assert.match(fs.readFileSync(path.join(root, "components/workmanager.html"), "utf8"), /works\/.*\/units/);
+    assert.match(fs.readFileSync(path.join(root, "components/workmanager.html"), "utf8"), /unitsHref\(selected\(\)\)/);
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

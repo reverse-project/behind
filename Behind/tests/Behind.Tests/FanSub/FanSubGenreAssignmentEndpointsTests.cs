@@ -26,6 +26,33 @@ namespace Behind.Tests.FanSub;
 
 public sealed class FanSubGenreAssignmentEndpointsTests
 {
+    [Fact]
+    public async Task ManagedGenreListIncludesTheObservedLifecycleSnapshot()
+    {
+        var genre = new GenreListing(Guid.NewGuid(), 7, "Adventure", false, 4);
+        var queries = Substitute.For<IFanSubGenreQueries>();
+        queries.ListGenres(
+                Arg.Any<ListRequest>(), DeletionState.Active, Arg.Any<CancellationToken>(), true)
+            .Returns(new PagedResult<GenreListing>(1, 2, 1, 10,
+                Some<IEnumerable<GenreListing>>([genre])));
+        using var cancellation = new CancellationTokenSource();
+        var http = new DefaultHttpContext { RequestAborted = cancellation.Token };
+
+        var response = Assert.IsType<JsonHttpResult<ManagedGenresResponse>>(
+            await FanSubGenreEndpoints.Manage(
+                http, queries, Substitute.For<IAuthorizationService>(), page: 2, search: "  vent  ")).Value!;
+
+        Assert.Equal("no-store", http.Response.Headers.CacheControl);
+        Assert.Equal(new ManagedGenreResponse(genre.Id, 7, "Adventure", false, 4),
+            Assert.Single(response.Genres.Items));
+        AssertSchema("managedGenresResponse", response);
+        AssertSchema("lifecycleRequest", new VersionedLifecycleRequest(7, 4));
+        AssertSchema("lifecycleSnapshot", new VersionedLifecycleSnapshot(7, false, 4));
+        await queries.Received(1).ListGenres(
+            Arg.Is<ListRequest>(request => request.Flipper.Index == 2 && request.Search == Some("vent")),
+            DeletionState.Active, cancellation.Token, true);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -230,6 +257,7 @@ public sealed class FanSubGenreAssignmentEndpointsTests
         builder.AddFanSub();
         builder.Services.AddSingleton(Substitute.For<IModuleUsers>());
         builder.Services.AddSingleton(Substitute.For<IModuleIdentity>());
+        builder.Services.AddSingleton(Substitute.For<IModuleFiles>());
         builder.Services.AddSingleton(Substitute.For<IContentLinks>());
         builder.Services.AddAuthorization();
         await using var application = builder.Build();

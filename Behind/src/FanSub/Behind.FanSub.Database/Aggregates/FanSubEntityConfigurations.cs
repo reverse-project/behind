@@ -85,6 +85,7 @@ public sealed class WorkUnitConfiguration : IEntityTypeConfiguration<WorkUnit>
         builder.Property(entity => entity.Name).HasMaxLength(WorkUnit.MaxNameLength).IsRequired();
         builder.Property(entity => entity.Position).IsRequired();
         builder.Property(entity => entity.IsFiller).HasDefaultValue(false).IsRequired();
+        builder.Property<Guid?>(IntellectualPropertyConfiguration.CoverImageIdProperty).IsRequired(false);
         builder.HasIndex("WorkId", nameof(WorkUnit.Position));
     }
 }

@@ -18,21 +18,37 @@ define(["models/http", "modules/fansub/models/editorio"], function (http, io) {
             if (filters && filters.locale) {
                 path += "&locale=" + encodeURIComponent(filters.locale);
             }
+            if (filters && filters.deleted) {
+                path += "&deleted=true";
+            }
             return http.get(path);
         },
         create: function (draft) { return http.post("/fansub/manage/releases", draft); },
         update: function (id, draft) { return http.post(releasePath(id), draft); },
+        deleteRelease: function (id, version, lifecycleToken) {
+            return http.post(releasePath(id) + "/delete/observed",
+                { expectedVersion: version, expectedLifecycleToken: lifecycleToken });
+        },
+        restoreRelease: function (id, version, lifecycleToken) {
+            return http.post(releasePath(id) + "/restore/observed",
+                { expectedVersion: version, expectedLifecycleToken: lifecycleToken });
+        },
+        hardDeleteRelease: function (id, version, lifecycleToken) {
+            return http.post(releasePath(id) + "/hard/delete/observed",
+                { expectedVersion: version, expectedLifecycleToken: lifecycleToken });
+        },
         publish: function (id, version) {
             return http.post(releasePath(id) + "/publish", { expectedVersion: version });
         },
         discard: function (id, version) {
             return http.post(releasePath(id) + "/discard", { expectedVersion: version });
         },
-        pages: function (id, version) {
-            return http.get(releasePath(id) + "/pages" + versionQuery(version));
+        pages: function (id, version, deleted) {
+            return http.get(releasePath(id) + "/pages" + versionQuery(version) + (deleted ? "&deleted=true" : ""));
         },
-        deliveries: function (id, version) {
-            return http.get(releasePath(id) + "/deliveries" + versionQuery(version));
+        deliveries: function (id, version, deleted) {
+            return http.get(releasePath(id) + "/deliveries" + versionQuery(version)
+                + (deleted ? "&deleted=true" : ""));
         },
         uploadDelivery: function (teamId, id, version, file) {
             return io.upload("/fansub/teams/" + encodeURIComponent(teamId) + "/releases/"
@@ -44,8 +60,16 @@ define(["models/http", "modules/fansub/models/editorio"], function (http, io) {
                 { releaseVersion: version, teamId: teamId, name: name, address: address });
         },
         deleteDelivery: function (id, version, item) {
-            return http.post(releasePath(id) + "/deliveries/" + encodeURIComponent(item.id) + "/delete",
-                { releaseVersion: version, expectedVersion: item.version });
+            return http.post(releasePath(id) + "/deliveries/" + encodeURIComponent(item.id) + "/delete/observed",
+                { releaseVersion: version, expectedVersion: item.version, expectedLifecycleToken: item.lifecycleToken });
+        },
+        restoreDelivery: function (id, version, item) {
+            return http.post(releasePath(id) + "/deliveries/" + encodeURIComponent(item.id) + "/restore/observed",
+                { releaseVersion: version, expectedVersion: item.version, expectedLifecycleToken: item.lifecycleToken });
+        },
+        hardDeleteDelivery: function (id, version, item) {
+            return http.post(releasePath(id) + "/deliveries/" + encodeURIComponent(item.id) + "/hard/delete/observed",
+                { expectedVersion: item.version, expectedLifecycleToken: item.lifecycleToken });
         },
         reviewDeliveries: function (submissionId) {
             return http.get("/fansub/moderation/release-submissions/" + encodeURIComponent(submissionId) + "/deliveries");
@@ -66,9 +90,17 @@ define(["models/http", "modules/fansub/models/editorio"], function (http, io) {
         reorder: function (id, version, pages) {
             return http.post(releasePath(id) + "/pages/reorder/versioned", { releaseVersion: version, pages: pages });
         },
-        deletePage: function (id, version, pageId, pageVersion) {
-            return http.post(releasePath(id) + "/pages/" + encodeURIComponent(pageId) + "/delete/versioned",
-                { releaseVersion: version, expectedPageVersion: pageVersion });
+        deletePage: function (id, version, page) {
+            return http.post(releasePath(id) + "/pages/" + encodeURIComponent(page.id) + "/delete/observed",
+                { releaseVersion: version, expectedPageVersion: page.version, expectedLifecycleToken: page.lifecycleToken });
+        },
+        restorePage: function (id, version, page) {
+            return http.post(releasePath(id) + "/pages/" + encodeURIComponent(page.id) + "/restore/observed",
+                { releaseVersion: version, expectedPageVersion: page.version, expectedLifecycleToken: page.lifecycleToken });
+        },
+        hardDeletePage: function (id, version, page) {
+            return http.post(releasePath(id) + "/pages/" + encodeURIComponent(page.id) + "/hard/delete/observed",
+                { releaseVersion: version, expectedPageVersion: page.version, expectedLifecycleToken: page.lifecycleToken });
         },
         credits: function (id, version, page, search, scope) {
             return http.get(releasePath(id) + "/credits" + versionQuery(version)

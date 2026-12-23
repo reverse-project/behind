@@ -33,6 +33,10 @@ public sealed record PublishWikiPageRequest([property: Range(1, long.MaxValue)] 
 
 public sealed record WikiPageLifecycleRequest([property: Range(1, long.MaxValue)] long ExpectedVersion);
 
+public sealed record WikiPageObservedLifecycleRequest(
+    [property: Range(1, long.MaxValue)] long ExpectedVersion,
+    [property: Range(0, long.MaxValue)] long ExpectedLifecycleToken);
+
 public sealed record WikiPageResponse(
     Guid Id,
     long Version,
@@ -42,7 +46,8 @@ public sealed record WikiPageResponse(
     Guid? IntellectualPropertyId,
     Guid? WorkId,
     string? CoreArticleUrl,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken = 0);
 
 public sealed record WikiPagesResponse(PageResponse<WikiPageResponse> Items);
 
@@ -232,6 +237,33 @@ public static class FanSubWikiEndpoints
         IFanSubWikiCommands commands) =>
         ToLifecycleResult(await commands.HardDelete(id, request.ExpectedVersion, httpContext.RequestAborted));
 
+    [IgnoreETag]
+    public static async Task<IResult> DeleteObserved(
+        Guid id,
+        WikiPageObservedLifecycleRequest request,
+        HttpContext httpContext,
+        IFanSubWikiCommands commands) =>
+        ToLifecycleResult(await commands.DeleteObserved(
+            id, request.ExpectedVersion, request.ExpectedLifecycleToken, httpContext.RequestAborted));
+
+    [IgnoreETag]
+    public static async Task<IResult> RestoreObserved(
+        Guid id,
+        WikiPageObservedLifecycleRequest request,
+        HttpContext httpContext,
+        IFanSubWikiCommands commands) =>
+        ToLifecycleResult(await commands.RestoreObserved(
+            id, request.ExpectedVersion, request.ExpectedLifecycleToken, httpContext.RequestAborted));
+
+    [IgnoreETag]
+    public static async Task<IResult> HardDeleteObserved(
+        Guid id,
+        WikiPageObservedLifecycleRequest request,
+        HttpContext httpContext,
+        IFanSubWikiCommands commands) =>
+        ToLifecycleResult(await commands.HardDeleteObserved(
+            id, request.ExpectedVersion, request.ExpectedLifecycleToken, httpContext.RequestAborted));
+
     private static WikiPageDraft ToDraft(
         string title,
         string body,
@@ -260,7 +292,8 @@ public static class FanSubWikiEndpoints
             page.IntellectualPropertyId.ToNullable(),
             page.WorkId.ToNullable(),
             page.CoreArticleUrl.ToNullable(),
-            page.IsDeleted);
+            page.IsDeleted,
+            page.LifecycleToken);
 
     private static IResult ToLifecycleResult(VersionedWikiLifecycleResult result) =>
         result switch

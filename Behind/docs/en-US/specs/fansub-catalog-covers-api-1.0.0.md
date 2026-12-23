@@ -2,8 +2,8 @@
 
 Status: current. Available when FanSub is installed and enabled.
 
-IP, work and work-group covers are separate from each other and from the existing
-IP header image. Management routes require `FanSubCatalogManagement.Write`;
+IP, work, work-group and work-unit covers are separate from each other and from
+the existing IP header image. Management routes require `FanSubCatalogManagement.Write`;
 public image routes require `FanSubCatalogManagement.Read`.
 
 ## Management
@@ -20,6 +20,10 @@ Upload or replace a volume or season cover:
 
 `POST /fansub/manage/works/{workId}/groups/{id}/cover-image?expectedVersion=3&fileName=cover.png`
 
+Upload or replace a work-unit cover:
+
+`POST /fansub/manage/works/{workId}/units/{id}/cover-image?expectedVersion=3&fileName=cover.png`
+
 These operations accept raw image bytes in the request body and return 201 with
 `{id,version,imageId,url}`. The response location identifies the management
 image route. The client supplies the observed owner version; a stale version
@@ -31,9 +35,12 @@ Remove the current cover with
 `POST /fansub/manage/intellectual-properties/{id}/cover-image/remove?expectedVersion=4`
 or
 `POST /fansub/manage/intellectual-properties/{intellectualPropertyId}/works/{id}/cover-image/remove?expectedVersion=4`
-or `POST /fansub/manage/works/{workId}/groups/{id}/cover-image/remove?expectedVersion=4`.
+or `POST /fansub/manage/works/{workId}/groups/{id}/cover-image/remove?expectedVersion=4`
+or `POST /fansub/manage/works/{workId}/units/{id}/cover-image/remove?expectedVersion=4`.
 Successful removal returns `{id,version}`. These mutations preserve the IP
-header image and all unrelated catalog fields.
+header image and all unrelated catalog fields, including a unit's group and
+filler state. The unit management GET route is
+`/fansub/manage/works/{workId}/units/{id}/cover-images/{imageId}`.
 
 Management cover-image GET routes return bytes only when the image is still the
 owner's current cover. They are non-cacheable. An absent, replaced, or
@@ -55,6 +62,13 @@ is `/fansub/manage/works/{workId}/groups/{id}/cover-images/{imageId}`.
 The nullable `coverImageUrl` appears on group management and public detail
 responses. Ordinary group edits preserve the cover. Existing groups migrate
 without covers.
+
+`GET /fansub/catalog/intellectual-properties/{intellectualPropertyId}/works/{workId}/units/{id}/cover-images/{imageId}`
+serves the current unit cover only when the unit and work are active and their
+owner chain is publicly visible under the requested content locale and age
+restrictions. Missing, stale, or mismatched owners return 404. Work-unit
+management and public detail responses include `coverImageUrl` when a current
+cover exists; otherwise the property is omitted.
 
 The public IP index and detail response changes are documented in
 [catalog index API 1.0.0](./fansub-catalog-index-api-1.0.0.md). Upload and

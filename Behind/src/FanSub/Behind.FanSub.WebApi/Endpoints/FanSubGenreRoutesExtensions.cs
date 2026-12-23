@@ -22,7 +22,7 @@ public static class FanSubGenreRoutesExtensions
                 .RequireAuthorization(FanSubModuleNames.CatalogReadGrant);
             genres.MapGet("/manage/genres", FanSubGenreEndpoints.Manage)
                 .WithSummary("List genres for management.")
-                .Produces<GenresResponse>()
+                .Produces<ManagedGenresResponse>()
                 .RequireAuthorization(FanSubModuleNames.CatalogWriteGrant);
             genres.MapGet("/manage/intellectual-properties/{intellectualPropertyId:guid}/genres",
                     FanSubGenreEndpoints.ListPropertyAssignments)
@@ -80,6 +80,50 @@ public static class FanSubGenreRoutesExtensions
                 .WithSummary("Permanently delete an unreferenced genre.")
                 .Produces(204).Produces(401).Produces(403).Produces(404).Produces(409)
                 .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant);
+            genres.MapGet("/manage/genres/{id:guid}/lifecycle", async (
+                    Guid id,
+                    IVersionedCommands<GenreDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.ObserveLifecycle(id, cancellationToken)).ToResult())
+                .WithSummary("Read the current version and lifecycle token for a genre.")
+                .Produces<VersionedLifecycleSnapshot>().Produces(401).Produces(403).Produces(404)
+                .RequireAuthorization(FanSubModuleNames.CatalogWriteGrant);
+            genres.MapPost("/manage/genres/{id:guid}/delete/observed", async (
+                    Guid id,
+                    VersionedLifecycleRequest request,
+                    IVersionedCommands<GenreDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.DeleteObserved(
+                        id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+                .WithSummary("Soft-delete a genre using its observed lifecycle token.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(FanSubModuleNames.CatalogDeleteGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
+            genres.MapPost("/manage/genres/{id:guid}/restore/observed", async (
+                    Guid id,
+                    VersionedLifecycleRequest request,
+                    IVersionedCommands<GenreDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.RestoreObserved(
+                        id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+                .WithSummary("Restore a genre using its observed lifecycle token.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
+            genres.MapPost("/manage/genres/{id:guid}/hard/delete/observed", async (
+                    Guid id,
+                    VersionedLifecycleRequest request,
+                    IVersionedCommands<GenreDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.HardDeleteObserved(
+                        id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+                .WithSummary("Permanently delete a genre using its observed lifecycle token.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
         }
     }
 }

@@ -23,11 +23,17 @@ define(["ko", "models/session"], function (ko, session) {
         self.catalogPage = ["works", "units", "aliases", "relationships", "assignments"].indexOf(page) >= 0
             ? page : "catalog";
         self.propertyId = params.id;
+        self.propertyName = params.propertyName || "";
         self.workId = params.workId;
+        self.workName = params.workName || "";
         self.unitId = params.unitId;
         self.unitName = params.name;
         self.resumeId = params.resume;
         self.resumeLocale = params.locale;
+        self.returnPropertyId = params.returnPropertyId;
+        self.returnWorkId = params.returnWorkId;
+        self.returnPropertyName = params.returnPropertyName;
+        self.returnWorkName = params.returnWorkName;
         self.fromUnit = params.fromUnit;
         self.fromRelease = params.fromRelease;
         self.fromLocale = params.fromLocale;

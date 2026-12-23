@@ -17,7 +17,7 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220215001_AddNewsThanks";
+    public override string LastMigrationId => "20261224120001_AddEntityLifecycleStates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -155,6 +155,24 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
                     .HasAnnotation("Behind:AgeRestricted", true)
                     .HasAnnotation("Behind:ContentLocale", true)
                     .HasAnnotation("Behind:SoftDeletable", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Database.Aggregates.EntityLifecycleState", b =>
+            {
+                b.Property<string>("EntityName")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("EntityKey")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)");
+
+                b.Property<long>("Generation")
+                    .HasColumnType("bigint");
+
+                b.HasKey("EntityName", "EntityKey");
+
+                b.ToTable("EntityLifecycleStates");
             });
 
         modelBuilder.Entity("Behind.Core.Database.Aggregates.AuditLogEntry", b =>

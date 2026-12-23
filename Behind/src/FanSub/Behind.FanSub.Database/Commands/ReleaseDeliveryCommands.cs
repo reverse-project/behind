@@ -97,9 +97,27 @@ public sealed class ReleaseDeliveryCommands(
         }
     }
 
-    public async Task<VersionedSaveResult> Delete(
+    public Task<VersionedSaveResult> Delete(
         Guid releaseId, long releaseVersion, Guid itemId, long expectedVersion,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        DeleteCore(releaseId, releaseVersion, itemId, expectedVersion, null, cancellationToken);
+
+    public Task<VersionedSaveResult> DeleteObserved(
+        Guid releaseId,
+        long releaseVersion,
+        Guid itemId,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default) =>
+        DeleteCore(releaseId, releaseVersion, itemId, expectedVersion, expectedLifecycleToken, cancellationToken);
+
+    private async Task<VersionedSaveResult> DeleteCore(
+        Guid releaseId,
+        long releaseVersion,
+        Guid itemId,
+        long expectedVersion,
+        long? expectedLifecycleToken,
+        CancellationToken cancellationToken)
     {
         if (releaseId == Guid.Empty || releaseVersion < 1 || itemId == Guid.Empty || expectedVersion < 1)
         {
@@ -126,6 +144,12 @@ public sealed class ReleaseDeliveryCommands(
         {
             return new VersionedSaveResult.VersionConflict();
         }
+        if (expectedLifecycleToken is not null
+            && await FanSub.LifecycleTokenAsync(
+                nameof(ReleaseDeliveryItem), $"{itemId}:{item.Version}", cancellationToken) != expectedLifecycleToken)
+        {
+            return new VersionedSaveResult.VersionConflict();
+        }
         if (await Database.MarkSoftDeletedAsync(Rows.OfKey(itemId), cancellationToken) == 0)
         {
             return new VersionedSaveResult.NotFound();
@@ -135,8 +159,86 @@ public sealed class ReleaseDeliveryCommands(
         return new VersionedSaveResult.Saved(new VersionedKey<Guid>(itemId, item.Version));
     }
 
-    public async Task<HardDeleteResult> HardDeleteItem(
-        Guid releaseId, Guid itemId, CancellationToken cancellationToken = default)
+    public Task<VersionedSaveResult> RestoreObserved(
+        Guid releaseId,
+        long releaseVersion,
+        Guid itemId,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default) =>
+        RestoreCore(releaseId, releaseVersion, itemId, expectedVersion, expectedLifecycleToken, cancellationToken);
+
+    private async Task<VersionedSaveResult> RestoreCore(
+        Guid releaseId,
+        long releaseVersion,
+        Guid itemId,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken)
+    {
+        if (releaseId == Guid.Empty || releaseVersion < 1 || itemId == Guid.Empty || expectedVersion < 1)
+        {
+            return new VersionedSaveResult.Rejected(FanSubRejections.InvalidReleaseDelivery);
+        }
+        await using var transaction = await DatabaseTransactions.BeginSerializable(FanSub, cancellationToken);
+        var current = await CheckDraft(releaseId, releaseVersion, cancellationToken);
+        if (current is not null)
+        {
+            return current;
+        }
+        using var scope = FanSub.SoftDelete.IncludeDeleted();
+        var item = await FanSub.InDeletionState(FanSub.ReleaseDeliveryItems, DeletionState.Deleted)
+            .LatestOf(FanSub.ReleaseDeliveryItems).OfKey(itemId)
+            .Select(row => new
+            {
+                Version = EF.Property<long>(row, VersionedColumns.Version),
+                ReleaseId = EF.Property<Guid>(row, "ReleaseId"),
+                ReleaseVersion = EF.Property<long>(row, "ReleaseVersion"),
+                row.FileId
+            }).SingleOrDefaultAsync(cancellationToken);
+        if (item is null || item.ReleaseId != releaseId || item.ReleaseVersion != releaseVersion)
+        {
+            return new VersionedSaveResult.NotFound();
+        }
+        if (item.Version != expectedVersion
+            || await FanSub.LifecycleTokenAsync(
+                nameof(ReleaseDeliveryItem), $"{itemId}:{item.Version}", cancellationToken) != expectedLifecycleToken)
+        {
+            return new VersionedSaveResult.VersionConflict();
+        }
+        if (item.FileId is { } fileId
+            && (await files.GetScoped(
+                FanSubFileTypes.ReleaseDeliveryFiles, releaseId, fileId, cancellationToken)).IsNone())
+        {
+            return new VersionedSaveResult.Rejected(FanSubRejections.InvalidReleaseDelivery);
+        }
+        if (await Database.MarkRestoredAsync(Rows.OfKey(itemId), cancellationToken) == 0)
+        {
+            return new VersionedSaveResult.NotFound();
+        }
+        await Database.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new VersionedSaveResult.Saved(new VersionedKey<Guid>(itemId, item.Version));
+    }
+
+    public Task<HardDeleteResult> HardDeleteItem(
+        Guid releaseId, Guid itemId, CancellationToken cancellationToken = default) =>
+        HardDeleteItemCore(releaseId, itemId, null, null, cancellationToken);
+
+    public Task<HardDeleteResult> HardDeleteItemObserved(
+        Guid releaseId,
+        Guid itemId,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default) =>
+        HardDeleteItemCore(releaseId, itemId, expectedVersion, expectedLifecycleToken, cancellationToken);
+
+    private async Task<HardDeleteResult> HardDeleteItemCore(
+        Guid releaseId,
+        Guid itemId,
+        long? expectedVersion,
+        long? expectedLifecycleToken,
+        CancellationToken cancellationToken)
     {
         if (releaseId == Guid.Empty || itemId == Guid.Empty)
         {
@@ -150,11 +252,22 @@ public sealed class ReleaseDeliveryCommands(
             {
                 ReleaseId = EF.Property<Guid>(row, "ReleaseId"),
                 ReleaseVersion = EF.Property<long>(row, "ReleaseVersion"),
+                Version = EF.Property<long>(row, VersionedColumns.Version),
                 row.FileId
             }).SingleOrDefaultAsync(cancellationToken);
         if (item is null || item.ReleaseId != releaseId)
         {
             return HardDeleteResult.NotFound;
+        }
+        if (expectedVersion is not null && item.Version != expectedVersion)
+        {
+            return HardDeleteResult.Rejected;
+        }
+        if (expectedLifecycleToken is not null
+            && await FanSub.LifecycleTokenAsync(
+                nameof(ReleaseDeliveryItem), $"{itemId}:{item.Version}", cancellationToken) != expectedLifecycleToken)
+        {
+            return HardDeleteResult.Rejected;
         }
         if (await FindVisibleWork(releaseId, cancellationToken) is null)
         {

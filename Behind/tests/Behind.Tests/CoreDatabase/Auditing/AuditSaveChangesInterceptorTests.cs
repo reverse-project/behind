@@ -3,6 +3,7 @@ using Behind.Core.Database.Auditing;
 using Behind.Core.Database.Commands;
 using Behind.Core.Database.Sqlite;
 using Behind.Tests.Helpers;
+using Behind.Common.Database;
 using Microsoft.EntityFrameworkCore;
 
 namespace Behind.Tests.CoreDatabase.Auditing;
@@ -527,6 +528,51 @@ public sealed class AuditSaveChangesInterceptorTests : IDisposable
             r => Assert.IsType<AuditLogEntry.Created>(r.Action),
             r => Assert.IsType<AuditLogEntry.Updated>(r.Action),
             r => Assert.IsType<AuditLogEntry.Deleted>(r.Action));
+    }
+
+    [Fact]
+    public async Task LifecycleToken_AdvancesForTransitions_AndSurvivesAuditRemoval()
+    {
+        Guid id;
+        await using (var ctx = Audited())
+        {
+            var grant = new Grant("lifecycle-token");
+            await ctx.GetRepository<Grant, Guid>().AddAsync(grant);
+            id = ctx.Entry(grant).Property<Guid>("Id").CurrentValue;
+            await ctx.SaveChangesAsync();
+
+            Assert.Equal(0, await ctx.LifecycleTokenAsync(nameof(Grant), id.ToString()));
+
+            await ctx.GetRepository<Grant, Guid>().DeleteAsync(id);
+            await ctx.SaveChangesAsync();
+            Assert.Equal(1, await ctx.LifecycleTokenAsync(nameof(Grant), id.ToString()));
+
+            await ctx.RestoreByKeyAsync<Grant>([id]);
+            await ctx.SaveChangesAsync();
+            Assert.Equal(2, await ctx.LifecycleTokenAsync(nameof(Grant), id.ToString()));
+
+            await ctx.GetRepository<Grant, Guid>().DeleteAsync(id);
+            await ctx.SaveChangesAsync();
+            Assert.Equal(3, await ctx.LifecycleTokenAsync(nameof(Grant), id.ToString()));
+
+            ctx.AuditLogEntries.RemoveRange(
+                await ctx.AuditLogEntries
+                    .Where(entry => entry.EntityName == nameof(Grant) && entry.EntityKey == id.ToString())
+                    .ToListAsync());
+            await ctx.SaveChangesAsync();
+        }
+
+        await using var verify = _factory.CreateContext();
+        Assert.Equal(3, await verify.LifecycleTokenAsync(nameof(Grant), id.ToString()));
+
+        await using (var ctx = Audited())
+        {
+            await ctx.GetHardDeleteRepository<Grant, Guid>().HardDeleteAsync(id);
+            await ctx.SaveChangesAsync();
+        }
+
+        await using var final = _factory.CreateContext();
+        Assert.Equal(4, await final.LifecycleTokenAsync(nameof(Grant), id.ToString()));
     }
 
     [Fact]

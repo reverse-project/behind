@@ -31,6 +31,10 @@ public sealed record UpdateCatalogLinkRequest(
 
 public sealed record CatalogLinkLifecycleRequest([property: Range(1, long.MaxValue)] long ExpectedVersion);
 
+public sealed record CatalogLinkObservedLifecycleRequest(
+    [property: Range(1, long.MaxValue)] long ExpectedVersion,
+    [property: Range(0, long.MaxValue)] long ExpectedLifecycleToken);
+
 public sealed record CatalogLinkResponse(
     Guid Id,
     long Version,
@@ -39,7 +43,8 @@ public sealed record CatalogLinkResponse(
     CatalogLinkKind Kind,
     string Label,
     string Url,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken = 0);
 
 public sealed record CatalogLinksResponse(PageResponse<CatalogLinkResponse> Items);
 
@@ -160,12 +165,41 @@ public static class FanSubCatalogLinkEndpoints
         Guid id, CatalogLinkLifecycleRequest request, HttpContext httpContext, IFanSubCatalogLinkCommands commands) =>
         ToLifecycleResult(await commands.HardDelete(id, request.ExpectedVersion, httpContext.RequestAborted));
 
+    [IgnoreETag]
+    public static async Task<IResult> DeleteObserved(
+        Guid id,
+        CatalogLinkObservedLifecycleRequest request,
+        HttpContext httpContext,
+        IFanSubCatalogLinkCommands commands) =>
+        ToLifecycleResult(await commands.DeleteObserved(
+            id, request.ExpectedVersion, request.ExpectedLifecycleToken, httpContext.RequestAborted));
+
+    [IgnoreETag]
+    public static async Task<IResult> RestoreObserved(
+        Guid id,
+        CatalogLinkObservedLifecycleRequest request,
+        HttpContext httpContext,
+        IFanSubCatalogLinkCommands commands) =>
+        ToLifecycleResult(await commands.RestoreObserved(
+            id, request.ExpectedVersion, request.ExpectedLifecycleToken, httpContext.RequestAborted));
+
+    [IgnoreETag]
+    public static async Task<IResult> HardDeleteObserved(
+        Guid id,
+        CatalogLinkObservedLifecycleRequest request,
+        HttpContext httpContext,
+        IFanSubCatalogLinkCommands commands) =>
+        ToLifecycleResult(await commands.HardDeleteObserved(
+            id, request.ExpectedVersion, request.ExpectedLifecycleToken, httpContext.RequestAborted));
+
     private static ListRequest CreateListRequest(int? page, int? pageSize, Option<string> search) =>
         new(Flipper.Create(page.ToOption(), pageSize.ToOption(),
             ManagedListExtensions.DefaultPageSize, ManagedListExtensions.MaxPageSize), search, None);
 
     private static CatalogLinkResponse ToResponse(CatalogLinkListing link) =>
-        new(link.Id, link.Version, link.OwnerScope, link.OwnerId, link.Kind, link.Label, link.Url, link.IsDeleted);
+        new(
+            link.Id, link.Version, link.OwnerScope, link.OwnerId, link.Kind, link.Label, link.Url, link.IsDeleted,
+            link.LifecycleToken);
 
     private static IResult ToLifecycleResult(CatalogLinkLifecycleResult result) =>
         result switch

@@ -7,6 +7,9 @@ function (ko, i18n, session, contentLocale, io, template) {
         var disposed = false;
         self.items = params.items;
         self.canDelete = ko.isObservable(params.canDelete) ? params.canDelete : ko.observable(!!params.canDelete);
+        self.showDeleted = ko.isObservable(params.showDeleted) ? params.showDeleted : ko.observable(!!params.showDeleted);
+        self.canManageDeletedRecords = ko.isObservable(params.canManageDeletedRecords)
+            ? params.canManageDeletedRecords : ko.observable(!!params.canManageDeletedRecords);
         self.disabled = ko.isObservable(params.disabled) ? params.disabled : ko.observable(!!params.disabled);
         self.error = ko.observable("");
         self.busy = ko.observable(false);
@@ -17,6 +20,12 @@ function (ko, i18n, session, contentLocale, io, template) {
         };
         self.remove = function (item) {
             return params.remove && params.remove(item);
+        };
+        self.restore = function (item) {
+            return params.restore && params.restore(item);
+        };
+        self.hardDelete = function (item) {
+            return params.hardDelete && params.hardDelete(item);
         };
         self.download = function (item) {
             if (self.busy() || !item.downloadUrl) { return Promise.resolve(); }

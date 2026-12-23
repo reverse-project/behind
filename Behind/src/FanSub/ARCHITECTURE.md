@@ -2,7 +2,7 @@
 
 **Status:** In development
 
-**Last updated:** 2026-12-22
+**Last updated:** 2026-12-23
 
 ## 1. Purpose
 
@@ -97,7 +97,11 @@ Original Video Animation, and visual novels without treating those adaptations a
 interchangeable. Each work has a specific kind. Manga and light novels can group chapters into
 volumes, and anime series can group episodes into seasons. Anime series episodes
 have a versioned filler flag. Management filters it before counting and paging;
-public unpaged episode lists can be filtered locally. Existing ungrouped units
+public unpaged episode lists can be filtered locally. Public season cards and
+details summarize their catalogued episodes as filler, non-filler, or containing
+filler when mixed; empty seasons have no badge. Season filters match seasons
+containing the selected episode type, so mixed seasons match either filter.
+Existing ungrouped units
 and their releases remain accessible. Other work
 kinds are not forced into the manga or series hierarchy.
 
@@ -150,6 +154,9 @@ in cards with the cover and description. Team and genre selectors are populated
 from visible participating teams and assigned genres. A separate searchable,
 language-filtered team catalog displays active team profiles and statistics
 derived from visible published releases, including teams with no releases.
+Language choices use two-letter codes independently of interface translation
+cultures. A neutral language filter includes existing regional release locales,
+while regional filters remain exact and stored locale codes are unchanged.
 Its team cards open the IP catalog filtered by the team's stable ID. A match
 requires a visible published release by that exact team; IP detail pages
 continue to display all visible works.
@@ -181,9 +188,9 @@ visibility. Existing manually entered progress remains stored for compatibility
 but is not used for public progress. Manga, visual novels and light novels
 support volumes; anime series support seasons. Volume and season editors also
 manage informational external and purchase links.
-Deletion and restoration are not exposed
-by these pages: their existing lifecycle operations do not change the entity
-version and cannot detect a delete-restore cycle from that version alone.
+Work, group, and unit lifecycle controls use observed versions and durable
+lifecycle tokens, with grant-gated delete, restore, and permanent-delete
+operations that preserve visible-owner and reference checks.
 Each selected work also links to a paged management view for creating and
 editing named, positioned work units using observed versions. Work covers are
 available in the work's Details editor and Cover tab, without creating a unit
@@ -262,16 +269,16 @@ historical release credits or snapshots. Existing works must be assignable
 without inventing teams or hiding already published releases.
 
 Work-to-team assignments are live, versioned associations managed with the
-catalog-write grant. Page uploads and picture-ZIP imports still require
-release-level team participation; when a work has any assignment history, the
-participating team must also remain assigned to that work and the uploader
-must have an approved or removal-pending account link to the team's current
-active profile version. Removing a work assignment or account link blocks
-subsequent uploads to existing drafts. Assignment history keeps a work in
-managed mode even after its last active team is removed. Roster names entered
-in the team UI are not account memberships. For compatibility, a work with no
-assignment history retains the existing release-team and profile-version
-authorization behavior.
+catalog-write grant. Page uploads, picture-ZIP imports, and release-delivery
+file or link additions still require release-level team participation. When a
+work has any assignment history, the participating team must also remain
+assigned to that work and the uploader must have an approved or
+removal-pending account link to the team's current active profile version.
+Removing a work assignment or account link blocks subsequent uploads to
+existing drafts. Assignment history keeps a work in managed mode even after
+its last active team is removed. Roster names entered in the team UI are not
+account memberships. For compatibility, a work with no assignment history
+retains the existing release-team and profile-version authorization behavior.
 
 A link identifies its roster entry by team-profile version and member index,
 not by the editable member name. Team managers with the team-management grant
@@ -544,8 +551,13 @@ the platform `AccessCatalog`. Catalog, team, translation, and wiki management
 use separate grant areas with read, write, and delete actions. Team-registration
 and release-submission moderation use distinct administration-only manage
 grants. Raw database access continues to use the platform `RawDatabase.Manage`
-grant. Default-role assignments remain to be decided; production checks must
-use `AccessCatalog` and `ModuleCatalog`, not Core-only built-in access lists.
+grant. The platform's audience policy assigns read grants for `Everyone` areas
+to the built-in Users role and all declared actions to Administrators; the
+administration-only moderation grants belong to Administrators and are not
+assigned to Users. FanSub defines no Developer-audience grants. Further
+assignment to custom roles is an administrator decision through role
+management, not a FanSub-specific default. Production checks must use
+`AccessCatalog` and `ModuleCatalog`, not Core-only built-in access lists.
 
 Every public page, API query, widget, image, and download must enforce:
 
@@ -755,15 +767,27 @@ work, users navigate to its appropriate structure: manga volumes and chapters,
 anime-series seasons and episodes, or the relevant parts for other work kinds.
 These levels must support management and back navigation without forcing other
 formats into the manga hierarchy. The part editor now manages groups and
-assignments; safe deletion and the remaining navigation refinements are not yet
-complete.
+assignments. Work actions and part headings identify volumes and chapters or
+seasons and episodes where appropriate. Navigation preserves named owner
+context and guards pending catalog edits. Lifecycle deletion protections are
+tracked in section 10.7.
+Alias, relationship and genre-assignment screens retain the owner names and
+return to the appropriate catalog level, including when its list is empty.
+Translation lists opened from a part retain a grant-gated, named return route to
+that work's parts, including after visiting team management, and confirm before
+discarding pending editor changes. When a draft is resumed, the editor uses its
+verified part name to search for and reselect the matching visible part; an
+unavailable part does not prevent the draft from reopening.
 
-Each work must be assigned to at least one team for translation uploads.
-Team managers can now add and remove account members individually, and a new
-team may have no members. Only current members of an assigned team may upload
-for the work. Work assignment and current-membership upload authorization are
-not yet implemented; roster names and release-level participation are not
-substitutes.
+Team managers can add and remove account members individually, and a new team
+may have no members. Work-to-team assignments are manageable from the work
+catalog. For works with assignment history, only an active assigned team member
+with an approved or removal-pending account link to the current team profile
+can upload. This is checked for page uploads, picture-ZIP imports, and delivery
+files and links at mutation time, so revocation also blocks existing drafts.
+Empty teams and works whose assignments have all been removed cannot upload.
+For compatibility, works with no assignment history retain the prior
+release-team and profile-version authorization behavior.
 
 From a work or part, users can find and edit existing drafts or safely discard
 them without deleting or hiding a previously published release. External catalog
@@ -846,8 +870,8 @@ Items are grouped by dependency rather than scheduled release.
   moderation grants and content-locale edit policies.
 - [x] Install FanSub in the bundled Web host, Tools catalog, and database
   migrators; FSE and RPDotHu remain without the module.
-- [ ] Decide and document default role assignments for each FanSub grant.
-- [ ] Verify each new management action and public surface against module
+- [x] Decide and document default role assignments for each FanSub grant.
+- [x] Verify each new management action and public surface against module
   availability, its feature grant, age restrictions, and content locale.
 
 ### 10.2 Catalog management
@@ -881,18 +905,30 @@ Items are grouped by dependency rather than scheduled release.
   with kind-appropriate labels and navigation.
 - [x] Add an anime-series episode filler flag, version-checked editing, and
   server-side filler filtering before counting and paging in the relevant UI.
+- [x] Show and filter season filler status in catalog management using visible
+  current episodes, refreshing the status after episode edits and regrouping.
 - [x] Publish compatible versioned contracts and schemas for hierarchy and
   filler changes; test migration, kind validation, visibility, filtering, and
   paging on SQLite and PostgreSQL.
-- [ ] Complete catalog lifecycle safety and add delete, deleted-list, restore,
-  and permanent-delete controls as specified in section 10.7.
-- [ ] Complete the direct IP-to-work-to-volume/chapter or season/episode
+- [x] Add transaction-consistent lifecycle snapshots and observed delete,
+  restore, and permanent-delete controls for intellectual properties and works.
+- [x] Add observed deleted-list lifecycle controls to shared genre management;
+  include lifecycle snapshots and block permanent deletion while assignments
+  still reference a genre.
+- [x] Add work-unit lifecycle snapshots and grant-gated delete, restore, and
+  permanent-delete controls while preserving release and catalog-link checks.
+- [x] Add catalog-group lifecycle snapshots, deleted lists, and observed
+  delete, restore, and permanent-delete controls with visible-owner and
+  reference checks; see section 10.7.
+- [x] Complete the direct IP-to-work-to-volume/chapter or season/episode
   administration workflow, with persistent tabs, back navigation, type labels,
   Core-consistent controls, and no user-entered or displayed IDs.
 - [x] Add distinct IP and work cover upload, replacement, and removal, with
   cover thumbnails or placeholders in management lists; retain the separate
   IP header image.
 - [x] Add external-link management to volume and season editors.
+- [x] Preserve IP and work names through catalog-management navigation so empty
+  nested lists retain clear context without displaying internal identifiers.
 
 Work, work-unit, and relationship writes must retain their existing owner
 identities and check the visible owner chain. IP and work drafts are complete
@@ -915,7 +951,7 @@ editing text.
   browser.
 - [x] Present visible work relationships, aliases, and direct/inherited genres
   on the appropriate public catalog surfaces without exposing hidden owners.
-- [ ] Add cover artwork workflows for work units when that catalog level is
+- [x] Add cover artwork workflows for work units when that catalog level is
   implemented.
 
 ### 10.4 Teams and account links
@@ -931,22 +967,28 @@ editing text.
   short codes, and individually added roster names, preserving existing logo
   IDs and allowing empty rosters.
 - [x] Add team logo upload/selection, management previews, and version-checked
-  removal; keep image delivery management-only until public team visibility is
-  implemented.
+  removal; public delivery rechecks team visibility and serves only the team's
+  current scoped logo.
 - [x] Expose authenticated team registration submission and build its
   submission interface, preserving the exact submitted profile version.
-- [ ] Add a team-registration moderation interface for queue, detail, and
-  version-checked review.
+- [x] Add a team-registration moderation interface for queue, detail, and
+  version-checked review, with status/search filters and current-profile
+  re-review.
 - [x] Add direct account-member management for team managers, preserving
   historical account-link audit data while making removals effective immediately
   across profile versions and drafts.
-- [ ] Add work-to-team assignments, management UI, and current-membership
-  authorization for all translation uploads, including older drafts. Ensure
-  unassigned works and empty teams cannot upload and provide a clear setup flow.
-- [ ] Add public team discovery and profile presentation restricted to
-  eligible approved profile versions, including visibility-checked logos.
-- [ ] Complete team lifecycle safety and management controls as described in
-  section 10.7.
+- [x] Add work-to-team assignments, management UI, and current-membership
+  authorization for page uploads, ZIP imports, and delivery files and links,
+  including existing drafts. Empty teams and managed works without a current
+  assigned member cannot upload; works with no assignment history retain the
+  documented compatibility behavior.
+- [x] Add public team discovery and profile presentation restricted to
+  eligible approved profile versions, with public release statistics and
+  visibility-checked current logos. When registration history exists, only the
+  current profile version with an approved request is public; legacy teams
+  without registration history retain public visibility.
+- [x] Add grant-gated deleted-team lists, confirmations, conflict recovery,
+  and observed delete/restore/permanent-delete controls.
 
 ### 10.5 Translation releases, reader, and wiki
 
@@ -972,8 +1014,9 @@ editing text.
   and selected release details.
 - [x] Replace manual locale-code inputs throughout FanSub with human-readable
   locale selectors, preserving the exact selected and existing draft locales.
-- [ ] Verify published reader images end to end in the updated running
-  application.
+- [x] Verify published reader images end to end in the updated running
+  application: the initial page, next-page navigation, and a two-page spread
+  all loaded as rendered images.
 - [x] Implement wiki drafts, publication, management, and public reading with
   stable inline cross-links and target visibility checks.
 - [x] Show approved team memberships and explicitly credited public IPs and
@@ -997,10 +1040,16 @@ editing text.
 - [ ] Publish versioned API/data contracts and schemas for these changes,
   preserve existing page contracts, and test SQLite, PostgreSQL, access,
   versioning, failure recovery, and both frontend locales.
-- [ ] Add release deleted-list, restore, and permanent-delete UI, and ordinary
-  deletion UI, after the lifecycle safety work in section 10.7.
-- [ ] Apply the lifecycle safety work in section 10.7 to wiki pages and other
-  versioned lifecycle endpoints before treating their UI as concurrency-safe.
+- [x] Add release-page and delivery-item deleted-list, restore,
+  permanent-delete, and ordinary deletion UI using observed lifecycle
+  snapshots, with concurrency safety audited as described in section 10.7.
+- [x] Make wiki, catalog-link, and draft-delivery lifecycle-token snapshots
+  transaction-consistent; reject wiki lifecycle mutations when referenced
+  owners are no longer visible. PostgreSQL weak-transaction and SQLite
+  hidden-owner regressions cover these checks.
+- [ ] Complete lifecycle-safe UI and route coverage for wiki and other remaining
+  versioned lifecycle endpoints before treating their UI as concurrency-safe;
+  track mutation invariants in section 10.7.
 
 Draft edits carry current pages, checklist items, credits, and participating
 teams forward atomically, retaining their applicable restrictions and locales.
@@ -1015,39 +1064,106 @@ using verified release history before retrying migration.
 - [x] Link news categories to IPs and forum threads to IPs, news, and downloads.
 - [x] Link published translation releases from news and show per-user thanks
   and the list of thankers.
-- [ ] Verify browser workflows for managing and viewing links and submitting
-  and viewing thanks, including disabled modules and newly hidden targets.
+- [x] Verify browser workflows for managing and viewing News release links and
+  Forum content links, submitting and viewing translation thanks, and hiding
+  links to newly hidden targets.
+- [x] Verify link and thanks behavior with disabled modules: disabling FanSub
+  hides the release link and thanks UI while leaving the News article
+  available; the thanks API returns no release and the FanSub catalog API is
+  unavailable. Re-enabling FanSub restores the link and thanks UI.
 
 ### 10.7 Lifecycle concurrency and file cleanup
 
-- [ ] Define an observed lifecycle token that changes on every soft-delete and
-  restore, including operations through existing unversioned routes.
+- [x] Define a durable observed lifecycle token: Core stores a monotonically
+  increasing generation per audited entity row and advances it with each
+  soft-delete, restore, or hard-delete save. This state is independent of
+  deletable audit-log history, so unversioned operations also invalidate an
+  earlier token.
+- [x] Apply observed lifecycle snapshots and stale-token checks to IPs, works,
+  shared genres, catalog aliases, and work relationships; read manager-list
+  snapshots in serializable transactions.
 - [ ] Enforce the token atomically for delete, restore, and hard delete;
   reject stale requests after delete-restore-delete cycles as well as
-  concurrent edits and hidden-owner changes.
-- [ ] Audit existing wiki, catalog-link, release, team, catalog, genre, alias,
-  work-unit, relationship, and page lifecycle operations for the same
-  guarantee. Define compatible routes and migration for existing unversioned
-  clients; do not claim stale-request protection for requests without a token.
+  concurrent edits and hidden-owner changes. Common versioned commands now
+  require `DatabaseTransactions.BeginSerializable`, including when nested;
+  PostgreSQL tests verify weak ambient transactions are rejected and lifecycle
+  mutations roll back with their caller transaction. A catalog-group
+  delete-versus-edit race also verifies PostgreSQL aborts the delete when the
+  competing edit commits first. SQLite rejects the competing write while the
+  edit transaction is open, and the stale delete conflicts after that edit
+  commits; API exception handlers map PostgreSQL serialization/deadlock and
+  SQLite busy/locked failures to HTTP 409. Wiki lifecycle mutations also use a
+  serializable transaction and reject pages whose referenced owners are no
+  longer visible; wiki, catalog-link, and draft-delivery lifecycle snapshots
+  are read serializably. Observed wiki and catalog-link delete-versus-edit
+  races are covered on SQLite and PostgreSQL.
+- [x] Apply observed lifecycle snapshots, stale-token checks, and
+  owner/reference-protected mutations to catalog groups.
+- [x] Audit team lifecycle commands: delete, restore, and observed mutations
+  use serializable transactions; permanent deletion checks retained references
+  and removes scoped logo metadata. Observed delete-versus-edit races and
+  delete/restore/delete ABA coverage now run on SQLite and PostgreSQL. Legacy
+  non-observed routes remain compatible but do not carry stale-token protection.
+- [x] Audit release and release-page lifecycle paths for the same guarantee.
+  Release management now reads lifecycle snapshots serializably, uses observed
+  delete/restore/permanent-delete routes, and covers delete/restore/delete ABA
+  and delete-versus-edit races on SQLite and PostgreSQL. Permanent deletion
+  rejects retained FanSub child records, archived pages, and any release with
+  published version history, and does not clean scoped files on rejection.
+  Published history preserves Core NewsThanks references without requiring a
+  cross-database query. Release-page lifecycle snapshots are read serializably;
+  archive- or submission-referenced pages cannot be permanently deleted, and
+  hard deletion rechecks the visible owner chain. Keep compatible routes for
+  existing unversioned clients; do not claim stale-token protection for
+  requests without a token.
+- [x] Add grant-gated deleted-alias lists, confirmations, conflict recovery,
+  and delete/restore/permanent-delete controls to IP and work alias managers.
+- [x] Add grant-gated deleted-relationship lists, confirmations, conflict
+  recovery, and delete/restore/permanent-delete controls to relationship
+  management.
+- [x] Add grant-gated deleted-unit lists, confirmations, conflict recovery,
+  and observed delete/restore/permanent-delete controls to work-unit
+  management; require visible owners and preserve reference checks and cover
+  cleanup.
+- [x] Add a grant-gated deleted-page list, confirmations, conflict recovery,
+  and observed delete/restore/permanent-delete controls to the release editor;
+  keep deleted pages out of the draft preview.
 - [ ] Add grant-gated deleted-record lists, confirmations, conflict recovery,
-  and delete/restore/permanent-delete controls to each management surface.
-- [ ] Make permanent owner deletion clean up all its scoped VFS metadata in
+  and delete/restore/permanent-delete controls to the other remaining
+  management surfaces.
+- [x] Make permanent owner deletion clean up all its scoped VFS metadata in
   the same serializable transaction, including IP header images, team logos,
   release pages, and release archives where applicable.
+- [x] Recheck the live owner and version in a serializable transaction before
+  attaching IP header images and catalog covers; commit the file association
+  with the owner update and roll back VFS metadata when that update fails.
 - [ ] Ensure file writers verify a live owner in a serializable transaction;
   cover upload-versus-delete races, cleanup rollback, retained references,
-  and delayed physical VFS reconciliation.
+  and delayed physical VFS reconciliation. Direct release-page uploads now
+  attempt scoped-file cleanup after any post-write failure; a SQLite
+  and PostgreSQL regression cover attachment failure after transaction
+  rollback. Release-delivery uploads also use scoped-file cleanup on failure,
+  including a failed post-attach scope check, covered on both providers.
+  IP/work cover and IP header uploads recheck their owners inside a serializable
+  transaction; SQLite regressions verify no file is stored when an owner
+  disappears before that recheck, including an IP deletion during a paused
+  header-upload body read. Broader concurrent owner-delete and rollback
+  coverage for every writer remains open. Physical content reclamation still
+  relies on VFS reconciliation.
 - [ ] Test lifecycle ABA sequences, simultaneous operations, hidden latest
   versions, and reference-protected permanent deletion on SQLite and real
-  PostgreSQL.
+  PostgreSQL. Release-page delete/restore/delete ABA and stale-restore
+  rejection, plus observed delete-versus-reorder races, are now covered on
+  SQLite and PostgreSQL. Observed delivery-item delete-versus-release-edit
+  races are also covered on both providers.
 
 ### 10.8 Contracts and operator guidance
 
 - [ ] Inventory management and workflow routes without a versioned API
   specification; document their actual request, response, grant, and error
   contracts in both documentation languages with matching schemas.
-- [ ] Version changed API or wire contracts without overwriting existing
-  specifications; document compatibility, migrations, and HTTP examples.
+- [ ] Keep FanSub API and schema contracts at 1.0.0 during module development
+  stage 1; document compatibility, migrations, and HTTP examples.
 - [ ] Document operational setup, grant assignment, moderation, upload limits,
   lifecycle recovery, and VFS reconciliation for completed workflows.
 
@@ -1058,7 +1174,43 @@ using verified release history before retrying migration.
 - [ ] Add persistence and visibility tests on SQLite and disposable real
   PostgreSQL whenever queries, schema, persistence, or lifecycle behavior
   changes; cover upgrades and existing data for migrations.
+- [x] Test catalog-alias lifecycle snapshots and stale-token conflicts on
+  SQLite, and lifecycle-token list projection on real PostgreSQL integration
+  tests.
+- [x] Test relationship lifecycle snapshots and ABA conflicts on SQLite,
+  hidden-owner mutation rejection on SQLite, and lifecycle-token snapshots and
+  restore on real PostgreSQL integration tests.
+- [x] Test catalog-group observed lifecycle snapshots, owner visibility, and
+  serializable transaction requirements on SQLite and PostgreSQL.
+- [x] Test a catalog-group observed delete racing a versioned edit on SQLite
+  and PostgreSQL; SQLite rejects the competing writer, and PostgreSQL aborts
+  the delete when the edit commits first.
+- [x] Test a wiki observed delete racing a versioned edit on SQLite and
+  PostgreSQL; both reject the stale delete and retain the edited version.
+- [x] Test wiki lifecycle rejection for hidden referenced owners and verify
+  wiki, catalog-link, and draft-delivery snapshots reject weak PostgreSQL
+  transactions.
+- [x] Test a catalog-link observed delete racing a versioned edit on SQLite
+  and PostgreSQL; both reject the stale delete and retain the edited version.
+- [x] Verify release-page permanent deletion rejects submitted versions and
+  hidden owner chains without cleaning scoped files.
+- [x] Verify API handling maps PostgreSQL serialization/deadlock and SQLite
+  busy/locked failures to HTTP 409, including Entity Framework-wrapped failures.
 - [ ] Run affected tests, schema/specification checks where applicable, and
   `git diff --check`; report unavailable infrastructure as a validation gap.
-- [ ] Verify affected public and management browser flows, including
+- [x] Verify catalog-alias delete, deleted-list, restore, and permanent-delete
+  flows in the authenticated preview; clean up temporary aliases.
+- [x] Verify shared-genre lifecycle in the authenticated preview: create,
+  delete, deleted-list visibility, restore, and permanent deletion; clean up
+  the temporary genre.
+- [x] Verify work-relationship lifecycle in the authenticated preview: create,
+  delete, deleted-list visibility, restore, delete again, and permanent
+  deletion; clean up the temporary relationship.
+- [x] Verify work-unit lifecycle in the authenticated preview: create an
+  episode, delete it, confirm deleted-list visibility, restore it, delete it
+  again, and permanently delete it; confirm it is absent from both lists.
+- [x] Verify catalog-group lifecycle in the authenticated preview: create an
+  empty season, delete it, confirm deleted-list visibility, restore it, delete
+  it again, and permanently delete it; confirm it is absent from both lists.
+- [x] Verify affected public and management browser flows, including
   responsive layouts and sites that do not install FanSub.

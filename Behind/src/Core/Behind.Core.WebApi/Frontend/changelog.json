@@ -3,11 +3,8 @@
     "version": "1.0.5",
     "date": "2026-12-17",
     "changes": [
-      { "type": "added", "text": "FanSub offers responsive catalog, reader, wiki and administration interfaces with searchable, filterable and paginated nested lists including release teams, checklist and credits, moderated team registrations, searchable aliases and relationships, team-filtered catalogs and profiles with shared short codes, authenticated logos, work and volume browsing with part and episode filler filters, translation progress, age restrictions, official links, contributor credits, release review and safe draft discard, reader previews and archives, fit-to-screen reading and wiki cross-links." },
-      { "type": "added", "text": "FanSub registration moderators can queue a team's current profile version for review after profile edits." },
-      { "type": "fixed", "text": "FanSub team cards align their action buttons and use consistent spacing." },
+      { "type": "added", "text": "FanSub offers localized, responsive catalog, reader, wiki and administration interfaces with searchable and paginated lists; named breadcrumbs and guarded navigation; work, volume, season, chapter and episode browsing with cover artwork and filler filters; translation progress and language selectors; age restrictions, official links and contributor credits; team profiles, logos and moderated registrations; and translation drafts, release review, previews, archives and wiki cross-links. Team language searches include existing regional release locales, and versioned lifecycle mutations reject weaker ambient transactions." },
       { "type": "fixed", "text": "Navigation menus wrap cleanly when many links are present." },
-      { "type": "fixed", "text": "FanSub Catalog and Wiki menu labels are localized." },
       { "type": "added", "text": "Settings changes appear in the audit log with the acting user, configuration file and changed field names, without recording values." },
       { "type": "fixed", "text": "SQLite audit timestamps from content age option migration are repaired so the entries appear in date-filtered audit logs." },
       { "type": "added", "text": "Administration database migrator supports full and incremental copying between SQLite and PostgreSQL, with safe sequence tracking, accurate progress, localized status, scheduled cancellation and Settings selectors." },

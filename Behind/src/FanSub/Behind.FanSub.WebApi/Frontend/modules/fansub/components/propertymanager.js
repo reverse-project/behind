@@ -3,6 +3,14 @@ define(["ko", "modules/fansub/models/catalogmanager", "modules/fansub/models/pro
 function (ko, CatalogManager, api, template) {
     function PropertyManager() {
         var self = this;
+        self.worksHref = function (property) {
+            return "#/manage/fansub/intellectual-properties/" + encodeURIComponent(property.id)
+                + "/works?propertyName=" + encodeURIComponent(property.name);
+        };
+        self.detailHref = function (property, section) {
+            return "#/manage/fansub/intellectual-properties/" + encodeURIComponent(property.id)
+                + "/" + section + "?propertyName=" + encodeURIComponent(property.name);
+        };
         CatalogManager(self, {
             journey: true,
             searchable: true,
@@ -15,9 +23,12 @@ function (ko, CatalogManager, api, template) {
             select: function () { self.file(null); self.coverFile(null); },
             loadError: function () { return null; },
             addFields: function () { return true; },
-            list: function (page, search, letter) { return api.list(page, search, letter); },
+            list: function (page, search, letter, deleted) { return api.list(page, search, letter, deleted); },
             create: function (draft) { return api.create(draft); },
-            update: function (id, draft) { return api.update(id, draft); }
+            update: function (id, draft) { return api.update(id, draft); },
+            lifecycle: function (id, action, version, lifecycleToken) {
+                return api.lifecycle(id, action, version, lifecycleToken);
+            }
         });
         self.letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").concat("#");
         self.newProperty = self.newItem;

@@ -10,19 +10,19 @@
         <fansub-property-manager></fansub-property-manager>
         <!-- /ko -->
         <!-- ko if: catalogPage === 'works' -->
-        <fansub-work-manager params="propertyId: propertyId"></fansub-work-manager>
+        <fansub-work-manager params="propertyId: propertyId, propertyName: propertyName"></fansub-work-manager>
         <!-- /ko -->
         <!-- ko if: catalogPage === 'units' -->
-        <fansub-unit-manager params="propertyId: propertyId, workId: workId"></fansub-unit-manager>
+        <fansub-unit-manager params="propertyId: propertyId, workId: workId, propertyName: propertyName, workName: workName"></fansub-unit-manager>
         <!-- /ko -->
         <!-- ko if: catalogPage === 'aliases' -->
-        <fansub-alias-manager params="propertyId: propertyId, workId: workId"></fansub-alias-manager>
+        <fansub-alias-manager params="propertyId: propertyId, workId: workId, propertyName: propertyName, workName: workName"></fansub-alias-manager>
         <!-- /ko -->
         <!-- ko if: catalogPage === 'relationships' -->
-        <fansub-relationship-manager params="propertyId: propertyId, workId: workId"></fansub-relationship-manager>
+        <fansub-relationship-manager params="propertyId: propertyId, workId: workId, propertyName: propertyName, workName: workName"></fansub-relationship-manager>
         <!-- /ko -->
         <!-- ko if: catalogPage === 'assignments' -->
-        <fansub-genre-assignment-manager params="propertyId: propertyId, workId: workId"></fansub-genre-assignment-manager>
+        <fansub-genre-assignment-manager params="propertyId: propertyId, workId: workId, propertyName: propertyName, workName: workName"></fansub-genre-assignment-manager>
         <!-- /ko -->
     </div>
     <!-- /ko -->
@@ -30,10 +30,10 @@
     <div data-bind="visible: active() === 'genres'"><fansub-genre-manager></fansub-genre-manager></div>
     <!-- /ko -->
     <!-- ko if: hasSection('teams') && wasOpened('teams') -->
-    <div data-bind="visible: active() === 'teams'"><fansub-team-manager params="fromUnit: fromUnit, fromRelease: fromRelease, fromLocale: fromLocale"></fansub-team-manager></div>
+    <div data-bind="visible: active() === 'teams'"><fansub-team-manager params="fromUnit: fromUnit, fromRelease: fromRelease, fromLocale: fromLocale, returnPropertyId: returnPropertyId, returnWorkId: returnWorkId, returnPropertyName: returnPropertyName, returnWorkName: returnWorkName"></fansub-team-manager></div>
     <!-- /ko -->
     <!-- ko if: hasSection('releases') && wasOpened('releases') -->
-    <div data-bind="visible: active() === 'releases'"><fansub-release-editor params="unitId: unitId, unitName: unitName, resumeId: resumeId, resumeLocale: resumeLocale"></fansub-release-editor></div>
+    <div data-bind="visible: active() === 'releases'"><fansub-release-editor params="unitId: unitId, unitName: unitName, resumeId: resumeId, resumeLocale: resumeLocale, returnPropertyId: returnPropertyId, returnWorkId: returnWorkId, returnPropertyName: returnPropertyName, returnWorkName: returnWorkName"></fansub-release-editor></div>
     <!-- /ko -->
     <!-- ko if: hasSection('review') && wasOpened('review') -->
     <div data-bind="visible: active() === 'review'"><fansub-release-review></fansub-release-review></div>

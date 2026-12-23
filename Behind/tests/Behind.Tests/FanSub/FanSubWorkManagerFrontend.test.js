@@ -68,19 +68,32 @@ async function main() {
     assert.equal(calls[7][2].expectedTeamVersion, 7);
     assert.equal(calls[8][1], "/fansub/manage/works/work-id/team-assignments/assignment-id/remove");
     assert.equal(calls[8][2].expectedVersion, 1);
+    await api.list(propertyId, 1, "", true);
+    await api.lifecycle("work-id", "delete", 4, 9);
+    assert.equal(calls[9][1], "/fansub/manage/works?intellectualPropertyId=" + propertyId
+        + "&page=1&search=&deleted=true");
+    assert.equal(calls[10][0], "post");
+    assert.equal(calls[10][1], "/fansub/manage/works/work-id/delete/observed");
+    assert.equal(calls[10][2].expectedVersion, 4);
+    assert.equal(calls[10][2].expectedLifecycleToken, 9);
 
     const session = { generation: ko.observable(1), grants: ko.observable(["write"]),
-        hasGrant: grant => grant === "FanSubCatalogManagement.Write" && session.grants().includes("write") };
+        hasGrant: grant => grant === "FanSubCatalogManagement.Write" && session.grants().includes("write")
+            || grant === "FanSubCatalogManagement.Delete" && session.grants().includes("delete")
+            || grant === "RawDatabase.Manage" && session.grants().includes("manage") };
     const locale = { current: ko.observable(null), locales: ko.observableArray([{ code: "en-US", name: "English" }]) };
     const item = {
         id: "work-id", version: 4, name: "Original", description: "Description", kind: 3,
+        isDeleted: false, lifecycleToken: 9,
         coverImageUrl: "/fansub/manage/intellectual-properties/" + propertyId + "/works/work-id/cover-images/image"
     };
     let pending = null;
     let refreshFails = false;
     let result = { ok: true };
-    api.list = (owner, page, search) => {
+    const deletedRequests = [];
+    api.list = (owner, page, search, deleted) => {
         calls.push(["list", owner, page, search]);
+        deletedRequests.push(deleted);
         if (pending) { return new Promise(resolve => { pending.resolve = resolve; }); }
         return Promise.resolve(refreshFails ? { ok: false, status: 500 } :
             { ok: true, data: { items: { items: [item], page, pageCount: 2, total: 2 } } });
@@ -137,13 +150,47 @@ async function main() {
         "modules/fansub/models/languages": languages,
         "text!modules/fansub/components/workmanager.html": ""
     }).viewModel;
-    const manager = new Manager({ propertyId });
+    const manager = new Manager({ propertyId, propertyName: "Series & franchise" });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(manager.ready(), true);
+    assert.equal(manager.propertyName, "Series & franchise");
+    session.grants(["write", "delete", "manage"]);
+    await new Promise(resolve => setImmediate(resolve));
+    await manager.find();
+    await manager.lifecycle(item, "delete");
+    const lifecycleRequests = calls.filter(call => call[0] === "post"
+        && call[1] === "/fansub/manage/works/work-id/delete/observed");
+    assert.equal(lifecycleRequests.length, 2);
+    const lifecycleRequest = lifecycleRequests.at(-1);
+    assert.ok(lifecycleRequest);
+    assert.equal(lifecycleRequest[2].expectedVersion, 4);
+    assert.equal(lifecycleRequest[2].expectedLifecycleToken, 9);
+    await manager.toggleDeleted();
+    assert.equal(manager.showDeleted(), true);
+    assert.equal(deletedRequests.at(-1), true);
+    await manager.toggleDeleted();
+    assert.equal(manager.showDeleted(), false);
+    session.grants(["write"]);
+    await new Promise(resolve => setImmediate(resolve));
+    await manager.find();
+    assert.equal(manager.unitsHref({ id: "work/id", name: "Anime & manga" }),
+        "#/manage/fansub/intellectual-properties/" + encodeURIComponent(propertyId)
+        + "/works/work%2Fid/units?propertyName=Series%20%26%20franchise&workName=Anime%20%26%20manga");
+    assert.equal(manager.detailHref({ id: "work/id", name: "Anime & manga" }, "genres"),
+        "#/manage/fansub/intellectual-properties/" + encodeURIComponent(propertyId)
+        + "/works/work%2Fid/genres?propertyName=Series%20%26%20franchise&workName=Anime%20%26%20manga");
+    assert.equal(manager.unitsHref({ id: "work/id", name: "Anime", intellectualPropertyName: "Current series" }),
+        "#/manage/fansub/intellectual-properties/" + encodeURIComponent(propertyId)
+        + "/works/work%2Fid/units?propertyName=Current%20series&workName=Anime");
     assert.equal(manager.kindLabel(0), "fansub.works.manga");
     assert.equal(manager.kindLabel(1), "fansub.works.series");
     assert.equal(manager.kindLabel(5), "fansub.works.lightNovel");
     assert.equal(manager.kindLabel(99), "fansub.works.unknown");
+    assert.equal(manager.partsLabel(0), "fansub.catalogUi.manageVolumesChapters");
+    assert.equal(manager.partsLabel(1), "fansub.catalogUi.manageSeasonsEpisodes");
+    assert.equal(manager.partsLabel(4), "fansub.catalogUi.manageVolumesChapters");
+    assert.equal(manager.partsLabel(5), "fansub.catalogUi.manageVolumesChapters");
+    assert.equal(manager.partsLabel(2), "fansub.catalogUi.manageParts");
     manager.name("  New work  ");
     manager.kind("5");
     manager.status("2");
@@ -295,7 +342,10 @@ async function main() {
     assert.equal(invalid.ready(), false);
     invalid.dispose();
 
-    const savedWork = { id: "saved-work", version: 5, name: "Manga", description: "", kind: 0 };
+    const savedWork = {
+        id: "saved-work", version: 5, name: "Manga", description: "", kind: 0,
+        isDeleted: false, lifecycleToken: 1
+    };
     api.list = (owner, page) => Promise.resolve({ ok: true, data: { items: {
         items: [savedWork], page, pageCount: 1, total: 1
     } } });
@@ -420,7 +470,19 @@ async function main() {
         for (const match of (markup + script + newsMarkup + newsScript).matchAll(/['"](fansub\.(?:covers|workTeams|workNews)\.[^'"]+)['"]/g)) {
             assert.ok(messages[match[1]], match[1]);
         }
+        for (const key of ["fansub.catalogUi.manageVolumesChapters", "fansub.catalogUi.manageSeasonsEpisodes"]) {
+            assert.ok(messages[key], key);
+        }
     }
-    assert.match(fs.readFileSync(path.join(root, "components/propertymanager.html"), "utf8"), /intellectual-properties\/.*\/works/);
+    const propertyMarkup = fs.readFileSync(path.join(root, "components/propertymanager.html"), "utf8");
+    assert.match(propertyMarkup, /worksHref\(\$data\)/);
+    assert.match(propertyMarkup, /worksHref\(selected\(\)\)/);
+    assert.match(markup, /fansub\.admin\.title[\s\S]*text: propertyName/);
+    assert.match(markup, /href: unitsHref\(selected\(\)\).*click: canLeave/);
+    assert.match(markup, /breadcrumb-item"><a href="#\/manage\/fansub\/admin\?tab=catalog" data-bind="click: canLeave/);
+    for (const target of ["relationships", "aliases", "genres"]) {
+        const link = markup.split("<a ").find(part => part.includes("detailHref(selected(), '" + target + "')"));
+        assert.match(link, /click: canLeave/);
+    }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

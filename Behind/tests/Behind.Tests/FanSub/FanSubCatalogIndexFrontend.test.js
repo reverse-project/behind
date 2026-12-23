@@ -298,6 +298,36 @@ async function main() {
     assert.deepEqual(Array.from(catalogView.latestGroups(), group => group.id), ["seven", "one"]);
     catalogView.selectedWork({ groups: [] });
     assert.equal(catalogView.latestGroups().length, 0);
+    const seasons = [
+        { id: "filler", name: "Filler", units: [{ isFiller: true, releases: [{ locale: "en" }] }] },
+        { id: "canon", name: "Canon", units: [{ isFiller: false, releases: [{ locale: "hu" }] }] },
+        { id: "mixed", name: "Mixed", units: [
+            { isFiller: true, releases: [{ locale: "hu" }] },
+            { isFiller: false, releases: [] }
+        ] },
+        { id: "empty", name: "Empty", units: [] }
+    ];
+    assert.equal(catalogView.seasonFillerKey(seasons[0]), "fansub.units.filler");
+    assert.equal(catalogView.seasonFillerKey(seasons[1]), "fansub.units.nonFiller");
+    assert.equal(catalogView.seasonFillerKey(seasons[2]), "fansub.units.containsFiller");
+    assert.equal(catalogView.seasonFillerKey(seasons[3]), "");
+    catalogView.selectedWork({ kind: "AnimeSeries", groups: seasons });
+    catalogView.groupFillerFilter("true");
+    assert.deepEqual(Array.from(catalogView.filteredGroups(), group => group.id), ["filler", "mixed"]);
+    catalogView.groupLanguage("hu");
+    assert.deepEqual(Array.from(catalogView.filteredGroups(), group => group.id), ["mixed"]);
+    catalogView.groupLanguage("");
+    catalogView.groupFillerFilter("false");
+    assert.deepEqual(Array.from(catalogView.filteredGroups(), group => group.id), ["canon", "mixed"]);
+    catalogView.groupSearch("mixed");
+    assert.deepEqual(Array.from(catalogView.filteredGroups(), group => group.id), ["mixed"]);
+    catalogView.clearGroupFilters();
+    assert.equal(catalogView.groupFillerFilter(), "");
+    assert.equal(catalogView.filteredGroups().length, 4);
+    catalogView.groupFillerFilter("true");
+    catalogView.selectedWork({ kind: "Manga", groups: seasons });
+    assert.equal(catalogView.filteredGroups().length, 4);
+    catalogView.clearGroupFilters();
     catalogView.selectedWork(null);
     assert.equal(catalogView.unitHeading("AnimeSeries"), "fansub.catalog.episodes");
     assert.equal(catalogView.unitHeading("VisualNovel"), "fansub.catalog.chapters");
@@ -477,6 +507,12 @@ async function main() {
     assert.match(fs.readFileSync(path.join(root, "controllers/catalogindex.js"), "utf8"), /fansub-authenticated-image/);
     assert.doesNotMatch(propertyMarkup, /property\(\)\.headerImageUrl/);
     assert.match(propertyMarkup, /fansub-authenticated-image[^>]+src: property\(\)\.coverImageUrl/);
+    for (const list of ["$root.filteredUngroupedUnits", "$root.filteredGroupUnits"]) {
+        const unitList = propertyMarkup.split("foreach: " + list)[1].split("</ul>")[0];
+        const coverBinding = unitList.match(/<!-- ko (if: [^>]+) -->/)[1];
+        assert.equal(ko.bindingProvider.instance.parseBindingsString(coverBinding, { $data: {} }, null).if, undefined);
+        assert.equal(ko.bindingProvider.instance.parseBindingsString(coverBinding, { $data: { coverImageUrl: "/cover" } }, null).if, "/cover");
+    }
     assert.match(propertyMarkup, /role="progressbar"/);
     const workCard = propertyMarkup.split('<article class="fansub-work-list__item"')[1].split("</article>")[0];
     assert.match(workCard, /fansub-work-list__cover/);
@@ -502,6 +538,17 @@ async function main() {
     assert.match(propertyMarkup, /foreach: latestGroups/);
     assert.equal((propertyMarkup.match(/name: 'fansub-catalog-group-card'/g) || []).length, 2);
     assert.match(propertyMarkup, /groupHref\(id\)/);
+    assert.match(propertyMarkup, /value: groupFillerFilter/);
+    assert.equal((propertyMarkup.match(/t: \$root\.seasonFillerKey\(\$data\)/g) || []).length, 2);
+    assert.equal((propertyMarkup.match(/t: isFiller \? 'fansub\.units\.filler' : 'fansub\.units\.nonFiller'/g) || []).length, 2);
+    for (const match of propertyMarkup.matchAll(/data-bind="([^"]+)"/g)) {
+        assert.doesNotThrow(() => new Function("$context", "$data", "with($context){with($data || {}){return ({" + match[1] + "});}}"));
+    }
+    for (const language of ["en-US", "hu-HU"]) {
+        const messages = JSON.parse(fs.readFileSync(path.join(root, "locales", language + ".json"), "utf8")).messages;
+        assert.ok(messages["fansub.units.containsFiller"]);
+        assert.ok(messages["fansub.units.allSeasons"]);
+    }
     assert.match(propertyMarkup, /ownerKind: 'group', ownerId: id/);
     const groupedChapter = propertyMarkup.split('<!-- ko if: isGroupPage -->')[1];
     assert.ok(groupedChapter.indexOf("foreach: releases") < groupedChapter.indexOf("ownerKind: 'unit'"));

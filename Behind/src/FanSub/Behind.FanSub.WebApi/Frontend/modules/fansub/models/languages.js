@@ -1,4 +1,4 @@
-define(["models/contentlocale", "models/i18n"], function (contentLocale, i18n) {
+define(["models/i18n"], function (i18n) {
     var cache = Object.create(null);
     function additionalLanguages() {
         var locale = i18n.locale();
@@ -19,23 +19,17 @@ define(["models/contentlocale", "models/i18n"], function (contentLocale, i18n) {
         return additional;
     }
 
-    function choices() {
-        var known = Object.create(null);
-        var locales = contentLocale.locales().map(function (locale) {
-            var code = locale.code;
-            var name = typeof locale.name === "string" && locale.name.trim()
-                ? locale.name.trim() : code;
-            known[code.toLowerCase()] = true;
-            return { code: code, label: name.toLowerCase() === code.toLowerCase()
-                ? code : name + " (" + code + ")" };
-        });
-        return locales.concat(additionalLanguages().filter(function (locale) { return !known[locale.code]; }));
-    }
-
     function label(code) {
-        var match = choices().find(function (option) { return option.code.toLowerCase() === code.toLowerCase(); });
-        return match ? match.label : code;
+        var match = additionalLanguages().find(function (option) { return option.code.toLowerCase() === code.toLowerCase(); });
+        if (match) { return match.label; }
+        try {
+            var name = new Intl.DisplayNames(i18n.locale(), { type: "language" }).of(code);
+            return name && name.toLowerCase() !== code.toLowerCase() ? name + " (" + code + ")" : code;
+        } catch (error) {
+            if (!(error instanceof RangeError)) { throw error; }
+            return code;
+        }
     }
 
-    return { choices: choices, label: label };
+    return { choices: additionalLanguages, label: label };
 });

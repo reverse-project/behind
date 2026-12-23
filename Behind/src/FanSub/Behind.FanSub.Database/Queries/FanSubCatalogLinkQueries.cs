@@ -14,6 +14,7 @@ public sealed class FanSubCatalogLinkQueries(IFanSubContext context) : IFanSubCa
 
     public async Task<Option<CatalogLinkListing>> Find(Guid id, CancellationToken cancellationToken = default)
     {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         var row = await ActiveLatest(context.CatalogLinks)
             .OfKey(id)
             .Select(link => new Row
@@ -33,7 +34,11 @@ public sealed class FanSubCatalogLinkQueries(IFanSubContext context) : IFanSubCa
         {
             return None;
         }
-        return Some(ToListing(row, ownerScope));
+        var lifecycleToken = await context.LifecycleTokenAsync(
+            nameof(CatalogLink), LifecycleEntityKey(row.Id, row.Version), cancellationToken);
+        var result = Some(ToListing(row, ownerScope, lifecycleToken: lifecycleToken));
+        await transaction.CommitAsync(cancellationToken);
+        return result;
     }
 
     public async Task<PagedResult<CatalogLinkListing>> List(
@@ -44,6 +49,7 @@ public sealed class FanSubCatalogLinkQueries(IFanSubContext context) : IFanSubCa
         CancellationToken cancellationToken = default,
         CatalogLinkKind? kind = null)
     {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         var page = request.Flipper;
         if (!Enum.IsDefined(ownerScope) || ownerId == Guid.Empty
             || !await context.IsVisibleCatalogLinkOwner(ownerScope, ownerId, cancellationToken))
@@ -83,9 +89,17 @@ public sealed class FanSubCatalogLinkQueries(IFanSubContext context) : IFanSubCa
                     }))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
-        return page.ToPage(total, results
-            .Select(row => ToListing(row, ownerScope, state == DeletionState.Deleted))
+        var lifecycleTokens = await context.LifecycleTokensAsync(
+            nameof(CatalogLink),
+            results.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+            cancellationToken);
+        var result = page.ToPage(total, results
+            .Select(row => ToListing(
+                row, ownerScope, state == DeletionState.Deleted,
+                lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)]))
             .ToList());
+        await transaction.CommitAsync(cancellationToken);
+        return result;
     }
 
     private IQueryable<TEntity> ActiveLatest<TEntity>(IQueryable<TEntity> rows) where TEntity : class =>
@@ -100,8 +114,11 @@ public sealed class FanSubCatalogLinkQueries(IFanSubContext context) : IFanSubCa
     private static CatalogLinkListing ToListing(
         Row row,
         CatalogLinkOwnerScope ownerScope,
-        bool isDeleted = false) =>
-        new(row.Id, row.Version, ownerScope, row.OwnerId, row.Kind, row.Label, row.Url, isDeleted);
+        bool isDeleted = false,
+        long lifecycleToken = 0) =>
+        new(row.Id, row.Version, ownerScope, row.OwnerId, row.Kind, row.Label, row.Url, isDeleted, lifecycleToken);
+
+    private static string LifecycleEntityKey(Guid id, long version) => $"{id}:{version}";
 
     private sealed class Row
     {

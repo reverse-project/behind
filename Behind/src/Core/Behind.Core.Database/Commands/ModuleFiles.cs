@@ -28,6 +28,9 @@ public sealed class ModuleFiles(AbstractCoreContext context, IVfsCommands comman
     public Task<bool> DeleteScopedFile(string type, Guid parentId, Guid key, CancellationToken cancellationToken = default) =>
         commands.DeleteScopedFile(type, parentId, key, cancellationToken);
 
+    public Task<bool> DeleteUnscopedFile(string type, Guid key, CancellationToken cancellationToken = default) =>
+        commands.DeleteUnscopedFile(type, key, cancellationToken);
+
     public Task<bool> Exists(string type, Guid key, CancellationToken cancellationToken = default) =>
         context.VfsFiles.InTypes([type]).OfKey(key).AnyAsync(cancellationToken);
 

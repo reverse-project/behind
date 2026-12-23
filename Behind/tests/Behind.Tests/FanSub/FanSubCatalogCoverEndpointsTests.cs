@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using static Behind.Common.FunctionalExtensions;
@@ -27,6 +28,10 @@ public sealed class FanSubCatalogCoverEndpointsTests
     [Fact]
     public async Task IntellectualPropertyCoverUploadStoresValidatedImageAndPreservesHeaderImage()
     {
+        var testContext = await CreateContext();
+        await using var connection = testContext.Connection;
+        await using var database = testContext.Database;
+        var context = testContext.Module;
         var id = Guid.NewGuid();
         var headerImageId = Guid.NewGuid();
         var oldCoverId = Guid.NewGuid();
@@ -37,21 +42,46 @@ public sealed class FanSubCatalogCoverEndpointsTests
             .Returns(Some(new IntellectualPropertyListing(
                 id, 3, "Example", "Description", headerImageId, false, oldCoverId)));
         var files = Substitute.For<IModuleFiles>();
-        files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(imageId);
+        files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Assert.NotNull(database.Database.CurrentTransaction);
+                return Task.FromResult(imageId);
+            });
+        files.Attach(
+                FanSubFileTypes.IntellectualPropertyCovers,
+                id,
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Assert.NotNull(database.Database.CurrentTransaction);
+                return Task.CompletedTask;
+            });
         files.GetScoped(
                 FanSubFileTypes.IntellectualPropertyCovers,
                 id,
                 imageId,
                 Arg.Any<CancellationToken>())
-            .Returns(Some(new IModuleFiles.FileMetadata(imageId, 1, "cover.png", "image/png", content.Length)));
+            .Returns(_ =>
+            {
+                Assert.NotNull(database.Database.CurrentTransaction);
+                return Task.FromResult(Some(
+                    new IModuleFiles.FileMetadata(imageId, 1, "cover.png", "image/png", content.Length)));
+            });
         var commands = Substitute.For<IVersionedCommands<IntellectualPropertyDraft>>();
         commands.Update(id, 3, Arg.Any<IntellectualPropertyDraft>(), Arg.Any<CancellationToken>())
-            .Returns(new VersionedSaveResult.Saved(new VersionedKey<Guid>(id, 4)));
+            .Returns(_ =>
+            {
+                Assert.NotNull(database.Database.CurrentTransaction);
+                return Task.FromResult<VersionedSaveResult>(
+                    new VersionedSaveResult.Saved(new VersionedKey<Guid>(id, 4)));
+            });
         var httpContext = RequestWith(content);
 
         var result = Assert.IsType<Created<CatalogCoverImageUploadResponse>>(
             await FanSubCatalogCoverEndpoints.UploadIntellectualPropertyCoverImage(
-                id, httpContext, 3, "cover.png", queries, commands, files, Configuration()));
+                id, httpContext, 3, "cover.png", queries, commands, context, files, Configuration()));
 
         Assert.Equal(201, result.StatusCode);
         Assert.Equal($"/fansub/manage/intellectual-properties/{id}/cover-images/{imageId}", result.Location);
@@ -84,8 +114,92 @@ public sealed class FanSubCatalogCoverEndpointsTests
     }
 
     [Fact]
+    public async Task CatalogCoverUploadsRecheckOwnersInsideSerializableTransactions()
+    {
+        var testContext = await CreateContext();
+        await using var connection = testContext.Connection;
+        await using var database = testContext.Database;
+        var context = testContext.Module;
+        var propertyId = Guid.NewGuid();
+        var workId = Guid.NewGuid();
+        var content = TestImages.Png(16, 16);
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        var property = new IntellectualPropertyListing(propertyId, 3, "Property", "", null, false);
+        var propertyReads = 0;
+        queries.FindIntellectualProperty(propertyId, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                propertyReads++;
+                if (propertyReads > 1)
+                {
+                    Assert.NotNull(database.Database.CurrentTransaction);
+                    Assert.Equal(
+                        System.Data.IsolationLevel.Serializable,
+                        database.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel);
+                }
+                return Task.FromResult<Option<IntellectualPropertyListing>>(
+                    propertyReads == 1 ? Some(property) : None);
+            });
+        var work = new WorkListing(
+            workId, 5, propertyId, "Property", "Work", "", WorkKind.Manga, false, null,
+            WorkStatus.Planned, []);
+        var workReads = 0;
+        queries.FindWork(workId, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                workReads++;
+                if (workReads > 1)
+                {
+                    Assert.NotNull(database.Database.CurrentTransaction);
+                    Assert.Equal(
+                        System.Data.IsolationLevel.Serializable,
+                        database.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel);
+                }
+                return Task.FromResult<Option<WorkListing>>(workReads == 1 ? Some(work) : None);
+            });
+        var files = Substitute.For<IModuleFiles>();
+        var propertyCommands = Substitute.For<IVersionedCommands<IntellectualPropertyDraft>>();
+        var workCommands = Substitute.For<IVersionedCommands<WorkDraft>>();
+
+        Assert.IsType<NotFound>(await FanSubCatalogCoverEndpoints.UploadIntellectualPropertyCoverImage(
+            propertyId,
+            RequestWith(content),
+            3,
+            "cover.png",
+            queries,
+            propertyCommands,
+            context,
+            files,
+            Configuration()));
+        Assert.IsType<NotFound>(await FanSubCatalogCoverEndpoints.UploadWorkCoverImage(
+            propertyId,
+            workId,
+            RequestWith(content),
+            5,
+            "cover.png",
+            queries,
+            workCommands,
+            context,
+            files,
+            Configuration()));
+
+        Assert.Equal(2, propertyReads);
+        Assert.Equal(2, workReads);
+        await files.DidNotReceive().Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>());
+        await propertyCommands.DidNotReceive().Update(
+            Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<IntellectualPropertyDraft>(), Arg.Any<CancellationToken>());
+        await workCommands.DidNotReceive().Update(
+            Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<WorkDraft>(), Arg.Any<CancellationToken>());
+        Assert.Null(database.Database.CurrentTransaction);
+    }
+
+    [Fact]
     public async Task WorkCoverUploadChecksRouteOwnerAndVersionsTheCover()
     {
+        var testContext = await CreateContext();
+        await using var connection = testContext.Connection;
+        await using var database = testContext.Database;
+        var context = testContext.Module;
         var propertyId = Guid.NewGuid();
         var otherPropertyId = Guid.NewGuid();
         var workId = Guid.NewGuid();
@@ -109,6 +223,7 @@ public sealed class FanSubCatalogCoverEndpointsTests
             "cover.png",
             queries,
             commands,
+            context,
             files,
             Configuration());
         Assert.IsType<NotFound>(wrongOwner);
@@ -134,6 +249,7 @@ public sealed class FanSubCatalogCoverEndpointsTests
             "cover.png",
             queries,
             commands,
+            context,
             files,
             Configuration());
 
@@ -327,6 +443,8 @@ public sealed class FanSubCatalogCoverEndpointsTests
     {
         var propertyId = Guid.NewGuid();
         var workId = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        var unitImageId = Guid.NewGuid();
         var groupId = Guid.NewGuid();
         var imageId = Guid.NewGuid();
         var queries = Substitute.For<IFanSubCatalogQueries>();
@@ -334,7 +452,9 @@ public sealed class FanSubCatalogCoverEndpointsTests
             .Returns(Some(new PublicIntellectualPropertyCatalogListing(
                 new IntellectualPropertyListing(propertyId, 1, "Property", "", null, false),
                 [], [],
-                [new PublicCatalogWorkListing("Work", "", WorkKind.Manga, [], [], [], [],
+                [new PublicCatalogWorkListing("Work", "", WorkKind.Manga, [], [], [], [
+                        new PublicCatalogWorkUnitListing(unitId, "Chapter", 1, [], CoverImageId: unitImageId)
+                    ],
                     [new PublicCatalogWorkGroupListing(groupId, "Volume", 1, 12, imageId),
                         new PublicCatalogWorkGroupListing(Guid.NewGuid(), "Volume 2", 2)], Id: workId)])));
         var result = Assert.IsType<JsonHttpResult<PublicIntellectualPropertyResponse>>(
@@ -344,8 +464,101 @@ public sealed class FanSubCatalogCoverEndpointsTests
         Assert.Equal($"/fansub/catalog/intellectual-properties/{propertyId}/works/{workId}/groups/{groupId}/cover-images/{imageId}",
             groups[0].CoverImageUrl);
         Assert.Null(groups[1].CoverImageUrl);
+        Assert.Equal($"/fansub/catalog/intellectual-properties/{propertyId}/works/{workId}/units/{unitId}/cover-images/{unitImageId}",
+            Assert.Single(result.Value.Works[0].Units).CoverImageUrl);
         Assert.True(JsonSchemas.IsValid("fansub-catalog-index-api-1.0.0",
             JsonSerializer.SerializeToNode(result.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+    }
+
+    [Fact]
+    public async Task WorkUnitCoverUploadAndRemovalPreserveGroupingAndFiller()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new FanSubContextSqlite(new DbContextOptionsBuilder<FanSubContextSqlite>()
+            .UseSqlite(connection).Options);
+        var context = Substitute.For<IFanSubContext>();
+        context.Context.Returns(db);
+        var workId = Guid.NewGuid();
+        var otherWorkId = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        var groupId = Guid.NewGuid();
+        var existingCoverId = Guid.NewGuid();
+        var imageId = Guid.NewGuid();
+        var content = TestImages.Png(16, 16);
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindWorkUnit(unitId, Arg.Any<CancellationToken>())
+            .Returns(Some(new WorkUnitListing(
+                unitId, 3, workId, "Work", "Episode", 7, false, groupId, "Season", true, existingCoverId)));
+        var files = Substitute.For<IModuleFiles>();
+        files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(imageId);
+        var commands = Substitute.For<IVersionedCommands<WorkUnitDraft>>();
+        commands.Update(unitId, 3, Arg.Any<WorkUnitDraft>(), Arg.Any<CancellationToken>())
+            .Returns(new VersionedSaveResult.Saved(new VersionedKey<Guid>(unitId, 4)));
+        var wrongOwner = await FanSubCatalogCoverEndpoints.UploadWorkUnitCoverImage(
+            otherWorkId, unitId, RequestWith(content), 3, "chapter.png", queries, commands, context, files, Configuration());
+        Assert.IsType<NotFound>(wrongOwner);
+        await files.DidNotReceive().Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>());
+        var stale = await FanSubCatalogCoverEndpoints.UploadWorkUnitCoverImage(
+            workId, unitId, RequestWith(content), 2, "chapter.png", queries, commands, context, files, Configuration());
+        Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(stale).StatusCode);
+        var created = Assert.IsType<Created<CatalogCoverImageUploadResponse>>(
+            await FanSubCatalogCoverEndpoints.UploadWorkUnitCoverImage(
+                workId, unitId, RequestWith(content), 3, "chapter.png", queries, commands, context, files, Configuration()));
+        Assert.Equal($"/fansub/manage/works/{workId}/units/{unitId}/cover-images/{imageId}", created.Location);
+        Assert.Equal(4L, created.Value!.Version);
+        await commands.Received().Update(unitId, 3,
+            Arg.Is<WorkUnitDraft>(draft =>
+                draft.GroupId == Some(Some(groupId))
+                && draft.IsFiller == Some(true)
+                && draft.CoverImageId == Some(Some(imageId))),
+            Arg.Any<CancellationToken>());
+
+        var removed = Assert.IsType<JsonHttpResult<VersionedSavedResponse>>(
+            await FanSubCatalogCoverEndpoints.RemoveWorkUnitCoverImage(
+                workId, unitId, new DefaultHttpContext(), 3, queries, commands));
+        Assert.True(JsonSchemas.IsValid("fansub-catalog-covers-api-1.0.0",
+            JsonSerializer.SerializeToNode(removed.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+        await commands.Received().Update(unitId, 3,
+            Arg.Is<WorkUnitDraft>(draft =>
+                draft.GroupId == Some(Some(groupId))
+                && draft.IsFiller == Some(true)
+                && draft.CoverImageId == Some<Option<Guid>>(None)),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PublicWorkUnitCoverRequiresTheCurrentImageAndVisibleOwnerChain()
+    {
+        var propertyId = Guid.NewGuid();
+        var workId = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        var imageId = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindWorkUnit(unitId, Arg.Any<CancellationToken>())
+            .Returns(Some(new WorkUnitListing(unitId, 2, workId, "Work", "Chapter", 1, false,
+                CoverImageId: imageId)));
+        queries.FindWork(workId, Arg.Any<CancellationToken>())
+            .Returns(Some(new WorkListing(workId, 1, propertyId, "Property", "Work", "", WorkKind.Manga, false)));
+        var files = Substitute.For<IModuleFiles>();
+        var httpContext = new DefaultHttpContext();
+        Assert.IsType<NotFound>(await FanSubCatalogCoverEndpoints.PublicWorkUnitCoverImage(
+            propertyId, workId, unitId, Guid.NewGuid(), httpContext, queries, files, Configuration()));
+        queries.FindPublicIntellectualProperty(propertyId, Arg.Any<CancellationToken>()).Returns(None);
+        Assert.IsType<NotFound>(await FanSubCatalogCoverEndpoints.PublicWorkUnitCoverImage(
+            propertyId, workId, unitId, imageId, httpContext, queries, files, Configuration()));
+        await files.DidNotReceive().OpenScoped(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<Guid>(),
+            Arg.Any<int>(), Arg.Any<CancellationToken>());
+
+        queries.FindPublicIntellectualProperty(propertyId, Arg.Any<CancellationToken>())
+            .Returns(Some(new IntellectualPropertyListing(propertyId, 1, "Property", "", null, false)));
+        var content = TestImages.Png(16, 16);
+        files.OpenScoped(FanSubFileTypes.WorkUnitCovers, unitId, imageId, Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Some(new IModuleFiles.FileContent("image/png", content)));
+        var result = Assert.IsType<FileContentHttpResult>(
+            await FanSubCatalogCoverEndpoints.PublicWorkUnitCoverImage(
+                propertyId, workId, unitId, imageId, httpContext, queries, files, Configuration()));
+        Assert.Equal(content, result.FileContents);
     }
 
     private static DefaultHttpContext RequestWith(byte[] content)
@@ -354,6 +567,18 @@ public sealed class FanSubCatalogCoverEndpointsTests
         httpContext.Request.Body = new MemoryStream(content);
         httpContext.Request.ContentLength = content.Length;
         return httpContext;
+    }
+
+    private static async Task<(SqliteConnection Connection, FanSubContextSqlite Database, IFanSubContext Module)>
+        CreateContext()
+    {
+        var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var database = new FanSubContextSqlite(
+            new DbContextOptionsBuilder<FanSubContextSqlite>().UseSqlite(connection).Options);
+        var module = Substitute.For<IFanSubContext>();
+        module.Context.Returns(database);
+        return (connection, database, module);
     }
 
     private static IOptionsSnapshot<FanSubConfiguration> Configuration()

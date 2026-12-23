@@ -114,6 +114,16 @@ public static class FanSubReleasePageRoutesExtensions
                 .AddEndpointFilter<DataAnnotationValidationFilter<ReleasePageDeleteRequest>>();
 
             pages.MapPost(
+                    "/manage/releases/{releaseId:guid}/pages/{pageId:guid}/delete/observed",
+                    FanSubReleasePageEndpoints.DeleteDraftPageObserved)
+                .WithSummary("Soft-delete a page using its observed lifecycle token.")
+                .WithDescription("The release version, page version, and lifecycle token are checked atomically.")
+                .Produces(204)
+                .Produces(400).Produces(403).Produces(404).Produces(409)
+                .RequireAuthorization(FanSubModuleNames.TranslationDeleteGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<ReleasePageObservedLifecycleRequest>>();
+
+            pages.MapPost(
                     "/manage/releases/{releaseId:guid}/pages/{pageId:guid}/restore",
                     FanSubReleasePageEndpoints.RestoreDraftPage)
                 .WithSummary("Restore a soft-deleted page to the current translation draft.")
@@ -123,6 +133,15 @@ public static class FanSubReleasePageRoutesExtensions
                 .AddEndpointFilter<DataAnnotationValidationFilter<ReleasePageMutationRequest>>();
 
             pages.MapPost(
+                    "/manage/releases/{releaseId:guid}/pages/{pageId:guid}/restore/observed",
+                    FanSubReleasePageEndpoints.RestoreDraftPageObserved)
+                .WithSummary("Restore a page using its observed lifecycle token.")
+                .Produces(204)
+                .Produces(400).Produces(403).Produces(404).Produces(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<ReleasePageObservedLifecycleRequest>>();
+
+            pages.MapPost(
                     "/manage/releases/{releaseId:guid}/pages/{pageId:guid}/hard/delete",
                     FanSubReleasePageEndpoints.HardDeletePage)
                 .WithSummary("Permanently delete a removed page and its unreferenced image.")
@@ -130,10 +149,20 @@ public static class FanSubReleasePageRoutesExtensions
                 .Produces(403).Produces(404).Produces(409)
                 .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant);
 
+            pages.MapPost(
+                    "/manage/releases/{releaseId:guid}/pages/{pageId:guid}/hard/delete/observed",
+                    FanSubReleasePageEndpoints.HardDeletePageObserved)
+                .WithSummary("Permanently delete a page using its observed lifecycle token.")
+                .Produces(204)
+                .Produces(400).Produces(403).Produces(404).Produces(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<ReleasePageObservedLifecycleRequest>>();
+
             pages.MapGet(
                     "/manage/releases/{releaseId:guid}/pages",
                     FanSubReleasePageEndpoints.ListDraft)
                 .WithSummary("List pages in a current translation draft.")
+                .WithDescription("Append `?deleted=true` to list deleted pages; that requires `RawDatabase.Manage`.")
                 .Produces<ReleasePagesResponse>()
                 .Produces(400).Produces(403).Produces(404)
                 .RequireAuthorization(FanSubModuleNames.TranslationWriteGrant);

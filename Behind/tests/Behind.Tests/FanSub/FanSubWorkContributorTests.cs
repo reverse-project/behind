@@ -41,6 +41,7 @@ public sealed class FanSubWorkContributorTests
         builder.AddFanSub();
         builder.Services.AddSingleton(Substitute.For<IModuleUsers>());
         builder.Services.AddSingleton(Substitute.For<IModuleIdentity>());
+        builder.Services.AddSingleton(Substitute.For<IModuleFiles>());
         builder.Services.AddSingleton(Substitute.For<IContentLinks>());
         builder.Services.AddAuthorization();
         await using var application = builder.Build();

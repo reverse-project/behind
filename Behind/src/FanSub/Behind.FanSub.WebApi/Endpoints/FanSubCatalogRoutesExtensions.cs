@@ -78,6 +78,12 @@ public static class FanSubCatalogRoutesExtensions
                 .WithSummary("Serve the current cover of a visible work group.")
                 .Produces(200).Produces(403).Produces(404)
                 .RequireAuthorization(FanSubModuleNames.CatalogReadGrant);
+            catalog.MapGet(
+                    "/catalog/intellectual-properties/{intellectualPropertyId:guid}/works/{workId:guid}/units/{id:guid}/cover-images/{imageId:guid}",
+                    FanSubCatalogCoverEndpoints.PublicWorkUnitCoverImage)
+                .WithSummary("Serve the current cover of a work unit under a visible intellectual property.")
+                .Produces(200).Produces(403).Produces(404)
+                .RequireAuthorization(FanSubModuleNames.CatalogReadGrant);
             catalog.MapGet("/widgets/header", FanSubPublicCatalogEndpoints.HeaderWidget)
                 .WithSummary("Select a visible intellectual-property header image for the site widget.")
                 .Produces<FanSubHeaderWidgetResponse>()
@@ -266,6 +272,7 @@ public static class FanSubCatalogRoutesExtensions
                 .WithSummary("List a work's manga volumes or anime-series seasons.")
                 .Produces<WorkGroupsResponse>().Produces(401).Produces(403).Produces(404)
                 .RequireAuthorization(FanSubModuleNames.CatalogWriteGrant);
+            MapLifecycle<WorkGroupDraft>(catalog, "/manage/work-groups");
             catalog.MapPost("/manage/works/{workId:guid}/groups", FanSubCatalogEndpoints.CreateWorkGroup)
                 .WithSummary("Create a manga volume or anime-series season.")
                 .Produces<VersionedSavedResponse>().Produces(400).Produces(401).Produces(403)
@@ -294,6 +301,24 @@ public static class FanSubCatalogRoutesExtensions
             catalog.MapGet("/manage/works/{workId:guid}/groups/{id:guid}/cover-images/{imageId:guid}",
                     FanSubCatalogCoverEndpoints.ManagementWorkGroupCoverImage)
                 .WithSummary("Serve the current work group cover to catalog managers.")
+                .Produces(200).Produces(403).Produces(404)
+                .RequireAuthorization(FanSubModuleNames.CatalogWriteGrant);
+            catalog.MapPost("/manage/works/{workId:guid}/units/{id:guid}/cover-image",
+                    FanSubCatalogCoverEndpoints.UploadWorkUnitCoverImage)
+                .WithSummary("Upload or replace a work-unit cover.")
+                .WithDescription("Send image bytes as the request body and expectedVersion and fileName as query parameters.")
+                .Produces<CatalogCoverImageUploadResponse>(201).Produces(400).Produces(403).Produces(404)
+                .Produces<CatalogCoverImageLimitResponse>(413).Produces(415).Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(FanSubModuleNames.CatalogWriteGrant);
+            catalog.MapPost("/manage/works/{workId:guid}/units/{id:guid}/cover-image/remove",
+                    FanSubCatalogCoverEndpoints.RemoveWorkUnitCoverImage)
+                .WithSummary("Remove the current work-unit cover.")
+                .Produces<VersionedSavedResponse>().Produces(400).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(FanSubModuleNames.CatalogWriteGrant);
+            catalog.MapGet("/manage/works/{workId:guid}/units/{id:guid}/cover-images/{imageId:guid}",
+                    FanSubCatalogCoverEndpoints.ManagementWorkUnitCoverImage)
+                .WithSummary("Serve the current work-unit cover to catalog managers.")
                 .Produces(200).Produces(403).Produces(404)
                 .RequireAuthorization(FanSubModuleNames.CatalogWriteGrant);
             catalog.MapPost("/manage/works/{workId:guid}/units/{id:guid}/group", FanSubCatalogEndpoints.SetWorkUnitGroup)
@@ -357,6 +382,14 @@ public static class FanSubCatalogRoutesExtensions
 
     private static void MapLifecycle<TDraft>(RouteGroupBuilder catalog, string path)
     {
+        catalog.MapGet(path + "/{id:guid}/lifecycle", async (
+                Guid id,
+                IVersionedCommands<TDraft> commands,
+                CancellationToken cancellationToken) =>
+                (await commands.ObserveLifecycle(id, cancellationToken)).ToResult())
+            .WithSummary("Read the current version and lifecycle token for a catalog record.")
+            .Produces<VersionedLifecycleSnapshot>().Produces(401).Produces(403).Produces(404)
+            .RequireAuthorization(FanSubModuleNames.CatalogWriteGrant);
         catalog.MapPost(path + "/{id:guid}/delete", async (
                 Guid id,
                 IVersionedCommands<TDraft> commands,
@@ -381,5 +414,41 @@ public static class FanSubCatalogRoutesExtensions
             .WithSummary("Permanently delete an unreferenced catalog record.")
             .Produces(204).Produces(401).Produces(403).Produces(404).Produces(409)
             .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant);
+        catalog.MapPost(path + "/{id:guid}/delete/observed", async (
+                Guid id,
+                VersionedLifecycleRequest request,
+                IVersionedCommands<TDraft> commands,
+                CancellationToken cancellationToken) =>
+                (await commands.DeleteObserved(
+                    id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+            .WithSummary("Soft-delete a catalog record using its observed lifecycle token.")
+            .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+            .Produces<VersionedConflictResponse>(409)
+            .RequireAuthorization(FanSubModuleNames.CatalogDeleteGrant)
+            .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
+        catalog.MapPost(path + "/{id:guid}/restore/observed", async (
+                Guid id,
+                VersionedLifecycleRequest request,
+                IVersionedCommands<TDraft> commands,
+                CancellationToken cancellationToken) =>
+                (await commands.RestoreObserved(
+                    id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+            .WithSummary("Restore a catalog record using its observed lifecycle token.")
+            .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+            .Produces<VersionedConflictResponse>(409)
+            .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+            .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
+        catalog.MapPost(path + "/{id:guid}/hard/delete/observed", async (
+                Guid id,
+                VersionedLifecycleRequest request,
+                IVersionedCommands<TDraft> commands,
+                CancellationToken cancellationToken) =>
+                (await commands.HardDeleteObserved(
+                    id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+            .WithSummary("Permanently delete a catalog record using its observed lifecycle token.")
+            .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+            .Produces<VersionedConflictResponse>(409)
+            .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+            .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
     }
 }

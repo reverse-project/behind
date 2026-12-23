@@ -35,9 +35,10 @@
         "kind": { "type": "integer", "enum": [0, 1] },
         "label": { "type": "string", "minLength": 1, "maxLength": 200 },
         "url": { "type": "string", "maxLength": 2048, "format": "uri", "pattern": "^[hH][tT][tT][pP][sS]?://" },
-        "isDeleted": { "type": "boolean" }
+        "isDeleted": { "type": "boolean" },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
       },
-      "required": ["id", "version", "ownerScope", "ownerId", "kind", "label", "url", "isDeleted"],
+      "required": ["id", "version", "ownerScope", "ownerId", "kind", "label", "url", "isDeleted", "lifecycleToken"],
       "additionalProperties": false
     },
     "catalogLinksResponse": {
@@ -90,6 +91,15 @@
         "expectedVersion": { "type": "integer", "minimum": 1 }
       },
       "required": ["expectedVersion"],
+      "additionalProperties": false
+    },
+    "observedLifecycleRequest": {
+      "type": "object",
+      "properties": {
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "expectedLifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["expectedVersion", "expectedLifecycleToken"],
       "additionalProperties": false
     },
     "versionedSavedResponse": {

@@ -105,7 +105,8 @@ public sealed record IntellectualPropertyResponse(
     string Name,
     string Description,
     bool IsDeleted,
-    string? CoverImageUrl = null);
+    string? CoverImageUrl,
+    long LifecycleToken);
 
 public sealed record IntellectualPropertiesResponse(PageResponse<IntellectualPropertyResponse> Items);
 
@@ -120,7 +121,8 @@ public sealed record WorkResponse(
     bool IsDeleted,
     string? CoverImageUrl = null,
     WorkStatus Status = WorkStatus.Active,
-    IReadOnlyList<WorkTranslationProgressResponse>? TranslationProgress = null);
+    IReadOnlyList<WorkTranslationProgressResponse>? TranslationProgress = null,
+    long LifecycleToken = 0);
 
 public sealed record WorksResponse(PageResponse<WorkResponse> Items);
 
@@ -129,7 +131,8 @@ public sealed record WorkUnitsResponse(PageResponse<WorkUnitResponse> Items);
 public sealed record WorkGroupsResponse(WorkKind WorkKind, PageResponse<WorkGroupResponse> Items);
 
 public sealed record WorkGroupResponse(Guid Id, long Version, Guid WorkId, string Name, int Position,
-    int? TotalUnits = null, string? CoverImageUrl = null);
+    int? TotalUnits = null, string? CoverImageUrl = null, bool HasFiller = false, bool HasNonFiller = false,
+    bool IsDeleted = false, long LifecycleToken = 0);
 
 public sealed record WorkUnitResponse(
     Guid Id,
@@ -141,7 +144,9 @@ public sealed record WorkUnitResponse(
     bool IsDeleted,
     Guid? GroupId = null,
     string? GroupName = null,
-    bool IsFiller = false);
+    bool IsFiller = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CoverImageUrl = null,
+    long LifecycleToken = 0);
 
 public sealed record WorkRelationshipsResponse(PageResponse<WorkRelationshipResponse> Items);
 
@@ -153,7 +158,8 @@ public sealed record CatalogAliasResponse(
     Guid OwnerId,
     CatalogAliasOwnerScope OwnerScope,
     string Name,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken = 0);
 
 public sealed record WorkRelationshipResponse(
     Guid Id,
@@ -163,7 +169,8 @@ public sealed record WorkRelationshipResponse(
     Guid TargetWorkId,
     string TargetWorkName,
     WorkRelationshipKind Kind,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken = 0);
 
 public static class FanSubCatalogEndpoints
 {
@@ -187,7 +194,8 @@ public static class FanSubCatalogEndpoints
                 var results = await queries.ListIntellectualProperties(
                     CreateListRequest(page, pageSize, query.Search, query.Letter),
                     query.State,
-                    httpContext.RequestAborted);
+                    httpContext.RequestAborted,
+                    includeLifecycleTokens: true);
 
                 return Results.Json(new IntellectualPropertiesResponse(
                     results.ToPageResponse(ToResponse)));
@@ -249,7 +257,8 @@ public static class FanSubCatalogEndpoints
                     CreateListRequest(page, pageSize, query.Search),
                     intellectualPropertyId.ToOption(),
                     query.State,
-                    httpContext.RequestAborted);
+                    httpContext.RequestAborted,
+                    includeLifecycleTokens: true);
 
                 return Results.Json(new WorksResponse(results.ToPageResponse(ToResponse)));
             });
@@ -328,7 +337,8 @@ public static class FanSubCatalogEndpoints
                     ownerId,
                     CreateListRequest(page, pageSize, query.Search),
                     query.State,
-                    httpContext.RequestAborted);
+                    httpContext.RequestAborted,
+                    includeLifecycleTokens: true);
 
                 return Results.Json(new CatalogAliasesResponse(results.ToPageResponse(ToResponse)));
             });
@@ -361,28 +371,42 @@ public static class FanSubCatalogEndpoints
             httpContext.RequestAborted)).ToResult();
 
     [IgnoreETag]
-    public static async Task<IResult> ManageWorkGroups(
+    public static Task<IResult> ManageWorkGroups(
         Guid workId,
         HttpContext httpContext,
         IFanSubCatalogQueries queries,
+        IAuthorizationService authorization,
         [FromQuery] int? page = null,
         [FromQuery] int? pageSize = null,
-        [FromQuery] string? search = null)
-    {
-        httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
-        var work = (await queries.FindWork(workId, httpContext.RequestAborted)).ToNullable();
-        if (work is null)
-        {
-            return Results.NotFound();
-        }
-        var groups = await queries.ListWorkGroups(
-            workId, CreateListRequest(page, pageSize, search.ToOption().ToSearchTerm(ManagedListExtensions.MaxSearchLength)), httpContext.RequestAborted);
-        return Results.Json(new WorkGroupsResponse(work.Kind, groups.ToPageResponse(item =>
-            new WorkGroupResponse(item.Id, item.Version, item.WorkId, item.Name, item.Position, item.TotalUnits,
-                item.CoverImageId is { } imageId
-                    ? FanSubCatalogCoverEndpoints.WorkGroupManagementCoverUrl(item.WorkId, item.Id, imageId)
-                    : null))));
-    }
+        [FromQuery] string? search = null,
+        [FromQuery] bool? isFiller = null,
+        [FromQuery] bool deleted = false) =>
+        httpContext.WithManagedList(
+            authorization,
+            search,
+            null,
+            deleted,
+            async query =>
+            {
+                var work = (await queries.FindWork(workId, httpContext.RequestAborted)).ToNullable();
+                if (work is null)
+                {
+                    return Results.NotFound();
+                }
+                var groups = await queries.ListWorkGroups(
+                    workId,
+                    CreateListRequest(page, pageSize, query.Search),
+                    httpContext.RequestAborted,
+                    isFiller.ToOption(),
+                    query.State,
+                    includeLifecycleTokens: true);
+                return Results.Json(new WorkGroupsResponse(work.Kind, groups.ToPageResponse(item =>
+                    new WorkGroupResponse(item.Id, item.Version, item.WorkId, item.Name, item.Position, item.TotalUnits,
+                        item.CoverImageId is { } imageId
+                            ? FanSubCatalogCoverEndpoints.WorkGroupManagementCoverUrl(item.WorkId, item.Id, imageId)
+                            : null,
+                        item.HasFiller, item.HasNonFiller, item.IsDeleted, item.LifecycleToken))));
+            });
 
     [IgnoreETag]
     public static async Task<IResult> CreateWorkGroup(
@@ -495,7 +519,8 @@ public static class FanSubCatalogEndpoints
                     httpContext.RequestAborted,
                     groupId.ToOption(),
                     ungrouped,
-                    isFiller.ToOption());
+                    isFiller.ToOption(),
+                    includeLifecycleTokens: true);
 
                 return Results.Json(new WorkUnitsResponse(results.ToPageResponse(ToResponse)));
             });
@@ -562,7 +587,8 @@ public static class FanSubCatalogEndpoints
                     CreateListRequest(page, pageSize, query.Search),
                     query.State,
                     httpContext.RequestAborted,
-                    kind.ToOption());
+                    kind.ToOption(),
+                    includeLifecycleTokens: true);
 
                 return Results.Json(
                     new WorkRelationshipsResponse(results.ToPageResponse(ToResponse)));
@@ -630,7 +656,8 @@ public static class FanSubCatalogEndpoints
             item.IsDeleted,
             !item.IsDeleted && item.CoverImageId is { } imageId
                 ? $"/fansub/manage/intellectual-properties/{item.Id}/cover-images/{imageId}"
-                : null);
+                : null,
+            item.LifecycleToken);
 
     private static WorkResponse ToResponse(WorkListing item) =>
         new(
@@ -646,7 +673,8 @@ public static class FanSubCatalogEndpoints
                 ? $"/fansub/manage/intellectual-properties/{item.IntellectualPropertyId}/works/{item.Id}/cover-images/{imageId}"
                 : null,
             item.Status,
-            ProgressResponse(item.TranslationProgress));
+            ProgressResponse(item.TranslationProgress),
+            item.LifecycleToken);
 
     private static ImmutableArray<WorkTranslationProgress> ToProgress(
         IReadOnlyList<WorkTranslationProgressRequest>? progress) =>
@@ -662,7 +690,11 @@ public static class FanSubCatalogEndpoints
 
     private static WorkUnitResponse ToResponse(WorkUnitListing item) =>
         new(item.Id, item.Version, item.WorkId, item.WorkName, item.Name, item.Position, item.IsDeleted,
-            item.GroupId, item.GroupName, item.IsFiller);
+            item.GroupId, item.GroupName, item.IsFiller,
+            !item.IsDeleted && item.CoverImageId is { } imageId
+                ? FanSubCatalogCoverEndpoints.WorkUnitManagementCoverUrl(item.WorkId, item.Id, imageId)
+                : null,
+            item.LifecycleToken);
 
     private static WorkRelationshipResponse ToResponse(WorkRelationshipListing item) =>
         new(
@@ -673,8 +705,9 @@ public static class FanSubCatalogEndpoints
             item.TargetWorkId,
             item.TargetWorkName,
             item.Kind,
-            item.IsDeleted);
+            item.IsDeleted,
+            item.LifecycleToken);
 
     private static CatalogAliasResponse ToResponse(CatalogAliasListing item) =>
-        new(item.Id, item.Version, item.OwnerId, item.OwnerScope, item.Name, item.IsDeleted);
+        new(item.Id, item.Version, item.OwnerId, item.OwnerScope, item.Name, item.IsDeleted, item.LifecycleToken);
 }

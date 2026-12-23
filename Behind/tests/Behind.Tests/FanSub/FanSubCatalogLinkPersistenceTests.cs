@@ -106,6 +106,17 @@ public sealed class FanSubCatalogLinkPersistenceTests
         seed.Add(property);
         seed.Entry(property).StampVersionedKey(ownerId, 1);
         await seed.SaveChangesAsync();
+        IVersionedCommands<IntellectualPropertyDraft> observedLifecycle =
+            new IntellectualPropertyCommands(seed, Substitute.For<IModuleFiles>());
+        Assert.Equal(
+            new VersionedLifecycleSnapshot(1, false, 0),
+            await observedLifecycle.ObserveLifecycle(ownerId));
+        Assert.Equal(VersionedLifecycleResult.Applied, await observedLifecycle.DeleteObserved(ownerId, 1, 0));
+        Assert.Equal(
+            new VersionedLifecycleSnapshot(1, true, 1),
+            await observedLifecycle.ObserveLifecycle(ownerId));
+        Assert.Equal(VersionedLifecycleResult.Applied, await observedLifecycle.RestoreObserved(ownerId, 1, 1));
+        Assert.Equal(VersionedLifecycleResult.Conflict, await observedLifecycle.DeleteObserved(ownerId, 1, 0));
         await using var creator = new WebContextSqlite(options, WebToolsModules.Catalog);
         await using var remover = new WebContextSqlite(options, WebToolsModules.Catalog);
         await using var creating = await creator.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
@@ -117,8 +128,124 @@ public sealed class FanSubCatalogLinkPersistenceTests
         var exception = await Assert.ThrowsAsync<SqliteException>(() => owners.Delete(ownerId));
         Assert.Contains(exception.SqliteErrorCode, new[] { 5, 6 });
         await creating.CommitAsync();
-        Assert.True(await owners.Delete(ownerId));
-        Assert.Equal(HardDeleteResult.Rejected, await owners.HardDelete(ownerId));
+        Assert.Equal(VersionedLifecycleResult.Applied, await owners.DeleteObserved(ownerId, 1, 2));
+        Assert.Equal(VersionedLifecycleResult.Rejected, await owners.HardDeleteObserved(ownerId, 1, 3));
+    }
+
+    [Fact]
+    public async Task SqliteCatalogLinkObservedDeleteRacingVersionedEditRejectsStaleDelete()
+    {
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = $"fansub-link-lifecycle-race-{Guid.NewGuid():N}",
+            Mode = SqliteOpenMode.Memory,
+            Cache = SqliteCacheMode.Shared,
+            DefaultTimeout = 1,
+            Pooling = false
+        }.ToString();
+        await using var anchor = new SqliteConnection(connectionString);
+        await anchor.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>()
+            .UseSqlite(connectionString)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), new FixedTimeProvider(AuditAt)))
+            .Options;
+        var ownerId = Guid.NewGuid();
+        Guid linkId;
+        await using (var seed = new WebContextSqlite(options, WebToolsModules.Catalog))
+        {
+            TestDbContextFactory.InitializeSchema(seed);
+            var owner = new IntellectualProperty("Lifecycle race owner", "");
+            seed.Add(owner);
+            seed.Entry(owner).StampVersionedKey(ownerId, 1);
+            await seed.SaveChangesAsync();
+            var created = Assert.IsType<VersionedSaveResult.Saved>(
+                await new FanSubCatalogLinkCommands(seed).Create(
+                    CatalogLinkOwnerScope.IntellectualProperty,
+                    ownerId,
+                    new CatalogLinkDraft(CatalogLinkKind.ExternalReference, "Original", "https://example.org/"))).Id;
+            linkId = created.Key;
+        }
+
+        await using var editing = new WebContextSqlite(options, WebToolsModules.Catalog);
+        await using var deleting = new WebContextSqlite(options, WebToolsModules.Catalog);
+        await using var editTransaction =
+            await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new FanSubCatalogLinkCommands(editing).Update(
+                linkId,
+                1,
+                CatalogLinkOwnerScope.IntellectualProperty,
+                ownerId,
+                new CatalogLinkDraft(CatalogLinkKind.ExternalReference, "Edited during delete", "https://example.org/")));
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(
+            () => new FanSubCatalogLinkCommands(deleting).DeleteObserved(linkId, 1, 0));
+        var sqliteException = exception as SqliteException ?? exception.InnerException as SqliteException;
+        Assert.NotNull(sqliteException);
+        Assert.Contains(sqliteException.SqliteErrorCode, new[] { 5, 6 });
+        await editTransaction.CommitAsync();
+
+        await using var verify = new WebContextSqlite(options, WebToolsModules.Catalog);
+        var queries = new FanSubCatalogLinkQueries(verify);
+        var visible = Required(await queries.Find(linkId));
+        Assert.Equal(2, visible.Version);
+        Assert.Equal("Edited during delete", visible.Label);
+        Assert.Equal(
+            CatalogLinkLifecycleResult.VersionConflict,
+            await new FanSubCatalogLinkCommands(verify).DeleteObserved(linkId, 1, 0));
+    }
+
+    [Fact]
+    public async Task CatalogManagementListsIncludeLifecycleTokensForDeletedPropertiesAndWorks()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>()
+            .UseSqlite(connection)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), new FixedTimeProvider(AuditAt)))
+            .Options;
+        await using var context = new WebContextSqlite(options, WebToolsModules.Catalog);
+        TestDbContextFactory.InitializeSchema(context);
+
+        var propertyId = Guid.NewGuid();
+        var property = new IntellectualProperty("Lifecycle property", "");
+        context.Add(property);
+        context.Entry(property).StampVersionedKey(propertyId, 1);
+        var workId = Guid.NewGuid();
+        var work = new Work("Lifecycle work", "", WorkKind.AnimeSeries);
+        context.Add(work);
+        context.Entry(work).StampVersionedKey(workId, 1);
+        context.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
+        await context.SaveChangesAsync();
+
+        IVersionedCommands<IntellectualPropertyDraft> propertyCommands =
+            new IntellectualPropertyCommands(context, Substitute.For<IModuleFiles>());
+        IVersionedCommands<WorkDraft> workCommands =
+            new WorkCommands(context, Substitute.For<IModuleFiles>());
+        Assert.Equal(VersionedLifecycleResult.Applied, await workCommands.DeleteObserved(workId, 1, 0));
+        Assert.Equal(VersionedLifecycleResult.Applied, await workCommands.RestoreObserved(workId, 1, 1));
+        Assert.Equal(VersionedLifecycleResult.Conflict, await workCommands.DeleteObserved(workId, 1, 1));
+        Assert.Equal(VersionedLifecycleResult.Applied, await workCommands.DeleteObserved(workId, 1, 2));
+
+        var queries = new FanSubCatalogQueries(context);
+        var deletedWork = Assert.Single((await queries.ListWorks(
+            new ListRequest(new Flipper(1, 10), None, None),
+            state: DeletionState.Deleted,
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.True(deletedWork.IsDeleted);
+        Assert.Equal(3, deletedWork.LifecycleToken);
+
+        Assert.Equal(VersionedLifecycleResult.Applied, await propertyCommands.DeleteObserved(propertyId, 1, 0));
+        Assert.Equal(VersionedLifecycleResult.Applied, await propertyCommands.RestoreObserved(propertyId, 1, 1));
+        Assert.Equal(VersionedLifecycleResult.Applied, await propertyCommands.DeleteObserved(propertyId, 1, 2));
+        var deletedProperty = Assert.Single((await queries.ListIntellectualProperties(
+            new ListRequest(new Flipper(1, 10), None, None),
+            DeletionState.Deleted,
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.True(deletedProperty.IsDeleted);
+        Assert.Equal(3, deletedProperty.LifecycleToken);
     }
 
     [Theory]
@@ -177,6 +304,57 @@ public sealed class FanSubCatalogLinkPersistenceTests
         await ExerciseCatalogLinks(context);
         await ExerciseOwnerHardDeletes(context);
         await ExercisePostgresOwnerDeleteRace(options);
+        await ExercisePostgresCatalogLinkLifecycleRace(options);
+    }
+
+    private static async Task ExercisePostgresCatalogLinkLifecycleRace(
+        DbContextOptions<WebContextPostgres> options)
+    {
+        var ownerId = Guid.NewGuid();
+        Guid linkId;
+        await using (var seed = new WebContextPostgres(options, WebToolsModules.Catalog))
+        {
+            var owner = new IntellectualProperty("Lifecycle race owner", "");
+            seed.Add(owner);
+            seed.Entry(owner).StampVersionedKey(ownerId, 1);
+            await seed.SaveChangesAsync();
+            var created = Assert.IsType<VersionedSaveResult.Saved>(
+                await new FanSubCatalogLinkCommands(seed).Create(
+                    CatalogLinkOwnerScope.IntellectualProperty,
+                    ownerId,
+                    new CatalogLinkDraft(CatalogLinkKind.ExternalReference, "Original", "https://example.org/"))).Id;
+            linkId = created.Key;
+        }
+
+        await using var deleting = new WebContextPostgres(options, WebToolsModules.Catalog);
+        await using var editing = new WebContextPostgres(options, WebToolsModules.Catalog);
+        await using var deletion =
+            await deleting.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.Equal(
+            CatalogLinkLifecycleResult.Applied,
+            await new FanSubCatalogLinkCommands(deleting).DeleteObserved(linkId, 1, 0));
+        await using var edit =
+            await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new FanSubCatalogLinkCommands(editing).Update(
+                linkId,
+                1,
+                CatalogLinkOwnerScope.IntellectualProperty,
+                ownerId,
+                new CatalogLinkDraft(CatalogLinkKind.ExternalReference, "Edited during delete", "https://example.org/")));
+        await edit.CommitAsync();
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => deletion.CommitAsync());
+        Assert.Equal(PostgresErrorCodes.SerializationFailure, exception.SqlState);
+
+        await using var verify = new WebContextPostgres(options, WebToolsModules.Catalog);
+        var queries = new FanSubCatalogLinkQueries(verify);
+        var visible = Required(await queries.Find(linkId));
+        Assert.Equal(2, visible.Version);
+        Assert.Equal("Edited during delete", visible.Label);
+        Assert.Equal(
+            CatalogLinkLifecycleResult.VersionConflict,
+            await new FanSubCatalogLinkCommands(verify).DeleteObserved(linkId, 1, 0));
     }
 
     private static async Task ExercisePostgresOwnerDeleteRace(DbContextOptions<WebContextPostgres> options)
@@ -224,7 +402,8 @@ public sealed class FanSubCatalogLinkPersistenceTests
                         await RejectWeak(new WorkCommands(remover, Substitute.For<IModuleFiles>()));
                         break;
                     case CatalogLinkOwnerScope.WorkUnit:
-                        VersionedCommands<WorkUnit, WorkUnitDraft> viaBase = new WorkUnitCommands(remover);
+                        VersionedCommands<WorkUnit, WorkUnitDraft> viaBase =
+                            new WorkUnitCommands(remover, Substitute.For<IModuleFiles>());
                         await Assert.ThrowsAsync<InvalidOperationException>(() => viaBase.HardDelete(ownerId));
                         break;
                     case CatalogLinkOwnerScope.WorkGroup:
@@ -244,7 +423,7 @@ public sealed class FanSubCatalogLinkPersistenceTests
                 CatalogLinkOwnerScope.Work => await DeleteOwner(
                     new WorkCommands(remover, Substitute.For<IModuleFiles>())),
                 CatalogLinkOwnerScope.WorkGroup => await DeleteOwner(new WorkGroupCommands(remover, Substitute.For<IModuleFiles>())),
-                _ => await DeleteOwner(new WorkUnitCommands(remover))
+                _ => await DeleteOwner(new WorkUnitCommands(remover, Substitute.For<IModuleFiles>()))
             };
             Assert.Equal(HardDeleteResult.Deleted, result);
             await deleting.CommitAsync();
@@ -311,17 +490,33 @@ public sealed class FanSubCatalogLinkPersistenceTests
         db.Entry(group).Property<Guid>("WorkId").CurrentValue = parentWorkId;
         await db.SaveChangesAsync();
 
+        var propertyFiles = Substitute.For<IModuleFiles>();
+        propertyFiles.DeleteScoped(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
         await Check(CatalogLinkOwnerScope.IntellectualProperty, propertyId,
-            new IntellectualPropertyCommands(module, Substitute.For<IModuleFiles>()));
+            new IntellectualPropertyCommands(module, propertyFiles),
+            propertyFiles,
+            FanSubFileTypes.IntellectualPropertyHeaderImages,
+            FanSubFileTypes.IntellectualPropertyCovers);
+        var workFiles = Substitute.For<IModuleFiles>();
+        workFiles.DeleteScoped(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
         await Check(
             CatalogLinkOwnerScope.Work,
             workId,
-            new WorkCommands(module, Substitute.For<IModuleFiles>()));
-        await Check(CatalogLinkOwnerScope.WorkUnit, unitId, new WorkUnitCommands(module));
+            new WorkCommands(module, workFiles),
+            workFiles,
+            FanSubFileTypes.WorkCovers);
+        await Check(CatalogLinkOwnerScope.WorkUnit, unitId, new WorkUnitCommands(module, Substitute.For<IModuleFiles>()));
         await Check(CatalogLinkOwnerScope.WorkGroup, groupId, new WorkGroupCommands(module, Substitute.For<IModuleFiles>()));
         return;
 
-        async Task Check<TDraft>(CatalogLinkOwnerScope scope, Guid ownerId, IVersionedCommands<TDraft> owners)
+        async Task Check<TDraft>(
+            CatalogLinkOwnerScope scope,
+            Guid ownerId,
+            IVersionedCommands<TDraft> owners,
+            IModuleFiles? files = null,
+            params string[] fileTypes)
         {
             var links = new FanSubCatalogLinkCommands(module);
             var draft = new CatalogLinkDraft(CatalogLinkKind.ExternalReference, "Reference", "https://example.org/");
@@ -355,6 +550,13 @@ public sealed class FanSubCatalogLinkPersistenceTests
             Assert.Equal(CatalogLinkLifecycleResult.Applied, await links.HardDelete(deleted.Key, 2));
             Assert.True(await owners.Delete(ownerId));
             Assert.Equal(HardDeleteResult.Deleted, await owners.HardDelete(ownerId));
+            if (files is not null)
+            {
+                foreach (var fileType in fileTypes)
+                {
+                    await files.Received(1).DeleteScoped(fileType, ownerId, Arg.Any<CancellationToken>());
+                }
+            }
         }
     }
 
@@ -465,6 +667,18 @@ public sealed class FanSubCatalogLinkPersistenceTests
         Assert.Equal(propertyId, listing.OwnerId);
         Assert.Equal(2, listing.Version);
 
+        if (module.Context.Database.IsNpgsql())
+        {
+            await using var weak = await module.Context.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => queries.Find(created.Key));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => queries.List(
+                CatalogLinkOwnerScope.IntellectualProperty,
+                propertyId,
+                new ListRequest(new Flipper(1, 10), None, None)));
+            await weak.RollbackAsync();
+        }
+
         await ExerciseFilteredLinks(module, propertyId, secondPropertyId);
 
         var localeStore = Assert.IsAssignableFrom<IContentLocaleStore>(context);
@@ -513,15 +727,32 @@ public sealed class FanSubCatalogLinkPersistenceTests
 
         await ExerciseLifecycleOwnerVisibility(module, propertyId, workId, workUnitId);
 
-        Assert.Equal(CatalogLinkLifecycleResult.Applied, await commands.Delete(created.Key, 2));
+        Assert.Equal(0, listing.LifecycleToken);
+        Assert.Equal(CatalogLinkLifecycleResult.Applied, await commands.DeleteObserved(created.Key, 2, listing.LifecycleToken));
         Assert.True((await queries.Find(created.Key)).IsNone());
         var deleted = await queries.List(CatalogLinkOwnerScope.IntellectualProperty, propertyId,
             new ListRequest(new Flipper(1, 10), None, None), DeletionState.Deleted);
-        Assert.True(Assert.Single(deleted.Results.GetOrElse([])).IsDeleted);
+        var deletedLink = Assert.Single(deleted.Results.GetOrElse([]));
+        Assert.True(deletedLink.IsDeleted);
+        Assert.Equal(1, deletedLink.LifecycleToken);
         Assert.Equal(CatalogLinkLifecycleResult.VersionConflict, await commands.Restore(created.Key, 1));
-        Assert.Equal(CatalogLinkLifecycleResult.Applied, await commands.Restore(created.Key, 2));
-        Assert.Equal(CatalogLinkLifecycleResult.Applied, await commands.Delete(created.Key, 2));
-        Assert.Equal(CatalogLinkLifecycleResult.Applied, await commands.HardDelete(created.Key, 2));
+        Assert.Equal(CatalogLinkLifecycleResult.VersionConflict,
+            await commands.RestoreObserved(created.Key, 2, listing.LifecycleToken));
+        Assert.Equal(CatalogLinkLifecycleResult.Applied, await commands.RestoreObserved(created.Key, 2, 1));
+        var restoredLink = Required(await queries.Find(created.Key));
+        Assert.Equal(2, restoredLink.LifecycleToken);
+        Assert.Equal(CatalogLinkLifecycleResult.VersionConflict,
+            await commands.DeleteObserved(created.Key, 2, listing.LifecycleToken));
+        Assert.Equal(CatalogLinkLifecycleResult.Applied,
+            await commands.DeleteObserved(created.Key, 2, restoredLink.LifecycleToken));
+        var latestDeletedLink = Assert.Single((await queries.List(
+            CatalogLinkOwnerScope.IntellectualProperty, propertyId,
+            new ListRequest(new Flipper(1, 10), None, None), DeletionState.Deleted)).Results.GetOrElse([]));
+        Assert.Equal(3, latestDeletedLink.LifecycleToken);
+        Assert.Equal(CatalogLinkLifecycleResult.VersionConflict,
+            await commands.HardDeleteObserved(created.Key, 2, 1));
+        Assert.Equal(CatalogLinkLifecycleResult.Applied,
+            await commands.HardDeleteObserved(created.Key, 2, latestDeletedLink.LifecycleToken));
         Assert.True((await queries.Find(created.Key)).IsNone());
         Assert.Equal(1, await context.MarkSoftDeletedAsync(module.IntellectualProperties.OfKey(propertyId)));
         await context.SaveChangesAsync();

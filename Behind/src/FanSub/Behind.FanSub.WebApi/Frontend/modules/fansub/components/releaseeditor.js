@@ -11,19 +11,24 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
         var routeLocale = params && ko.unwrap(params.resumeLocale);
         var guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         function validGuid(value) {
-            return typeof value === "string" && guid.test(value)
+            return typeof value === "string" && value.length === 36 && guid.test(value)
                 && value.toLowerCase() !== "00000000-0000-0000-0000-000000000000";
         }
         var validRouteUnit = validGuid(routeUnit);
-        function searchHint(value) {
+        var returnPropertyId = params && ko.unwrap(params.returnPropertyId);
+        var returnWorkId = params && ko.unwrap(params.returnWorkId);
+        var returnPropertyName = params && ko.unwrap(params.returnPropertyName);
+        var returnWorkName = params && ko.unwrap(params.returnWorkName);
+        function searchHint(value, maxLength) {
             if (typeof value !== "string") { return ""; }
+            maxLength = maxLength || 100;
             var result = "";
-            for (var i = 0; i < value.length && result.length < 100; i++) {
+            for (var i = 0; i < value.length && result.length < maxLength; i++) {
                 var code = value.charCodeAt(i);
                 if (code >= 0xD800 && code <= 0xDBFF) {
                     var next = value.charCodeAt(i + 1);
                     if (next >= 0xDC00 && next <= 0xDFFF) {
-                        if (result.length + 2 > 100) { break; }
+                        if (result.length + 2 > maxLength) { break; }
                         result += value.slice(i, i + 2);
                         i++;
                     } else {
@@ -35,6 +40,8 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             }
             return result;
         }
+        returnPropertyName = searchHint(returnPropertyName, 200);
+        returnWorkName = searchHint(returnWorkName, 200);
         var routeHint = searchHint(routeName);
         var wantsResume = routeResume !== undefined && routeResume !== null;
         var resumeLocale = typeof routeLocale === "string" ? routeLocale.trim() : "";
@@ -45,6 +52,15 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
         }
         self.t = i18n.t;
         self.scopedToUnit = validRouteUnit;
+        self.catalogBackUrl = validRouteUnit && validGuid(returnPropertyId) && validGuid(returnWorkId)
+            ? "#/manage/fansub/intellectual-properties/" + encodeURIComponent(returnPropertyId)
+                + "/works/" + encodeURIComponent(returnWorkId) + "/units?propertyName="
+                + encodeURIComponent(returnPropertyName)
+                + "&workName=" + encodeURIComponent(returnWorkName)
+            : "";
+        self.canReturnToCatalog = ko.pureComputed(function () {
+            return !!self.catalogBackUrl && session.hasGrant("FanSubCatalogManagement.Write");
+        });
         self.busy = ko.observable(false);
         self.loading = ko.observable(false);
         self.error = ko.observable("");
@@ -54,6 +70,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
         self.createCanAcknowledge = ko.observable(false);
         self.recoveryRequired = ko.observable(false);
         self.releases = ko.observable({ items: [], page: 1, pageCount: 0 });
+        self.showDeleted = ko.observable(false);
         self.release = ko.observable(null);
         self.detailsReady = ko.observable(false);
         self.localeOptions = ko.pureComputed(function () {
@@ -63,7 +80,9 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             return self.localeOptions().length > 0;
         });
         self.pages = ko.observableArray([]);
+        self.showDeletedPages = ko.observable(false);
         self.deliveries = ko.observableArray([]);
+        self.showDeletedDeliveries = ko.observable(false);
         self.credits = ko.observable({ items: [], page: 1, pageCount: 0 });
         self.teams = ko.observable({ items: [], page: 1, pageCount: 0 });
         self.checklist = ko.observable({ items: [], page: 1, pageCount: 0 });
@@ -128,6 +147,9 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
         self.canDelete = ko.pureComputed(function () {
             return session.hasGrant("FanSubTranslationManagement.Delete");
         });
+        self.canManageDeletedRecords = ko.pureComputed(function () {
+            return session.hasGrant("RawDatabase.Manage");
+        });
         self.canManageTeams = ko.pureComputed(function () {
             return session.hasGrant("FanSubTeamManagement.Write");
         });
@@ -184,7 +206,9 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             self.release(null);
             self.detailsReady(false);
             self.pages([]);
+            self.showDeletedPages(false);
             self.deliveries([]);
+            self.showDeletedDeliveries(false);
             self.credits({ items: [], page: 1, pageCount: 0 });
             self.teams({ items: [], page: 1, pageCount: 0 });
             self.checklist({ items: [], page: 1, pageCount: 0 });
@@ -211,13 +235,24 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             self.accountId("");
         }
         function setRelease(release) {
+            var previous = self.release();
+            if (!previous || previous.id !== release.id || previous.version !== release.version) {
+                self.showDeletedDeliveries(false);
+            }
             self.release(release);
             self.description(release.description);
+        }
+        function releaseFilters() {
+            var filters = {};
+            if (validRouteUnit) { filters.workUnitId = routeUnit; }
+            if (self.showDeleted()) { filters.deleted = true; }
+            return Object.keys(filters).length ? filters : null;
         }
         function check(response) {
             if (!response.ok) {
                 var error = new Error(failure(response));
                 error.stale = response.stale;
+                error.status = response.status;
                 error.uncertain = !response.stale && (!response.status || response.status >= 500);
                 throw error;
             }
@@ -233,6 +268,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             if (release.status !== 0) {
                 self.pages([]);
                 self.deliveries([]);
+                self.showDeletedDeliveries(false);
                 self.credits({ items: [], page: 1, pageCount: 0 });
                 self.teams({ items: [], page: 1, pageCount: 0 });
                 self.checklist({ items: [], page: 1, pageCount: 0 });
@@ -242,13 +278,13 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             }
             return Promise.all([
                 self.supportsPages()
-                    ? editor.pages(release.id, release.version).then(check)
+                    ? editor.pages(release.id, release.version, self.showDeletedPages()).then(check)
                     : Promise.resolve({ pages: [] }),
                 editor.credits(release.id, release.version, 1, creditSearch, creditFilter).then(check),
                 editor.teams(release.id, release.version, 1, participantSearch).then(check),
                 editor.checklist(release.id, release.version, 1, checklistSearch, checklistFilter).then(check),
                 self.supportsDeliveries()
-                    ? editor.deliveries(release.id, release.version).then(check)
+                    ? editor.deliveries(release.id, release.version, self.showDeletedDeliveries()).then(check)
                     : Promise.resolve({ items: [] })
             ]).then(function (results) {
                 if (!disposed && ticket === generation) {
@@ -273,7 +309,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                 }
                 clearDetails();
             }
-            return editor.releases(page, validRouteUnit ? { workUnitId: routeUnit } : null).then(check).then(function (data) {
+            return editor.releases(page, releaseFilters()).then(check).then(function (data) {
                 if (disposed || ticket !== generation) {
                     return;
                 }
@@ -284,7 +320,10 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                         return selectResult(match);
                     }
                     if (previous && previous.id === selectId) {
-                        return editor.releases(1, { workUnitId: previous.workUnitId, locale: previous.locale })
+                        var filters = releaseFilters() || {};
+                        filters.workUnitId = previous.workUnitId;
+                        filters.locale = previous.locale;
+                        return editor.releases(1, filters)
                             .then(check).then(function (filtered) {
                                 return selectResult(filtered.items.items.find(function (item) {
                                     return item.id === selectId;
@@ -340,7 +379,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                 || self.personName().trim() || self.position().trim()
                 || self.accountId().trim() || self.checklistText().trim() || self.editingChecklist());
         }
-        function run(action, after, readOnly) {
+        function run(action, after, readOnly, recoverConflict) {
             if (self.busy() || self.loading() || self.recoveryRequired()) {
                 return Promise.resolve();
             }
@@ -361,6 +400,15 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                 }
             }).catch(function (error) {
                 if (readOnly) { error.uncertain = false; }
+                if (!readOnly && recoverConflict && error.status === 409 && !error.stale
+                    && !disposed && ticket === generation) {
+                    return Promise.resolve().then(function () { return recoverConflict(ticket); }).then(function () {
+                        report(error, ticket);
+                    }, function () {
+                        self.recoveryRequired(true);
+                        report(new Error(i18n.t("fansub.editor.refreshFailed")), ticket);
+                    });
+                }
                 if (!readOnly && !disposed && ticket === generation && (completed || error.uncertain)) {
                     self.detailsReady(false);
                     self.recoveryRequired(true);
@@ -375,9 +423,10 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                 }
             });
         }
-        self.load = function (page, resolveUnit) {
+        self.load = function (page, resolveUnit, discardConfirmed) {
             if (!resolveUnit && (self.busy() || self.loading())) { return Promise.resolve(); }
-            if (!resolveUnit && hasUnsavedDetails() && !window.confirm(i18n.t("fansub.properties.confirmDiscard"))) {
+            if (!resolveUnit && !discardConfirmed && hasUnsavedDetails()
+                && !window.confirm(i18n.t("fansub.properties.confirmDiscard"))) {
                 return Promise.resolve();
             }
             var ticket = ++generation;
@@ -416,7 +465,18 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                 } else {
                     resume = findCreated(routeResume, { workUnitId: routeUnit, locale: resumeLocale }, ticket)
                         .then(function (found) {
-                            if (!found) { resumeUnavailable(); }
+                            if (!found) { resumeUnavailable(); return; }
+                            if (disposed || ticket !== generation) { return; }
+                            var name = searchHint(self.release().workUnitName);
+                            if (!name.trim()) { return; }
+                            self.workSearch(name);
+                            self.routeMessage(message("fansub.editor.findingLinkedUnit", "Finding the linked part..."));
+                            return resolveRouteUnit(ticket).catch(function (error) {
+                                if (!disposed && ticket === generation && !error.stale) {
+                                    self.routeMessage(message("fansub.editor.linkedUnitUnavailable",
+                                        "The linked part is unavailable. Search for it instead."));
+                                }
+                            });
                         }).catch(function (error) {
                             if (!error.stale) { resumeUnavailable(); }
                         });
@@ -439,7 +499,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             });
         };
         self.selectRelease = function (release) {
-            if (self.busy() || self.loading()) {
+            if (self.busy() || self.loading() || !release || release.isDeleted) {
                 return;
             }
             if (hasUnsavedDetails() && !window.confirm(i18n.t("fansub.properties.confirmDiscard"))) {
@@ -461,6 +521,51 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                 }
             });
         };
+        self.toggleDeleted = function () {
+            if (!self.canManageDeletedRecords() || self.busy() || self.loading()) {
+                return Promise.resolve();
+            }
+            if (hasUnsavedDetails() && !window.confirm(i18n.t("fansub.properties.confirmDiscard"))) {
+                return Promise.resolve();
+            }
+            self.showDeleted(!self.showDeleted());
+            return self.load(1, false, true);
+        };
+        self.toggleDeletedPages = function () {
+            var release = self.release();
+            if (!self.canManageDeletedRecords() || !release || !self.isDraft() || !self.supportsPages()
+                || !self.detailsReady() || self.busy() || self.loading() || self.recoveryRequired()) {
+                return Promise.resolve();
+            }
+            var deleted = !self.showDeletedPages();
+            self.showDeletedPages(deleted);
+            self.pages([]);
+            return run(function () { return editor.pages(release.id, release.version, deleted); }, function (data) {
+                if (!Array.isArray(data.pages)) {
+                    throw new Error(i18n.t("fansub.editor.invalid"));
+                }
+                self.pages(data.pages);
+            }, true);
+        };
+        self.toggleDeletedDeliveries = function () {
+            var release = self.release();
+            var deleted = !self.showDeletedDeliveries();
+            if (!release || !self.isDraft() || !self.supportsDeliveries() || !self.detailsReady()
+                || self.busy() || self.loading() || self.recoveryRequired()
+                || (deleted && !self.canManageDeletedRecords())) {
+                return Promise.resolve();
+            }
+            self.showDeletedDeliveries(deleted);
+            self.deliveries([]);
+            return run(function () {
+                return editor.deliveries(release.id, release.version, deleted);
+            }, function (data) {
+                if (!Array.isArray(data.items)) {
+                    throw new Error(i18n.t("fansub.editor.invalid"));
+                }
+                self.deliveries(data.items);
+            }, true);
+        };
         self.previousReleases = function () { return self.load(self.releases().page - 1); };
         self.nextReleases = function () { return self.load(self.releases().page + 1); };
         self.findWorkUnits = function (page) {
@@ -475,7 +580,8 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
         };
         self.createRelease = function () {
             var selected = self.selectedUnit();
-            if (self.createLocked() || !selected || selected.id !== self.unitId() || !selectedLocale()) {
+            if (self.showDeleted() || self.createLocked() || !selected
+                || selected.id !== self.unitId() || !selectedLocale()) {
                 return Promise.resolve();
             }
             var preserveDetails = !!hasUnsavedDetails();
@@ -564,6 +670,51 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                     });
                 });
         };
+        function changeReleaseLifecycle(action, item, confirmKey, noticeKey) {
+            var deletedView = self.showDeleted();
+            if (!item || self.busy() || self.loading() || self.recoveryRequired()
+                || (deletedView
+                    ? !self.canManageDeletedRecords() || !item.isDeleted
+                    : !self.canDelete() || item.isDeleted || item.status !== 0)) {
+                return Promise.resolve();
+            }
+            if (!Number.isSafeInteger(item.lifecycleToken) || item.lifecycleToken < 0) {
+                self.error(message("fansub.editor.lifecycleUnavailable",
+                    "Lifecycle information is missing. Reload the release list before retrying."));
+                return Promise.resolve();
+            }
+            if (self.release() && self.release().id === item.id && hasUnsavedDetails()
+                && !window.confirm(i18n.t("fansub.properties.confirmDiscard"))) {
+                return Promise.resolve();
+            }
+            if (confirmKey && !window.confirm(i18n.t(confirmKey))) {
+                return Promise.resolve();
+            }
+            return run(function () {
+                return editor[action](item.id, item.version, item.lifecycleToken);
+            }, function (_, ticket) {
+                if (self.release() && self.release().id === item.id) { clearDetails(); }
+                return loadList(self.releases().page, ticket).then(function () {
+                    if (!disposed && ticket === generation) {
+                        self.notice(i18n.t(noticeKey));
+                    }
+                });
+            }, false, function (ticket) {
+                return loadList(self.releases().page, ticket);
+            });
+        }
+        self.deleteRelease = function (item) {
+            return changeReleaseLifecycle(
+                "deleteRelease", item, "fansub.editor.confirmDeleteRelease", "fansub.editor.releaseDeleted");
+        };
+        self.restoreRelease = function (item) {
+            return changeReleaseLifecycle("restoreRelease", item, null, "fansub.editor.releaseRestored");
+        };
+        self.hardDeleteRelease = function (item) {
+            return changeReleaseLifecycle(
+                "hardDeleteRelease", item, "fansub.editor.confirmHardDeleteRelease",
+                "fansub.editor.releasePermanentlyDeleted");
+        };
         self.selectFile = function (_, event) {
             var files = event.target.files;
             self.file(files && files.length ? files[0] : null);
@@ -591,19 +742,54 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                     return loadDetails(release, ticket);
                 });
         };
-        self.deleteDelivery = function (item) {
+        function changeDeliveryLifecycle(action, item, confirmKey, noticeKey) {
             var release = self.release();
-            if (!self.canDelete() || !window.confirm(i18n.t("fansub.delivery.confirmRemove"))) {
+            var deleting = action === "deleteDelivery";
+            if (!release || !item || self.deliveries().indexOf(item) === -1
+                || self.busy() || self.loading() || !self.detailsReady() || !self.isDraft()
+                || !self.supportsDeliveries() || self.recoveryRequired()
+                || (deleting ? !self.canDelete() || self.showDeletedDeliveries()
+                    : !self.canManageDeletedRecords() || !self.showDeletedDeliveries())) {
                 return Promise.resolve();
             }
-            return run(function () { return editor.deleteDelivery(release.id, release.version, item); },
-                function (_, ticket) { return loadDetails(release, ticket); });
+            if (!Number.isSafeInteger(item.version) || item.version < 1
+                || !Number.isSafeInteger(item.lifecycleToken) || item.lifecycleToken < 0) {
+                self.error(message("fansub.editor.lifecycleUnavailable",
+                    "Lifecycle information is missing. Reload the delivery list before retrying."));
+                return Promise.resolve();
+            }
+            if (!window.confirm(i18n.t(confirmKey))) {
+                return Promise.resolve();
+            }
+            return run(function () { return editor[action](release.id, release.version, item); }, function (_, ticket) {
+                return loadList(self.releases().page, ticket, release.id).then(function () {
+                    if (!disposed && ticket === generation) {
+                        self.notice(i18n.t(noticeKey));
+                    }
+                });
+            }, false, function (ticket) {
+                return loadList(self.releases().page, ticket, release.id);
+            });
+        }
+        self.deleteDelivery = function (item) {
+            return changeDeliveryLifecycle(
+                "deleteDelivery", item, "fansub.delivery.confirmRemove", "fansub.delivery.removed");
+        };
+        self.restoreDelivery = function (item) {
+            return changeDeliveryLifecycle(
+                "restoreDelivery", item, "fansub.delivery.confirmRestore", "fansub.delivery.restored");
+        };
+        self.hardDeleteDelivery = function (item) {
+            return changeDeliveryLifecycle(
+                "hardDeleteDelivery", item, "fansub.delivery.confirmHardDelete",
+                "fansub.delivery.permanentlyDeleted");
         };
         self.upload = function (zip) {
             var release = self.release();
             var file = self.file();
             var teamId = (self.teamId() || "").trim();
-            if (!file || !teamId) {
+            if (self.showDeletedPages() || !release || !self.isDraft() || !self.supportsPages()
+                || !file || !teamId) {
                 self.error(i18n.t("fansub.editor.uploadRequired"));
                 return Promise.resolve();
             }
@@ -615,6 +801,9 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             });
         };
         self.movePage = function (page, delta) {
+            if (self.showDeletedPages() || !self.release() || !self.isDraft() || !self.supportsPages()) {
+                return Promise.resolve();
+            }
             var release = self.release();
             var pages = self.pages().map(function (item) {
                 return { id: item.id, expectedVersion: item.version };
@@ -630,13 +819,47 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             return run(function () { return editor.reorder(release.id, release.version, pages); },
                 function (_, ticket) { return loadDetails(release, ticket); });
         };
-        self.deletePage = function (page) {
+        function changePageLifecycle(action, page, confirmKey, noticeKey) {
             var release = self.release();
-            if (!window.confirm(i18n.t("fansub.editor.confirmRemovePage"))) {
+            var deleting = action === "deletePage";
+            if (!release || !page || self.pages().indexOf(page) === -1
+                || self.busy() || self.loading() || !self.detailsReady() || !self.isDraft()
+                || !self.supportsPages() || self.recoveryRequired() || (deleting
+                    ? !self.canDelete() || self.showDeletedPages()
+                    : !self.canManageDeletedRecords() || !self.showDeletedPages())) {
                 return Promise.resolve();
             }
-            return run(function () { return editor.deletePage(release.id, release.version, page.id, page.version); },
-                function (_, ticket) { return loadDetails(release, ticket); });
+            if (!page || !Number.isSafeInteger(page.version) || page.version < 1
+                || !Number.isSafeInteger(page.lifecycleToken) || page.lifecycleToken < 0) {
+                self.error(message("fansub.editor.lifecycleUnavailable",
+                    "Lifecycle information is missing. Reload the page list before retrying."));
+                return Promise.resolve();
+            }
+            if (confirmKey && !window.confirm(i18n.t(confirmKey))) {
+                return Promise.resolve();
+            }
+            return run(function () { return editor[action](release.id, release.version, page); }, function (_, ticket) {
+                return loadList(self.releases().page, ticket, release.id).then(function () {
+                    if (!disposed && ticket === generation) {
+                        self.notice(i18n.t(noticeKey));
+                    }
+                });
+            }, false, function (ticket) {
+                return loadList(self.releases().page, ticket, release.id);
+            });
+        }
+        self.deletePage = function (page) {
+            return changePageLifecycle(
+                "deletePage", page, "fansub.editor.confirmRemovePage", "fansub.editor.pageDeleted");
+        };
+        self.restorePage = function (page) {
+            return changePageLifecycle(
+                "restorePage", page, "fansub.editor.confirmRestorePage", "fansub.editor.pageRestored");
+        };
+        self.hardDeletePage = function (page) {
+            return changePageLifecycle(
+                "hardDeletePage", page, "fansub.editor.confirmHardDeletePage",
+                "fansub.editor.pagePermanentlyDeleted");
         };
         self.findAccount = function () {
             var query = self.accountId().trim();
@@ -856,6 +1079,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                 function (_, ticket) { return loadCredits(self.credits().page, ticket); });
         };
         function resetSession() {
+            self.showDeleted(false);
             self.createLocked(false); self.createCanAcknowledge(false);
             self.unitId(""); self.locale(""); self.newDescription(""); self.description("");
             self.workSearch(validRouteUnit ? routeHint : ""); self.selectedUnit(null);
@@ -868,11 +1092,20 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                 && (!(hasUnsavedDetails() || selectedLocale() || self.newDescription().trim())
                     || window.confirm(i18n.t("fansub.properties.confirmDiscard")));
         };
+        self.navigateCatalog = self.navigateTeams;
         self.teamsHref = function () {
             var release = self.release();
-            return "#/manage/fansub/teams?fromUnit=" + encodeURIComponent(release.workUnitId)
+            var href = "#/manage/fansub/teams?fromUnit=" + encodeURIComponent(release.workUnitId)
                 + "&fromRelease=" + encodeURIComponent(release.id)
                 + "&fromLocale=" + encodeURIComponent(release.locale);
+            if (self.catalogBackUrl && validGuid(release.workUnitId)
+                && release.workUnitId.toLowerCase() === routeUnit.toLowerCase()) {
+                href += "&returnPropertyId=" + encodeURIComponent(returnPropertyId)
+                    + "&returnWorkId=" + encodeURIComponent(returnWorkId)
+                    + "&returnPropertyName=" + encodeURIComponent(returnPropertyName)
+                    + "&returnWorkName=" + encodeURIComponent(returnWorkName);
+            }
+            return href;
         };
         self.acknowledgeCreate = function () {
             if (!self.busy() && !self.loading() && self.createCanAcknowledge()
@@ -895,7 +1128,9 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             teamSubscription.dispose();
             self.teamOptions.dispose();
             self.canDelete.dispose();
+            self.canManageDeletedRecords.dispose();
             self.canManageTeams.dispose();
+            self.canReturnToCatalog.dispose();
             self.isDraft.dispose();
             self.localeOptions.dispose();
             self.hasLocaleOptions.dispose();

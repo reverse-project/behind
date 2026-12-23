@@ -8,9 +8,12 @@ public sealed class ContentLinkProviderCatalog
 {
     private readonly Dictionary<(string ModuleKey, string ResourceKind), IContentLinkProvider> _providers = [];
 
-    public ContentLinkProviderCatalog(ModuleCatalog modules, IServiceProvider services)
+    public ContentLinkProviderCatalog(
+        ModuleCatalog modules,
+        ModuleAvailability availability,
+        IServiceProvider services)
     {
-        foreach (var module in modules.Modules)
+        foreach (var module in availability.Active(modules).Modules)
         {
             foreach (var contribution in module.ServiceContributions
                          .Where(item => typeof(IContentLinkProvider).IsAssignableFrom(item.ServiceType)))

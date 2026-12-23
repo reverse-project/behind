@@ -111,10 +111,12 @@ async function main() {
     assert.equal(property.notice(), "fansub.genreAssignments.added");
     property.dispose();
 
-    const manager = new Manager({ propertyId, workId });
+    const manager = new Manager({ propertyId, workId, propertyName: "Series & more", workName: "Work / one" });
     await tick();
     assert.equal(manager.ready(), true);
-    assert.equal(manager.backUrl, "#/manage/fansub/intellectual-properties/" + propertyId + "/works");
+    assert.equal(manager.workName, "Work / one");
+    assert.equal(manager.backUrl, "#/manage/fansub/intellectual-properties/" + propertyId
+        + "/works?propertyName=Series%20%26%20more");
     assert.deepEqual(last("direct"), ["direct", propertyId, workId, 1]);
     assert.deepEqual(last("effective"), ["effective", workId, 1]);
     assert.equal(manager.directItems().items[0], assignment);
@@ -374,7 +376,7 @@ async function main() {
         }
     }
     assert.match(fs.readFileSync(path.join(root, "views/genreassignmentmanager.html"), "utf8"), /<fansub-genre-assignment-manager\b/);
-    assert.match(fs.readFileSync(path.join(root, "components/propertymanager.html"), "utf8"), /intellectual-properties\/.*\/genres/);
-    assert.match(fs.readFileSync(path.join(root, "components/workmanager.html"), "utf8"), /works\/.*\/genres/);
+    assert.match(fs.readFileSync(path.join(root, "components/propertymanager.html"), "utf8"), /detailHref\(selected\(\), 'genres'\)/);
+    assert.match(fs.readFileSync(path.join(root, "components/workmanager.html"), "utf8"), /detailHref\(selected\(\), 'genres'\)/);
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

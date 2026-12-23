@@ -191,7 +191,7 @@
                             <!-- ko if: kind === 'AnimeSeries' -->
                             <label><span data-bind="t: 'fansub.units.fillerFilter'">Episode type</span>
                                 <select class="form-select" data-bind="value: $root.episodeFilter">
-                                    <option value="" data-bind="t: 'fansub.units.allEpisodes'">All episodes</option>
+                                                    <option value="" data-bind="t: 'fansub.units.allEpisodes'">All episodes</option>
                                     <option value="false" data-bind="t: 'fansub.units.nonFiller'">Non-filler</option>
                                     <option value="true" data-bind="t: 'fansub.units.filler'">Filler</option>
                                 </select>
@@ -200,8 +200,13 @@
                             <p data-bind="visible: !$root.filteredUngroupedUnits().length, t: 'fansub.units.noMatchingEpisodes'">No matching episodes.</p>
                             <ul data-bind="foreach: $root.filteredUngroupedUnits">
                                 <li>
+                                    <!-- ko if: $data.coverImageUrl -->
+                                    <fansub-authenticated-image params="src: coverImageUrl, alt: name, className: 'img-thumbnail object-fit-cover me-2', width: 48, height: 64"></fansub-authenticated-image>
+                                    <!-- /ko -->
                                     <span data-bind="text: name"></span>
-                                    <span class="badge text-bg-secondary" data-bind="visible: isFiller, t: 'fansub.units.filler'">Filler</span>
+                                    <!-- ko if: $root.selectedWork().kind === 'AnimeSeries' -->
+                                    <span class="badge text-bg-secondary" data-bind="t: isFiller ? 'fansub.units.filler' : 'fansub.units.nonFiller'">Filler</span>
+                                    <!-- /ko -->
                                     <button type="button" class="btn btn-link btn-sm" data-bind="click: function () { $root.toggleUnitLinks(id); }, attr: { 'aria-expanded': $root.openUnitLinks() === id }, t: $root.openUnitLinks() === id ? 'fansub.catalogLinks.hidePartLinks' : 'fansub.catalogLinks.showPartLinks'">Show links</button>
                                     <ul data-bind="foreach: releases">
                                         <li>
@@ -243,6 +248,14 @@
                 <input id="fansub-group-search" type="search" class="form-control" data-bind="textInput: groupSearch">
                 <label class="form-label mt-2" for="fansub-group-language" data-bind="t: 'fansub.catalog.translationLanguages'">Translation languages</label>
                 <select id="fansub-group-language" class="form-select" data-bind="options: groupLanguages, optionsText: languageLabel, optionsCaption: t('fansub.catalog.allLanguages'), value: groupLanguage"></select>
+                <!-- ko if: selectedWork().kind === 'AnimeSeries' -->
+                <label class="form-label mt-2" for="fansub-season-filler" data-bind="t: 'fansub.units.fillerFilter'">Episode type</label>
+                <select id="fansub-season-filler" class="form-select" data-bind="value: groupFillerFilter">
+                    <option value="" data-bind="t: 'fansub.units.allSeasons'">All seasons</option>
+                    <option value="false" data-bind="t: 'fansub.units.nonFiller'">Non-filler</option>
+                    <option value="true" data-bind="t: 'fansub.units.filler'">Filler</option>
+                </select>
+                <!-- /ko -->
                 <button type="button" class="btn btn-outline-secondary mt-2" data-bind="click: clearGroupFilters, t: 'fansub.catalog.clearFilters'">Clear filters</button>
             </div>
             <p class="text-body-secondary" data-bind="visible: !filteredGroups().length, t: 'fansub.catalog.noGroupsFound'">No volumes or seasons match your filters.</p>
@@ -265,6 +278,9 @@
                         </div>
                         <div class="fansub-catalog__metadata">
                             <h1 class="h3" data-bind="text: name"></h1>
+                            <!-- ko if: $root.selectedWork().kind === 'AnimeSeries' && $root.seasonFillerKey($data) -->
+                            <span class="badge text-bg-secondary" data-bind="t: $root.seasonFillerKey($data)"></span>
+                            <!-- /ko -->
                             <fansub-catalog-links params="ownerKind: 'group', ownerId: id, title: 'fansub.catalogLinks.groupTitle', hideEmpty: true"></fansub-catalog-links>
                             <h2 class="h5" data-bind="visible: units.length, text: $root.unitHeading($root.selectedWork().kind)"></h2>
                             <!-- ko if: $root.selectedWork().kind === 'AnimeSeries' && units.length -->
@@ -279,8 +295,13 @@
                             <!-- /ko -->
                             <ul data-bind="foreach: $root.filteredGroupUnits">
                                 <li>
+                                    <!-- ko if: $data.coverImageUrl -->
+                                    <fansub-authenticated-image params="src: coverImageUrl, alt: name, className: 'img-thumbnail object-fit-cover me-2', width: 48, height: 64"></fansub-authenticated-image>
+                                    <!-- /ko -->
                                     <span data-bind="text: name"></span>
-                                    <span class="badge text-bg-secondary" data-bind="visible: isFiller, t: 'fansub.units.filler'">Filler</span>
+                                    <!-- ko if: $root.selectedWork().kind === 'AnimeSeries' -->
+                                    <span class="badge text-bg-secondary" data-bind="t: isFiller ? 'fansub.units.filler' : 'fansub.units.nonFiller'">Filler</span>
+                                    <!-- /ko -->
                                     <button type="button" class="btn btn-link btn-sm" data-bind="click: function () { $root.toggleUnitLinks(id); }, attr: { 'aria-expanded': $root.openUnitLinks() === id }, t: $root.openUnitLinks() === id ? 'fansub.catalogLinks.hidePartLinks' : 'fansub.catalogLinks.showPartLinks'">Show links</button>
                                     <ul data-bind="foreach: releases">
                                         <li><a data-bind="attr: { href: href }, text: locale"></a></li>
@@ -320,7 +341,7 @@
     <!-- /ko -->
     <script type="text/html" id="fansub-catalog-group-card">
         <article class="fansub-work-list__item" role="listitem">
-            <a class="fansub-work-list__link" data-bind="attr: { href: $root.groupHref(id), 'aria-label': name }">
+            <a class="fansub-work-list__link" data-bind="attr: { href: $root.groupHref(id), 'aria-label': name + ($root.selectedWork().kind === 'AnimeSeries' && $root.seasonFillerKey($data) ? ' - ' + $root.t($root.seasonFillerKey($data)) : '') }">
                 <div class="fansub-catalog-poster__artwork fansub-work-list__cover">
                     <div class="fansub-catalog-poster__placeholder" aria-hidden="true"></div>
                     <!-- ko if: $data.coverImageUrl -->
@@ -329,6 +350,9 @@
                 </div>
                 <div class="fansub-work-list__body">
                     <h2 class="fansub-catalog-poster__title" data-bind="text: name"></h2>
+                    <!-- ko if: $root.selectedWork().kind === 'AnimeSeries' && $root.seasonFillerKey($data) -->
+                    <span class="badge text-bg-secondary" data-bind="t: $root.seasonFillerKey($data)"></span>
+                    <!-- /ko -->
                     <section class="fansub-work-list__progress">
                         <h3 class="h6" data-bind="t: 'fansub.works.translationProgress'">Translation progress</h3>
                         <p class="small text-body-secondary" data-bind="visible: !$root.selectedWork().translationProgress.length, t: 'fansub.catalog.noUnitReleases'">No published translations.</p>

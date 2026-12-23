@@ -12,15 +12,20 @@ public sealed class FanSubReleaseDeliveryQueries(
     IFanSubReleaseSubmissionQueries submissions) : IFanSubReleaseDeliveryQueries
 {
     public async Task<Option<IReadOnlyList<ReleaseDeliveryListing>>> ListDraft(
-        Guid releaseId, long releaseVersion, CancellationToken cancellationToken = default)
+        Guid releaseId, long releaseVersion, CancellationToken cancellationToken = default,
+        DeletionState state = DeletionState.Active)
     {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         var release = (await catalog.FindRelease(releaseId, cancellationToken)).ToNullable();
         if (release is null || release.Status != ReleaseStatus.Draft || release.Version != releaseVersion)
         {
             return None;
         }
-        return Some<IReadOnlyList<ReleaseDeliveryListing>>(
-            await Items(releaseId, releaseVersion).ToListAsync(cancellationToken));
+        using var includeDeleted = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
+        var result = Some<IReadOnlyList<ReleaseDeliveryListing>>(
+            await Items(releaseId, releaseVersion, state, includeLifecycleTokens: true, cancellationToken));
+        await transaction.CommitAsync(cancellationToken);
+        return result;
     }
 
     public async Task<Option<IReadOnlyList<ReleaseDeliveryListing>>> ListPublished(
@@ -35,7 +40,8 @@ public sealed class FanSubReleaseDeliveryQueries(
             return None;
         }
         return Some<IReadOnlyList<ReleaseDeliveryListing>>(
-            await Items(releaseId, release.Version).ToListAsync(cancellationToken));
+            await Items(
+                releaseId, release.Version, DeletionState.Active, includeLifecycleTokens: false, cancellationToken));
     }
 
     public async Task<Option<IReadOnlyList<ReleaseDeliveryListing>>> ListSubmission(
@@ -48,13 +54,23 @@ public sealed class FanSubReleaseDeliveryQueries(
             return None;
         }
         return Some<IReadOnlyList<ReleaseDeliveryListing>>(
-            await Items(submission.ReleaseId, submission.ReleaseVersion).ToListAsync(cancellationToken));
+            await Items(
+                submission.ReleaseId,
+                submission.ReleaseVersion,
+                DeletionState.Active,
+                includeLifecycleTokens: false,
+                cancellationToken));
     }
 
-    private IQueryable<ReleaseDeliveryListing> Items(Guid releaseId, long releaseVersion)
+    private async Task<IReadOnlyList<ReleaseDeliveryListing>> Items(
+        Guid releaseId,
+        long releaseVersion,
+        DeletionState state,
+        bool includeLifecycleTokens,
+        CancellationToken cancellationToken)
     {
         var source = context.ReleaseDeliveryItems;
-        return context.InDeletionState(source, DeletionState.Active).LatestOf(source)
+        var rows = await context.InDeletionState(source, state).LatestOf(source)
             .Where(item => EF.Property<Guid>(item, "ReleaseId") == releaseId
                            && EF.Property<long>(item, "ReleaseVersion") == releaseVersion)
             .OrderBy(item => item.Name)
@@ -65,7 +81,21 @@ public sealed class FanSubReleaseDeliveryQueries(
                 EF.Property<Guid>(item, "ReleaseId"),
                 EF.Property<long>(item, "ReleaseVersion"),
                 item.Kind, item.Name, item.FileId, item.Address))
-            .AsNoTracking();
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        if (!includeLifecycleTokens)
+        {
+            return rows;
+        }
+
+        var lifecycleTokens = await context.LifecycleTokensAsync(
+            nameof(ReleaseDeliveryItem),
+            rows.Select(item => LifecycleEntityKey(item.Id, item.Version)).ToArray(),
+            cancellationToken);
+        return rows.Select(item => item with
+        {
+            LifecycleToken = lifecycleTokens[LifecycleEntityKey(item.Id, item.Version)]
+        }).ToArray();
     }
 
     private Task<bool> HasVisibleReleaseVersion(
@@ -92,4 +122,6 @@ public sealed class FanSubReleaseDeliveryQueries(
 
     private IQueryable<T> ActiveLatest<T>(IQueryable<T> rows) where T : class =>
         context.InDeletionState(rows, DeletionState.Active).LatestOf(rows);
+
+    private static string LifecycleEntityKey(Guid id, long version) => $"{id}:{version}";
 }

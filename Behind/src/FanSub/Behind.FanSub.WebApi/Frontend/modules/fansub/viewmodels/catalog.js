@@ -48,6 +48,14 @@ define(["ko", "models/i18n", "modules/fansub/models/catalog", "modules/fansub/mo
         });
         self.groupSearch = ko.observable("");
         self.groupLanguage = ko.observable("");
+        self.groupFillerFilter = ko.observable("");
+        self.seasonFillerKey = function (group) {
+            if (!group.units.length) { return ""; }
+            var hasFiller = group.units.some(function (unit) { return unit.isFiller; });
+            var hasNonFiller = group.units.some(function (unit) { return !unit.isFiller; });
+            return hasFiller && hasNonFiller ? "fansub.units.containsFiller"
+                : hasFiller ? "fansub.units.filler" : "fansub.units.nonFiller";
+        };
         self.groupLanguages = ko.pureComputed(function () {
             var work = self.selectedWork();
             if (!work) {
@@ -66,12 +74,16 @@ define(["ko", "models/i18n", "modules/fansub/models/catalog", "modules/fansub/mo
             }
             var search = self.groupSearch().trim().toLocaleLowerCase();
             var language = (self.groupLanguage() || "").toLowerCase();
+            var filler = self.groupFillerFilter();
             return work.groups.filter(function (group) {
                 return (!search || group.name.toLocaleLowerCase().includes(search))
                     && (!language || group.units.some(function (unit) {
                         return unit.releases.some(function (release) {
                             return release.locale.toLowerCase() === language;
                         });
+                    }))
+                    && (work.kind !== "AnimeSeries" || !filler || group.units.some(function (unit) {
+                        return !!unit.isFiller === (filler === "true");
                     }));
             });
         });
@@ -87,6 +99,7 @@ define(["ko", "models/i18n", "modules/fansub/models/catalog", "modules/fansub/mo
         self.clearGroupFilters = function () {
             self.groupSearch("");
             self.groupLanguage("");
+            self.groupFillerFilter("");
         };
         self.openUnitLinks = ko.observable(null);
         self.toggleUnitLinks = function (id) {

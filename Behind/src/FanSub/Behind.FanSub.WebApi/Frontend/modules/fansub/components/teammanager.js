@@ -9,6 +9,10 @@ function (ko, i18n, session, contentLocale, api, template) {
         var unit = params && ko.unwrap(params.fromUnit);
         var release = params && ko.unwrap(params.fromRelease);
         var fromLocale = params && ko.unwrap(params.fromLocale);
+        var returnPropertyId = params && ko.unwrap(params.returnPropertyId);
+        var returnWorkId = params && ko.unwrap(params.returnWorkId);
+        var returnPropertyName = params && ko.unwrap(params.returnPropertyName);
+        var returnWorkName = params && ko.unwrap(params.returnWorkName);
         var validReturn = typeof unit === "string" && unit.length === 36 && guid.test(unit)
             && typeof release === "string" && release.length === 36 && guid.test(release)
             && typeof fromLocale === "string" && fromLocale.length <= 16
@@ -18,6 +22,17 @@ function (ko, i18n, session, contentLocale, api, template) {
             try {
                 self.backUrl = "#/manage/fansub/releases/unit/" + encodeURIComponent(unit)
                     + "?resume=" + encodeURIComponent(release) + "&locale=" + encodeURIComponent(fromLocale);
+                if (typeof returnPropertyId === "string" && returnPropertyId.length === 36 && guid.test(returnPropertyId)
+                    && returnPropertyId !== "00000000-0000-0000-0000-000000000000"
+                    && typeof returnWorkId === "string" && returnWorkId.length === 36 && guid.test(returnWorkId)
+                    && returnWorkId !== "00000000-0000-0000-0000-000000000000") {
+                    self.backUrl += "&" + new URLSearchParams({
+                        returnPropertyId: returnPropertyId,
+                        returnWorkId: returnWorkId,
+                        returnPropertyName: typeof returnPropertyName === "string" ? returnPropertyName.slice(0, 200) : "",
+                        returnWorkName: typeof returnWorkName === "string" ? returnWorkName.slice(0, 200) : ""
+                    }).toString();
+                }
             } catch (error) {
                 if (!(error instanceof URIError)) { throw error; }
             }
@@ -48,6 +63,15 @@ function (ko, i18n, session, contentLocale, api, template) {
             noLogo: ["fansub.teams.noLogo", "No team logo"],
             reloadRequired: ["fansub.teams.reloadRequired", "Session, permissions or content language changed. Search / reload to continue."],
             discard: ["fansub.teams.confirmDiscard", "Discard unsaved team changes?"],
+            confirmDelete: ["fansub.teams.confirmDelete", "Delete this team?"],
+            confirmRestore: ["fansub.teams.confirmRestore", "Restore this team?"],
+            confirmHardDelete: ["fansub.teams.confirmHardDelete", "Permanently delete this team? This cannot be undone."],
+            lifecycleSaved: ["fansub.teams.lifecycleSaved", "The team lifecycle was updated."],
+            lifecycleConflict: ["fansub.teams.lifecycleConflict", "This team changed. Reload the list and review its current state."],
+            lifecycleRejected: ["fansub.teams.lifecycleRejected", "This team cannot be permanently deleted because it is still referenced."],
+            lifecycleMissing: ["fansub.teams.lifecycleMissing", "This team is no longer available. Reload the list."],
+            lifecycleError: ["fansub.teams.lifecycleError", "The team could not be changed. Reload the list and try again."],
+            lifecycleUncertain: ["fansub.teams.lifecycleUncertain", "The change may have succeeded. Reload the list before trying again."],
             accountSearchInvalid: ["fansub.teams.accountSearchInvalid", "Enter at least 2 and at most 100 characters to search accounts."],
             accountSearchError: ["fansub.teams.accountSearchError", "Account search failed. Try again."],
             accountDenied: ["fansub.teams.accountDenied", "Team account management permission is required."],
@@ -71,6 +95,7 @@ function (ko, i18n, session, contentLocale, api, template) {
         self.t = i18n.t;
         self.search = ko.observable("");
         self.items = ko.observable(emptyPage());
+        self.showDeleted = ko.observable(false);
         self.selected = ko.observable(null);
         self.fullName = ko.observable("");
         self.shortCode = ko.observable("");
@@ -110,6 +135,8 @@ function (ko, i18n, session, contentLocale, api, template) {
             return self.accountNoticeKey() ? translate(self.accountNoticeKey()) : "";
         });
         self.canWrite = ko.pureComputed(function () { return session.hasGrant("FanSubTeamManagement.Write"); });
+        self.canDelete = ko.pureComputed(function () { return session.hasGrant("FanSubTeamManagement.Delete"); });
+        self.canRestore = ko.pureComputed(function () { return session.hasGrant("RawDatabase.Manage"); });
         self.canModerate = ko.pureComputed(function () {
             return session.hasGrant("FanSubTeamRegistrationModeration.Manage");
         });
@@ -299,7 +326,9 @@ function (ko, i18n, session, contentLocale, api, template) {
             });
         }
         function refresh(page, ticket, afterMutation) {
-            return Promise.resolve().then(function () { return api.list(page, appliedSearch); }).then(function (response) {
+            return Promise.resolve().then(function () {
+                return api.list(page, appliedSearch, self.showDeleted());
+            }).then(function (response) {
                 if (disposed || generation !== ticket) { return; }
                 if (!response.ok || response.stale) {
                     self.items(emptyPage()); self.ready(false); self.noticeKey("");
@@ -308,6 +337,13 @@ function (ko, i18n, session, contentLocale, api, template) {
                 }
                 var targetPage = Math.max(1, response.data.items.pageCount);
                 if (page > targetPage) { return refresh(targetPage, ticket, afterMutation); }
+                if (!response.data.items.items.every(function (item) {
+                    return item && item.isDeleted === self.showDeleted()
+                        && Number.isSafeInteger(item.version) && item.version > 0
+                        && Number.isSafeInteger(item.lifecycleToken) && item.lifecycleToken >= 0;
+                })) {
+                    throw new Error("Invalid team lifecycle list response.");
+                }
                 self.items(response.data.items); self.ready(true);
             }).catch(function () {
                 if (!disposed && generation === ticket) {
@@ -319,6 +355,7 @@ function (ko, i18n, session, contentLocale, api, template) {
         function load(page) {
             var ticket = ++generation;
             self.ready(false); self.items(emptyPage()); clearForm(); self.errorKey(""); self.noticeKey("");
+            if (self.showDeleted() && !self.canRestore()) { self.showDeleted(false); }
             if (!self.canWrite()) { self.busy(false); self.errorKey("denied"); return Promise.resolve(); }
             self.busy(true);
             return refresh(page, ticket, false).finally(function () {
@@ -330,13 +367,18 @@ function (ko, i18n, session, contentLocale, api, template) {
             appliedSearch = self.search().trim();
             return load(1);
         };
+        self.toggleDeleted = function () {
+            if (self.busy() || !self.canRestore() || !mayDiscard()) { return Promise.resolve(); }
+            self.showDeleted(!self.showDeleted());
+            return load(1);
+        };
         self.go = function (page) {
             if (self.busy() || page < 1 || page > self.items().pageCount || !mayDiscard()) { return Promise.resolve(); }
             return load(page);
         };
         self.canLeave = function () { return !self.busy() && mayDiscard(); };
         self.select = function (item) {
-            if (self.busy() || !self.ready() || !self.canWrite() || !mayDiscard()) { return; }
+            if (self.busy() || !self.ready() || self.showDeleted() || !self.canWrite() || !mayDiscard()) { return; }
             clearAccountState();
             self.selected(item); self.fullName(item.fullName); self.shortCode(item.shortCode);
             self.members(item.members.slice()); self.newMember(""); self.description(item.description);
@@ -431,7 +473,7 @@ function (ko, i18n, session, contentLocale, api, template) {
             }, "accountRemoved");
         };
         self.newTeam = function () {
-            if (self.busy() || !self.ready() || !self.canWrite() || !mayDiscard()) { return; }
+            if (self.busy() || !self.ready() || self.showDeleted() || !self.canWrite() || !mayDiscard()) { return; }
             clearForm(); self.errorKey(""); self.noticeKey("");
         };
         function validMember(name, members) {
@@ -543,7 +585,7 @@ function (ko, i18n, session, contentLocale, api, template) {
             }, null, "logoRemoved");
         };
         self.save = function () {
-            if (self.busy() || !self.ready() || !self.canWrite()) { return Promise.resolve(); }
+            if (self.busy() || !self.ready() || self.showDeleted() || !self.canWrite()) { return Promise.resolve(); }
             var item = self.selected();
             var members = self.members().slice();
             var pendingMember = self.newMember().trim();
@@ -598,13 +640,62 @@ function (ko, i18n, session, contentLocale, api, template) {
                 if (!disposed && generation === ticket) { self.busy(false); }
             });
         };
+        self.lifecycle = function (item, action) {
+            var isDelete = action === "delete";
+            var isRestore = action === "restore";
+            var isHardDelete = action === "hard/delete";
+            var confirmationKey = isDelete ? "confirmDelete"
+                : isRestore ? "confirmRestore"
+                    : isHardDelete ? "confirmHardDelete" : null;
+            if (!item || !confirmationKey || self.busy() || !self.ready() || !self.canWrite()
+                || (isDelete && (!self.canDelete() || self.showDeleted() || item.isDeleted))
+                || ((isRestore || isHardDelete) && (!self.canRestore() || !self.showDeleted() || !item.isDeleted))
+                || !Number.isSafeInteger(item.version) || item.version < 1
+                || !Number.isSafeInteger(item.lifecycleToken) || item.lifecycleToken < 0
+                || !mayDiscard() || !window.confirm(translate(confirmationKey))) {
+                return Promise.resolve();
+            }
+            var ticket = generation;
+            var page = self.items().page;
+            self.busy(true); self.errorKey(""); self.noticeKey("");
+            return Promise.resolve().then(function () {
+                return api.lifecycle(item.id, action, item.version, item.lifecycleToken);
+            }).then(function (response) {
+                if (disposed || generation !== ticket || response.stale) { return; }
+                if (!response.ok) {
+                    var key = response.status === 409
+                        ? isHardDelete ? "lifecycleRejected" : "lifecycleConflict"
+                        : response.status === 403 ? "denied"
+                            : response.status === 404 ? "lifecycleMissing"
+                                : response.status === 0 || response.status >= 500
+                                    ? "lifecycleUncertain" : "lifecycleError";
+                    self.errorKey(key);
+                    if (response.status === 409 || response.status === 404) { clearForm(); }
+                    self.ready(false);
+                    return refresh(page, ticket, true);
+                }
+                clearForm(); self.ready(false); self.noticeKey("lifecycleSaved");
+                return refresh(page, ticket, true);
+            }).catch(function () {
+                if (!disposed && generation === ticket) {
+                    self.ready(false); self.errorKey("lifecycleUncertain");
+                }
+            }).finally(function () {
+                if (!disposed && generation === ticket) { self.busy(false); }
+            });
+        };
+        function resetAccess() {
+            if (!self.canRestore()) { self.showDeleted(false); }
+            reset();
+        }
         var identity = session.generation.subscribe(reset);
-        var grants = session.grants.subscribe(reset);
+        var grants = session.grants.subscribe(resetAccess);
         var locale = contentLocale.current.subscribe(reset);
         self.dispose = function () {
             disposed = true; generation++;
             identity.dispose(); grants.dispose(); locale.dispose();
             self.canWrite.dispose(); self.canModerate.dispose(); self.error.dispose(); self.notice.dispose();
+            self.canDelete.dispose(); self.canRestore.dispose();
             self.accountLinksError.dispose(); self.accountSearchError.dispose(); self.accountNotice.dispose();
             self.accountMemberOptions.dispose(); self.canManageAccountLinks.dispose(); self.accountLinkStatuses.dispose();
             self.logoPreviewUrl.dispose(); self.profileDirty.dispose();

@@ -20,6 +20,35 @@ new draft starts from that publication. Otherwise the discarded draft disappears
 from management and another draft for the same part and language can be
 created. Discard does not permanently erase historical data or files.
 
+## Lifecycle concurrency
+
+`GET /fansub/manage/releases/{id}/lifecycle` returns the current
+`{version,isDeleted,lifecycleToken}` observation. Use all three fields to
+build observed lifecycle requests:
+
+| Method and route | Grant | Contract |
+| --- | --- | --- |
+| `POST /fansub/manage/releases/{id}/delete/observed` | `FanSubTranslationManagement.Delete` | `{expectedVersion,expectedLifecycleToken}` |
+| `POST /fansub/manage/releases/{id}/restore/observed` | `RawDatabase.Manage` | `{expectedVersion,expectedLifecycleToken}` |
+| `POST /fansub/manage/releases/{id}/hard/delete/observed` | `RawDatabase.Manage` | `{expectedVersion,expectedLifecycleToken}` |
+| `GET /fansub/manage/release-credits/{id}/lifecycle` | `FanSubTranslationManagement.Write` | Returns the current credit observation. |
+| `POST /fansub/manage/release-credits/{id}/delete/observed` | `FanSubTranslationManagement.Write` | `{expectedVersion,expectedLifecycleToken}` |
+
+Observed operations reject a stale version or lifecycle token with `409`.
+The original id-only lifecycle routes remain compatible but do not protect
+against delete-restore-delete ABA requests.
+
+## Managed release list
+
+`GET /fansub/manage/releases?page=1&pageSize=20` returns paged release
+listings. The optional `workUnitId` and `locale` filters scope the list;
+`deleted=true` lists deleted releases and requires `RawDatabase.Manage`.
+Each listing includes `id`, `version`, `isDeleted`, and `lifecycleToken` in
+addition to the release and work-unit labels. The lifecycle token is read with
+the release version in a serializable snapshot and is required by the observed
+delete, restore, and permanent-delete routes above. A release with an active
+submission cannot be soft-deleted.
+
 ## Release teams and checklist
 
 | Method and route | Contract |
@@ -98,6 +127,29 @@ with the same grant and
 atomically; stale page versions return `409`. Restore keeps its existing body
 and permission contract.
 
+For ABA protection, the management page list now includes `lifecycleToken`.
+`GET /fansub/manage/releases/{releaseId}/pages?releaseVersion=1&deleted=true`
+lists deleted pages and requires `RawDatabase.Manage`. Use
+`{releaseVersion,expectedPageVersion,expectedLifecycleToken}` with the additive
+`/delete/observed`, `/restore/observed`, and `/hard/delete/observed` routes.
+Delete still requires `FanSubTranslationManagement.Delete`; restore and
+permanent delete require `RawDatabase.Manage`. Stale observations return `409`.
+The original page lifecycle routes remain compatible but are not ABA-safe.
+
+The draft delivery list similarly includes `lifecycleToken`; append
+`deleted=true` to list deleted items with `RawDatabase.Manage`. The additive
+`/deliveries/{itemId}/delete/observed` route accepts
+`{releaseVersion,expectedVersion,expectedLifecycleToken}` and requires
+`FanSubTranslationManagement.Delete`. The additive
+`/deliveries/{itemId}/restore/observed` route accepts the same body and
+requires `RawDatabase.Manage`. The
+`/deliveries/{itemId}/hard/delete/observed` route accepts
+`{expectedVersion,expectedLifecycleToken}` and requires `RawDatabase.Manage`.
+These routes check the token atomically with the release/item state, and
+restoration is limited to the current unfrozen draft and verifies any delivery
+file remains in its release scope. Permanent deletion preserves the existing
+scoped-file cleanup.
+
 ## Editor discovery
 
 | Method and route | Contract |
@@ -122,4 +174,5 @@ The exact-version reorder and page-delete routes are additive. Existing
 `/pages/reorder` `{releaseVersion,pageIds}` and `/pages/{pageId}/delete`
 `{releaseVersion}` payloads remain supported with their prior page-level
 last-write-wins behavior. The shared user-profile lookup interface has one
-additive method. No database migration or persisted-data change is required.
+additive method. Lifecycle tokens are stored by the shared Core lifecycle
+state migration; no FanSub entity data is rewritten.

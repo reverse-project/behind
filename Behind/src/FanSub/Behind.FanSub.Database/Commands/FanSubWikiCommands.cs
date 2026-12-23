@@ -161,6 +161,19 @@ public sealed class FanSubWikiCommands(IFanSubContext context)
         MutateLifecycle(
             id,
             expectedVersion,
+            null,
+            DeletionState.Active,
+            async () => await base.Delete(id, cancellationToken)
+                ? VersionedWikiLifecycleResult.Applied
+                : VersionedWikiLifecycleResult.NotFound,
+            cancellationToken);
+
+    public new Task<VersionedWikiLifecycleResult> DeleteObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default) =>
+        MutateLifecycle(
+            id,
+            expectedVersion,
+            expectedLifecycleToken,
             DeletionState.Active,
             async () => await base.Delete(id, cancellationToken)
                 ? VersionedWikiLifecycleResult.Applied
@@ -172,6 +185,19 @@ public sealed class FanSubWikiCommands(IFanSubContext context)
         MutateLifecycle(
             id,
             expectedVersion,
+            null,
+            DeletionState.Deleted,
+            async () => await base.Restore(id, cancellationToken)
+                ? VersionedWikiLifecycleResult.Applied
+                : VersionedWikiLifecycleResult.NotFound,
+            cancellationToken);
+
+    public new Task<VersionedWikiLifecycleResult> RestoreObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default) =>
+        MutateLifecycle(
+            id,
+            expectedVersion,
+            expectedLifecycleToken,
             DeletionState.Deleted,
             async () => await base.Restore(id, cancellationToken)
                 ? VersionedWikiLifecycleResult.Applied
@@ -180,10 +206,19 @@ public sealed class FanSubWikiCommands(IFanSubContext context)
 
     public Task<VersionedWikiLifecycleResult> HardDelete(
         Guid id, long expectedVersion, CancellationToken cancellationToken = default)
+        => HardDelete(id, expectedVersion, null, cancellationToken);
+
+    public new Task<VersionedWikiLifecycleResult> HardDeleteObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default)
+        => HardDelete(id, expectedVersion, expectedLifecycleToken, cancellationToken);
+
+    private Task<VersionedWikiLifecycleResult> HardDelete(
+        Guid id, long expectedVersion, long? expectedLifecycleToken, CancellationToken cancellationToken)
         =>
         MutateLifecycle(
             id,
             expectedVersion,
+            expectedLifecycleToken,
             DeletionState.Deleted,
             async () =>
             {
@@ -198,29 +233,63 @@ public sealed class FanSubWikiCommands(IFanSubContext context)
             },
             cancellationToken);
 
+    private async Task<bool> HasVisibleOwners(
+        Guid? propertyId,
+        Guid? workId,
+        CancellationToken cancellationToken)
+    {
+        if (propertyId.HasValue && !await ActiveLatest(FanSub.IntellectualProperties)
+                .OfKey(propertyId.Value).AnyAsync(cancellationToken))
+        {
+            return false;
+        }
+
+        return !workId.HasValue || await ActiveLatest(FanSub.Works)
+            .OfKey(workId.Value)
+            .Join(ActiveLatest(FanSub.IntellectualProperties),
+                work => EF.Property<Guid>(work, "IntellectualPropertyId"),
+                property => EF.Property<Guid>(property, VersionedColumns.Key),
+                (work, _) => work)
+            .AnyAsync(cancellationToken);
+    }
+
     private async Task<VersionedWikiLifecycleResult> MutateLifecycle(
         Guid id,
         long expectedVersion,
+        long? expectedLifecycleToken,
         DeletionState state,
         Func<Task<VersionedWikiLifecycleResult>> mutation,
         CancellationToken cancellationToken)
     {
         await using var transaction = await DatabaseTransactions.BeginSerializable(FanSub, cancellationToken);
         using var includeDeleted = FanSub.SoftDelete.IncludeDeleted();
-        var latestVersion = await Rows.OfKey(id)
-            .MaxAsync(page => (long?)EF.Property<long>(page, VersionedColumns.Version), cancellationToken) ?? 0;
-        if (latestVersion == 0)
+        var latest = await Rows.OfKey(id)
+            .OrderByDescending(page => EF.Property<long>(page, VersionedColumns.Version))
+            .Select(page => new
+            {
+                Version = EF.Property<long>(page, VersionedColumns.Version),
+                PropertyId = EF.Property<Guid?>(page, "ReferencedIntellectualPropertyId"),
+                WorkId = EF.Property<Guid?>(page, "ReferencedWorkId")
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (latest is null || !await HasVisibleOwners(latest.PropertyId, latest.WorkId, cancellationToken))
         {
             return VersionedWikiLifecycleResult.NotFound;
         }
-        if (latestVersion != expectedVersion)
+        if (latest.Version != expectedVersion)
+        {
+            return VersionedWikiLifecycleResult.VersionConflict;
+        }
+        if (expectedLifecycleToken.HasValue
+            && await FanSub.LifecycleTokenAsync(
+                nameof(WikiPage), $"{id}:{latest.Version}", cancellationToken) != expectedLifecycleToken.Value)
         {
             return VersionedWikiLifecycleResult.VersionConflict;
         }
         var isInExpectedDeletionState = await FanSub.InDeletionState(Rows, state)
             .OfKey(id)
             .AnyAsync(
-                page => EF.Property<long>(page, VersionedColumns.Version) == latestVersion,
+                page => EF.Property<long>(page, VersionedColumns.Version) == latest.Version,
                 cancellationToken);
         if (!isInExpectedDeletionState)
         {

@@ -163,6 +163,26 @@ public static class FanSubReleaseRoutesExtensions
                 .WithSummary("Remove a credit from a draft release.")
                 .Produces(204).Produces(401).Produces(403).Produces(404)
                 .RequireAuthorization(FanSubModuleNames.TranslationWriteGrant);
+            releases.MapGet("/manage/release-credits/{id:guid}/lifecycle", async (
+                    Guid id,
+                    IVersionedCommands<ReleaseCreditDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.ObserveLifecycle(id, cancellationToken)).ToResult())
+                .WithSummary("Read the current version and lifecycle token for a release credit.")
+                .Produces<VersionedLifecycleSnapshot>().Produces(401).Produces(403).Produces(404)
+                .RequireAuthorization(FanSubModuleNames.TranslationWriteGrant);
+            releases.MapPost("/manage/release-credits/{id:guid}/delete/observed", async (
+                    Guid id,
+                    VersionedLifecycleRequest request,
+                    IVersionedCommands<ReleaseCreditDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.DeleteObserved(
+                        id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+                .WithSummary("Remove a credit using its observed lifecycle token.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(FanSubModuleNames.TranslationWriteGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
             releases.MapGet("/downloads/{fileId:guid}", FanSubReleaseEndpoints.DownloadArchive)
                 .WithSummary("Download the archive for the currently published release version.")
                 .Produces(200, contentType: "application/zip")
@@ -199,6 +219,50 @@ public static class FanSubReleaseRoutesExtensions
                 .WithSummary("Permanently delete an unreferenced translation release.")
                 .Produces(204).Produces(401).Produces(403).Produces(404).Produces(409)
                 .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant);
+            releases.MapPost("/manage/releases/{id:guid}/delete/observed", async (
+                    Guid id,
+                    VersionedLifecycleRequest request,
+                    IVersionedCommands<ReleaseDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.DeleteObserved(
+                        id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+                .WithSummary("Soft-delete a translation release using its observed lifecycle token.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(FanSubModuleNames.TranslationDeleteGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
+            releases.MapPost("/manage/releases/{id:guid}/restore/observed", async (
+                    Guid id,
+                    VersionedLifecycleRequest request,
+                    IVersionedCommands<ReleaseDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.RestoreObserved(
+                        id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+                .WithSummary("Restore a translation release using its observed lifecycle token.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
+            releases.MapPost("/manage/releases/{id:guid}/hard/delete/observed", async (
+                    Guid id,
+                    VersionedLifecycleRequest request,
+                    IVersionedCommands<ReleaseDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.HardDeleteObserved(
+                        id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+                .WithSummary("Permanently delete a translation release using its observed lifecycle token.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
+            releases.MapGet("/manage/releases/{id:guid}/lifecycle", async (
+                    Guid id,
+                    IVersionedCommands<ReleaseDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.ObserveLifecycle(id, cancellationToken)).ToResult())
+                .WithSummary("Read the current version and lifecycle token for a release.")
+                .Produces<VersionedLifecycleSnapshot>().Produces(401).Produces(403).Produces(404)
+                .RequireAuthorization(FanSubModuleNames.TranslationWriteGrant);
         }
     }
 }

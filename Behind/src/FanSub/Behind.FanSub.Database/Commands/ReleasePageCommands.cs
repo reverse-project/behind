@@ -65,117 +65,131 @@ public sealed class ReleasePageCommands(
             return Failed(FanSubRejections.InvalidReleasePageImage);
         }
 
-        await using var transaction = await DatabaseTransactions.BeginSerializable(FanSub, cancellationToken);
+        Guid? uploadedImageId = null;
+        var keepFile = false;
+        try
+        {
+            await using var transaction = await DatabaseTransactions.BeginSerializable(FanSub, cancellationToken);
 
-        var release = await ActiveLatest(FanSub.Releases)
-            .OfKey(releaseId)
-            .Select(row => new
+            var release = await ActiveLatest(FanSub.Releases)
+                .OfKey(releaseId)
+                .Select(row => new
+                {
+                    Version = EF.Property<long>(row, VersionedColumns.Version),
+                    row.Status
+                })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (release is null)
             {
-                Version = EF.Property<long>(row, VersionedColumns.Version),
-                row.Status
-            })
-            .SingleOrDefaultAsync(cancellationToken);
-        if (release is null)
-        {
-            return new ReleasePageUploadResult.Failed(new VersionedSaveResult.NotFound());
-        }
+                return new ReleasePageUploadResult.Failed(new VersionedSaveResult.NotFound());
+            }
 
-        if (release.Version != releaseVersion)
-        {
-            return new ReleasePageUploadResult.Failed(new VersionedSaveResult.VersionConflict());
-        }
-
-        if (release.Status != ReleaseStatus.Draft
-            || await HasReleaseSubmission(releaseId, releaseVersion, cancellationToken))
-        {
-            return Failed(FanSubRejections.ReleaseFrozen);
-        }
-
-        var workId = await FindActiveWorkIdForRelease(releaseId, cancellationToken);
-        if (workId is null)
-        {
-            return new ReleasePageUploadResult.Failed(new VersionedSaveResult.NotFound());
-        }
-        if (!await ReleaseSupportsPages(releaseId, cancellationToken))
-        {
-            return Failed(FanSubRejections.ReleasePagesNotSupported);
-        }
-
-        var membership = await ActiveLatest(FanSub.ReleaseTeamMemberships)
-            .Where(row => EF.Property<Guid>(row, "ReleaseId") == releaseId
-                          && EF.Property<long>(row, "ReleaseVersion") == releaseVersion
-                          && EF.Property<Guid>(row, "TeamId") == teamId)
-            .Select(row => new
+            if (release.Version != releaseVersion)
             {
-                TeamVersion = EF.Property<long>(row, "TeamVersion")
-            })
-            .SingleOrDefaultAsync(cancellationToken);
-        if (membership is null || !await IsActive(FanSub.FanSubTeams, teamId, cancellationToken))
-        {
-            return new ReleasePageUploadResult.Failed(new VersionedSaveResult.NotFound());
-        }
+                return new ReleasePageUploadResult.Failed(new VersionedSaveResult.VersionConflict());
+            }
 
-        if (!await accountLinks.IsWorkUploaderAccountAllowed(
-                workId.Value,
-                teamId,
-                membership.TeamVersion,
-                uploaderAccountId,
-                cancellationToken))
-        {
-            return new ReleasePageUploadResult.Failed(new VersionedSaveResult.NotFound());
-        }
+            if (release.Status != ReleaseStatus.Draft
+                || await HasReleaseSubmission(releaseId, releaseVersion, cancellationToken))
+            {
+                return Failed(FanSubRejections.ReleaseFrozen);
+            }
 
-        var existingPages = await ActiveLatest(FanSub.ReleasePages)
-            .Where(page => EF.Property<Guid>(page, "ReleaseId") == releaseId
-                           && EF.Property<long>(page, "ReleaseVersion") == releaseVersion)
-            .Select(page => new { page.FileName, page.Position })
-            .ToListAsync(cancellationToken);
-        if (existingPages.Any(page => string.Equals(page.FileName, fileName, StringComparison.OrdinalIgnoreCase)))
-        {
-            return Failed(FanSubRejections.DuplicateReleasePageFileName);
-        }
+            var workId = await FindActiveWorkIdForRelease(releaseId, cancellationToken);
+            if (workId is null)
+            {
+                return new ReleasePageUploadResult.Failed(new VersionedSaveResult.NotFound());
+            }
+            if (!await ReleaseSupportsPages(releaseId, cancellationToken))
+            {
+                return Failed(FanSubRejections.ReleasePagesNotSupported);
+            }
 
-        var position = existingPages.Count == 0 ? 0 : existingPages.Max(page => page.Position) + 1;
-        var uploadedImageId = await files.Add(
-            new IModuleFiles.Upload(
-                FanSubFileTypes.ReleasePages,
+            var membership = await ActiveLatest(FanSub.ReleaseTeamMemberships)
+                .Where(row => EF.Property<Guid>(row, "ReleaseId") == releaseId
+                              && EF.Property<long>(row, "ReleaseVersion") == releaseVersion
+                              && EF.Property<Guid>(row, "TeamId") == teamId)
+                .Select(row => new
+                {
+                    TeamVersion = EF.Property<long>(row, "TeamVersion")
+                })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (membership is null || !await IsActive(FanSub.FanSubTeams, teamId, cancellationToken))
+            {
+                return new ReleasePageUploadResult.Failed(new VersionedSaveResult.NotFound());
+            }
+
+            if (!await accountLinks.IsWorkUploaderAccountAllowed(
+                    workId.Value,
+                    teamId,
+                    membership.TeamVersion,
+                    uploaderAccountId,
+                    cancellationToken))
+            {
+                return new ReleasePageUploadResult.Failed(new VersionedSaveResult.NotFound());
+            }
+
+            var existingPages = await ActiveLatest(FanSub.ReleasePages)
+                .Where(page => EF.Property<Guid>(page, "ReleaseId") == releaseId
+                               && EF.Property<long>(page, "ReleaseVersion") == releaseVersion)
+                .Select(page => new { page.FileName, page.Position })
+                .ToListAsync(cancellationToken);
+            if (existingPages.Any(page => string.Equals(page.FileName, fileName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Failed(FanSubRejections.DuplicateReleasePageFileName);
+            }
+
+            var position = existingPages.Count == 0 ? 0 : existingPages.Max(page => page.Position) + 1;
+            var imageId = await files.Add(
+                new IModuleFiles.Upload(
+                    FanSubFileTypes.ReleasePages,
+                    fileName,
+                    detectedContentType,
+                    image),
+                cancellationToken);
+            uploadedImageId = imageId;
+            await files.Attach(FanSubFileTypes.ReleasePages, releaseId, [imageId], cancellationToken);
+            if ((await files.GetScoped(
+                    FanSubFileTypes.ReleasePages,
+                    releaseId,
+                    imageId,
+                    cancellationToken)).IsNone())
+            {
+                throw new InvalidOperationException("The uploaded release page is not available in its release file scope.");
+            }
+
+            var result = await base.Create(
+                new ReleasePageDraft(releaseId, releaseVersion, imageId, fileName, position),
+                cancellationToken);
+            if (result is not VersionedSaveResult.Saved saved)
+            {
+                return new ReleasePageUploadResult.Failed(result);
+            }
+
+            var listing = new ReleasePageListing(
+                saved.Id.Key,
+                saved.Id.Version,
+                releaseId,
+                releaseVersion,
+                imageId,
                 fileName,
-                detectedContentType,
-                image),
-            cancellationToken);
-        await files.Attach(FanSubFileTypes.ReleasePages, releaseId, [uploadedImageId], cancellationToken);
-        if ((await files.GetScoped(
-                FanSubFileTypes.ReleasePages,
-                releaseId,
-                uploadedImageId,
-                cancellationToken)).IsNone())
-        {
-            throw new InvalidOperationException("The uploaded release page is not available in its release file scope.");
+                position);
+            await transaction.CommitAsync(cancellationToken);
+            keepFile = true;
+
+            return new ReleasePageUploadResult.Saved(listing);
         }
-
-        var result = await base.Create(
-            new ReleasePageDraft(releaseId, releaseVersion, uploadedImageId, fileName, position),
-            cancellationToken);
-        if (result is not VersionedSaveResult.Saved saved)
+        finally
         {
-            await files.DeleteScopedFile(
-                FanSubFileTypes.ReleasePages,
-                releaseId,
-                uploadedImageId,
-                CancellationToken.None);
-            return new ReleasePageUploadResult.Failed(result);
+            if (!keepFile && uploadedImageId is { } imageId)
+            {
+                await files.DeleteScopedFile(
+                    FanSubFileTypes.ReleasePages,
+                    releaseId,
+                    imageId,
+                    CancellationToken.None);
+            }
         }
-
-        await transaction.CommitAsync(cancellationToken);
-
-        return new ReleasePageUploadResult.Saved(new ReleasePageListing(
-            saved.Id.Key,
-            saved.Id.Version,
-            releaseId,
-            releaseVersion,
-            uploadedImageId,
-            fileName,
-            position));
     }
 
     public async Task<ReleasePageImportResult> Import(
@@ -529,20 +543,31 @@ public sealed class ReleasePageCommands(
         Guid pageId,
         long expectedPageVersion,
         CancellationToken cancellationToken = default) =>
-        DeleteDraftPageCore(releaseId, releaseVersion, pageId, expectedPageVersion, cancellationToken);
+        DeleteDraftPageCore(releaseId, releaseVersion, pageId, expectedPageVersion, null, cancellationToken);
+
+    public Task<VersionedSaveResult> DeleteDraftPageObserved(
+        Guid releaseId,
+        long releaseVersion,
+        Guid pageId,
+        long expectedPageVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default) =>
+        DeleteDraftPageCore(
+            releaseId, releaseVersion, pageId, expectedPageVersion, expectedLifecycleToken, cancellationToken);
 
     public Task<VersionedSaveResult> DeleteDraftPageLegacy(
         Guid releaseId,
         long releaseVersion,
         Guid pageId,
         CancellationToken cancellationToken = default) =>
-        DeleteDraftPageCore(releaseId, releaseVersion, pageId, expectedPageVersion: null, cancellationToken);
+        DeleteDraftPageCore(releaseId, releaseVersion, pageId, expectedPageVersion: null, null, cancellationToken);
 
     private async Task<VersionedSaveResult> DeleteDraftPageCore(
         Guid releaseId,
         long releaseVersion,
         Guid pageId,
         long? expectedPageVersion,
+        long? expectedLifecycleToken,
         CancellationToken cancellationToken)
     {
         if (releaseId == Guid.Empty
@@ -599,6 +624,12 @@ public sealed class ReleasePageCommands(
         {
             return new VersionedSaveResult.VersionConflict();
         }
+        if (expectedLifecycleToken is not null
+            && await FanSub.LifecycleTokenAsync(
+                nameof(ReleasePage), $"{pageId}:{page.Version}", cancellationToken) != expectedLifecycleToken)
+        {
+            return new VersionedSaveResult.VersionConflict();
+        }
 
         var deleted = await Database.MarkSoftDeletedAsync(Rows.OfKey(pageId), cancellationToken);
         if (deleted == 0)
@@ -610,11 +641,30 @@ public sealed class ReleasePageCommands(
         return new VersionedSaveResult.Saved(new VersionedKey<Guid>(pageId, page.Version));
     }
 
-    public async Task<VersionedSaveResult> RestoreDraftPage(
+    public Task<VersionedSaveResult> RestoreDraftPage(
         Guid releaseId,
         long releaseVersion,
         Guid pageId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RestoreDraftPageCore(releaseId, releaseVersion, pageId, null, null, cancellationToken);
+
+    public Task<VersionedSaveResult> RestoreDraftPageObserved(
+        Guid releaseId,
+        long releaseVersion,
+        Guid pageId,
+        long expectedPageVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default) =>
+        RestoreDraftPageCore(
+            releaseId, releaseVersion, pageId, expectedPageVersion, expectedLifecycleToken, cancellationToken);
+
+    private async Task<VersionedSaveResult> RestoreDraftPageCore(
+        Guid releaseId,
+        long releaseVersion,
+        Guid pageId,
+        long? expectedPageVersion,
+        long? expectedLifecycleToken,
+        CancellationToken cancellationToken)
     {
         if (releaseId == Guid.Empty || releaseVersion < 1 || pageId == Guid.Empty)
         {
@@ -667,6 +717,16 @@ public sealed class ReleasePageCommands(
         {
             return new VersionedSaveResult.NotFound();
         }
+        if (expectedPageVersion is not null && page.Version != expectedPageVersion)
+        {
+            return new VersionedSaveResult.VersionConflict();
+        }
+        if (expectedLifecycleToken is not null
+            && await FanSub.LifecycleTokenAsync(
+                nameof(ReleasePage), $"{pageId}:{page.Version}", cancellationToken) != expectedLifecycleToken)
+        {
+            return new VersionedSaveResult.VersionConflict();
+        }
 
         var duplicateFileName = await ActiveLatest(FanSub.ReleasePages)
             .AnyAsync(row => EF.Property<Guid>(row, "ReleaseId") == releaseId
@@ -698,10 +758,29 @@ public sealed class ReleasePageCommands(
         return new VersionedSaveResult.Saved(new VersionedKey<Guid>(pageId, page.Version));
     }
 
-    public async Task<HardDeleteResult> HardDeletePage(
+    public Task<HardDeleteResult> HardDeletePage(
         Guid releaseId,
         Guid pageId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        HardDeletePageCore(releaseId, null, pageId, null, null, cancellationToken);
+
+    public Task<HardDeleteResult> HardDeletePageObserved(
+        Guid releaseId,
+        long releaseVersion,
+        Guid pageId,
+        long expectedPageVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default) =>
+        HardDeletePageCore(
+            releaseId, releaseVersion, pageId, expectedPageVersion, expectedLifecycleToken, cancellationToken);
+
+    private async Task<HardDeleteResult> HardDeletePageCore(
+        Guid releaseId,
+        long? expectedReleaseVersion,
+        Guid pageId,
+        long? expectedPageVersion,
+        long? expectedLifecycleToken,
+        CancellationToken cancellationToken)
     {
         if (releaseId == Guid.Empty || pageId == Guid.Empty)
         {
@@ -717,12 +796,28 @@ public sealed class ReleasePageCommands(
             {
                 ReleaseId = EF.Property<Guid>(row, "ReleaseId"),
                 ReleaseVersion = EF.Property<long>(row, "ReleaseVersion"),
+                Version = EF.Property<long>(row, VersionedColumns.Version),
                 row.ImageId
             })
             .SingleOrDefaultAsync(cancellationToken);
         if (page is null || page.ReleaseId != releaseId)
         {
             return HardDeleteResult.NotFound;
+        }
+        if (await FindActiveWorkIdForRelease(releaseId, cancellationToken) is null)
+        {
+            return HardDeleteResult.NotFound;
+        }
+        if ((expectedReleaseVersion is not null && page.ReleaseVersion != expectedReleaseVersion)
+            || (expectedPageVersion is not null && page.Version != expectedPageVersion))
+        {
+            return HardDeleteResult.Rejected;
+        }
+        if (expectedLifecycleToken is not null
+            && await FanSub.LifecycleTokenAsync(
+                nameof(ReleasePage), $"{pageId}:{page.Version}", cancellationToken) != expectedLifecycleToken)
+        {
+            return HardDeleteResult.Rejected;
         }
 
         var hasArchive = await FanSub.ReleaseArchiveRecords
@@ -732,6 +827,10 @@ public sealed class ReleasePageCommands(
                 && EF.Property<long>(record, VersionedColumns.Version) == page.ReleaseVersion,
                 cancellationToken);
         if (hasArchive)
+        {
+            return HardDeleteResult.Rejected;
+        }
+        if (await HasReleaseSubmission(releaseId, page.ReleaseVersion, cancellationToken))
         {
             return HardDeleteResult.Rejected;
         }

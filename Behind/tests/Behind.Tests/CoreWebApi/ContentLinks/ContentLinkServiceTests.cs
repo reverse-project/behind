@@ -36,9 +36,7 @@ public sealed class ContentLinkServiceTests
         await using var scope = root.CreateAsyncScope();
         var provider = scope.ServiceProvider.GetRequiredService<TestContentLinkProvider>();
         provider.AvailableIds.Add(targetId);
-        var catalog = new ContentLinkProviderCatalog(
-            scope.ServiceProvider.GetRequiredService<ModuleCatalog>(),
-            scope.ServiceProvider);
+        var catalog = CreateCatalog(provider, scope.ServiceProvider);
         var links = new ContentLinkService(context, catalog);
 
         Assert.True(await links.Replace(owner, [target]));
@@ -55,6 +53,33 @@ public sealed class ContentLinkServiceTests
             owner.ModuleKey,
             owner.ResourceKind,
             [owner.ResourceId]))[owner.ResourceId]).Target);
+    }
+
+    [Fact]
+    public async Task DisabledTargetModule_HidesStoredLinksAndSearchResults()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new CoreContextSqlite(
+            new DbContextOptionsBuilder<CoreContextSqlite>().UseSqlite(connection).Options);
+        await context.Database.EnsureCreatedAsync();
+
+        var targetId = Guid.NewGuid();
+        var target = new ContentLinkTarget("target", "article", targetId);
+        var owner = new ContentLinkOwner("core", "news", Guid.NewGuid());
+        var (links, provider, services) = CreateService(context, targetEnabled: false);
+        await using var serviceProvider = services;
+        provider.AvailableIds.Add(targetId);
+        context.ContentLinks.Add(Link(owner, target));
+        await context.SaveChangesAsync();
+
+        Assert.Empty(await links.Search(target.ModuleKey, target.ResourceKind, "article"));
+        Assert.Empty((await links.Resolve(
+            owner.ModuleKey,
+            owner.ResourceKind,
+            [owner.ResourceId]))[owner.ResourceId]);
+        Assert.False(await links.Add(owner, target));
+        Assert.Single(await context.ContentLinks.ToListAsync());
     }
 
     [Fact]
@@ -239,23 +264,34 @@ public sealed class ContentLinkServiceTests
     }
 
     private static (ContentLinkService Links, TestContentLinkProvider Provider, ServiceProvider Services) CreateService(
-        AbstractCoreContext context)
+        AbstractCoreContext context,
+        bool targetEnabled = true)
     {
         var provider = new TestContentLinkProvider();
         var services = new ServiceCollection().AddSingleton(provider).BuildServiceProvider();
-        return (new ContentLinkService(context, CreateCatalog(provider, services)), provider, services);
+        return (new ContentLinkService(context, CreateCatalog(provider, services, targetEnabled)), provider, services);
     }
 
     private static ContentLinkProviderCatalog CreateCatalog(
         TestContentLinkProvider provider,
-        IServiceProvider services) =>
+        IServiceProvider services,
+        bool targetEnabled = true)
+    {
+        var configuration = new ConfigurationManager();
+        if (!targetEnabled)
+        {
+            configuration[$"{ModuleAvailability.ConfigurationPath}:target"] = "false";
+        }
+
+        return
         new(new ModuleCatalog(
         [
             new ModuleDescriptor("target", "Target")
             {
                 ServiceContributions = [provider]
             }
-        ]), services);
+        ]), new ModuleAvailability(configuration), services);
+    }
 
     private static ContentLink Link(ContentLinkOwner owner, ContentLinkTarget target) =>
         new(

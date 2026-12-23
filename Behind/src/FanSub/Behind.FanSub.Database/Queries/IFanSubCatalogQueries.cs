@@ -61,7 +61,10 @@ public interface IFanSubCatalogQueries
     Task<PagedResult<WorkGroupListing>> ListWorkGroups(
         Guid workId,
         ListRequest request,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Option<bool> isFiller = default,
+        DeletionState state = DeletionState.Active,
+        bool includeLifecycleTokens = false);
 
     Task<Option<WorkRelationshipListing>> FindWorkRelationship(
         Guid id,
@@ -109,7 +112,8 @@ public interface IFanSubCatalogQueries
     Task<PagedResult<FanSubTeamListing>> ListTeams(
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false);
 
     Task<PagedResult<FanSubTeamListing>> ListPublicTeams(
         ListRequest request,
@@ -125,7 +129,8 @@ public interface IFanSubCatalogQueries
         Option<Guid> workUnitId = default,
         Option<string> locale = default,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false);
 
     Task<PagedResult<ReleaseChecklistItemListing>> ListReleaseChecklistItems(
         Guid releaseId,
@@ -158,13 +163,15 @@ public interface IFanSubCatalogQueries
     Task<PagedResult<IntellectualPropertyListing>> ListIntellectualProperties(
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false);
 
     Task<PagedResult<WorkListing>> ListWorks(
         ListRequest request,
         Option<Guid> intellectualPropertyId = default,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false);
 
     Task<PagedResult<WorkUnitListing>> ListWorkUnits(
         Guid workId,
@@ -173,7 +180,8 @@ public interface IFanSubCatalogQueries
         CancellationToken cancellationToken = default,
         Option<Guid> groupId = default,
         bool ungrouped = false,
-        Option<bool> isFiller = default);
+        Option<bool> isFiller = default,
+        bool includeLifecycleTokens = false);
 
     Task<PagedResult<TranslationWorkUnitListing>> ListTranslationWorkUnits(
         ListRequest request,
@@ -184,12 +192,14 @@ public interface IFanSubCatalogQueries
         ListRequest request,
         DeletionState state = DeletionState.Active,
         CancellationToken cancellationToken = default,
-        Option<WorkRelationshipKind> kind = default);
+        Option<WorkRelationshipKind> kind = default,
+        bool includeLifecycleTokens = false);
 
     Task<PagedResult<CatalogAliasListing>> ListCatalogAliases(
         CatalogAliasOwnerScope ownerScope,
         Guid ownerId,
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false);
 }

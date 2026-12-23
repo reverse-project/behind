@@ -29,6 +29,15 @@ public interface IFanSubWikiCommands
     Task<VersionedWikiLifecycleResult> HardDelete(
         Guid id, long expectedVersion, CancellationToken cancellationToken = default);
 
+    Task<VersionedWikiLifecycleResult> DeleteObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default);
+
+    Task<VersionedWikiLifecycleResult> RestoreObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default);
+
+    Task<VersionedWikiLifecycleResult> HardDeleteObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default);
+
     Task<bool> Delete(Guid id, CancellationToken cancellationToken = default);
 
     Task<bool> Restore(Guid id, CancellationToken cancellationToken = default);

@@ -2,7 +2,7 @@
 
 Állapot: aktuális. A FanSub modul telepítése és engedélyezése esetén érhető el.
 
-Az IP-, mű- és műcsoportborítók egymástól, valamint a meglévő IP-fejlécképtől is külön
+Az IP-, mű-, műcsoport- és műegységborítók egymástól, valamint a meglévő IP-fejlécképtől is külön
 álló képek. A kezelővégpontokhoz `FanSubCatalogManagement.Write`, a nyilvános
 képekhez `FanSubCatalogManagement.Read` jogosultság szükséges.
 
@@ -20,6 +20,10 @@ Kötet vagy évad borítójának feltöltése vagy cseréje:
 
 `POST /fansub/manage/works/{workId}/groups/{id}/cover-image?expectedVersion=3&fileName=cover.png`
 
+Műegységborító feltöltése vagy cseréje:
+
+`POST /fansub/manage/works/{workId}/units/{id}/cover-image?expectedVersion=3&fileName=cover.png`
+
 Ezek a műveletek nyers képadatot fogadnak a kérés törzsében, és 201-es választ adnak
 `{id,version,imageId,url}` alakban. A válasz helye a kezelői képvégpontot
 azonosítja. A kliens az elem megfigyelt verzióját küldi; elavult verzió esetén
@@ -35,10 +39,13 @@ vagy
 
 `POST /fansub/manage/intellectual-properties/{intellectualPropertyId}/works/{id}/cover-image/remove?expectedVersion=4`
 
-vagy `POST /fansub/manage/works/{workId}/groups/{id}/cover-image/remove?expectedVersion=4`.
+vagy `POST /fansub/manage/works/{workId}/groups/{id}/cover-image/remove?expectedVersion=4`,
+vagy `POST /fansub/manage/works/{workId}/units/{id}/cover-image/remove?expectedVersion=4`.
 
 A sikeres eltávolítás `{id,version}` választ ad. A művelet megőrzi az IP
-fejlécképét és az egyéb katalógusmezőket.
+fejlécképét és az egyéb katalógusmezőket, köztük a műegység csoportját és
+filler állapotát. A műegység kezelői képútvonala:
+`/fansub/manage/works/{workId}/units/{id}/cover-images/{imageId}`.
 
 A kezelői kép-GET végpontok csak akkor adnak vissza képadatot, ha a kép még
 mindig az elem aktuális borítója. A válasz nem gyorsítótárazható. Hiányzó,
@@ -62,6 +69,13 @@ látható a kért tartalomnyelv és korhatár szerint. A kezelői GET útvonal:
 A kezelői és nyilvános részletválasz csoportjaiban a `coverImageUrl` null is
 lehet. A csoport szerkesztése megőrzi a borítót. A meglévő csoportok borító
 nélkül migrálódnak.
+
+A `GET /fansub/catalog/intellectual-properties/{intellectualPropertyId}/works/{workId}/units/{id}/cover-images/{imageId}`
+csak az aktuális műegységborítót szolgálja ki, ha a műegység és a mű aktív,
+és tulajdonosi láncuk a kért tartalomnyelv és korhatár szerint nyilvánosan
+látható. Hiányzó, elavult vagy nem megfelelő tulajdonos esetén 404 a válasz.
+A műegység kezelői és nyilvános részletválasza `coverImageUrl` mezőt
+tartalmaz, ha van aktuális borító; egyébként a mező kimarad.
 
 A nyilvános IP-lista és részletek változásait a
 [katalóguslista API 1.0.0](./fansub-catalog-index-api-1.0.0.md) dokumentálja.

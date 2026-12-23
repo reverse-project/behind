@@ -219,7 +219,8 @@
         "name": { "type": "string", "maxLength": 200 },
         "position": { "type": "integer" },
         "releases": { "type": "array", "items": { "$ref": "#/$defs/release" } },
-        "isFiller": { "type": "boolean" }
+        "isFiller": { "type": "boolean" },
+        "coverImageUrl": { "type": "string", "format": "uri-reference" }
       },
       "required": ["id", "name", "position", "releases", "isFiller"],
       "additionalProperties": false

@@ -44,6 +44,7 @@ public sealed class FanSubGenreRoutesTests
         builder.AddFanSub();
         builder.Services.AddSingleton(Substitute.For<IModuleUsers>());
         builder.Services.AddSingleton(Substitute.For<IModuleIdentity>());
+        builder.Services.AddSingleton(Substitute.For<IModuleFiles>());
         builder.Services.AddSingleton(Substitute.For<IContentLinks>());
         builder.Services.AddAuthorization();
         await using var application = builder.Build();
@@ -53,6 +54,16 @@ public sealed class FanSubGenreRoutesTests
             .SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>()
             .ToArray();
+        Assert.All(endpoints, endpoint =>
+        {
+            Assert.Equal(
+                FanSubModule.Descriptor.Key,
+                endpoint.Metadata.GetMetadata<ModuleEndpoint>()?.Key);
+            Assert.True(
+                endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null
+                || endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Count > 0,
+                $"Endpoint '{endpoint.RoutePattern.RawText}' must require authorization or explicitly allow anonymous access.");
+        });
         RouteEndpoint Find(string path, string method) =>
             Assert.Single(endpoints, endpoint =>
                 endpoint.RoutePattern.RawText == path
@@ -67,12 +78,19 @@ public sealed class FanSubGenreRoutesTests
         var publicWorkCover = Find(
             "/fansub/catalog/intellectual-properties/{intellectualPropertyId:guid}/works/{id:guid}/cover-images/{imageId:guid}",
             "GET");
+        var publicWorkUnitCover = Find(
+            "/fansub/catalog/intellectual-properties/{intellectualPropertyId:guid}/works/{workId:guid}/units/{id:guid}/cover-images/{imageId:guid}",
+            "GET");
         var managerList = Find("/fansub/manage/genres", "GET");
         var create = Find("/fansub/manage/genres", "POST");
         var update = Find("/fansub/manage/genres/{id:guid}", "POST");
         var delete = Find("/fansub/manage/genres/{id:guid}/delete", "POST");
         var restore = Find("/fansub/manage/genres/{id:guid}/restore", "POST");
         var hardDelete = Find("/fansub/manage/genres/{id:guid}/hard/delete", "POST");
+        var observedDelete = Find("/fansub/manage/genres/{id:guid}/delete/observed", "POST");
+        var observedRestore = Find("/fansub/manage/genres/{id:guid}/restore/observed", "POST");
+        var observedHardDelete = Find("/fansub/manage/genres/{id:guid}/hard/delete/observed", "POST");
+        var observedGenre = Find("/fansub/manage/genres/{id:guid}/lifecycle", "GET");
         var properties = Find("/fansub/manage/intellectual-properties", "GET");
         var createProperty = Find("/fansub/manage/intellectual-properties", "POST");
         var uploadPropertyCover = Find("/fansub/manage/intellectual-properties/{id:guid}/cover-image", "POST");
@@ -142,9 +160,37 @@ public sealed class FanSubGenreRoutesTests
         var hardDeleteReleasePage = Find(
             "/fansub/manage/releases/{releaseId:guid}/pages/{pageId:guid}/hard/delete",
             "POST");
+        var observedDeleteReleasePage = Find(
+            "/fansub/manage/releases/{releaseId:guid}/pages/{pageId:guid}/delete/observed",
+            "POST");
+        var observedRestoreReleasePage = Find(
+            "/fansub/manage/releases/{releaseId:guid}/pages/{pageId:guid}/restore/observed",
+            "POST");
+        var observedHardDeleteReleasePage = Find(
+            "/fansub/manage/releases/{releaseId:guid}/pages/{pageId:guid}/hard/delete/observed",
+            "POST");
+        var listReleaseDeliveries = Find("/fansub/manage/releases/{releaseId:guid}/deliveries", "GET");
+        var observedDeleteReleaseDelivery = Find(
+            "/fansub/manage/releases/{releaseId:guid}/deliveries/{itemId:guid}/delete/observed",
+            "POST");
+        var observedHardDeleteReleaseDelivery = Find(
+            "/fansub/manage/releases/{releaseId:guid}/deliveries/{itemId:guid}/hard/delete/observed",
+            "POST");
         var deleteRelease = Find("/fansub/manage/releases/{id:guid}/delete", "POST");
         var restoreRelease = Find("/fansub/manage/releases/{id:guid}/restore", "POST");
         var hardDeleteRelease = Find("/fansub/manage/releases/{id:guid}/hard/delete", "POST");
+        var observedDeleteRelease = Find("/fansub/manage/releases/{id:guid}/delete/observed", "POST");
+        var observedRestoreRelease = Find("/fansub/manage/releases/{id:guid}/restore/observed", "POST");
+        var observedHardDeleteRelease = Find("/fansub/manage/releases/{id:guid}/hard/delete/observed", "POST");
+        var observeRelease = Find("/fansub/manage/releases/{id:guid}/lifecycle", "GET");
+        var observedDeleteAlias = Find("/fansub/manage/catalog-aliases/{id:guid}/delete/observed", "POST");
+        var observeAlias = Find("/fansub/manage/catalog-aliases/{id:guid}/lifecycle", "GET");
+        var observedDeleteTeam = Find("/fansub/manage/teams/{id:guid}/delete/observed", "POST");
+        var observedRestoreTeam = Find("/fansub/manage/teams/{id:guid}/restore/observed", "POST");
+        var observedHardDeleteTeam = Find("/fansub/manage/teams/{id:guid}/hard/delete/observed", "POST");
+        var observeTeam = Find("/fansub/manage/teams/{id:guid}/lifecycle", "GET");
+        var observedDeleteCredit = Find("/fansub/manage/release-credits/{id:guid}/delete/observed", "POST");
+        var observeCredit = Find("/fansub/manage/release-credits/{id:guid}/lifecycle", "GET");
         var createWork = Find(
             "/fansub/manage/intellectual-properties/{intellectualPropertyId:guid}/works",
             "POST");
@@ -159,6 +205,11 @@ public sealed class FanSubGenreRoutesTests
             "POST");
         var manageWorkCover = Find(
             "/fansub/manage/intellectual-properties/{intellectualPropertyId:guid}/works/{id:guid}/cover-images/{imageId:guid}",
+            "GET");
+        var uploadWorkUnitCover = Find("/fansub/manage/works/{workId:guid}/units/{id:guid}/cover-image", "POST");
+        var removeWorkUnitCover = Find("/fansub/manage/works/{workId:guid}/units/{id:guid}/cover-image/remove", "POST");
+        var manageWorkUnitCover = Find(
+            "/fansub/manage/works/{workId:guid}/units/{id:guid}/cover-images/{imageId:guid}",
             "GET");
         var workList = Find("/fansub/manage/works", "GET");
         var units = Find("/fansub/manage/works/{workId:guid}/units", "GET");
@@ -213,7 +264,7 @@ public sealed class FanSubGenreRoutesTests
         Assert.Equal(FanSubModuleNames.CatalogReadGrant, publicList.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.Equal(FanSubModuleNames.CatalogReadGrant, catalogIndex.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.All(
-            [publicPropertyCover, publicWorkCover],
+            [publicPropertyCover, publicWorkCover, publicWorkUnitCover],
             endpoint => Assert.Equal(
                 FanSubModuleNames.CatalogReadGrant,
                 endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy));
@@ -224,11 +275,15 @@ public sealed class FanSubGenreRoutesTests
         Assert.Equal(FanSubModuleNames.CatalogDeleteGrant, delete.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.Equal(ManagedListExtensions.DeletedRecordsGrant, restore.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.Equal(ManagedListExtensions.DeletedRecordsGrant, hardDelete.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(FanSubModuleNames.CatalogDeleteGrant, observedDelete.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(ManagedListExtensions.DeletedRecordsGrant, observedRestore.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(ManagedListExtensions.DeletedRecordsGrant, observedHardDelete.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(FanSubModuleNames.CatalogWriteGrant, observedGenre.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.Equal(FanSubModuleNames.CatalogWriteGrant, properties.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.Equal(FanSubModuleNames.CatalogWriteGrant, createProperty.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.All(
             [uploadPropertyCover, removePropertyCover, managePropertyCover, uploadWorkCover,
-                removeWorkCover, manageWorkCover],
+                removeWorkCover, manageWorkCover, uploadWorkUnitCover, removeWorkUnitCover, manageWorkUnitCover],
             endpoint => Assert.Equal(
                 FanSubModuleNames.CatalogWriteGrant,
                 endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy));
@@ -311,6 +366,24 @@ public sealed class FanSubGenreRoutesTests
         Assert.Equal(
             ManagedListExtensions.DeletedRecordsGrant,
             hardDeleteReleasePage.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(
+            FanSubModuleNames.TranslationDeleteGrant,
+            observedDeleteReleasePage.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(
+            ManagedListExtensions.DeletedRecordsGrant,
+            observedRestoreReleasePage.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(
+            ManagedListExtensions.DeletedRecordsGrant,
+            observedHardDeleteReleasePage.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(
+            FanSubModuleNames.TranslationWriteGrant,
+            listReleaseDeliveries.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(
+            FanSubModuleNames.TranslationDeleteGrant,
+            observedDeleteReleaseDelivery.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(
+            ManagedListExtensions.DeletedRecordsGrant,
+            observedHardDeleteReleaseDelivery.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.True(JsonSchemas.IsValid(
             "fansub-release-download-1.0.0",
             JsonSerializer.SerializeToNode(new { maxBytes = 128 })));
@@ -431,6 +504,18 @@ public sealed class FanSubGenreRoutesTests
         Assert.Equal(FanSubModuleNames.TranslationDeleteGrant, deleteRelease.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.Equal(ManagedListExtensions.DeletedRecordsGrant, restoreRelease.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.Equal(ManagedListExtensions.DeletedRecordsGrant, hardDeleteRelease.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(FanSubModuleNames.TranslationDeleteGrant, observedDeleteRelease.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(ManagedListExtensions.DeletedRecordsGrant, observedRestoreRelease.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(ManagedListExtensions.DeletedRecordsGrant, observedHardDeleteRelease.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(FanSubModuleNames.CatalogDeleteGrant, observedDeleteAlias.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(FanSubModuleNames.CatalogWriteGrant, observeAlias.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(FanSubModuleNames.TeamDeleteGrant, observedDeleteTeam.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(ManagedListExtensions.DeletedRecordsGrant, observedRestoreTeam.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(ManagedListExtensions.DeletedRecordsGrant, observedHardDeleteTeam.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(FanSubModuleNames.TeamWriteGrant, observeTeam.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(FanSubModuleNames.TranslationWriteGrant, observedDeleteCredit.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(FanSubModuleNames.TranslationWriteGrant, observeCredit.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+        Assert.Equal(FanSubModuleNames.TranslationWriteGrant, observeRelease.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.Equal(FanSubModuleNames.CatalogWriteGrant, createWork.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.Equal(FanSubModuleNames.CatalogWriteGrant, updateWork.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
         Assert.Equal(FanSubModuleNames.CatalogWriteGrant, workList.Metadata.GetMetadata<IAuthorizeData>()?.Policy);

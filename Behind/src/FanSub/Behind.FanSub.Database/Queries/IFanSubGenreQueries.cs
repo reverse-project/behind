@@ -9,7 +9,8 @@ public interface IFanSubGenreQueries
     Task<PagedResult<GenreListing>> ListGenres(
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false);
 
     Task<PagedResult<GenreAssignmentListing>> ListIntellectualPropertyAssignments(
         Guid intellectualPropertyId,

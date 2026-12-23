@@ -83,3 +83,21 @@ POST {{baseUrl}}/fansub/manage/catalog-links/{{linkId}}/hard/delete/versioned
 Content-Type: application/json
 
 { "expectedVersion": 2 }
+
+### Soft-delete with the lifecycle token from the management list
+POST {{baseUrl}}/fansub/manage/catalog-links/{{linkId}}/delete/observed
+Content-Type: application/json
+
+{ "expectedVersion": 2, "expectedLifecycleToken": 0 }
+
+### Restore with the lifecycle token from the management list
+POST {{baseUrl}}/fansub/manage/catalog-links/{{linkId}}/restore/observed
+Content-Type: application/json
+
+{ "expectedVersion": 2, "expectedLifecycleToken": 1 }
+
+### Permanently delete with the lifecycle token from the management list
+POST {{baseUrl}}/fansub/manage/catalog-links/{{linkId}}/hard/delete/observed
+Content-Type: application/json
+
+{ "expectedVersion": 2, "expectedLifecycleToken": 2 }

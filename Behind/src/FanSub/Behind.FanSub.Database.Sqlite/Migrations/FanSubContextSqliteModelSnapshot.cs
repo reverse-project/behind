@@ -15,7 +15,7 @@ partial class FanSubContextSqliteModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222190832_AddReleaseDeliveryItems";
+    public override string LastMigrationId => "20261223093320_AddWorkUnitCovers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -798,6 +798,9 @@ partial class FanSubContextSqliteModelSnapshot : ModelSnapshot
 
                 b.Property<long>("Version")
                     .HasColumnType("INTEGER");
+
+                b.Property<Guid?>("CoverImageId")
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsFiller")
                     .ValueGeneratedOnAdd()

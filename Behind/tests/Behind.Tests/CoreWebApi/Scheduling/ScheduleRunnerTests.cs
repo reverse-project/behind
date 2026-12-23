@@ -123,6 +123,22 @@ public sealed class ScheduleRunnerTests : IAsyncDisposable
         public Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default) =>
             inner.HardDelete(key, cancellationToken);
 
+        public Task<VersionedLifecycleResult> DeleteObserved(
+            Guid key, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default) =>
+            inner.DeleteObserved(key, expectedVersion, expectedLifecycleToken, cancellationToken);
+
+        public Task<VersionedLifecycleResult> RestoreObserved(
+            Guid key, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default) =>
+            inner.RestoreObserved(key, expectedVersion, expectedLifecycleToken, cancellationToken);
+
+        public Task<VersionedLifecycleResult> HardDeleteObserved(
+            Guid key, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default) =>
+            inner.HardDeleteObserved(key, expectedVersion, expectedLifecycleToken, cancellationToken);
+
+        public Task<VersionedLifecycleSnapshot?> ObserveLifecycle(
+            Guid key, CancellationToken cancellationToken = default) =>
+            inner.ObserveLifecycle(key, cancellationToken);
+
         public Task<bool> Ensure(Guid key, IScheduleRunCommands.ScheduleRunDraft draft, CancellationToken cancellationToken = default) =>
             inner.Ensure(key, draft, cancellationToken);
     }

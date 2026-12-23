@@ -61,12 +61,14 @@ Teams are current names of active visible participants in visible published
 releases; genres are active genres assigned to visible IPs or works. Choices
 are distinct and sorted. The UI selects team IDs; the legacy name filter remains available.
 
-`GET /fansub/catalog/teams?page=1&pageSize=10&search=name&language=en-US`
+`GET /fansub/catalog/teams?page=1&pageSize=10&search=name&language=en`
 requires the same grant and returns `{items:{total,page,pageCount,pageSize,
 items:[{id,name,shortCode,description,websiteUrl,logoImageUrl,releaseCount,
 workCount,languages}]}}`. It lists active visible teams, including teams with
 no published releases. Search matches names or short codes case-insensitively;
-language matches a published release locale case-insensitively. Results are
+language matches a published release locale case-insensitively. A two-letter
+language also matches regional variants (for example `en` matches `en-US`);
+longer locale filters continue to match exactly. Results are
 ordered by name then ID. Counts are distinct visible published releases and
 works, and languages are distinct and sorted. Drafts, deleted or restricted
 owners, releases and memberships, and missing pinned versions are excluded.
@@ -89,6 +91,8 @@ Every unit includes `isFiller`; public pages can filter the already returned,
 unpaged episode lists locally without changing release or progress counts.
 Each group has a nullable `coverImageUrl`; the image follows the same group,
 work and IP visibility, age and content-locale restrictions as the catalog.
+Each work unit includes `coverImageUrl` only when it has a current cover; the
+image requires an active unit and a publicly visible owner chain.
 Each work includes informational `status` (`Active`, `Closed`, `Planned` or
 `Rejected`) and `translationProgress`, an array of per-language release counts.
 Each entry contains `locale`, `completedUnits`, `totalUnits`,

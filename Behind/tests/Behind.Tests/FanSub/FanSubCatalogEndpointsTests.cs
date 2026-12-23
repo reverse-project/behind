@@ -2,6 +2,7 @@ using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
+using Behind.Common.WebApi;
 using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Database.Commands;
 using Behind.FanSub.Database.Queries;
@@ -24,17 +25,23 @@ public sealed class FanSubCatalogEndpointsTests
         var ownerId = Guid.NewGuid();
         var queries = Substitute.For<IFanSubCatalogQueries>();
         queries.ListCatalogAliases(CatalogAliasOwnerScope.Work, ownerId, Arg.Any<ListRequest>(),
-                DeletionState.Active, Arg.Any<CancellationToken>())
-            .Returns(new PagedResult<CatalogAliasListing>(0, 2, 0, 10, None));
+                DeletionState.Active, Arg.Any<CancellationToken>(), true)
+            .Returns(new PagedResult<CatalogAliasListing>(1, 2, 1, 10,
+                Some<IEnumerable<CatalogAliasListing>>(
+                    [new CatalogAliasListing(Guid.NewGuid(), 2, ownerId, CatalogAliasOwnerScope.Work,
+                        "Alias", false, 4)])));
         var context = new DefaultHttpContext();
 
-        Assert.IsType<JsonHttpResult<CatalogAliasesResponse>>(await FanSubCatalogEndpoints.ManageCatalogAliases(
+        var result = Assert.IsType<JsonHttpResult<CatalogAliasesResponse>>(await FanSubCatalogEndpoints.ManageCatalogAliases(
             CatalogAliasOwnerScope.Work, ownerId, context, queries, Substitute.For<IAuthorizationService>(),
             page: 2, search: "  Alias  "));
 
         await queries.Received(1).ListCatalogAliases(CatalogAliasOwnerScope.Work, ownerId,
             Arg.Is<ListRequest>(request => request.Search == Some("Alias") && request.Flipper.Index == 2),
-            DeletionState.Active, context.RequestAborted);
+            DeletionState.Active, context.RequestAborted, true);
+        Assert.Equal(4, Assert.Single(result.Value!.Items.Items).LifecycleToken);
+        Assert.True(JsonSchemas.IsValid("fansub-catalog-hierarchy-api-1.0.0",
+            JsonSerializer.SerializeToNode(result.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
     }
 
     [Fact]
@@ -43,48 +50,72 @@ public sealed class FanSubCatalogEndpointsTests
         var workId = Guid.NewGuid();
         var queries = Substitute.For<IFanSubCatalogQueries>();
         var context = new DefaultHttpContext();
+        var authorization = Substitute.For<IAuthorizationService>();
         queries.FindWork(workId, Arg.Any<CancellationToken>()).Returns(Some(new WorkListing(
-            workId, 1, Guid.NewGuid(), "IP", "Work", "", WorkKind.Manga, false)));
-        queries.ListWorkGroups(workId, Arg.Any<ListRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new PagedResult<WorkGroupListing>(0, 2, 0, 10, None));
-        queries.ListWorkUnits(workId, Arg.Any<ListRequest>(), DeletionState.Active, Arg.Any<CancellationToken>())
+            workId, 1, Guid.NewGuid(), "IP", "Work", "", WorkKind.AnimeSeries, false)));
+        var groupId = Guid.NewGuid();
+        queries.ListWorkGroups(workId, Arg.Any<ListRequest>(), Arg.Any<CancellationToken>(),
+                None, DeletionState.Active, true)
+            .Returns(new PagedResult<WorkGroupListing>(1, 2, 1, 10,
+                Some<IEnumerable<WorkGroupListing>>(
+                    [new WorkGroupListing(groupId, 2, workId, WorkKind.AnimeSeries, "Season", 1,
+                        LifecycleToken: 8)])));
+        queries.ListWorkUnits(workId, Arg.Any<ListRequest>(), DeletionState.Active,
+                Arg.Any<CancellationToken>(), includeLifecycleTokens: true)
             .Returns(new PagedResult<WorkUnitListing>(0, 2, 0, 10, None));
 
-        await FanSubCatalogEndpoints.ManageWorkGroups(workId, context, queries, page: 2, search: "  Volume  ");
+        var groupList = Assert.IsType<JsonHttpResult<WorkGroupsResponse>>(
+            await FanSubCatalogEndpoints.ManageWorkGroups(
+                workId, context, queries, authorization, page: 2, search: "  Volume  "));
         await queries.Received(1).ListWorkGroups(workId,
             Arg.Is<ListRequest>(request => request.Search == Some("Volume") && request.Flipper.Index == 2),
-            context.RequestAborted);
+            context.RequestAborted, None, DeletionState.Active, true);
+        Assert.Equal(8, Assert.Single(groupList.Value!.Items.Items).LifecycleToken);
+        queries.ListWorkGroups(workId, Arg.Any<ListRequest>(), Arg.Any<CancellationToken>(),
+                Some(true), DeletionState.Active, true)
+            .Returns(new PagedResult<WorkGroupListing>(1, 1, 1, 10,
+                Some<IEnumerable<WorkGroupListing>>(
+                    [new WorkGroupListing(Guid.NewGuid(), 1, workId, WorkKind.AnimeSeries, "Season", 1,
+                        HasFiller: true, HasNonFiller: true)])));
+        var seasonList = Assert.IsType<JsonHttpResult<WorkGroupsResponse>>(
+            await FanSubCatalogEndpoints.ManageWorkGroups(
+                workId, context, queries, authorization, isFiller: true));
+        var season = Assert.Single(seasonList.Value!.Items.Items);
+        Assert.True(season.HasFiller);
+        Assert.True(season.HasNonFiller);
+        await queries.Received(1).ListWorkGroups(
+            workId, Arg.Any<ListRequest>(), context.RequestAborted, Some(true), DeletionState.Active, true);
         await FanSubCatalogEndpoints.ManageWorkUnits(workId, context, queries,
             Substitute.For<IAuthorizationService>(), page: 2, search: "  Chapter  ");
         await queries.Received(1).ListWorkUnits(workId,
             Arg.Is<ListRequest>(request => request.Search == Some("Chapter") && request.Flipper.Index == 2),
-            DeletionState.Active, context.RequestAborted);
+            DeletionState.Active, context.RequestAborted, includeLifecycleTokens: true);
 
-        var groupId = Guid.NewGuid();
+        var unitGroupId = Guid.NewGuid();
         queries.ListWorkUnits(workId, Arg.Any<ListRequest>(), DeletionState.Active,
-                Arg.Any<CancellationToken>(), Some(groupId), false)
+                Arg.Any<CancellationToken>(), Some(unitGroupId), false, includeLifecycleTokens: true)
             .Returns(new PagedResult<WorkUnitListing>(0, 2, 0, 10, None));
         await FanSubCatalogEndpoints.ManageWorkUnits(workId, context, queries,
-            Substitute.For<IAuthorizationService>(), page: 2, search: "  Chapter  ", groupId: groupId);
+            Substitute.For<IAuthorizationService>(), page: 2, search: "  Chapter  ", groupId: unitGroupId);
         await queries.Received(1).ListWorkUnits(workId,
             Arg.Is<ListRequest>(request => request.Search == Some("Chapter") && request.Flipper.Index == 2),
-            DeletionState.Active, context.RequestAborted, Some(groupId), false);
+            DeletionState.Active, context.RequestAborted, Some(unitGroupId), false, includeLifecycleTokens: true);
         queries.ListWorkUnits(workId, Arg.Any<ListRequest>(), DeletionState.Active,
-                Arg.Any<CancellationToken>(), None, true)
+                Arg.Any<CancellationToken>(), None, true, includeLifecycleTokens: true)
             .Returns(new PagedResult<WorkUnitListing>(0, 1, 0, 10, None));
         await FanSubCatalogEndpoints.ManageWorkUnits(workId, context, queries,
             Substitute.For<IAuthorizationService>(), ungrouped: true);
         await queries.Received(1).ListWorkUnits(workId, Arg.Any<ListRequest>(),
-            DeletionState.Active, context.RequestAborted, None, true);
+            DeletionState.Active, context.RequestAborted, None, true, includeLifecycleTokens: true);
         queries.ListWorkUnits(workId, Arg.Any<ListRequest>(), DeletionState.Active,
-                Arg.Any<CancellationToken>(), Some(groupId), false, Some(false))
+                Arg.Any<CancellationToken>(), Some(unitGroupId), false, Some(false), includeLifecycleTokens: true)
             .Returns(new PagedResult<WorkUnitListing>(0, 2, 0, 10, None));
         await FanSubCatalogEndpoints.ManageWorkUnits(workId, context, queries,
             Substitute.For<IAuthorizationService>(), page: 2, search: "  Episode  ",
-            groupId: groupId, isFiller: false);
+            groupId: unitGroupId, isFiller: false);
         await queries.Received(1).ListWorkUnits(workId,
             Arg.Is<ListRequest>(request => request.Search == Some("Episode") && request.Flipper.Index == 2),
-            DeletionState.Active, context.RequestAborted, Some(groupId), false, Some(false));
+            DeletionState.Active, context.RequestAborted, Some(unitGroupId), false, Some(false), includeLifecycleTokens: true);
         Assert.IsType<BadRequest>(await FanSubCatalogEndpoints.ManageWorkUnits(workId, context, queries,
             Substitute.For<IAuthorizationService>(), groupId: groupId, ungrouped: true));
         Assert.IsType<BadRequest>(await FanSubCatalogEndpoints.ManageWorkUnits(workId, context, queries,
@@ -127,13 +158,15 @@ public sealed class FanSubCatalogEndpointsTests
 
         queries.FindWork(workId, Arg.Any<CancellationToken>()).Returns(Some(new WorkListing(
             workId, 1, Guid.NewGuid(), "IP", "Work", "", WorkKind.AnimeSeries, false)));
-        queries.ListWorkUnits(workId, Arg.Any<ListRequest>(), DeletionState.Active, Arg.Any<CancellationToken>())
+        queries.ListWorkUnits(workId, Arg.Any<ListRequest>(), DeletionState.Active,
+                Arg.Any<CancellationToken>(), includeLifecycleTokens: true)
             .Returns(new PagedResult<WorkUnitListing>(1, 1, 1, 10,
                 Some<IEnumerable<WorkUnitListing>>(
                     [new WorkUnitListing(unitId, 2, workId, "Work", "Unit", 1, false, IsFiller: true)])));
         var list = Assert.IsType<JsonHttpResult<WorkUnitsResponse>>(
             await FanSubCatalogEndpoints.ManageWorkUnits(workId, context, queries, Substitute.For<IAuthorizationService>()));
         Assert.True(Assert.Single(list.Value!.Items.Items).IsFiller);
+        Assert.Equal(0, Assert.Single(list.Value.Items.Items).LifecycleToken);
         Assert.True(JsonSchemas.IsValid("fansub-catalog-hierarchy-api-1.0.0",
             JsonSerializer.SerializeToNode(list.Value, jsonOptions)));
     }
@@ -144,16 +177,50 @@ public sealed class FanSubCatalogEndpointsTests
         var workId = Guid.NewGuid();
         var context = new DefaultHttpContext();
         var queries = Substitute.For<IFanSubCatalogQueries>();
+        var authorization = Substitute.For<IAuthorizationService>();
+        authorization.AuthorizeAsync(Arg.Any<System.Security.Claims.ClaimsPrincipal>(), Arg.Any<object?>(),
+                ManagedListExtensions.DeletedRecordsGrant)
+            .Returns(AuthorizationResult.Failed());
+        var relationship = new WorkRelationshipListing(
+            Guid.NewGuid(), 2, workId, "Source", Guid.NewGuid(), "Other", WorkRelationshipKind.Sequel,
+            false, 4);
         queries.ListWorkRelationships(workId, Arg.Any<ListRequest>(), DeletionState.Active,
-                Arg.Any<CancellationToken>(), Some(WorkRelationshipKind.Sequel))
-            .Returns(new PagedResult<WorkRelationshipListing>(0, 2, 0, 10, None));
+                Arg.Any<CancellationToken>(), Some(WorkRelationshipKind.Sequel), true)
+            .Returns(new PagedResult<WorkRelationshipListing>(1, 2, 1, 10,
+                Some<IEnumerable<WorkRelationshipListing>>([relationship])));
 
         Assert.IsType<JsonHttpResult<WorkRelationshipsResponse>>(await FanSubCatalogEndpoints.ManageWorkRelationships(
-            workId, context, queries, Substitute.For<IAuthorizationService>(),
+            workId, context, queries, authorization,
             page: 2, search: "  Other  ", kind: WorkRelationshipKind.Sequel));
         await queries.Received(1).ListWorkRelationships(workId,
             Arg.Is<ListRequest>(request => request.Search == Some("Other") && request.Flipper.Index == 2),
-            DeletionState.Active, context.RequestAborted, Some(WorkRelationshipKind.Sequel));
+            DeletionState.Active, context.RequestAborted, Some(WorkRelationshipKind.Sequel), true);
+        Assert.Equal(4, relationship.LifecycleToken);
+        var activeResponse = Assert.IsType<JsonHttpResult<WorkRelationshipsResponse>>(
+            await FanSubCatalogEndpoints.ManageWorkRelationships(
+                workId, context, queries, authorization, kind: WorkRelationshipKind.Sequel));
+        Assert.True(JsonSchemas.IsValid("fansub-catalog-hierarchy-api-1.0.0",
+            JsonSerializer.SerializeToNode(activeResponse.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+
+        Assert.Equal(403, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await FanSubCatalogEndpoints.ManageWorkRelationships(
+                workId, context, queries, authorization, deleted: true)).StatusCode);
+        authorization.AuthorizeAsync(Arg.Any<System.Security.Claims.ClaimsPrincipal>(), Arg.Any<object?>(),
+                ManagedListExtensions.DeletedRecordsGrant)
+            .Returns(AuthorizationResult.Success());
+        var deletedRelationship = relationship with { IsDeleted = true, LifecycleToken = 5 };
+        queries.ListWorkRelationships(workId, Arg.Any<ListRequest>(), DeletionState.Deleted,
+                Arg.Any<CancellationToken>(), Some(WorkRelationshipKind.Sequel), true)
+            .Returns(new PagedResult<WorkRelationshipListing>(1, 1, 1, 10,
+                Some<IEnumerable<WorkRelationshipListing>>([deletedRelationship])));
+        var deletedResponse = Assert.IsType<JsonHttpResult<WorkRelationshipsResponse>>(
+            await FanSubCatalogEndpoints.ManageWorkRelationships(
+                workId, context, queries, authorization, deleted: true, kind: WorkRelationshipKind.Sequel));
+        await queries.Received(1).ListWorkRelationships(workId, Arg.Any<ListRequest>(), DeletionState.Deleted,
+            context.RequestAborted, Some(WorkRelationshipKind.Sequel), true);
+        Assert.True(Assert.Single(deletedResponse.Value!.Items.Items).IsDeleted);
+        Assert.True(JsonSchemas.IsValid("fansub-catalog-hierarchy-api-1.0.0",
+            JsonSerializer.SerializeToNode(deletedResponse.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
         Assert.IsType<BadRequest>(await FanSubCatalogEndpoints.ManageWorkRelationships(
             workId, context, queries, Substitute.For<IAuthorizationService>(), kind: (WorkRelationshipKind)999));
     }
@@ -168,8 +235,10 @@ public sealed class FanSubCatalogEndpointsTests
         var groups = Substitute.For<IVersionedCommands<WorkGroupDraft>>();
         var assignments = Substitute.For<IFanSubWorkUnitGroupingCommands>();
         var context = new DefaultHttpContext();
+        var authorization = Substitute.For<IAuthorizationService>();
 
-        Assert.IsType<NotFound>(await FanSubCatalogEndpoints.ManageWorkGroups(workId, context, queries));
+        Assert.IsType<NotFound>(await FanSubCatalogEndpoints.ManageWorkGroups(
+            workId, context, queries, authorization));
         Assert.IsType<NotFound>(await FanSubCatalogEndpoints.UpdateWorkGroup(
             workId, groupId, new("Volume", 1, 3), context, queries, groups));
         Assert.IsType<NotFound>(await FanSubCatalogEndpoints.SetWorkUnitGroup(
@@ -179,12 +248,13 @@ public sealed class FanSubCatalogEndpointsTests
 
         queries.FindWork(workId, Arg.Any<CancellationToken>()).Returns(Some(new WorkListing(
             workId, 1, Guid.NewGuid(), "IP", "Manga", "", WorkKind.Manga, false)));
-        queries.ListWorkGroups(workId, Arg.Any<ListRequest>(), Arg.Any<CancellationToken>())
+        queries.ListWorkGroups(workId, Arg.Any<ListRequest>(), Arg.Any<CancellationToken>(),
+                None, DeletionState.Active, true)
             .Returns(new PagedResult<WorkGroupListing>(1, 1, 1, 10,
                 Some<IEnumerable<WorkGroupListing>>(
                     [new WorkGroupListing(groupId, 3, workId, WorkKind.Manga, "Volume", 1)])));
         var list = Assert.IsType<JsonHttpResult<WorkGroupsResponse>>(
-            await FanSubCatalogEndpoints.ManageWorkGroups(workId, context, queries));
+            await FanSubCatalogEndpoints.ManageWorkGroups(workId, context, queries, authorization));
         Assert.Equal("no-store", context.Response.Headers.CacheControl);
         Assert.True(JsonSchemas.IsValid("fansub-catalog-hierarchy-api-1.0.0",
             JsonSerializer.SerializeToNode(list.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
@@ -245,7 +315,7 @@ public sealed class FanSubCatalogEndpointsTests
         var queries = Substitute.For<IFanSubCatalogQueries>();
         var authorization = Substitute.For<IAuthorizationService>();
         queries.ListIntellectualProperties(
-                Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>())
+                Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>(), true)
             .Returns(new PagedResult<IntellectualPropertyListing>(0, 1, 0, 10, None));
 
         var result = await FanSubCatalogEndpoints.ManageIntellectualProperties(
@@ -254,13 +324,53 @@ public sealed class FanSubCatalogEndpointsTests
         await queries.Received(1).ListIntellectualProperties(
             Arg.Is<ListRequest>(request => request.Letter == Some("A")),
             DeletionState.Active,
-            Arg.Any<CancellationToken>());
+            Arg.Any<CancellationToken>(),
+            true);
 
         var invalid = await FanSubCatalogEndpoints.ManageIntellectualProperties(
             new DefaultHttpContext(), queries, authorization, letter: "AB");
         Assert.IsType<BadRequest>(invalid);
         await queries.Received(1).ListIntellectualProperties(
-            Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>());
+            Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>(), Arg.Any<bool>());
+    }
+
+    [Fact]
+    public async Task CatalogManagementListsMatchTheLifecycleSnapshotSchema()
+    {
+        var propertyId = Guid.NewGuid();
+        var workId = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.ListIntellectualProperties(
+                Arg.Any<ListRequest>(), DeletionState.Active, Arg.Any<CancellationToken>(), true)
+            .Returns(new PagedResult<IntellectualPropertyListing>(1, 1, 1, 10,
+                Some<IEnumerable<IntellectualPropertyListing>>(
+                    [new IntellectualPropertyListing(propertyId, 2, "Property", "", null, false, null, 3)])));
+        queries.ListWorks(
+                Arg.Any<ListRequest>(), Some(propertyId), DeletionState.Active, Arg.Any<CancellationToken>(), true)
+            .Returns(new PagedResult<WorkListing>(1, 1, 1, 10,
+                Some<IEnumerable<WorkListing>>(
+                    [new WorkListing(workId, 4, propertyId, "Property", "Work", "", WorkKind.Manga, false,
+                        Status: WorkStatus.Active, TranslationProgress: [], LifecycleToken: 5)])));
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Assert.True(JsonSchemas.IsValid(
+            "fansub-catalog-hierarchy-api-1.0.0",
+            JsonSerializer.SerializeToNode(new VersionedLifecycleRequest(2, 3), options)));
+        Assert.True(JsonSchemas.IsValid(
+            "fansub-catalog-hierarchy-api-1.0.0",
+            JsonSerializer.SerializeToNode(new VersionedLifecycleSnapshot(2, true, 3), options)));
+
+        var properties = Assert.IsType<JsonHttpResult<IntellectualPropertiesResponse>>(
+            await FanSubCatalogEndpoints.ManageIntellectualProperties(
+                new DefaultHttpContext(), queries, Substitute.For<IAuthorizationService>()));
+        Assert.True(JsonSchemas.IsValid(
+            "fansub-catalog-hierarchy-api-1.0.0", JsonSerializer.SerializeToNode(properties.Value, options)));
+
+        var works = Assert.IsType<JsonHttpResult<WorksResponse>>(
+            await FanSubCatalogEndpoints.ManageWorks(
+                new DefaultHttpContext(), queries, Substitute.For<IAuthorizationService>(),
+                intellectualPropertyId: propertyId));
+        Assert.True(JsonSchemas.IsValid(
+            "fansub-catalog-hierarchy-api-1.0.0", JsonSerializer.SerializeToNode(works.Value, options)));
     }
 
     [Fact]
@@ -567,6 +677,29 @@ public sealed class FanSubCatalogEndpointsTests
             3,
             new ReleaseDraft(workUnitId, "en", "New description"),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ReleaseManagementIncludesLifecycleSnapshots()
+    {
+        var id = Guid.NewGuid();
+        var context = new DefaultHttpContext();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.ListReleases(Arg.Any<ListRequest>(), None, None, DeletionState.Active,
+                context.RequestAborted, true)
+            .Returns(new PagedResult<ReleaseListing>(1, 1, 1, 20,
+                Some<IEnumerable<ReleaseListing>>([new ReleaseListing(
+                    id, 2, Guid.NewGuid(), "Episode", Guid.NewGuid(), "Work",
+                    Guid.NewGuid(), "Property", "en-US", ReleaseStatus.Draft, "", false,
+                    WorkKind.AnimeSeries, 9)])));
+
+        var result = Assert.IsType<JsonHttpResult<ReleasesResponse>>(
+            await FanSubReleaseEndpoints.Manage(
+                context, queries, Substitute.For<IAuthorizationService>()));
+
+        await queries.Received(1).ListReleases(
+            Arg.Any<ListRequest>(), None, None, DeletionState.Active, context.RequestAborted, true);
+        Assert.Equal(9, Assert.Single(result.Value!.Items.Items).LifecycleToken);
     }
 
     [Fact]

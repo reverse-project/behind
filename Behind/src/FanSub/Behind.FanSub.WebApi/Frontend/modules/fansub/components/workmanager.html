@@ -1,5 +1,13 @@
 <main class="container-fluid behind-full">
     <h1 data-bind="t: 'fansub.catalogUi.worksTitle'">Works</h1>
+    <nav class="my-2" role="navigation" data-bind="tAttr: { 'aria-label': 'fansub.admin.title' }">
+        <ol class="breadcrumb mb-2">
+            <li class="breadcrumb-item"><a href="#/manage/fansub/admin?tab=catalog" data-bind="click: canLeave, t: 'fansub.properties.manage'">Stories and franchises</a></li>
+            <!-- ko if: propertyName -->
+            <li class="breadcrumb-item active" aria-current="page" data-bind="text: propertyName"></li>
+            <!-- /ko -->
+        </ol>
+    </nav>
     <a class="btn btn-outline-secondary" href="#/manage/fansub/admin?tab=catalog" data-bind="click: canLeave, t: 'fansub.works.back'">Back to intellectual properties</a>
     <p class="mt-3 fw-bold" data-bind="visible: items().items.length, text: items().items.length ? items().items[0].intellectualPropertyName : ''"></p>
     <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
@@ -8,6 +16,10 @@
         <label><span data-bind="t: 'fansub.works.search'">Search works</span>
             <input class="form-control" maxlength="200" data-bind="textInput: search, enable: !busy()"></label>
         <button type="button" class="btn btn-outline-secondary" data-bind="click: find, enable: !busy(), t: 'fansub.editor.search'">Search</button>
+        <!-- ko if: lifecycleEnabled -->
+        <button type="button" class="btn btn-outline-secondary ms-2"
+            data-bind="click: toggleDeleted, enable: !busy() && canRestore(), text: t(showDeleted() ? 'fansub.properties.showActive' : 'fansub.properties.showDeleted')">Show deleted</button>
+        <!-- /ko -->
         <p data-bind="visible: ready() && !items().items.length, t: 'fansub.works.empty'">No works found.</p>
         <ul class="list-group" data-bind="foreach: items().items">
             <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
@@ -20,8 +32,22 @@
                 <strong data-bind="text: name"></strong>
                 <span class="badge text-bg-secondary" data-bind="text: $parent.kindLabel(kind)"></span>
                 <span class="badge text-bg-secondary me-auto" data-bind="text: $parent.statusLabel(status)"></span>
+                <!-- ko if: $parent.showDeleted -->
+                <span class="badge text-bg-warning" data-bind="t: 'fansub.properties.deleted'">Deleted</span>
+                <!-- /ko -->
+                <!-- ko ifnot: $parent.showDeleted -->
                 <button type="button" class="btn btn-outline-secondary" data-bind="click: $parent.select, enable: !$parent.busy(), t: 'fansub.catalogUi.edit'">Edit</button>
-                <a class="btn btn-primary" data-bind="attr: { href: '#/manage/fansub/intellectual-properties/' + encodeURIComponent($parent.propertyId) + '/works/' + encodeURIComponent(id) + '/units' }, click: $parent.canLeave, css: { disabled: $parent.busy() }, t: 'fansub.catalogUi.manageParts'">Manage parts</a>
+                <a class="btn btn-primary" data-bind="attr: { href: $parent.unitsHref($data) }, click: $parent.canLeave, css: { disabled: $parent.busy() }, text: $parent.partsLabel(kind)">Manage parts</a>
+                <!-- ko if: $parent.canDelete -->
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'delete'); }, enable: !$parent.busy(), t: 'fansub.properties.delete'">Delete</button>
+                <!-- /ko -->
+                <!-- /ko -->
+                <!-- ko if: $parent.showDeleted -->
+                <!-- ko if: $parent.canRestore -->
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { $parent.lifecycle($data, 'restore'); }, enable: !$parent.busy(), t: 'fansub.properties.restore'">Restore</button>
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'hard/delete'); }, enable: !$parent.busy(), t: 'fansub.properties.hardDelete'">Delete permanently</button>
+                <!-- /ko -->
+                <!-- /ko -->
             </li>
         </ul>
         <nav class="fansub-flex gap-2" data-bind="visible: items().pageCount > 1">
@@ -30,8 +56,8 @@
             <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page + 1); }, enable: !busy() && items().page < items().pageCount, t: 'fansub.reader.next'">Next</button>
         </nav>
     </section>
-    <button type="button" class="btn btn-outline-primary mt-3" data-bind="click: newWork, enable: !busy() && ready(), t: 'fansub.journey.newWork'">Add a work</button>
-    <section class="mt-3" data-bind="visible: formOpen">
+    <button type="button" class="btn btn-outline-primary mt-3" data-bind="click: newWork, visible: !showDeleted(), enable: !busy() && ready(), t: 'fansub.journey.newWork'">Add a work</button>
+    <section class="mt-3" data-bind="visible: formOpen() && !showDeleted()">
         <h2 class="h4" data-bind="text: selected() ? selected().name : t('fansub.works.new')"></h2>
         <nav class="fansub-flex flex-wrap gap-2 my-3" data-bind="visible: selected, tAttr: { 'aria-label': 'fansub.works.setup' }">
             <button type="button" class="btn btn-sm" data-bind="click: function () { workTab('details'); }, css: workTab() === 'details' ? 'btn-primary' : 'btn-outline-primary', attr: { 'aria-pressed': workTab() === 'details' }, t: 'fansub.works.detailsTab'">Details</button>
@@ -153,10 +179,10 @@
         <p class="form-text" data-bind="t: 'fansub.journey.nextUnavailable'">Save changes and reload if needed before continuing.</p>
         <!-- /ko -->
         <!-- ko if: canProceed -->
-        <a class="btn btn-primary mt-3" data-bind="attr: { href: '#/manage/fansub/intellectual-properties/' + encodeURIComponent(propertyId) + '/works/' + encodeURIComponent(selected().id) + '/units' }, click: canLeave, t: 'fansub.catalogUi.manageParts'">Manage chapters or episodes</a>
-        <a class="btn btn-outline-secondary mt-3" data-bind="attr: { href: '#/manage/fansub/intellectual-properties/' + encodeURIComponent(propertyId) + '/works/' + encodeURIComponent(selected().id) + '/relationships' }, t: 'fansub.relationships.manage'">Manage work relationships</a>
-        <a class="btn btn-outline-secondary mt-3" data-bind="attr: { href: '#/manage/fansub/intellectual-properties/' + encodeURIComponent(propertyId) + '/works/' + encodeURIComponent(selected().id) + '/aliases' }, t: 'fansub.aliases.manage'">Manage aliases</a>
-        <a class="btn btn-outline-secondary mt-3" data-bind="attr: { href: '#/manage/fansub/intellectual-properties/' + encodeURIComponent(propertyId) + '/works/' + encodeURIComponent(selected().id) + '/genres' }, t: 'fansub.genreAssignments.manage'">Manage genre assignments</a>
+        <a class="btn btn-primary mt-3" data-bind="attr: { href: unitsHref(selected()) }, click: canLeave, text: partsLabel(selected().kind)">Manage chapters or episodes</a>
+        <a class="btn btn-outline-secondary mt-3" data-bind="attr: { href: detailHref(selected(), 'relationships') }, click: canLeave, t: 'fansub.relationships.manage'">Manage work relationships</a>
+        <a class="btn btn-outline-secondary mt-3" data-bind="attr: { href: detailHref(selected(), 'aliases') }, click: canLeave, t: 'fansub.aliases.manage'">Manage aliases</a>
+        <a class="btn btn-outline-secondary mt-3" data-bind="attr: { href: detailHref(selected(), 'genres') }, click: canLeave, t: 'fansub.genreAssignments.manage'">Manage genre assignments</a>
         <!-- /ko -->
         <div data-bind="visible: workTab() === 'links'">
         <!-- ko with: selected -->

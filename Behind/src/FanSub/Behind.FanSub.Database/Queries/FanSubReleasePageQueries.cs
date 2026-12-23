@@ -13,15 +13,18 @@ public sealed class FanSubReleasePageQueries(IFanSubContext context)
     public async Task<Option<IReadOnlyList<ReleasePageListing>>> ListDraft(
         Guid releaseId,
         long releaseVersion,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DeletionState state = DeletionState.Active)
     {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         if (!await IsVisibleDraft(releaseId, releaseVersion, cancellationToken))
         {
             return None;
         }
 
+        using var includeDeleted = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var source = context.ReleasePages;
-        var pages = await context.InDeletionState(source, DeletionState.Active)
+        var pages = await context.InDeletionState(source, state)
             .LatestOf(source)
             .Where(page => EF.Property<Guid>(page, "ReleaseId") == releaseId
                            && EF.Property<long>(page, "ReleaseVersion") == releaseVersion)
@@ -38,7 +41,18 @@ public sealed class FanSubReleasePageQueries(IFanSubContext context)
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        return Some<IReadOnlyList<ReleasePageListing>>(pages);
+        var lifecycleTokens = await context.LifecycleTokensAsync(
+            nameof(ReleasePage),
+            pages.Select(page => LifecycleEntityKey(page.Id, page.Version)).ToArray(),
+            cancellationToken);
+        var result = Some<IReadOnlyList<ReleasePageListing>>(pages
+            .Select(page => page with
+            {
+                LifecycleToken = lifecycleTokens[LifecycleEntityKey(page.Id, page.Version)]
+            })
+            .ToArray());
+        await transaction.CommitAsync(cancellationToken);
+        return result;
     }
 
     public async Task<Option<ReleasePageListing>> FindDraftPage(
@@ -223,4 +237,6 @@ public sealed class FanSubReleasePageQueries(IFanSubContext context)
     private IQueryable<TEntity> ActiveLatest<TEntity>(IQueryable<TEntity> rows)
         where TEntity : class =>
         context.InDeletionState(rows, DeletionState.Active).LatestOf(rows);
+
+    private static string LifecycleEntityKey(Guid id, long version) => $"{id}:{version}";
 }

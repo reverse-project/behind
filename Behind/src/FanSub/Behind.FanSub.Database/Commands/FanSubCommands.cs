@@ -205,7 +205,7 @@ public abstract class FanSubCommands<TEntity, TDraft>(IFanSubContext context)
         Guid key,
         CancellationToken cancellationToken,
         IModuleFiles? files = null,
-        string? fileType = null)
+        params string[] fileTypes)
     {
         await using var transaction = await DatabaseTransactions.BeginSerializable(FanSub, cancellationToken);
         const string savepoint = "fansub_owner_hard_delete";
@@ -214,9 +214,12 @@ public abstract class FanSubCommands<TEntity, TDraft>(IFanSubContext context)
         try
         {
             result = await base.HardDelete(key, cancellationToken);
-            if (result == HardDeleteResult.Deleted && files is not null && fileType is not null)
+            if (result == HardDeleteResult.Deleted && files is not null)
             {
-                await files.DeleteScoped(fileType, key, cancellationToken);
+                foreach (var fileType in fileTypes)
+                {
+                    await files.DeleteScoped(fileType, key, cancellationToken);
+                }
             }
         }
         catch
@@ -442,7 +445,12 @@ public sealed class IntellectualPropertyCommands(IFanSubContext context, IModule
     : FanSubCommands<IntellectualProperty, IntellectualPropertyDraft>(context)
 {
     public override Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default) =>
-        HardDeleteWithinSerializableTransaction(key, cancellationToken);
+        HardDeleteWithinSerializableTransaction(
+            key,
+            cancellationToken,
+            files,
+            FanSubFileTypes.IntellectualPropertyHeaderImages,
+            FanSubFileTypes.IntellectualPropertyCovers);
 
     protected override IntellectualProperty Build(IntellectualPropertyDraft draft) =>
         new(draft.Name.Trim(), draft.Description);
@@ -513,7 +521,7 @@ public sealed class WorkCommands(IFanSubContext context, IModuleFiles files)
     : FanSubCommands<Work, WorkDraft>(context)
 {
     public override Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default) =>
-        HardDeleteWithinSerializableTransaction(key, cancellationToken);
+        HardDeleteWithinSerializableTransaction(key, cancellationToken, files, FanSubFileTypes.WorkCovers);
 
     protected override Work Build(WorkDraft draft) =>
         new(draft.Name.Trim(), draft.Description, draft.Kind)
@@ -645,8 +653,29 @@ public sealed class WorkGroupCommands(IFanSubContext context, IModuleFiles files
     public override Task<VersionedSaveResult> Create(WorkGroupDraft draft, CancellationToken cancellationToken = default) =>
         CreateWithinSerializableTransaction(draft, cancellationToken);
 
-    public override Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default) =>
-        HardDeleteWithinSerializableTransaction(key, cancellationToken, files, FanSubFileTypes.WorkGroupCovers);
+    public override async Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(FanSub, cancellationToken);
+        using var includeDeleted = FanSub.SoftDelete.IncludeDeleted();
+        var deletedGroups = FanSub.InDeletionState(FanSub.WorkGroups, DeletionState.Deleted)
+            .LatestOf(FanSub.WorkGroups);
+        if (!await deletedGroups.OfKey(key).AnyAsync(cancellationToken))
+        {
+            return HardDeleteResult.NotFound;
+        }
+        if (!await HasVisibleOwner(key, DeletionState.Deleted, cancellationToken))
+        {
+            return HardDeleteResult.Rejected;
+        }
+
+        var result = await HardDeleteWithinSerializableTransaction(
+            key, cancellationToken, files, FanSubFileTypes.WorkGroupCovers);
+        if (result == HardDeleteResult.Deleted)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        return result;
+    }
 
     public new Task<bool> Ensure(Guid key, WorkGroupDraft draft, CancellationToken cancellationToken = default) =>
         EnsureWithinSerializableTransaction(key, draft, cancellationToken);
@@ -657,8 +686,14 @@ public sealed class WorkGroupCommands(IFanSubContext context, IModuleFiles files
 
     protected override async Task<bool> CanDelete(Guid key, CancellationToken cancellationToken)
     {
-        await using var transaction = await DatabaseTransactions.BeginSerializable(FanSub, cancellationToken);
-        return true;
+        await RequireSerializableTransaction(cancellationToken);
+        return await HasVisibleOwner(key, DeletionState.Active, cancellationToken);
+    }
+
+    protected override async Task<bool> CanRestore(Guid key, CancellationToken cancellationToken)
+    {
+        await RequireSerializableTransaction(cancellationToken);
+        return await HasVisibleOwner(key, DeletionState.Deleted, cancellationToken);
     }
 
     protected override WorkGroup Build(WorkGroupDraft draft) => new(draft.Name.Trim(), draft.Position);
@@ -714,16 +749,69 @@ public sealed class WorkGroupCommands(IFanSubContext context, IModuleFiles files
         await HasCatalogLinkHistory(CatalogLinkOwnerScope.WorkGroup, key, cancellationToken)
         || await FanSub.WorkUnits.IgnoreQueryFilters()
             .AnyAsync(unit => EF.Property<Guid?>(unit, "WorkGroupId") == key, cancellationToken);
+
+    private async Task<bool> HasVisibleOwner(
+        Guid key,
+        DeletionState state,
+        CancellationToken cancellationToken)
+    {
+        using var includeDeleted = FanSub.SoftDelete.IncludeDeleted();
+        var workId = await FanSub.InDeletionState(FanSub.WorkGroups, state)
+            .LatestOf(FanSub.WorkGroups)
+            .OfKey(key)
+            .Select(group => (Guid?)EF.Property<Guid>(group, "WorkId"))
+            .SingleOrDefaultAsync(cancellationToken);
+        if (workId is null)
+        {
+            return false;
+        }
+
+        var intellectualPropertyId = await ActiveLatest(FanSub.Works)
+            .OfKey(workId.Value)
+            .Select(work => (Guid?)EF.Property<Guid>(work, "IntellectualPropertyId"))
+            .SingleOrDefaultAsync(cancellationToken);
+        return intellectualPropertyId is { } ownerId
+               && await ActiveLatest(FanSub.IntellectualProperties)
+                   .OfKey(ownerId)
+                   .AnyAsync(cancellationToken);
+    }
 }
 
-public sealed class WorkUnitCommands(IFanSubContext context)
+public sealed class WorkUnitCommands(IFanSubContext context, IModuleFiles files)
     : FanSubCommands<WorkUnit, WorkUnitDraft>(context), IFanSubWorkUnitGroupingCommands, IVersionedCommands<WorkUnitDraft>
 {
     public override Task<VersionedSaveResult> Create(WorkUnitDraft draft, CancellationToken cancellationToken = default) =>
         CreateWithinSerializableTransaction(draft, cancellationToken);
 
-    public override Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default) =>
-        HardDeleteWithinSerializableTransaction(key, cancellationToken);
+    public override async Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(FanSub, cancellationToken);
+        using var includeDeleted = FanSub.SoftDelete.IncludeDeleted();
+        var deletedUnits = FanSub.InDeletionState(FanSub.WorkUnits, DeletionState.Deleted)
+            .LatestOf(FanSub.WorkUnits);
+        if (!await deletedUnits.OfKey(key).AnyAsync(cancellationToken))
+        {
+            return HardDeleteResult.NotFound;
+        }
+        if (!await HasVisibleOwner(key, DeletionState.Deleted, cancellationToken))
+        {
+            return HardDeleteResult.Rejected;
+        }
+
+        var result = await HardDeleteWithinSerializableTransaction(
+            key, cancellationToken, files, FanSubFileTypes.WorkUnitCovers);
+        if (result == HardDeleteResult.Deleted)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        return result;
+    }
+
+    protected override Task<bool> CanDelete(Guid key, CancellationToken cancellationToken) =>
+        HasVisibleOwner(key, DeletionState.Active, cancellationToken);
+
+    protected override Task<bool> CanRestore(Guid key, CancellationToken cancellationToken) =>
+        HasVisibleOwner(key, DeletionState.Deleted, cancellationToken);
 
     public new Task<bool> Ensure(Guid key, WorkUnitDraft draft, CancellationToken cancellationToken = default) =>
         EnsureWithinSerializableTransaction(key, draft, cancellationToken);
@@ -740,10 +828,17 @@ public sealed class WorkUnitCommands(IFanSubContext context)
         Database.Entry(entity).Property<Guid>("WorkId").CurrentValue = draft.WorkId;
         var key = Database.Entry(entity).Property<Guid>(VersionedColumns.Key).CurrentValue;
         var previous = ActiveLatest(FanSub.WorkUnits).OfKey(key)
-            .Select(unit => new { GroupId = EF.Property<Guid?>(unit, "WorkGroupId"), unit.IsFiller }).SingleOrDefault();
+            .Select(unit => new
+            {
+                GroupId = EF.Property<Guid?>(unit, "WorkGroupId"),
+                CoverImageId = EF.Property<Guid?>(unit, IntellectualPropertyConfiguration.CoverImageIdProperty),
+                unit.IsFiller
+            }).SingleOrDefault();
         Database.Entry(entity).Property<Guid?>("WorkGroupId").CurrentValue = draft.GroupId.Match(
             () => previous?.GroupId,
             group => group.Match(() => (Guid?)null, id => id));
+        Database.Entry(entity).Property<Guid?>(IntellectualPropertyConfiguration.CoverImageIdProperty).CurrentValue =
+            draft.CoverImageId.Match(() => previous?.CoverImageId, cover => cover.ToNullable());
         Database.Entry(entity).Property(unit => unit.IsFiller).CurrentValue =
             draft.IsFiller.Match(() => previous?.IsFiller ?? false, value => value);
     }
@@ -799,6 +894,7 @@ public sealed class WorkUnitCommands(IFanSubContext context)
             {
                 WorkId = EF.Property<Guid>(unit, "WorkId"),
                 GroupId = EF.Property<Guid?>(unit, "WorkGroupId"),
+                CoverImageId = EF.Property<Guid?>(unit, IntellectualPropertyConfiguration.CoverImageIdProperty),
                 unit.IsFiller
             }).SingleOrDefaultAsync(cancellationToken);
         if (ownerKind != WorkKind.AnimeSeries && draft.IsFiller.Match(() => previous?.IsFiller ?? false, value => value))
@@ -831,6 +927,12 @@ public sealed class WorkUnitCommands(IFanSubContext context)
                 return Some(FanSubRejections.InvalidWorkGroup);
             }
         }
+        var coverImageId = draft.CoverImageId.Match(() => previous?.CoverImageId, cover => cover.ToNullable());
+        if (coverImageId is { } imageId
+            && (await files.GetScoped(FanSubFileTypes.WorkUnitCovers, key, imageId, cancellationToken)).IsNone())
+        {
+            return Some(FanSubRejections.UnknownCatalogCoverImage);
+        }
         var duplicate = await ActiveLatest(FanSub.WorkUnits).AnyAsync(
             unit => EF.Property<Guid>(unit, "WorkId") == draft.WorkId
                     && unit.Position == draft.Position
@@ -847,6 +949,30 @@ public sealed class WorkUnitCommands(IFanSubContext context)
             release => EF.Property<Guid>(release, "WorkUnitId") == key,
             cancellationToken);
     }
+
+    private async Task<bool> HasVisibleOwner(
+        Guid key,
+        DeletionState state,
+        CancellationToken cancellationToken)
+    {
+        using var includeDeleted = FanSub.SoftDelete.IncludeDeleted();
+        var workId = await FanSub.InDeletionState(FanSub.WorkUnits, state)
+            .LatestOf(FanSub.WorkUnits)
+            .OfKey(key)
+            .Select(unit => (Guid?)EF.Property<Guid>(unit, "WorkId"))
+            .SingleOrDefaultAsync(cancellationToken);
+        if (workId is null)
+        {
+            return false;
+        }
+
+        var intellectualPropertyId = await ActiveLatest(FanSub.Works)
+            .OfKey(workId.Value)
+            .Select(work => (Guid?)EF.Property<Guid>(work, "IntellectualPropertyId"))
+            .SingleOrDefaultAsync(cancellationToken);
+        return intellectualPropertyId is { } ownerId
+               && await IsActive(FanSub.IntellectualProperties, ownerId, cancellationToken);
+    }
 }
 
 public sealed class WorkRelationshipCommands(IFanSubContext context)
@@ -854,6 +980,57 @@ public sealed class WorkRelationshipCommands(IFanSubContext context)
 {
     protected override WorkRelationship Build(WorkRelationshipDraft draft) =>
         new(draft.Kind);
+
+    protected override Task<bool> CanDelete(Guid key, CancellationToken cancellationToken) =>
+        HasVisibleOwners(key, DeletionState.Active, cancellationToken);
+
+    protected override Task<bool> CanRestore(Guid key, CancellationToken cancellationToken) =>
+        HasVisibleOwners(key, DeletionState.Deleted, cancellationToken);
+
+    public override async Task<HardDeleteResult> HardDelete(
+        Guid key,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = Database.Database.CurrentTransaction is null
+            ? await Database.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable, cancellationToken)
+            : null;
+        var deletedRelationships = FanSub.InDeletionState(FanSub.WorkRelationships, DeletionState.Deleted)
+            .LatestOf(FanSub.WorkRelationships);
+        if (!await deletedRelationships.OfKey(key).AnyAsync(cancellationToken))
+        {
+            return HardDeleteResult.NotFound;
+        }
+        if (!await HasVisibleOwners(key, DeletionState.Deleted, cancellationToken))
+        {
+            return HardDeleteResult.Rejected;
+        }
+        var result = await base.HardDelete(key, cancellationToken);
+        if (result == HardDeleteResult.Deleted && transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        return result;
+    }
+
+    private async Task<bool> HasVisibleOwners(
+        Guid key,
+        DeletionState state,
+        CancellationToken cancellationToken)
+    {
+        var relationships = FanSub.InDeletionState(FanSub.WorkRelationships, state)
+            .LatestOf(FanSub.WorkRelationships);
+        var owners = await relationships.OfKey(key)
+            .Select(relationship => new
+            {
+                SourceWorkId = EF.Property<Guid>(relationship, "SourceWorkId"),
+                TargetWorkId = EF.Property<Guid>(relationship, "TargetWorkId")
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        return owners is not null
+            && await IsActive(FanSub.Works, owners.SourceWorkId, cancellationToken)
+            && await IsActive(FanSub.Works, owners.TargetWorkId, cancellationToken);
+    }
 
     protected override void Stamp(WorkRelationship entity, WorkRelationshipDraft draft)
     {
@@ -894,9 +1071,41 @@ public sealed class ReleaseCommands(IFanSubContext context, IModuleFiles files)
 {
     private IModuleFiles Files { get; } = files;
 
+    public override Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default) =>
+        HardDeleteWithinSerializableTransaction(
+            key,
+            cancellationToken,
+            Files,
+            FanSubFileTypes.ReleasePages,
+            FanSubFileTypes.ReleaseDeliveryFiles,
+            FanSubFileTypes.ReleaseDownloads);
+
     protected override async Task<bool> CanDelete(Guid key, CancellationToken cancellationToken) =>
         !await ActiveLatest(FanSub.FanSubReleaseSubmissions)
             .AnyAsync(submission => EF.Property<Guid>(submission, "ReleaseId") == key, cancellationToken);
+
+    protected override async Task<bool> IsReferenced(Guid key, CancellationToken cancellationToken)
+    {
+        using var scope = FanSub.SoftDelete.IncludeDeleted();
+        return await FanSub.ReleasePages.AnyAsync(
+                   page => EF.Property<Guid>(page, "ReleaseId") == key, cancellationToken)
+               || await FanSub.ReleaseDeliveryItems.AnyAsync(
+                   item => EF.Property<Guid>(item, "ReleaseId") == key, cancellationToken)
+               || await FanSub.ReleaseChecklistItems.AnyAsync(
+                   item => EF.Property<Guid>(item, "ReleaseId") == key, cancellationToken)
+               || await FanSub.ReleaseCredits.AnyAsync(
+                   credit => EF.Property<Guid>(credit, "ReleaseId") == key, cancellationToken)
+               || await FanSub.ReleaseTeamMemberships.AnyAsync(
+                   membership => EF.Property<Guid>(membership, "ReleaseId") == key, cancellationToken)
+               || await FanSub.ReleaseArchiveRecords.AnyAsync(
+                   archive => EF.Property<Guid>(archive, VersionedColumns.Key) == key, cancellationToken)
+               || await FanSub.Releases.IgnoreQueryFilters().AnyAsync(
+                   release => EF.Property<Guid>(release, VersionedColumns.Key) == key
+                              && release.Status == ReleaseStatus.Published,
+                   cancellationToken)
+               || await FanSub.FanSubReleaseSubmissions.AnyAsync(
+                   submission => EF.Property<Guid>(submission, "ReleaseId") == key, cancellationToken);
+    }
 
     protected override Release Build(ReleaseDraft draft) =>
         new(draft.Locale.Trim(), ReleaseStatus.Draft, draft.Description);
@@ -1527,31 +1736,6 @@ public sealed class ReleaseCommands(IFanSubContext context, IModuleFiles files)
             Pages.Count > 0 || DeliveryItems.Count > 0 || Memberships.Count > 0 || ChecklistItems.Count > 0 || Credits.Count > 0;
     }
 
-    protected override async Task<bool> IsReferenced(Guid key, CancellationToken cancellationToken)
-    {
-        using var scope = FanSub.SoftDelete.IncludeDeleted();
-        return await FanSub.ReleaseChecklistItems.AnyAsync(
-                   item => EF.Property<Guid>(item, "ReleaseId") == key,
-                   cancellationToken)
-               || await FanSub.ReleaseCredits.AnyAsync(
-                   credit => EF.Property<Guid>(credit, "ReleaseId") == key,
-                   cancellationToken)
-               || await FanSub.ReleaseTeamMemberships.AnyAsync(
-                   membership => EF.Property<Guid>(membership, "ReleaseId") == key,
-                   cancellationToken)
-               || await FanSub.ReleasePages.AnyAsync(
-                   page => EF.Property<Guid>(page, "ReleaseId") == key,
-                   cancellationToken)
-               || await FanSub.ReleaseDeliveryItems.AnyAsync(
-                   item => EF.Property<Guid>(item, "ReleaseId") == key,
-                   cancellationToken)
-               || await FanSub.ReleaseArchiveRecords.AnyAsync(
-                   archive => EF.Property<Guid>(archive, VersionedColumns.Key) == key,
-                   cancellationToken)
-               || await FanSub.FanSubReleaseSubmissions.AnyAsync(
-                   submission => EF.Property<Guid>(submission, "ReleaseId") == key,
-                   cancellationToken);
-    }
 }
 
 public sealed class ReleaseChecklistItemCommands(IFanSubContext context)
@@ -1847,6 +2031,9 @@ public sealed class ReleaseCreditCommands(IFanSubContext context)
 public sealed class FanSubTeamCommands(IFanSubContext context, IModuleFiles files)
     : FanSubCommands<FanSubTeam, FanSubTeamDraft>(context)
 {
+    public override Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default) =>
+        HardDeleteWithinSerializableTransaction(key, cancellationToken, files, FanSubFileTypes.TeamLogos);
+
     protected override FanSubTeam Build(FanSubTeamDraft draft) =>
         new(
             draft.FullName.Trim(),

@@ -113,6 +113,11 @@ public sealed class FanSubCatalogLinkEndpointsTests
         commands.Delete(id, 4, Arg.Any<CancellationToken>()).Returns(CatalogLinkLifecycleResult.VersionConflict);
         Assert.IsType<Conflict<VersionedConflictResponse>>(await FanSubCatalogLinkEndpoints.Delete(
             id, new CatalogLinkLifecycleRequest(4), new DefaultHttpContext(), commands));
+        commands.DeleteObserved(id, 4, 7, Arg.Any<CancellationToken>())
+            .Returns(CatalogLinkLifecycleResult.VersionConflict);
+        Assert.IsType<Conflict<VersionedConflictResponse>>(await FanSubCatalogLinkEndpoints.DeleteObserved(
+            id, new CatalogLinkObservedLifecycleRequest(4, 7), new DefaultHttpContext(), commands));
+        await commands.Received(1).DeleteObserved(id, 4, 7, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -142,6 +147,10 @@ public sealed class FanSubCatalogLinkEndpointsTests
         Assert.True(Schema("catalogLinksResponse").Evaluate(JsonSerializer.SerializeToNode(page, options)).IsValid);
         Assert.True(Schema("createCatalogLinkRequest").Evaluate(JsonSerializer.SerializeToNode(request, options)).IsValid);
         Assert.False(Schema("lifecycleRequest").Evaluate(JsonNode.Parse("""{"expectedVersion":0}""")).IsValid);
+        Assert.True(Schema("observedLifecycleRequest").Evaluate(
+            JsonNode.Parse("""{"expectedVersion":1,"expectedLifecycleToken":0}""")).IsValid);
+        Assert.False(Schema("observedLifecycleRequest").Evaluate(
+            JsonNode.Parse("""{"expectedVersion":1,"expectedLifecycleToken":-1}""")).IsValid);
     }
 
     [Fact]
@@ -151,6 +160,7 @@ public sealed class FanSubCatalogLinkEndpointsTests
         builder.AddFanSub();
         builder.Services.AddSingleton(Substitute.For<IModuleUsers>());
         builder.Services.AddSingleton(Substitute.For<IModuleIdentity>());
+        builder.Services.AddSingleton(Substitute.For<IModuleFiles>());
         builder.Services.AddSingleton(Substitute.For<IContentLinks>());
         builder.Services.AddAuthorization();
         await using var application = builder.Build();
@@ -161,7 +171,7 @@ public sealed class FanSubCatalogLinkEndpointsTests
             .Where(endpoint => endpoint.RoutePattern.RawText?.Contains("catalog-links", StringComparison.Ordinal) == true
                                || endpoint.RoutePattern.RawText == "/fansub/catalog/{kind}/{ownerId:guid}/links")
             .ToArray();
-        Assert.Equal(7, endpoints.Length);
+        Assert.Equal(10, endpoints.Length);
         Assert.All(endpoints, endpoint => Assert.Equal(
             FanSubModule.Descriptor.Key, endpoint.Metadata.GetMetadata<ModuleEndpoint>()?.Key));
         AssertGrant("/fansub/catalog/{kind}/{ownerId:guid}/links", "GET", FanSubModuleNames.CatalogReadGrant);
@@ -171,6 +181,9 @@ public sealed class FanSubCatalogLinkEndpointsTests
         AssertGrant("/fansub/manage/catalog-links/{id:guid}/delete/versioned", "POST", FanSubModuleNames.CatalogDeleteGrant);
         AssertGrant("/fansub/manage/catalog-links/{id:guid}/restore/versioned", "POST", ManagedListExtensions.DeletedRecordsGrant);
         AssertGrant("/fansub/manage/catalog-links/{id:guid}/hard/delete/versioned", "POST", ManagedListExtensions.DeletedRecordsGrant);
+        AssertGrant("/fansub/manage/catalog-links/{id:guid}/delete/observed", "POST", FanSubModuleNames.CatalogDeleteGrant);
+        AssertGrant("/fansub/manage/catalog-links/{id:guid}/restore/observed", "POST", ManagedListExtensions.DeletedRecordsGrant);
+        AssertGrant("/fansub/manage/catalog-links/{id:guid}/hard/delete/observed", "POST", ManagedListExtensions.DeletedRecordsGrant);
 
         void AssertGrant(string route, string method, string grant)
         {

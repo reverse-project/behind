@@ -5,16 +5,40 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
         var self = this;
         var propertyId = params.propertyId;
         var workId = params.workId;
+        var propertyName = params.propertyName || "";
+        var workName = params.workName || "";
         var guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         var appliedUnitGroup = null;
         var appliedFiller = null;
+        var appliedUnitSearch = "";
+        var unitCoverGeneration = 0;
+        var selectUnit;
         this.unitGroupFilter = ko.observable(null);
         this.unitFillerFilter = ko.observable(null);
-        this.backUrl = "#/manage/fansub/intellectual-properties/" + encodeURIComponent(propertyId) + "/works";
+        this.propertyName = propertyName;
+        this.workName = workName;
+        this.partLabel = function (newPart) {
+            var kind = self.workKind();
+            return self.t(kind === 1 ? (newPart ? "fansub.units.newEpisode" : "fansub.catalog.episodes")
+                : kind === 0 || kind === 4 || kind === 5
+                    ? (newPart ? "fansub.units.newChapter" : "fansub.catalog.chapters")
+                    : (newPart ? "fansub.journey.newUnit" : "fansub.catalogUi.partsTitle"));
+        };
+        this.backUrl = "#/manage/fansub/intellectual-properties/" + encodeURIComponent(propertyId) + "/works"
+            + (propertyName ? "?propertyName=" + encodeURIComponent(propertyName) : "");
+        this.releaseHref = function (unit) {
+            return "#/manage/fansub/releases/unit/" + encodeURIComponent(unit.id)
+                + "?name=" + encodeURIComponent(unit.name)
+                + "&returnPropertyId=" + encodeURIComponent(propertyId)
+                + "&returnWorkId=" + encodeURIComponent(workId)
+                + "&returnPropertyName=" + encodeURIComponent(propertyName)
+                + "&returnWorkName=" + encodeURIComponent(workName);
+        };
         CatalogManager(this, {
             journey: true,
             useSavedResult: true,
             hasDescription: false,
+            lifecycle: true,
             invalidMessage: "fansub.units.invalid",
             initialize: function (self) { self.position = ko.observable("0"); self.isFiller = ko.observable(false); },
             clear: function (self) { self.position("0"); self.isFiller(false); },
@@ -31,23 +55,41 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
                 if (self.workKind() === 1) { draft.isFiller = self.isFiller(); }
                 return true;
             },
-            list: function (page, search) { return api.list(workId, page, search, appliedUnitGroup, appliedFiller); },
+            list: function (page, search) {
+                appliedUnitSearch = search || "";
+                return api.list(workId, page, search, appliedUnitGroup, appliedFiller, self.showDeleted());
+            },
+            lifecycle: function (id, action, version, lifecycleToken) {
+                return api.lifecycle(id, action, version, lifecycleToken);
+            },
             create: function (draft) { return api.create(workId, draft); },
             update: function (id, draft) { return api.update(workId, id, draft); }
         });
         this.canUpload = ko.pureComputed(function () {
             return session.hasGrant("FanSubTranslationManagement.Write");
         });
+        this.unitCoverFile = ko.observable(null);
+        this.unitCoverBusy = ko.observable(false);
         var groupGeneration = 0;
         var appliedGroupSearch = "";
+        var appliedGroupFiller = null;
+        var appliedGroupDeleted = false;
         var disposed = false;
         var groupChildGuard = null;
         function emptyGroups() { return { items: [], page: 1, pageCount: 0, total: 0 }; }
         this.workKind = ko.observable(null);
         this.groups = ko.observable(emptyGroups());
         this.groupSearch = ko.observable("");
+        this.groupFillerFilter = ko.observable(null);
+        this.groupsDeleted = ko.observable(false);
+        this.seasonFillerKey = function (group) {
+            return group.hasFiller && group.hasNonFiller ? "fansub.units.containsFiller"
+                : group.hasFiller ? "fansub.units.filler" : group.hasNonFiller ? "fansub.units.nonFiller" : "";
+        };
         this.groupsBusy = ko.observable(false);
-        this.groupParentBusy = ko.pureComputed(function () { return self.groupsBusy() || self.busy(); });
+        this.groupParentBusy = ko.pureComputed(function () {
+            return self.groupsBusy() || self.busy() || self.unitCoverBusy();
+        });
         this.registerGroupChildGuard = function (guard) {
             groupChildGuard = guard;
             return function () { if (groupChildGuard === guard) { groupChildGuard = null; } };
@@ -88,11 +130,14 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
         }
         function mayDiscardPending() {
             return (!groupChildGuard || groupChildGuard())
-                && (!(self.groupDirty() || self.groupAssignmentDirty() || self.groupCoverFile())
+                && (!(self.groupDirty() || self.groupAssignmentDirty() || self.groupCoverFile() || self.unitCoverFile())
                     || window.confirm(self.t("fansub.properties.confirmDiscard")));
         }
         function invalidateGroups() {
             groupGeneration++;
+            unitCoverGeneration++;
+            self.unitCoverFile(null);
+            self.unitCoverBusy(false);
             self.workKind(null);
             self.groups(emptyGroups());
             self.groupsBusy(false);
@@ -105,6 +150,10 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
             self.unitGroupFilter(null);
             appliedFiller = null;
             self.unitFillerFilter(null);
+            appliedGroupFiller = null;
+            self.groupFillerFilter(null);
+            appliedGroupDeleted = false;
+            self.groupsDeleted(false);
             clearGroupForm();
         }
         function groupFailure(response) {
@@ -113,8 +162,82 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
                 : response.status === 403 ? "fansub.properties.denied"
                     : response.status === 400 ? "fansub.units.invalid" : "fansub.properties.error");
         }
+        function changeUnitCover(upload) {
+            var unit = self.selected();
+            if (!unit || self.unitCoverBusy() || self.busy() || self.groupsBusy() || !self.ready()
+                || !self.canWrite() || self.dirty() || self.groupAssignmentDirty()
+                || (upload ? !self.unitCoverFile() : !!self.unitCoverFile() || !unit.coverImageUrl)) {
+                return Promise.resolve();
+            }
+            if (!upload && !window.confirm(self.t("fansub.covers.removeConfirm"))) { return Promise.resolve(); }
+            var ticket = ++unitCoverGeneration;
+            var page = self.items().page;
+            var file = self.unitCoverFile();
+            self.unitCoverBusy(true);
+            self.error("");
+            self.notice("");
+            return Promise.resolve().then(function () {
+                return upload ? api.uploadUnitCover(workId, unit.id, unit.version, file)
+                    : api.removeUnitCover(workId, unit.id, unit.version);
+            }).then(function (response) {
+                if (disposed || ticket !== unitCoverGeneration || self.selected() !== unit) { return; }
+                if (response.stale || !response.ok) {
+                    if (response.stale || response.status === 0 || response.status >= 500) {
+                        self.ready(false);
+                        self.error(self.t("fansub.properties.uncertain"));
+                    } else {
+                        if (response.status === 409 || response.status === 403 || response.status === 404) {
+                            self.ready(false);
+                        }
+                        self.error(response.status === 413 ? self.t("fansub.covers.tooLarge")
+                            : response.status === 415 ? self.t("fansub.covers.unsupported") : groupFailure(response));
+                    }
+                    return;
+                }
+                self.unitCoverFile(null);
+                self.ready(false);
+                return api.list(workId, page, appliedUnitSearch, appliedUnitGroup, appliedFiller).then(function (list) {
+                    if (disposed || ticket !== unitCoverGeneration) { return; }
+                    if (list.stale || !list.ok) {
+                        self.error(self.t("fansub.properties.refreshFailed"));
+                        return;
+                    }
+                    self.items(list.data.items);
+                    self.ready(true);
+                    var refreshed = list.data.items.items.find(function (item) { return item.id === unit.id; });
+                    if (refreshed && selectUnit) {
+                        selectUnit(refreshed);
+                        self.notice(self.t("fansub.properties.saved"));
+                    } else {
+                        self.selected(null);
+                        self.formOpen(false);
+                        self.name("");
+                        self.position("0");
+                        self.isFiller(false);
+                        self.notice(self.t("fansub.journey.savedNotVisible"));
+                    }
+                });
+            }).catch(function () {
+                if (!disposed && ticket === unitCoverGeneration) {
+                    self.ready(false);
+                    self.error(self.t("fansub.properties.uncertain"));
+                }
+            }).finally(function () {
+                if (!disposed && ticket === unitCoverGeneration) { self.unitCoverBusy(false); }
+            });
+        }
+        this.selectUnitCover = function (_, event) {
+            var input = event.target;
+            self.unitCoverFile(input.files && input.files.length ? input.files[0] : null);
+            input.value = "";
+        };
+        this.clearUnitCover = function () { self.unitCoverFile(null); };
+        this.uploadUnitCover = function () { return changeUnitCover(true); };
+        this.removeUnitCover = function () { return changeUnitCover(false); };
         function refreshGroups(page, ticket, afterMutation) {
-            return Promise.resolve().then(function () { return api.listGroups(workId, page, appliedGroupSearch); }).then(function (response) {
+            return Promise.resolve().then(function () {
+                return api.listGroups(workId, page, appliedGroupSearch, appliedGroupFiller, self.groupsDeleted());
+            }).then(function (response) {
                 if (disposed || ticket !== groupGeneration) { return; }
                 if (response.stale || !response.ok) {
                     self.groupsReady(false);
@@ -134,9 +257,14 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
                 }
             });
         }
-        this.loadGroups = function (page, applySearch) {
-            if (self.groupsBusy() || self.busy() || !mayDiscardGroup()) { return Promise.resolve(); }
+        this.loadGroups = function (page, applySearch, filler) {
+            if (self.groupsBusy() || self.busy() || self.unitCoverBusy() || !mayDiscardGroup()) { return Promise.resolve(); }
             if (applySearch) { appliedGroupSearch = self.groupSearch().trim(); }
+            if (filler !== undefined) { appliedGroupFiller = filler; self.groupFillerFilter(filler); }
+            if (!self.canRestore()) {
+                appliedGroupDeleted = false;
+                self.groupsDeleted(false);
+            }
             var ticket = ++groupGeneration;
             clearGroupForm();
             self.groupsReady(false);
@@ -153,15 +281,37 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
             });
         };
         this.findGroups = function () { return self.loadGroups(1, true); };
+        this.filterGroupFiller = function (value) { return self.loadGroups(1, false, value); };
+        this.toggleDeletedGroups = function () {
+            if (!self.lifecycleEnabled || self.groupsBusy() || self.busy() || !self.canRestore() || !mayDiscardGroup()) {
+                return Promise.resolve();
+            }
+            clearGroupForm();
+            appliedGroupDeleted = !appliedGroupDeleted;
+            self.groupsDeleted(appliedGroupDeleted);
+            return self.loadGroups(1);
+        };
+        function refreshSeasonStats() {
+            if (disposed || self.groupsBusy() || self.groupsDeleted() || self.workKind() !== 1 || !self.groupsReady()) {
+                return Promise.resolve();
+            }
+            var ticket = ++groupGeneration;
+            self.groupsBusy(true);
+            return refreshGroups(self.groups().page, ticket, false).finally(function () {
+                if (!disposed && ticket === groupGeneration) { self.groupsBusy(false); }
+            });
+        }
         this.newGroup = function () {
-            if (self.groupsBusy() || self.busy() || !self.groupsReady() || !self.groupAvailable() || !mayDiscardGroup()) { return; }
+            if (self.groupsBusy() || self.busy() || self.unitCoverBusy()
+                || !self.groupsReady() || !self.groupAvailable() || self.groupsDeleted() || !mayDiscardGroup()) { return; }
             clearGroupForm();
             self.groupFormOpen(true);
             self.groupsError("");
             self.groupsNotice("");
         };
         this.editGroup = function (group) {
-            if (self.groupsBusy() || self.busy() || !self.groupsReady() || !self.groupAvailable() || !mayDiscardGroup()) { return; }
+            if (self.groupsBusy() || self.busy() || self.unitCoverBusy()
+                || !self.groupsReady() || !self.groupAvailable() || self.groupsDeleted() || !mayDiscardGroup()) { return; }
             self.selectedGroup(group);
             self.groupName(group.name);
             self.groupPosition(String(group.position));
@@ -172,8 +322,8 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
             self.groupsNotice("");
         };
         this.saveGroup = function () {
-            if (self.groupsBusy() || self.busy() || !self.groupsReady() || !self.groupAvailable()
-                || !self.canWrite() || !self.groupFormOpen() || self.groupCoverFile()
+            if (self.groupsBusy() || self.busy() || self.unitCoverBusy() || !self.groupsReady() || !self.groupAvailable()
+                || self.groupsDeleted() || !self.canWrite() || !self.groupFormOpen() || self.groupCoverFile()
                 || (groupChildGuard && !groupChildGuard())) { return Promise.resolve(); }
             var group = self.selectedGroup();
             var name = self.groupName().trim();
@@ -228,6 +378,56 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
                 if (!disposed && ticket === groupGeneration) { self.groupsBusy(false); }
             });
         };
+        this.lifecycleGroup = function (group, action) {
+            var isDelete = action === "delete";
+            var isRestore = action === "restore";
+            var isHardDelete = action === "hard/delete";
+            var confirmationKey = isDelete ? "fansub.properties.confirmDelete"
+                : isRestore ? "fansub.properties.confirmRestore"
+                    : isHardDelete ? "fansub.properties.confirmHardDelete" : null;
+            if (!self.lifecycleEnabled || !group || !confirmationKey || self.groupsBusy() || self.busy()
+                || !self.groupsReady() || !self.canWrite()
+                || (isDelete && (!self.canDelete() || self.groupsDeleted() || group.isDeleted))
+                || ((isRestore || isHardDelete) && (!self.canRestore() || !self.groupsDeleted() || !group.isDeleted))
+                || !Number.isSafeInteger(group.version) || group.version < 1
+                || !Number.isSafeInteger(group.lifecycleToken) || group.lifecycleToken < 0
+                || !mayDiscardGroup() || !window.confirm(self.t(confirmationKey))) {
+                return Promise.resolve();
+            }
+            var ticket = ++groupGeneration;
+            var page = self.groups().page;
+            self.groupsBusy(true);
+            self.groupsError("");
+            self.groupsNotice("");
+            return Promise.resolve().then(function () {
+                return api.groupLifecycle(group.id, action, group.version, group.lifecycleToken);
+            }).then(function (response) {
+                if (disposed || ticket !== groupGeneration || response.stale) { return; }
+                if (!response.ok) {
+                    var message = response.status === 409
+                        ? isHardDelete ? "fansub.properties.lifecycleRejected" : "fansub.properties.lifecycleConflict"
+                        : response.status === 403 ? "fansub.properties.denied"
+                            : response.status === 404 ? "fansub.properties.lifecycleMissing"
+                                : response.status === 0 || response.status >= 500
+                                    ? "fansub.properties.lifecycleUncertain"
+                                    : "fansub.properties.lifecycleError";
+                    self.groupsError(self.t(message));
+                    self.groupsReady(false);
+                    return refreshGroups(page, ticket, true);
+                }
+                if (self.selectedGroup() && self.selectedGroup().id === group.id) { clearGroupForm(); }
+                self.groupsReady(false);
+                self.groupsNotice(self.t("fansub.properties.lifecycleSaved"));
+                return refreshGroups(page, ticket, true);
+            }).catch(function () {
+                if (!disposed && ticket === groupGeneration) {
+                    self.groupsReady(false);
+                    self.groupsError(self.t("fansub.properties.lifecycleUncertain"));
+                }
+            }).finally(function () {
+                if (!disposed && ticket === groupGeneration) { self.groupsBusy(false); }
+            });
+        };
         this.selectGroupCover = function (_, event) {
             var input = event.target;
             self.groupCoverFile(input.files && input.files.length ? input.files[0] : null);
@@ -236,7 +436,7 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
         this.clearGroupCover = function () { self.groupCoverFile(null); };
         function changeGroupCover(upload) {
             var group = self.selectedGroup();
-            if (!group || self.groupsBusy() || self.busy() || !self.groupsReady() || !self.canWrite()
+            if (!group || self.groupsBusy() || self.busy() || self.unitCoverBusy() || !self.groupsReady() || !self.canWrite()
                 || self.groupDirty() || (groupChildGuard && !groupChildGuard())
                 || (upload ? !self.groupCoverFile() : !!self.groupCoverFile() || !group.coverImageUrl)) {
                 return Promise.resolve();
@@ -289,7 +489,8 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
             self.chosenGroupName(group ? group.name : "");
         };
         this.assignGroup = function () {
-            if (self.groupsBusy() || !self.groupsReady() || !self.groupAvailable() || self.groupDirty() || !self.canProceed()) {
+            if (self.groupsBusy() || self.unitCoverBusy() || self.unitCoverFile() || !self.groupsReady()
+                || !self.groupAvailable() || self.groupDirty() || !self.canProceed()) {
                 return Promise.resolve();
             }
             var unit = self.selected();
@@ -298,7 +499,7 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
                 groupName: groupId ? self.chosenGroupName() : null };
             return self.runMutation(function () {
                 return api.assignGroup(workId, unit.id, { expectedVersion: unit.version, groupId: groupId });
-            }, null, unit.id, unit.name, draft, unit);
+            }, null, unit.id, unit.name, draft, unit).then(refreshSeasonStats);
         };
         var selection = this.selected.subscribe(function (unit) {
             self.chosenGroupId(unit && unit.groupId || "");
@@ -307,14 +508,21 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
         var identity = session.generation.subscribe(invalidateGroups);
         var grants = session.grants.subscribe(invalidateGroups);
         var locale = contentLocale.current.subscribe(invalidateGroups);
-        ["findWith", "go", "select", "newItem", "save"].forEach(function (name) {
+        selectUnit = this.select;
+        ["findWith", "go", "select", "newItem", "save", "toggleDeleted"].forEach(function (name) {
             var action = self[name];
             self[name] = function () {
-                if (self.groupsBusy() || !mayDiscardPending()) { return Promise.resolve(); }
+                if (self.groupsBusy() || self.unitCoverBusy() || !mayDiscardPending()) { return Promise.resolve(); }
+                self.unitCoverFile(null);
                 clearGroupForm();
-                return action.apply(self, arguments);
+                var result = action.apply(self, arguments);
+                return name === "save" ? result.then(refreshSeasonStats) : result;
             };
         });
+        var lifecycle = this.lifecycle;
+        this.lifecycle = function (item, action) {
+            return lifecycle(item, action).then(refreshSeasonStats);
+        };
         this.filterUnits = function (group) {
             return self.findWith(function () {
                 appliedUnitGroup = group ? { id: group.id || null, name: group.name || "" } : null;
@@ -328,12 +536,15 @@ function (ko, session, contentLocale, CatalogManager, api, template) {
             });
         };
         var canLeave = this.canLeave;
-        this.canLeave = function () { return !self.groupsBusy() && mayDiscardPending() && canLeave(); };
+        this.canLeave = function () {
+            return !self.groupsBusy() && !self.unitCoverBusy() && mayDiscardPending() && canLeave();
+        };
         var dispose = this.dispose;
         var canUpload = this.canUpload;
         this.dispose = function () {
             disposed = true;
             groupGeneration++;
+            unitCoverGeneration++;
             selection.dispose(); identity.dispose(); grants.dispose(); locale.dispose();
             self.groupAssignmentDirty.dispose(); self.groupDirty.dispose(); self.groupAvailable.dispose();
             self.groupParentBusy.dispose(); canUpload.dispose(); dispose();

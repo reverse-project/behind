@@ -28,16 +28,30 @@ async function main() {
     assert.equal(calls[1][1], "/fansub/manage/intellectual-properties?page=1&search=&letter=%23");
     assert.equal(calls[2][1], "/fansub/manage/intellectual-properties/id");
     assert.equal(calls[2][2].expectedVersion, 4);
+    await api.list(1, "", "#", true);
+    await api.lifecycle("id", "hard/delete", 4, 9);
+    assert.equal(calls[3][1], "/fansub/manage/intellectual-properties?page=1&search=&letter=%23&deleted=true");
+    assert.equal(calls[4][0], "post");
+    assert.equal(calls[4][1], "/fansub/manage/intellectual-properties/id/hard/delete/observed");
+    assert.equal(calls[4][2].expectedVersion, 4);
+    assert.equal(calls[4][2].expectedLifecycleToken, 9);
 
     const session = { generation: ko.observable(1), grants: ko.observable(["write"]),
-        hasGrant: grant => grant === "FanSubCatalogManagement.Write" && session.grants().includes("write") };
+        hasGrant: grant => grant === "FanSubCatalogManagement.Write" && session.grants().includes("write")
+            || grant === "FanSubCatalogManagement.Delete" && session.grants().includes("delete")
+            || grant === "RawDatabase.Manage" && session.grants().includes("manage") };
     const locale = { current: ko.observable(null) };
-    const item = { id: "id", version: 4, name: "Original", description: "Description" };
+    const item = {
+        id: "id", version: 4, name: "Original", description: "Description",
+        isDeleted: false, lifecycleToken: 9
+    };
     let pending = null;
     let refreshFails = false;
     let result = { ok: true };
-    api.list = (page, search, letter) => {
+    const deletedRequests = [];
+    api.list = (page, search, letter, deleted) => {
         calls.push(["list", page, search, letter]);
+        deletedRequests.push(deleted);
         if (pending) { return new Promise(resolve => { pending.resolve = resolve; }); }
         return Promise.resolve(refreshFails ? { ok: false, status: 500 } :
             { ok: true, data: { items: { items: [item], page, pageCount: 2, total: 2 } } });
@@ -57,6 +71,26 @@ async function main() {
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(manager.ready(), true);
     assert.equal(manager.formOpen(), false);
+    session.grants(["write", "delete", "manage"]);
+    await new Promise(resolve => setImmediate(resolve));
+    await manager.find();
+    await manager.lifecycle(item, "delete");
+    const lifecycleRequest = calls.find(call => call[0] === "post"
+        && call[1] === "/fansub/manage/intellectual-properties/id/delete/observed");
+    assert.ok(lifecycleRequest);
+    assert.equal(lifecycleRequest[2].expectedVersion, 4);
+    assert.equal(lifecycleRequest[2].expectedLifecycleToken, 9);
+    await manager.toggleDeleted();
+    assert.equal(manager.showDeleted(), true);
+    assert.equal(deletedRequests.at(-1), true);
+    await manager.toggleDeleted();
+    assert.equal(manager.showDeleted(), false);
+    session.grants(["write"]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(manager.worksHref({ id: "property/id", name: "Series & film" }),
+        "#/manage/fansub/intellectual-properties/property%2Fid/works?propertyName=Series%20%26%20film");
+    assert.equal(manager.detailHref({ id: "property/id", name: "Series & film" }, "aliases"),
+        "#/manage/fansub/intellectual-properties/property%2Fid/aliases?propertyName=Series%20%26%20film");
     await manager.chooseLetter("A");
     assert.equal(manager.letter(), "A");
     assert.deepEqual(calls.filter(call => call[0] === "list").at(-1), ["list", 1, "", "A"]);
@@ -114,7 +148,10 @@ async function main() {
     manager.dispose();
 
     session.grants(["write"]);
-    const saved = { id: "saved/id", version: 5, name: "Saved", description: "" };
+    const saved = {
+        id: "saved/id", version: 5, name: "Saved", description: "",
+        isDeleted: false, lifecycleToken: 0
+    };
     let listCalls = [];
     api.list = (page, search) => {
         listCalls.push([page, search]);

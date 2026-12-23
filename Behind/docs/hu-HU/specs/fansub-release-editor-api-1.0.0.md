@@ -23,6 +23,36 @@ verzióval jelenik meg; az új piszkozat ebből indul. Egyébként az elvetett
 piszkozat eltűnik a kezelésből, és azonos részen és nyelven új piszkozat
 hozható létre. Az elvetés nem törli véglegesen az előzményeket és fájlokat.
 
+## Életciklus és párhuzamosság
+
+A `GET /fansub/manage/releases/{id}/lifecycle` válasza a jelenlegi
+`{version,isDeleted,lifecycleToken}` megfigyelés. Az értékeket együtt kell
+felhasználni az életciklus-módosító kérésekhez:
+
+| Metódus és útvonal | Jogosultság | Szerződés |
+| --- | --- | --- |
+| `POST /fansub/manage/releases/{id}/delete/observed` | `FanSubTranslationManagement.Delete` | `{expectedVersion,expectedLifecycleToken}` |
+| `POST /fansub/manage/releases/{id}/restore/observed` | `RawDatabase.Manage` | `{expectedVersion,expectedLifecycleToken}` |
+| `POST /fansub/manage/releases/{id}/hard/delete/observed` | `RawDatabase.Manage` | `{expectedVersion,expectedLifecycleToken}` |
+| `GET /fansub/manage/release-credits/{id}/lifecycle` | `FanSubTranslationManagement.Write` | Visszaadja a kredit jelenlegi megfigyelését. |
+| `POST /fansub/manage/release-credits/{id}/delete/observed` | `FanSubTranslationManagement.Write` | `{expectedVersion,expectedLifecycleToken}` |
+
+Az elavult verziójú vagy életciklus-tokenű módosítás `409` választ ad.
+A régi, csak azonosítót használó életciklus-végpontok kompatibilitás miatt
+megmaradnak, de nem védenek a törlés-visszaállítás-törlés ABA-helyzettől.
+
+## Kezelői kiadáslista
+
+A `GET /fansub/manage/releases?page=1&pageSize=20` lapozott kiadáslistát ad
+vissza. Az opcionális `workUnitId` és `locale` szűrők szűkítik a listát;
+`deleted=true` esetén a törölt kiadások jelennek meg, ehhez
+`RawDatabase.Manage` jogosultság szükséges. Minden listaelem tartalmazza az
+`id`, `version`, `isDeleted` és `lifecycleToken` mezőket a kiadás és a
+műegység címkéi mellett. Az életciklus-token a kiadás verziójával együtt,
+szerializálható pillanatképben olvasható, és a fenti megfigyelt törlési,
+visszaállítási és végleges törlési végpontokhoz szükséges. Aktív beküldéssel
+rendelkező kiadás logikailag nem törölhető.
+
 ## Kiadáscsapatok és ellenőrzőlista
 
 | Metódus és útvonal | Szerződés |
@@ -101,6 +131,34 @@ végpontot használhatják ugyanazzal a jogosultsággal és
 `{"releaseVersion":1,"expectedPageVersion":2}` törzzsel. Mindkét verziót
 atomikusan ellenőrzi; elavult oldalverzió esetén `409` érkezik. A
 visszaállítás törzse és jogosultsága változatlan.
+
+Az ABA-helyzetek kivédésére a kezelt oldal-lista `lifecycleToken` értéket is
+ad. A
+`GET /fansub/manage/releases/{releaseId}/pages?releaseVersion=1&deleted=true`
+útvonal a törölt oldalakat listázza, és `RawDatabase.Manage` jogosultságot
+igényel. A `{releaseVersion,expectedPageVersion,expectedLifecycleToken}`
+adatokkal használhatók az új `/delete/observed`, `/restore/observed` és
+`/hard/delete/observed` végpontok. A törléshez továbbra is
+`FanSubTranslationManagement.Delete`, a visszaállításhoz és végleges
+törléshez `RawDatabase.Manage` szükséges. Az elavult megfigyelés `409`
+választ ad. A régi oldal-életciklus útvonalak kompatibilisek maradnak, de az
+ABA-helyzet ellen nem védenek.
+
+A piszkozat kézbesítési elemeinek listája szintén tartalmaz `lifecycleToken`
+értéket; a `deleted=true` lekérdezéshez `RawDatabase.Manage` jogosultság kell.
+Az új
+`/deliveries/{itemId}/delete/observed` végpont
+`{releaseVersion,expectedVersion,expectedLifecycleToken}` törzset és
+`FanSubTranslationManagement.Delete` jogosultságot igényel. A
+`/deliveries/{itemId}/restore/observed` végpont ugyanezt a törzset és
+`RawDatabase.Manage` jogosultságot igényel. A
+`/deliveries/{itemId}/hard/delete/observed` végpont
+`{expectedVersion,expectedLifecycleToken}` törzset és `RawDatabase.Manage`
+jogosultságot igényel. A törlés, a visszaállítás és a végleges törlés a kiadás
+és az elem állapotával együtt, atomikusan ellenőrzi a tokent; a végleges törlés
+megtartja a meglévő, hatókörhöz kötött fájltakarítást. A visszaállítás csak az
+aktuális, nem befagyasztott piszkozatban engedélyezett, és ellenőrzi, hogy a
+kézbesítési fájl továbbra is a kiadás hatókörében található.
 
 ## Szerkesztői keresés
 

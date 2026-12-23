@@ -50,7 +50,8 @@ public sealed record ReleaseResponse(
     ReleaseStatus Status,
     string Description,
     bool IsDeleted,
-    WorkKind? WorkKind);
+    WorkKind? WorkKind,
+    long LifecycleToken);
 
 public sealed record ReleasesResponse(PageResponse<ReleaseResponse> Items);
 
@@ -78,7 +79,8 @@ public static class FanSubReleaseEndpoints
                     workUnitId.ToOption(),
                     locale.ToOption(),
                     query.State,
-                    httpContext.RequestAborted);
+                    httpContext.RequestAborted,
+                    includeLifecycleTokens: true);
 
                 return Results.Json(new ReleasesResponse(
                     releases.ToPageResponse(ToResponse)));
@@ -250,5 +252,6 @@ public static class FanSubReleaseEndpoints
             item.Status,
             item.Description,
             item.IsDeleted,
-            item.WorkKind);
+            item.WorkKind,
+            item.LifecycleToken);
 }

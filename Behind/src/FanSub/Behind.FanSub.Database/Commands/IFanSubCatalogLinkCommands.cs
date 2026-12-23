@@ -36,4 +36,13 @@ public interface IFanSubCatalogLinkCommands
 
     Task<CatalogLinkLifecycleResult> HardDelete(
         Guid id, long expectedVersion, CancellationToken cancellationToken = default);
+
+    Task<CatalogLinkLifecycleResult> DeleteObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default);
+
+    Task<CatalogLinkLifecycleResult> RestoreObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default);
+
+    Task<CatalogLinkLifecycleResult> HardDeleteObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default);
 }

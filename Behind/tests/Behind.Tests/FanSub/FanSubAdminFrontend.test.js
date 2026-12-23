@@ -58,19 +58,27 @@ assert.equal(admin.active(), "");
 admin.dispose();
 
 grants([catalog, team, translation]);
-const params = { id: "property", workId: "work", unitId: "unit", name: "Part",
+const params = { id: "property", propertyName: "Series & franchise", workId: "work",
+    workName: "Cowboy / Bebop", unitId: "unit", name: "Part",
     resume: "release", locale: "en-US", fromUnit: "source-unit",
-    fromRelease: "source-release", fromLocale: "hu-HU" };
+    fromRelease: "source-release", fromLocale: "hu-HU", returnPropertyId: "return-property",
+    returnWorkId: "return-work", returnPropertyName: "Series", returnWorkName: "Work" };
 for (const [page, tab] of [["works", "catalog"], ["units", "catalog"], ["aliases", "catalog"],
     ["relationships", "catalog"], ["assignments", "catalog"], ["teams", "teams"], ["releases", "releases"]]) {
     const subpage = new Admin({ params }, page);
     assert.equal(subpage.active(), tab);
     assert.equal(subpage.propertyId, params.id);
+    assert.equal(subpage.propertyName, params.propertyName);
     assert.equal(subpage.workId, params.workId);
+    assert.equal(subpage.workName, params.workName);
     assert.equal(subpage.unitId, params.unitId);
     assert.equal(subpage.unitName, params.name);
     assert.equal(subpage.resumeId, params.resume);
     assert.equal(subpage.resumeLocale, params.locale);
+    assert.equal(subpage.returnPropertyId, params.returnPropertyId);
+    assert.equal(subpage.returnWorkId, params.returnWorkId);
+    assert.equal(subpage.returnPropertyName, params.returnPropertyName);
+    assert.equal(subpage.returnWorkName, params.returnWorkName);
     assert.equal(subpage.fromUnit, params.fromUnit);
     assert.equal(subpage.fromRelease, params.fromRelease);
     assert.equal(subpage.fromLocale, params.fromLocale);
@@ -130,6 +138,13 @@ grants([]);
 assert.equal(administration.pages().length, 0);
 
 const view = fs.readFileSync(path.join(frontend, "modules/fansub/views/admin.html"), "utf8");
+assert.match(view, /propertyName: propertyName/);
+assert.match(view, /workName: workName/);
+assert.match(view, /fromLocale: fromLocale, returnPropertyId: returnPropertyId, returnWorkId: returnWorkId/);
+for (const component of ["alias", "relationship", "genre-assignment"]) {
+    assert.match(view, new RegExp("<fansub-" + component
+        + '-manager params="propertyId: propertyId, workId: workId, propertyName: propertyName, workName: workName"'));
+}
 for (const [, ids] of cases) {
     for (const id of ids) {
         assert.ok(view.includes(`hasSection('${id}') && wasOpened('${id}')`));

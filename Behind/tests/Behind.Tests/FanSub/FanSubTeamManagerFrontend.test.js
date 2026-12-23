@@ -21,7 +21,7 @@ function moduleOf(file, deps) {
     let result;
     vm.runInNewContext(fs.readFileSync(path.join(root, file), "utf8"), {
         define: (names, factory) => { result = factory(...names.map(name => deps[name])); },
-        window: browser, document, URL, Promise, Set, encodeURIComponent
+        window: browser, document, URL, URLSearchParams, Promise, Set, encodeURIComponent
     });
     return result;
 }
@@ -30,8 +30,10 @@ async function main() {
     const calls = [];
     const team = { id: "team-1", version: 7, fullName: "<Team>", shortCode: "Team_1",
         members: ["Alice", "Bob\nJr"], description: "About", websiteUrl: "https://example.org",
-        logoId: "12345678-1234-1234-1234-123456789abc", isDeleted: false };
+        logoId: "12345678-1234-1234-1234-123456789abc", isDeleted: false, lifecycleToken: 3 };
+    const deletedTeam = { ...team, version: 8, isDeleted: true, lifecycleToken: 5 };
     const page = { items: [team], page: 1, pageCount: 3, total: 45 };
+    const deletedPage = { items: [deletedTeam], page: 1, pageCount: 1, total: 1 };
     const managedLinks = { items: [], page: 1, pageCount: 1, total: 0 };
     const accountChoice = { id: "account-1", label: "Alice Account" };
     let response = { ok: true, data: { items: page } };
@@ -78,6 +80,14 @@ async function main() {
     assert.equal(api.logoUrl("x /", logoId), "/fansub/manage/teams/x%20%2F/logos/" + logoId);
     await api.removeLogo("x /", 4);
     assert.equal(calls[4][1], "/fansub/manage/teams/x%20%2F/logo/remove?expectedVersion=4");
+    response = { ok: true, data: { items: deletedPage } };
+    assert.equal((await api.list(1, "", true)).data.items, deletedPage);
+    assert.equal(calls.at(-1)[1], "/fansub/manage/teams?page=1&search=&deleted=true");
+    await api.lifecycle("x /", "restore", 8, 5);
+    assert.equal(calls.at(-1)[1], "/fansub/manage/teams/x%20%2F/restore/observed");
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1)[2])),
+        { expectedVersion: 8, expectedLifecycleToken: 5 });
+    response = { ok: true, data: { items: page } };
     const accountSearch = await api.searchAccounts("alice & bob");
     assert.deepEqual(accountSearch.data.accounts, [accountChoice]);
     assert.equal(calls.at(-1)[1], "/fansub/manage/team-accounts?query=alice%20%26%20bob");
@@ -99,6 +109,7 @@ async function main() {
     assert.equal(calls.at(-1)[1], "/fansub/manage/teams/x%20%2F/account-links/link%20%2F/remove");
     for (const bad of [{}, { items: { ...page, items: [{ ...team, members: null }] } },
         { items: { ...page, items: [{ ...team, version: Number.MAX_SAFE_INTEGER + 1 }] } },
+        { items: { ...page, items: [{ ...team, lifecycleToken: undefined }] } },
         { items: { ...page, items: [{ ...team, logoId: undefined }] } }]) {
         response = { ok: true, data: bad };
         await assert.rejects(api.list(1, ""), /Invalid team list response/);
@@ -146,10 +157,17 @@ async function main() {
     const locale = { current: ko.observable("en") };
     const language = ko.observable("en");
     const i18n = { t: key => key, tOr: (key, fallback) => language() + ":" + key };
-    let pendingList, pendingWrite, listResult = { ok: true, data: { items: page } }, writeResult = { ok: true };
-    api.list = (p, search) => {
-        calls.push(["list", p, search]);
-        return pendingList ? new Promise(resolve => { pendingList.resolve = resolve; }) : Promise.resolve(listResult);
+    let pendingList, pendingWrite, listResult = { ok: true, data: { items: page } },
+        deletedListResult = { ok: true, data: { items: deletedPage } }, writeResult = { ok: true },
+        lifecycleResult = { ok: true };
+    api.list = (p, search, deleted) => {
+        calls.push(deleted ? ["list", p, search, true] : ["list", p, search]);
+        return pendingList ? new Promise(resolve => { pendingList.resolve = resolve; })
+            : Promise.resolve(deleted ? deletedListResult : listResult);
+    };
+    api.lifecycle = (id, action, version, lifecycleToken) => {
+        calls.push(["lifecycle", id, action, version, lifecycleToken]);
+        return Promise.resolve(lifecycleResult);
     };
     api.create = draft => {
         calls.push(["create", draft]);
@@ -175,6 +193,13 @@ async function main() {
     const m = new Manager();
     await tick();
     assert.equal(m.ready(), true);
+    assert.equal(m.canRestore(), false);
+    assert.equal(m.canDelete(), false);
+    await m.toggleDeleted();
+    await m.lifecycle(team, "delete");
+    assert.equal(m.showDeleted(), false);
+    assert.equal(calls.filter(c => c[0] === "lifecycle").length, 0,
+        "deleted-list and delete actions are grant-gated");
     m.search("  my & team  ");
     await m.find();
     assert.deepEqual(calls.filter(c => c[0] === "list").at(-1), ["list", 1, "my & team"]);
@@ -360,6 +385,33 @@ async function main() {
     assert.equal(m.items().items.length, 0);
     assert.equal(m.selected(), null);
     await m.find();
+    session.grants(["write", "FanSubTeamManagement.Delete", "RawDatabase.Manage"]);
+    assert.equal(m.canDelete(), true);
+    assert.equal(m.canRestore(), true);
+    await m.find();
+    await m.lifecycle(team, "delete");
+    assert.deepEqual(calls.filter(c => c[0] === "lifecycle").at(-1),
+        ["lifecycle", team.id, "delete", team.version, team.lifecycleToken]);
+    assert.match(m.notice(), /lifecycleSaved/);
+    await m.toggleDeleted();
+    assert.equal(m.showDeleted(), true);
+    assert.equal(m.items().items[0].isDeleted, true);
+    assert.deepEqual(calls.filter(c => c[0] === "list").at(-1), ["list", 1, "my & team", true]);
+    lifecycleResult = { ok: false, status: 409, data: { reason: "version-conflict" } };
+    await m.lifecycle(deletedTeam, "restore");
+    assert.deepEqual(calls.filter(c => c[0] === "lifecycle").at(-1),
+        ["lifecycle", deletedTeam.id, "restore", deletedTeam.version, deletedTeam.lifecycleToken]);
+    assert.match(m.error(), /lifecycleConflict/);
+    assert.equal(m.ready(), true, "conflict recovery reloads the deleted list");
+    lifecycleResult = { ok: true };
+    await m.lifecycle(deletedTeam, "restore");
+    await m.lifecycle(deletedTeam, "hard/delete");
+    assert.deepEqual(calls.filter(c => c[0] === "lifecycle").slice(-2), [
+        ["lifecycle", deletedTeam.id, "restore", deletedTeam.version, deletedTeam.lifecycleToken],
+        ["lifecycle", deletedTeam.id, "hard/delete", deletedTeam.version, deletedTeam.lifecycleToken]
+    ]);
+    await m.toggleDeleted();
+    assert.equal(m.showDeleted(), false);
     m.select(team); m.description("Save then refresh fails");
     writeResult = { ok: true };
     listResult = { ok: false, status: 500 };
@@ -419,6 +471,14 @@ async function main() {
     const startCalls = calls.length;
     for (const [params, expected] of [
         [controllerModel, "#/manage/fansub/releases/unit/" + unit + "?resume=" + release + "&locale=zh-Hant-TW"],
+        [{ ...valid, returnPropertyId: unit, returnWorkId: release, returnPropertyName: "Series & more", returnWorkName: "Work / one" },
+            "#/manage/fansub/releases/unit/" + unit + "?resume=" + release + "&locale=zh-Hant-TW&returnPropertyId="
+                + unit + "&returnWorkId=" + release + "&returnPropertyName=Series+%26+more&returnWorkName=Work+%2F+one"],
+        [{ ...valid, returnPropertyId: unit + "\n", returnWorkId: release },
+            "#/manage/fansub/releases/unit/" + unit + "?resume=" + release + "&locale=zh-Hant-TW"],
+        [{ ...valid, returnPropertyId: unit, returnWorkId: release, returnPropertyName: "x\uD800", returnWorkName: "" },
+            "#/manage/fansub/releases/unit/" + unit + "?resume=" + release + "&locale=zh-Hant-TW&returnPropertyId="
+                + unit + "&returnWorkId=" + release + "&returnPropertyName=x%EF%BF%BD&returnWorkName="],
         [{ ...valid, fromLocale: ko.observable("en-US") }, "#/manage/fansub/releases/unit/" + unit + "?resume=" + release + "&locale=en-US"],
         [{ ...valid, fromLocale: "en_US" }, "#/manage/fansub/releases/unit/" + unit + "?resume=" + release + "&locale=en_US"],
         [{}, "#/manage/fansub/releases"],
@@ -444,11 +504,14 @@ async function main() {
     assert.equal(journey.backUrl, "#/manage/fansub/releases/unit/" + unit + "?resume=" + release + "&locale=zh-Hant-TW");
     journey.dispose();
     const view = fs.readFileSync(path.join(root, "views/teammanager.html"), "utf8");
-    assert.match(view, /params="fromUnit: fromUnit, fromRelease: fromRelease, fromLocale: fromLocale"/);
+    assert.match(view, /params="fromUnit: fromUnit, fromRelease: fromRelease, fromLocale: fromLocale, returnPropertyId: returnPropertyId/);
     const markup = fs.readFileSync(path.join(root, "components/teammanager.html"), "utf8");
     assert.match(markup, /fansub\.teamManager\.title/);
     assert.match(markup, /attr: \{ href: backUrl \}/);
     assert.match(markup, /fansub\.teams\.logoRemove/);
+    assert.match(markup, /click: toggleDeleted/);
+    assert.match(markup, /'hard\/delete'/);
+    assert.match(markup, /'restore'/);
     assert.match(markup, /fansub-registration-review/);
     assert.match(markup, /visible: canWrite\(\)/);
     assert.match(markup, /<fansub-authenticated-image params="src: \$parent\.logoUrl\(\$data\)/);
@@ -458,6 +521,8 @@ async function main() {
         const messages = JSON.parse(fs.readFileSync(path.join(root, "locales", localeName + ".json"), "utf8")).messages;
         assert.ok(messages["fansub.teams.logoPreviewDenied"]);
         assert.ok(messages["fansub.teams.logoPreviewUnavailable"]);
+        assert.ok(messages["fansub.teams.confirmHardDelete"]);
+        assert.ok(messages["fansub.teams.lifecycleConflict"]);
     }
     assert.doesNotMatch(markup, /textInput:\s*logoId/);
     assert.match(markup, /any registration records/);

@@ -212,6 +212,8 @@ public sealed class RawDatabaseCommandsTests : IDisposable
         Assert.Contains(
             (await AuditOfAsync("Grant", id.ToString())).Select(audit => audit.Action),
             action => action is AuditLogEntry.HardDeleted);
+        await using var verify = _factory.CreateContext();
+        Assert.Equal(1, await verify.LifecycleTokenAsync(nameof(Grant), id.ToString()));
     }
 
     [Fact]
@@ -249,8 +251,11 @@ public sealed class RawDatabaseCommandsTests : IDisposable
         await using var context = Audited();
 
         var result = await Commands(context).Delete("AuditLogEntries", Values(("Id", Guid.NewGuid())));
+        var lifecycle = await Commands(context).Delete(
+            "EntityLifecycleStates", Values(("EntityName", "Grant"), ("EntityKey", Guid.NewGuid().ToString())));
 
         Assert.IsType<RawWriteResult.ReadOnly>(result);
+        Assert.IsType<RawWriteResult.ReadOnly>(lifecycle);
     }
 
     [Fact]
@@ -391,6 +396,7 @@ public sealed class RawDatabaseCommandsTests : IDisposable
         Assert.Equal(context.RawTables.Count, tables.Count);
         Assert.True(tables.Single(listing => listing.Table.Name == "Grants").Rows >= 1);
         Assert.True(tables.Single(listing => listing.Table.Name == "AuditLogEntries").IsReadOnly);
+        Assert.True(tables.Single(listing => listing.Table.Name == "EntityLifecycleStates").IsReadOnly);
         Assert.False(tables.Single(listing => listing.Table.Name == "Grants").IsReadOnly);
     }
 }

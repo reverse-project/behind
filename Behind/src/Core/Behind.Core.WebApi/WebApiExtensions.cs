@@ -361,6 +361,7 @@ public static class WebApiExtensions
         {
             builder.Services.AddModule(CoreModule.Descriptor);
             builder.Services.AddExceptionHandler<BadRequestExceptionHandler>();
+            builder.Services.AddExceptionHandler<SqliteConcurrencyExceptionHandler>();
             builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();
             builder.Services.AddHttpContextAccessor();
 

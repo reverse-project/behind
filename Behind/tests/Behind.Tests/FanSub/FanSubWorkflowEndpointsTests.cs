@@ -438,6 +438,33 @@ public sealed class FanSubWorkflowEndpointsTests
     }
 
     [Fact]
+    public async Task DraftPageObservedDeletionForwardsTheLifecycleToken()
+    {
+        var commands = Substitute.For<IFanSubReleasePageCommands>();
+        commands.DeleteDraftPageObserved(
+                Arg.Any<Guid>(),
+                Arg.Any<long>(),
+                Arg.Any<Guid>(),
+                Arg.Any<long>(),
+                Arg.Any<long>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new VersionedSaveResult.VersionConflict());
+        var releaseId = Guid.NewGuid();
+        var pageId = Guid.NewGuid();
+        var http = new DefaultHttpContext();
+
+        var result = await FanSubReleasePageEndpoints.DeleteDraftPageObserved(
+            releaseId,
+            pageId,
+            http,
+            new ReleasePageObservedLifecycleRequest(4, 9, 12),
+            commands);
+
+        Assert.Equal(StatusCodes.Status409Conflict, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+        await commands.Received(1).DeleteDraftPageObserved(releaseId, 4, pageId, 9, 12, http.RequestAborted);
+    }
+
+    [Fact]
     public async Task LegacyDraftPageDeletionStillAcceptsTheReleaseVersionOnlyPayload()
     {
         var commands = Substitute.For<IFanSubReleasePageCommands>();

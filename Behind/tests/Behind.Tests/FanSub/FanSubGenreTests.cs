@@ -55,6 +55,45 @@ public sealed class FanSubGenreTests : IDisposable
     }
 
     [Fact]
+    public async Task GenreManagementLifecycleSnapshotsRejectStaleTokensAndProtectAssignments()
+    {
+        var (ipId, _) = await _bed.CreateOwnerChainAsync();
+        var genreId = await _bed.CreateAsync(new GenreDraft("Adventure"));
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await _bed.SaveAsync(new IntellectualPropertyGenreDraft(ipId, genreId)));
+
+        var active = Assert.Single((await _bed.ListGenresAsync(
+            state: DeletionState.Active, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(0, active.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied, await _bed.WithCommandsAsync<GenreDraft, VersionedLifecycleResult>(
+            commands => commands.DeleteObserved(genreId, active.Version, active.LifecycleToken)));
+
+        var deleted = Assert.Single((await _bed.ListGenresAsync(
+            state: DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(1, deleted.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Conflict, await _bed.WithCommandsAsync<GenreDraft, VersionedLifecycleResult>(
+            commands => commands.RestoreObserved(genreId, deleted.Version, active.LifecycleToken)));
+        Assert.Equal(VersionedLifecycleResult.Applied, await _bed.WithCommandsAsync<GenreDraft, VersionedLifecycleResult>(
+            commands => commands.RestoreObserved(genreId, deleted.Version, deleted.LifecycleToken)));
+
+        var restored = Assert.Single((await _bed.ListGenresAsync(
+            state: DeletionState.Active, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(2, restored.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Conflict, await _bed.WithCommandsAsync<GenreDraft, VersionedLifecycleResult>(
+            commands => commands.DeleteObserved(genreId, restored.Version, deleted.LifecycleToken)));
+        Assert.Equal(VersionedLifecycleResult.Applied, await _bed.WithCommandsAsync<GenreDraft, VersionedLifecycleResult>(
+            commands => commands.DeleteObserved(genreId, restored.Version, restored.LifecycleToken)));
+
+        var deletedAgain = Assert.Single((await _bed.ListGenresAsync(
+            state: DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(3, deletedAgain.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await _bed.WithCommandsAsync<GenreDraft, VersionedLifecycleResult>(
+                commands => commands.HardDeleteObserved(
+                    genreId, deletedAgain.Version, deletedAgain.LifecycleToken)));
+    }
+
+    [Fact]
     public async Task CatalogAliasesAreUniqueVersionedAndRequireVisibleOwners()
     {
         var (ipId, workId) = await _bed.CreateOwnerChainAsync();
@@ -114,6 +153,146 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal(workAlias.Id.Key, Assert.Single(
             (await _bed.ListCatalogAliasesAsync(CatalogAliasOwnerScope.Work, workId))
             .Results.GetOrElse([])).Id);
+    }
+
+    [Fact]
+    public async Task CatalogAliasLifecycleSnapshotsRejectStaleTokens()
+    {
+        var (ipId, _) = await _bed.CreateOwnerChainAsync();
+        var saved = Assert.IsType<VersionedSaveResult.Saved>(
+            await _bed.SaveAsync(new CatalogAliasDraft(
+               ipId,
+               CatalogAliasOwnerScope.IntellectualProperty,
+               "Original Title")));
+
+        var active = Assert.Single((await _bed.ListCatalogAliasesAsync(
+            CatalogAliasOwnerScope.IntellectualProperty,
+            ipId,
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(0, active.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<CatalogAliasDraft, VersionedLifecycleResult>(
+               commands => commands.DeleteObserved(saved.Id.Key, active.Version, active.LifecycleToken)));
+
+        var deleted = Assert.Single((await _bed.ListCatalogAliasesAsync(
+            CatalogAliasOwnerScope.IntellectualProperty,
+            ipId,
+            state: DeletionState.Deleted,
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(1, deleted.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await _bed.WithCommandsAsync<CatalogAliasDraft, VersionedLifecycleResult>(
+               commands => commands.RestoreObserved(saved.Id.Key, deleted.Version, active.LifecycleToken)));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<CatalogAliasDraft, VersionedLifecycleResult>(
+               commands => commands.RestoreObserved(saved.Id.Key, deleted.Version, deleted.LifecycleToken)));
+
+        var restored = Assert.Single((await _bed.ListCatalogAliasesAsync(
+            CatalogAliasOwnerScope.IntellectualProperty,
+            ipId,
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(2, restored.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await _bed.WithCommandsAsync<CatalogAliasDraft, VersionedLifecycleResult>(
+               commands => commands.DeleteObserved(saved.Id.Key, restored.Version, deleted.LifecycleToken)));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<CatalogAliasDraft, VersionedLifecycleResult>(
+               commands => commands.DeleteObserved(saved.Id.Key, restored.Version, restored.LifecycleToken)));
+
+        var deletedAgain = Assert.Single((await _bed.ListCatalogAliasesAsync(
+            CatalogAliasOwnerScope.IntellectualProperty,
+            ipId,
+            state: DeletionState.Deleted,
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(3, deletedAgain.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<CatalogAliasDraft, VersionedLifecycleResult>(
+               commands => commands.HardDeleteObserved(
+                   saved.Id.Key, deletedAgain.Version, deletedAgain.LifecycleToken)));
+    }
+
+    [Fact]
+    public async Task WorkRelationshipLifecycleSnapshotsRejectStaleTokensAcrossDeleteRestoreCycles()
+    {
+        var (ipId, sourceWorkId) = await _bed.CreateOwnerChainAsync();
+        var targetWorkId = await _bed.CreateAsync(new WorkDraft(
+            "Related work", string.Empty, WorkKind.Manga, ipId));
+        var saved = Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(
+            new WorkRelationshipDraft(sourceWorkId, targetWorkId, WorkRelationshipKind.Sequel)));
+
+        var active = Assert.Single((await _bed.ListWorkRelationshipsAsync(
+            sourceWorkId, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(0, active.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
+                commands => commands.DeleteObserved(saved.Id.Key, active.Version, active.LifecycleToken)));
+
+        var deleted = Assert.Single((await _bed.ListWorkRelationshipsAsync(
+            sourceWorkId, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.True(deleted.IsDeleted);
+        Assert.Equal(1, deleted.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
+                commands => commands.RestoreObserved(saved.Id.Key, deleted.Version, active.LifecycleToken)));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
+                commands => commands.RestoreObserved(saved.Id.Key, deleted.Version, deleted.LifecycleToken)));
+
+        var restored = Assert.Single((await _bed.ListWorkRelationshipsAsync(
+            sourceWorkId, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(2, restored.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
+                commands => commands.DeleteObserved(saved.Id.Key, restored.Version, deleted.LifecycleToken)));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
+                commands => commands.DeleteObserved(saved.Id.Key, restored.Version, restored.LifecycleToken)));
+
+        var deletedAgain = Assert.Single((await _bed.ListWorkRelationshipsAsync(
+            sourceWorkId, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(3, deletedAgain.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
+                commands => commands.HardDeleteObserved(
+                    saved.Id.Key, deletedAgain.Version, active.LifecycleToken)));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
+                commands => commands.HardDeleteObserved(
+                    saved.Id.Key, deletedAgain.Version, deletedAgain.LifecycleToken)));
+    }
+
+    [Fact]
+    public async Task WorkRelationshipLifecycleRejectsMutationsWhenEitherOwnerIsHidden()
+    {
+        var (ipId, sourceWorkId) = await _bed.CreateOwnerChainAsync();
+        var targetWorkId = await _bed.CreateAsync(new WorkDraft(
+            "Related work", string.Empty, WorkKind.Manga, ipId));
+        var saved = Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(
+            new WorkRelationshipDraft(sourceWorkId, targetWorkId, WorkRelationshipKind.Sequel)));
+        var active = Assert.Single((await _bed.ListWorkRelationshipsAsync(
+            sourceWorkId, includeLifecycleTokens: true)).Results.GetOrElse([]));
+
+        Assert.True(await _bed.WithCommandsAsync<WorkDraft, bool>(commands => commands.Delete(targetWorkId)));
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
+                commands => commands.DeleteObserved(saved.Id.Key, active.Version, active.LifecycleToken)));
+        Assert.Empty((await _bed.ListWorkRelationshipsAsync(
+            sourceWorkId, hiddenWorkId: Some(targetWorkId))).Results.GetOrElse([]));
+
+        Assert.True(await _bed.WithCommandsAsync<WorkDraft, bool>(commands => commands.Restore(targetWorkId)));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
+                commands => commands.DeleteObserved(saved.Id.Key, active.Version, active.LifecycleToken)));
+        var deleted = Assert.Single((await _bed.ListWorkRelationshipsAsync(
+            sourceWorkId, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+
+        Assert.True(await _bed.WithCommandsAsync<WorkDraft, bool>(commands => commands.Delete(targetWorkId)));
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
+                commands => commands.RestoreObserved(saved.Id.Key, deleted.Version, deleted.LifecycleToken)));
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
+                commands => commands.HardDeleteObserved(saved.Id.Key, deleted.Version, deleted.LifecycleToken)));
     }
 
     [Fact]
@@ -518,6 +697,62 @@ public sealed class FanSubGenreTests : IDisposable
     }
 
     [Fact]
+    public async Task WorkUnitManagementLifecycleUsesObservedTokensAndVisibleOwners()
+    {
+        var (ipId, workId) = await _bed.CreateOwnerChainAsync();
+        var unitId = await _bed.CreateAsync(new WorkUnitDraft("Episode 1", 1, workId));
+        var active = Assert.Single((await _bed.ListWorkUnitsAsync(
+            workId, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(0, active.LifecycleToken);
+
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await _bed.WithCommandsAsync<WorkUnitDraft, VersionedLifecycleResult>(
+                commands => commands.DeleteObserved(unitId, active.Version, active.LifecycleToken),
+                hiddenContentId: ipId));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<WorkUnitDraft, VersionedLifecycleResult>(
+                commands => commands.DeleteObserved(unitId, active.Version, active.LifecycleToken)));
+
+        var deleted = Assert.Single((await _bed.ListWorkUnitsAsync(
+            workId, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.True(deleted.IsDeleted);
+        Assert.Equal(1, deleted.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await _bed.WithCommandsAsync<WorkUnitDraft, VersionedLifecycleResult>(
+                commands => commands.RestoreObserved(unitId, deleted.Version, active.LifecycleToken)));
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await _bed.WithCommandsAsync<WorkUnitDraft, VersionedLifecycleResult>(
+                commands => commands.RestoreObserved(unitId, deleted.Version, deleted.LifecycleToken),
+                hiddenContentId: workId));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<WorkUnitDraft, VersionedLifecycleResult>(
+                commands => commands.RestoreObserved(unitId, deleted.Version, deleted.LifecycleToken)));
+
+        var restored = Assert.Single((await _bed.ListWorkUnitsAsync(
+            workId, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(2, restored.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await _bed.WithCommandsAsync<WorkUnitDraft, VersionedLifecycleResult>(
+                commands => commands.DeleteObserved(unitId, restored.Version, deleted.LifecycleToken)));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<WorkUnitDraft, VersionedLifecycleResult>(
+                commands => commands.DeleteObserved(unitId, restored.Version, restored.LifecycleToken)));
+
+        var deletedAgain = Assert.Single((await _bed.ListWorkUnitsAsync(
+            workId, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(3, deletedAgain.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await _bed.WithCommandsAsync<WorkUnitDraft, VersionedLifecycleResult>(
+                commands => commands.HardDeleteObserved(unitId, deletedAgain.Version, deletedAgain.LifecycleToken),
+                hiddenContentId: ipId));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await _bed.WithCommandsAsync<WorkUnitDraft, VersionedLifecycleResult>(
+                commands => commands.HardDeleteObserved(unitId, deletedAgain.Version, deletedAgain.LifecycleToken)));
+        Assert.Empty((await _bed.ListWorkUnitsAsync(
+            workId, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+    }
+
+    [Fact]
     public async Task CatalogCommandsValidateOwnerChainsAndPositionConstraints()
     {
         var ipId = await _bed.CreateAsync(
@@ -746,6 +981,18 @@ public sealed class FanSubGenreTests : IDisposable
             teamId,
             firstAccountId,
             [new ReleasePageImportFile("import.png", TestImages.Png(16, 16))]));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.AddDeliveryFileAsync(
+            firstRelease,
+            teamId,
+            firstAccountId,
+            "assigned.srt",
+            "captions"u8.ToArray()));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.AddDeliveryLinkAsync(
+            firstRelease,
+            teamId,
+            firstAccountId,
+            "Assigned download",
+            "https://example.org/assigned"));
         Assert.IsType<VersionedSaveResult.NotFound>(
             Assert.IsType<ReleasePageUploadResult.Failed>(await _bed.UploadPageAsync(
                 firstRelease,
@@ -754,6 +1001,18 @@ public sealed class FanSubGenreTests : IDisposable
                 Guid.NewGuid(),
                 "unassigned.png",
                 TestImages.Png(16, 16))).Result);
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.AddDeliveryFileAsync(
+            firstRelease,
+            unassignedTeamId,
+            Guid.NewGuid(),
+            "unassigned.srt",
+            "captions"u8.ToArray()));
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.AddDeliveryLinkAsync(
+            firstRelease,
+            unassignedTeamId,
+            Guid.NewGuid(),
+            "Unassigned download",
+            "https://example.org/unassigned"));
 
         Assert.IsType<VersionedSaveResult.Saved>(
             await _bed.WithTeamAccountLinkCommandsAsync(commands =>
@@ -771,6 +1030,18 @@ public sealed class FanSubGenreTests : IDisposable
                 firstAccountId,
                 "revoked-member.png",
                 TestImages.Png(16, 16))).Result);
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.AddDeliveryFileAsync(
+            firstRelease,
+            teamId,
+            firstAccountId,
+            "revoked-member.srt",
+            "captions"u8.ToArray()));
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.AddDeliveryLinkAsync(
+            firstRelease,
+            teamId,
+            firstAccountId,
+            "Revoked download",
+            "https://example.org/revoked"));
         Assert.IsType<VersionedSaveResult.NotFound>(
             Assert.IsType<ReleasePageImportResult.Failed>(await _bed.ImportPagesAsync(
                 thirdRelease,
@@ -799,6 +1070,18 @@ public sealed class FanSubGenreTests : IDisposable
                 secondAccountId,
                 "revoked-assignment.png",
                 TestImages.Png(16, 16))).Result);
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.AddDeliveryFileAsync(
+            firstRelease,
+            teamId,
+            secondAccountId,
+            "revoked-assignment.srt",
+            "captions"u8.ToArray()));
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.AddDeliveryLinkAsync(
+            firstRelease,
+            teamId,
+            secondAccountId,
+            "Revoked assignment download",
+            "https://example.org/revoked-assignment"));
     }
 
     [Fact]
@@ -1111,6 +1394,43 @@ public sealed class FanSubGenreTests : IDisposable
             FanSubFileTypes.ReleasePages,
             releaseId,
             uploaded.Page.ImageId)).IsNone());
+
+        var observedPage = Assert.IsType<ReleasePageUploadResult.Saved>(await _bed.UploadPageAsync(
+            releaseId,
+            1,
+            teamId,
+            Guid.NewGuid(),
+            "aba.png",
+            TestImages.Png(16, 16)));
+        var activePage = Assert.Single((await _bed.ListReleasePagesAsync(releaseId, 1)).GetOrElse([]),
+            page => page.Id == observedPage.Page.Id);
+        Assert.Equal(0, activePage.LifecycleToken);
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.DeleteReleasePageObservedAsync(
+            releaseId, 1, activePage.Id, activePage.Version, activePage.LifecycleToken));
+        var deletedPage = Assert.Single((await _bed.ListReleasePagesAsync(
+            releaseId, 1, DeletionState.Deleted)).GetOrElse([]));
+        Assert.Equal(1, deletedPage.LifecycleToken);
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await _bed.RestoreReleasePageObservedAsync(
+            releaseId, 1, deletedPage.Id, deletedPage.Version, activePage.LifecycleToken));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.RestoreReleasePageObservedAsync(
+            releaseId, 1, deletedPage.Id, deletedPage.Version, deletedPage.LifecycleToken));
+        var restoredPage = Assert.Single((await _bed.ListReleasePagesAsync(releaseId, 1)).GetOrElse([]));
+        Assert.Equal(2, restoredPage.LifecycleToken);
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await _bed.DeleteReleasePageObservedAsync(
+            releaseId, 1, restoredPage.Id, restoredPage.Version, activePage.LifecycleToken));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.DeleteReleasePageObservedAsync(
+            releaseId, 1, restoredPage.Id, restoredPage.Version, restoredPage.LifecycleToken));
+        var latestDeletedPage = Assert.Single((await _bed.ListReleasePagesAsync(
+            releaseId, 1, DeletionState.Deleted)).GetOrElse([]));
+        Assert.Equal(3, latestDeletedPage.LifecycleToken);
+        Assert.Equal(HardDeleteResult.Rejected, await _bed.HardDeleteReleasePageObservedAsync(
+            releaseId, 1, latestDeletedPage.Id, latestDeletedPage.Version, restoredPage.LifecycleToken));
+        Assert.Equal(HardDeleteResult.Deleted, await _bed.HardDeleteReleasePageObservedAsync(
+            releaseId, 1, latestDeletedPage.Id, latestDeletedPage.Version, latestDeletedPage.LifecycleToken));
+        Assert.True((await _bed.Files.OpenScoped(
+            FanSubFileTypes.ReleasePages,
+            releaseId,
+            observedPage.Page.ImageId)).IsNone());
 
         var legacyPage = Assert.IsType<ReleasePageUploadResult.Saved>(await _bed.UploadPageAsync(
             releaseId,
@@ -2345,9 +2665,14 @@ public sealed class FanSubGenreTests : IDisposable
         }
 
         public async Task<TResult> WithCommandsAsync<TDraft, TResult>(
-            Func<IVersionedCommands<TDraft>, Task<TResult>> action)
+            Func<IVersionedCommands<TDraft>, Task<TResult>> action,
+            Guid? hiddenContentId = null)
         {
             await using var context = Write();
+            if (hiddenContentId is { } id)
+            {
+                context.HiddenContentIds = [id];
+            }
             return await action(CommandsFor<TDraft>(context));
         }
 
@@ -2441,6 +2766,36 @@ public sealed class FanSubGenreTests : IDisposable
                     ImageThumbnailExtensions.MaxPixels);
         }
 
+        public async Task<VersionedSaveResult> AddDeliveryFileAsync(
+            Guid releaseId,
+            Guid teamId,
+            Guid accountId,
+            string fileName,
+            byte[] content)
+        {
+            await using var context = Write();
+            return await new ReleaseDeliveryCommands(
+                    context,
+                    Files,
+                    new FanSubTeamMemberAccountLinkQueries(context))
+                .AddFile(releaseId, 1, teamId, accountId, fileName, content, 1024);
+        }
+
+        public async Task<VersionedSaveResult> AddDeliveryLinkAsync(
+            Guid releaseId,
+            Guid teamId,
+            Guid accountId,
+            string name,
+            string address)
+        {
+            await using var context = Write();
+            return await new ReleaseDeliveryCommands(
+                    context,
+                    Files,
+                    new FanSubTeamMemberAccountLinkQueries(context))
+                .AddLink(releaseId, 1, teamId, accountId, name, address);
+        }
+
         public async Task<ReleasePageImportResult> ImportPagesAsync(
             Guid releaseId,
             long releaseVersion,
@@ -2527,6 +2882,16 @@ public sealed class FanSubGenreTests : IDisposable
             WithReleasePageCommandsAsync(commands =>
                 commands.DeleteDraftPage(releaseId, releaseVersion, pageId, expectedPageVersion));
 
+        public Task<VersionedSaveResult> DeleteReleasePageObservedAsync(
+            Guid releaseId,
+            long releaseVersion,
+            Guid pageId,
+            long expectedPageVersion,
+            long expectedLifecycleToken) =>
+            WithReleasePageCommandsAsync(commands =>
+                commands.DeleteDraftPageObserved(
+                    releaseId, releaseVersion, pageId, expectedPageVersion, expectedLifecycleToken));
+
         public Task<VersionedSaveResult> DeleteReleasePageLegacyAsync(
             Guid releaseId,
             long releaseVersion,
@@ -2540,8 +2905,28 @@ public sealed class FanSubGenreTests : IDisposable
             Guid pageId) =>
             WithReleasePageCommandsAsync(commands => commands.RestoreDraftPage(releaseId, releaseVersion, pageId));
 
+        public Task<VersionedSaveResult> RestoreReleasePageObservedAsync(
+            Guid releaseId,
+            long releaseVersion,
+            Guid pageId,
+            long expectedPageVersion,
+            long expectedLifecycleToken) =>
+            WithReleasePageCommandsAsync(commands =>
+                commands.RestoreDraftPageObserved(
+                    releaseId, releaseVersion, pageId, expectedPageVersion, expectedLifecycleToken));
+
         public Task<HardDeleteResult> HardDeleteReleasePageAsync(Guid releaseId, Guid pageId) =>
             WithReleasePageCommandsAsync(commands => commands.HardDeletePage(releaseId, pageId));
+
+        public Task<HardDeleteResult> HardDeleteReleasePageObservedAsync(
+            Guid releaseId,
+            long releaseVersion,
+            Guid pageId,
+            long expectedPageVersion,
+            long expectedLifecycleToken) =>
+            WithReleasePageCommandsAsync(commands =>
+                commands.HardDeletePageObserved(
+                    releaseId, releaseVersion, pageId, expectedPageVersion, expectedLifecycleToken));
 
         private async Task<TResult> WithReleasePageCommandsAsync<TResult>(
             Func<IFanSubReleasePageCommands, Task<TResult>> action)
@@ -2555,25 +2940,51 @@ public sealed class FanSubGenreTests : IDisposable
 
         public Task<Option<IReadOnlyList<ReleasePageListing>>> ListReleasePagesAsync(
             Guid releaseId,
-            long releaseVersion) =>
+            long releaseVersion,
+            DeletionState state = DeletionState.Active) =>
             WithContextAsync(context =>
-                new FanSubReleasePageQueries(context).ListDraft(releaseId, releaseVersion));
+                new FanSubReleasePageQueries(context).ListDraft(
+                    releaseId, releaseVersion, CancellationToken.None, state));
 
-        public Task<PagedResult<GenreListing>> ListGenresAsync(Option<string> search = default) =>
+        public Task<PagedResult<GenreListing>> ListGenresAsync(
+            Option<string> search = default,
+            DeletionState state = DeletionState.Active,
+            bool includeLifecycleTokens = false) =>
             WithContextAsync(context => new FanSubGenreQueries(context).ListGenres(
-                new ListRequest(new Flipper(1, 20), search, None)));
+                new ListRequest(new Flipper(1, 20), search, None),
+                state,
+                includeLifecycleTokens: includeLifecycleTokens));
 
         public Task<PagedResult<CatalogAliasListing>> ListCatalogAliasesAsync(
             CatalogAliasOwnerScope ownerScope,
             Guid ownerId,
-            Option<Guid> hiddenOwnerId = default) =>
+            Option<Guid> hiddenOwnerId = default,
+            DeletionState state = DeletionState.Active,
+            bool includeLifecycleTokens = false) =>
             WithContextAsync(context =>
             {
                 hiddenOwnerId.ForEach(id => context.HiddenContentIds = [id]);
                 return new FanSubCatalogQueries(context).ListCatalogAliases(
                     ownerScope,
                     ownerId,
-                    new ListRequest(new Flipper(1, 20), None, None));
+                    new ListRequest(new Flipper(1, 20), None, None),
+                    state,
+                    includeLifecycleTokens: includeLifecycleTokens);
+            });
+
+        public Task<PagedResult<WorkRelationshipListing>> ListWorkRelationshipsAsync(
+            Guid workId,
+            DeletionState state = DeletionState.Active,
+            bool includeLifecycleTokens = false,
+            Option<Guid> hiddenWorkId = default) =>
+            WithContextAsync(context =>
+            {
+                hiddenWorkId.ForEach(id => context.HiddenContentIds = [id]);
+                return new FanSubCatalogQueries(context).ListWorkRelationships(
+                    workId,
+                    new ListRequest(new Flipper(1, 20), None, None),
+                    state,
+                    includeLifecycleTokens: includeLifecycleTokens);
             });
 
         public Task<PagedResult<GenreAssignmentListing>> ListWorkAssignmentsAsync(
@@ -2600,11 +3011,23 @@ public sealed class FanSubGenreTests : IDisposable
                         None,
                         None)));
 
-        public Task<PagedResult<WorkUnitListing>> ListWorkUnitsAsync(Guid workId) =>
+        public Task<PagedResult<WorkUnitListing>> ListWorkUnitsAsync(
+            Guid workId,
+            DeletionState state = DeletionState.Active,
+            bool includeLifecycleTokens = false,
+            Guid? hiddenContentId = null) =>
             WithContextAsync(context =>
-                new FanSubCatalogQueries(context).ListWorkUnits(
+            {
+                if (hiddenContentId is { } id)
+                {
+                    context.HiddenContentIds = [id];
+                }
+                return new FanSubCatalogQueries(context).ListWorkUnits(
                     workId,
-                    new ListRequest(new Flipper(1, 20), None, None)));
+                    new ListRequest(new Flipper(1, 20), None, None),
+                    state,
+                    includeLifecycleTokens: includeLifecycleTokens);
+            });
 
         public Task<PagedResult<TranslationWorkUnitListing>> ListTranslationWorkUnitsAsync(
             Option<string> search = default) =>
@@ -2734,7 +3157,7 @@ public sealed class FanSubGenreTests : IDisposable
                     context,
                     Substitute.For<IModuleFiles>()),
                 nameof(WorkDraft) => new WorkCommands(context, Files),
-                nameof(WorkUnitDraft) => new WorkUnitCommands(context),
+                nameof(WorkUnitDraft) => new WorkUnitCommands(context, Files),
                 nameof(WorkRelationshipDraft) => new WorkRelationshipCommands(context),
                 nameof(ReleaseDraft) => new ReleaseCommands(context, Files),
                 nameof(ReleaseChecklistItemDraft) => new ReleaseChecklistItemCommands(context),

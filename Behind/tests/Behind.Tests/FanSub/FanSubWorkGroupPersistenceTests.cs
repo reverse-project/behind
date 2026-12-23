@@ -60,6 +60,7 @@ public sealed class FanSubWorkGroupPersistenceTests
         await ExerciseGroupTotalUpgrade(context, "20261222073054_AddWorkStatusAndProgress");
         await ExerciseGroupCoverUpgrade(context, "20261222084326_AddWorkGroupUnitTotals");
         await ExerciseFillerUpgrade(context, "20261222134636_AddWorkGroupCovers");
+        await ExerciseWorkUnitCoverUpgrade(context, "20261222190832_AddReleaseDeliveryItems");
     }
 
     [Fact]
@@ -75,6 +76,134 @@ public sealed class FanSubWorkGroupPersistenceTests
         await ExerciseGroups(context);
         await ExerciseWorkMetadata(context);
         await ExerciseFiller(context);
+    }
+
+    [Fact]
+    public async Task SqliteGroupLifecycleUsesObservedSnapshotsAndRequiresAnActiveOwner()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(connection)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), new FixedTimeProvider(AuditAt))).Options;
+        await using var context = new WebContextSqlite(options, WebToolsModules.Catalog);
+        TestDbContextFactory.InitializeSchema(context);
+        var propertyId = Guid.NewGuid();
+        var property = new IntellectualProperty("Lifecycle property", "");
+        context.Add(property);
+        context.Entry(property).StampVersionedKey(propertyId, 1);
+        var workId = Guid.NewGuid();
+        var work = new Work("Lifecycle work", "", WorkKind.Manga);
+        context.Add(work);
+        context.Entry(work).StampVersionedKey(workId, 1);
+        context.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
+        await context.SaveChangesAsync();
+
+        var commands = new WorkGroupCommands(context, Substitute.For<IModuleFiles>());
+        var queries = new FanSubCatalogQueries(context);
+        var page = new ListRequest(new Flipper(1, 10), None, None);
+        var created = Assert.IsType<VersionedSaveResult.Saved>(
+            await commands.Create(new WorkGroupDraft("Lifecycle volume", 1, workId))).Id;
+        var active = Assert.Single((await queries.ListWorkGroups(
+            workId, page, state: DeletionState.Active, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.False(active.IsDeleted);
+        Assert.Equal(0, active.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.DeleteObserved(created.Key, active.Version, active.LifecycleToken));
+
+        var deleted = Assert.Single((await queries.ListWorkGroups(
+            workId, page, state: DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.True(deleted.IsDeleted);
+        Assert.Equal(1, deleted.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.RestoreObserved(created.Key, deleted.Version, deleted.LifecycleToken));
+
+        var restored = Assert.Single((await queries.ListWorkGroups(
+            workId, page, state: DeletionState.Active, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(2, restored.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.DeleteObserved(created.Key, restored.Version, restored.LifecycleToken));
+        deleted = Assert.Single((await queries.ListWorkGroups(
+            workId, page, state: DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(3, deleted.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.HardDeleteObserved(created.Key, deleted.Version, deleted.LifecycleToken));
+        Assert.Empty((await queries.ListWorkGroups(
+            workId, page, state: DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+
+        var hidden = Assert.IsType<VersionedSaveResult.Saved>(
+            await commands.Create(new WorkGroupDraft("Hidden owner volume", 2, workId))).Id;
+        var hiddenActive = Assert.Single((await queries.ListWorkGroups(
+            workId, page, state: DeletionState.Active, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.DeleteObserved(hidden.Key, hiddenActive.Version, hiddenActive.LifecycleToken));
+        await context.MarkSoftDeletedAsync(context.Works.OfKey(workId));
+        await context.SaveChangesAsync();
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await commands.RestoreObserved(hidden.Key, hiddenActive.Version, hiddenActive.LifecycleToken + 1));
+    }
+
+    [Fact]
+    public async Task SqliteObservedDeleteRacingVersionedEditRejectsStaleDelete()
+    {
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = $"fansub-lifecycle-race-{Guid.NewGuid():N}",
+            Mode = SqliteOpenMode.Memory,
+            Cache = SqliteCacheMode.Shared,
+            DefaultTimeout = 1,
+            Pooling = false
+        }.ToString();
+        await using var anchor = new SqliteConnection(connectionString);
+        await anchor.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(connectionString)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System)).Options;
+        Guid groupId;
+        var propertyId = Guid.NewGuid();
+        var workId = Guid.NewGuid();
+        await using (var seed = new WebContextSqlite(options, WebToolsModules.Catalog))
+        {
+            TestDbContextFactory.InitializeSchema(seed);
+            var property = new IntellectualProperty("Race property", "");
+            seed.Add(property);
+            seed.Entry(property).StampVersionedKey(propertyId, 1);
+            var work = new Work("Race work", "", WorkKind.Manga);
+            seed.Add(work);
+            seed.Entry(work).StampVersionedKey(workId, 1);
+            seed.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
+            await seed.SaveChangesAsync();
+            var created = Assert.IsType<VersionedSaveResult.Saved>(
+                await new WorkGroupCommands(seed, Substitute.For<IModuleFiles>())
+                    .Create(new WorkGroupDraft("Original", 1, workId))).Id;
+            groupId = created.Key;
+        }
+
+        await using var editing = new WebContextSqlite(options, WebToolsModules.Catalog);
+        await using var deleting = new WebContextSqlite(options, WebToolsModules.Catalog);
+        await using var editTransaction =
+            await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new WorkGroupCommands(editing, Substitute.For<IModuleFiles>())
+                .Update(groupId, 1, new WorkGroupDraft("Edited during delete", 2, workId)));
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(
+            () => new WorkGroupCommands(deleting, Substitute.For<IModuleFiles>())
+                .DeleteObserved(groupId, 1, 0));
+        var sqliteException = exception as SqliteException ?? exception.InnerException as SqliteException;
+        Assert.NotNull(sqliteException);
+        Assert.Contains(sqliteException.SqliteErrorCode, new[] { 5, 6 });
+        await editTransaction.CommitAsync();
+
+        await using var verify = new WebContextSqlite(options, WebToolsModules.Catalog);
+        var queries = new FanSubCatalogQueries(verify);
+        var visible = (await queries.FindWorkGroup(groupId)).ToNullable();
+        Assert.NotNull(visible);
+        Assert.Equal(2, visible.Version);
+        Assert.Equal("Edited during delete", visible.Name);
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await new WorkGroupCommands(verify, Substitute.For<IModuleFiles>())
+                .DeleteObserved(groupId, 1, 0));
     }
 
     [Fact]
@@ -127,7 +256,7 @@ public sealed class FanSubWorkGroupPersistenceTests
             await using var assigning = new WebContextSqlite(options, WebToolsModules.Catalog);
             await using var deleting = new WebContextSqlite(options, WebToolsModules.Catalog);
             await using var transaction = await assigning.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-            Assert.IsType<VersionedSaveResult.Saved>(await new WorkUnitCommands(assigning).SetGroup(unitId, 1, Some(groupId)));
+            Assert.IsType<VersionedSaveResult.Saved>(await new WorkUnitCommands(assigning, Substitute.For<IModuleFiles>()).SetGroup(unitId, 1, Some(groupId)));
             var exception = await Assert.ThrowsAnyAsync<Exception>(() => new WorkGroupCommands(deleting, Substitute.For<IModuleFiles>()).Delete(groupId));
             var sqliteException = exception as SqliteException ?? exception.InnerException as SqliteException;
             Assert.NotNull(sqliteException);
@@ -191,6 +320,7 @@ public sealed class FanSubWorkGroupPersistenceTests
             await ExerciseGroupTotalUpgrade(migration, "20261222073059_AddWorkStatusAndProgress");
             await ExerciseGroupCoverUpgrade(migration, "20261222084332_AddWorkGroupUnitTotals");
             await ExerciseFillerUpgrade(migration, "20261222134641_AddWorkGroupCovers");
+            await ExerciseWorkUnitCoverUpgrade(migration, "20261222190835_AddReleaseDeliveryItems");
         }
         var options = new DbContextOptionsBuilder<WebContextPostgres>().UseNpgsql(postgres.GetConnectionString())
             .AddInterceptors(new AuditSaveChangesInterceptor(
@@ -287,6 +417,31 @@ public sealed class FanSubWorkGroupPersistenceTests
         Assert.False(context.Database.HasPendingModelChanges());
     }
 
+    private static async Task ExerciseWorkUnitCoverUpgrade(DbContext context, string previousMigration)
+    {
+        await context.GetService<IMigrator>().MigrateAsync(previousMigration);
+        var id = Guid.NewGuid();
+        var workId = Guid.NewGuid();
+        await context.Database.ExecuteSqlAsync(
+            $"""INSERT INTO "FanSubWorkUnits" ("Key", "Version", "Name", "Position", "WorkId", "IsFiller") VALUES ({id}, {1L}, {"Legacy chapter"}, {1}, {workId}, {false})""");
+        await context.Database.ExecuteSqlAsync(
+            $"""INSERT INTO "FanSubWorkUnits" ("Key", "Version", "Name", "Position", "WorkId", "IsFiller") VALUES ({id}, {2L}, {"Edited chapter"}, {1}, {workId}, {false})""");
+        await context.Database.MigrateAsync();
+        await context.Database.MigrateAsync();
+        var versions = await context.Set<WorkUnit>().IgnoreQueryFilters().AsNoTracking()
+            .Where(unit => EF.Property<Guid>(unit, "Key") == id)
+            .OrderBy(unit => EF.Property<long>(unit, "Version"))
+            .Select(unit => new
+            {
+                unit.Name,
+                CoverImageId = EF.Property<Guid?>(unit, "CoverImageId")
+            }).ToArrayAsync();
+        Assert.Equal(["Legacy chapter", "Edited chapter"], versions.Select(unit => unit.Name));
+        Assert.All(versions, unit => Assert.Null(unit.CoverImageId));
+        Assert.Empty(await context.Database.GetPendingMigrationsAsync());
+        Assert.False(context.Database.HasPendingModelChanges());
+    }
+
     private static async Task ExerciseFiller(IFanSubContext module)
     {
         var db = module.Context;
@@ -312,7 +467,7 @@ public sealed class FanSubWorkGroupPersistenceTests
         db.Entry(ungroupedSeries).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
         await db.SaveChangesAsync();
 
-        var units = new WorkUnitCommands(module);
+        var units = new WorkUnitCommands(module, Substitute.For<IModuleFiles>());
         var groups = new WorkGroupCommands(module, Substitute.For<IModuleFiles>());
         var works = new WorkCommands(module, Substitute.For<IModuleFiles>());
         var queries = new FanSubCatalogQueries(module);
@@ -354,12 +509,43 @@ public sealed class FanSubWorkGroupPersistenceTests
         Assert.Equal(third, Assert.Single((await queries.ListWorkUnits(seriesId, page,
             ungrouped: true, isFiller: Some(true))).Results.GetOrElse([])).Id);
         Assert.Equal(0, (await queries.ListWorkUnits(mangaId, page, isFiller: Some(false))).Total);
+        var fillerSeason = Assert.IsType<VersionedSaveResult.Saved>(await groups.Create(new("Filler season", 2, seriesId))).Id.Key;
+        var emptySeason = Assert.IsType<VersionedSaveResult.Saved>(await groups.Create(new("Empty season", 3, seriesId))).Id.Key;
+        Assert.IsType<VersionedSaveResult.Saved>(await units.SetGroup(second, 1, Some(season)));
+        Assert.IsType<VersionedSaveResult.Saved>(await units.SetGroup(third, 1, Some(fillerSeason)));
+        var allSeasons = await queries.ListWorkGroups(seriesId, new ListRequest(new Flipper(1, 10), None, None));
+        var mixed = Assert.Single(allSeasons.Results.GetOrElse([]), group => group.Id == season);
+        Assert.True(mixed.HasFiller);
+        Assert.True(mixed.HasNonFiller);
+        var onlyFiller = Assert.Single(allSeasons.Results.GetOrElse([]), group => group.Id == fillerSeason);
+        Assert.True(onlyFiller.HasFiller);
+        Assert.False(onlyFiller.HasNonFiller);
+        var empty = Assert.Single(allSeasons.Results.GetOrElse([]), group => group.Id == emptySeason);
+        Assert.False(empty.HasFiller);
+        Assert.False(empty.HasNonFiller);
+        var fillerSeasons = await queries.ListWorkGroups(seriesId, page, isFiller: Some(true));
+        Assert.Equal(2, fillerSeasons.Total);
+        Assert.Equal(season, Assert.Single(fillerSeasons.Results.GetOrElse([])).Id);
+        Assert.Equal(fillerSeason, Assert.Single((await queries.ListWorkGroups(seriesId,
+            new ListRequest(new Flipper(2, 1), None, None), isFiller: Some(true))).Results.GetOrElse([])).Id);
+        Assert.Equal(season, Assert.Single((await queries.ListWorkGroups(seriesId, page,
+            isFiller: Some(false))).Results.GetOrElse([])).Id);
+        Assert.Equal(0, (await queries.ListWorkGroups(seriesId,
+            new ListRequest(new Flipper(1, 10), Some("empty"), None), isFiller: Some(true))).Total);
+        Assert.Equal(0, (await queries.ListWorkGroups(mangaId, page, isFiller: Some(false))).Total);
         var publicUnits = Assert.Single((await queries.FindPublicIntellectualPropertyCatalog(propertyId))
             .ToNullable()!.Works, work => work.Id == seriesId).Units;
         Assert.True(Assert.Single(publicUnits, unit => unit.Id == first).IsFiller);
         Assert.False(Assert.Single(publicUnits, unit => unit.Id == second).IsFiller);
         core.HiddenContentIds = [third];
         Assert.Equal(1, (await queries.ListWorkUnits(seriesId, page, isFiller: Some(true))).Total);
+        Assert.Equal(1, (await queries.ListWorkGroups(seriesId, page, isFiller: Some(true))).Total);
+        core.HiddenContentIds = [first];
+        var hiddenFiller = Assert.Single((await queries.ListWorkGroups(seriesId,
+            new ListRequest(new Flipper(1, 10), None, None))).Results.GetOrElse([]), group => group.Id == season);
+        Assert.False(hiddenFiller.HasFiller);
+        Assert.True(hiddenFiller.HasNonFiller);
+        core.HiddenContentIds = [third];
         Assert.DoesNotContain(Assert.Single((await queries.FindPublicIntellectualPropertyCatalog(propertyId))
             .ToNullable()!.Works, work => work.Id == seriesId).Units, unit => unit.Id == third);
         core.HiddenContentIds = [];
@@ -458,10 +644,18 @@ public sealed class FanSubWorkGroupPersistenceTests
             .Returns(Some(new IModuleFiles.FileMetadata(coverId, 1, "cover.png", "image/png", 1)));
         Assert.IsType<VersionedSaveResult.Saved>(await groupCommands.Update(volume.Key, 1, coverDraft));
         Assert.IsType<VersionedSaveResult.VersionConflict>(await groupCommands.Update(volume.Key, 1, coverDraft));
-        var unitCommands = new WorkUnitCommands(module);
+        var unitFiles = Substitute.For<IModuleFiles>();
+        var unitCommands = new WorkUnitCommands(module, unitFiles);
         var chapter = Assert.IsType<VersionedSaveResult.Saved>(await unitCommands.Create(
             new WorkUnitDraft("Chapter 1", 1, novel.Key))).Id;
-        Assert.IsType<VersionedSaveResult.Saved>(await unitCommands.SetGroup(chapter.Key, 1, Some(volume.Key)));
+        var unitCoverId = Guid.NewGuid();
+        unitFiles.GetScoped(FanSubFileTypes.WorkUnitCovers, chapter.Key, unitCoverId, Arg.Any<CancellationToken>())
+            .Returns(Some(new IModuleFiles.FileMetadata(unitCoverId, 1, "chapter.png", "image/png", 1)));
+        Assert.IsType<VersionedSaveResult.Saved>(await unitCommands.Update(chapter.Key, 1,
+            new WorkUnitDraft("Chapter 1", 1, novel.Key, CoverImageId: Some(Some(unitCoverId)))));
+        Assert.IsType<VersionedSaveResult.Saved>(await unitCommands.SetGroup(chapter.Key, 2, Some(volume.Key)));
+        Assert.IsType<VersionedSaveResult.Saved>(await unitCommands.Update(chapter.Key, 3,
+            new WorkUnitDraft("Chapter 1", 1, novel.Key)));
         var publishedIds = new List<Guid>();
         foreach (var (locale, status) in new[]
                  {
@@ -482,6 +676,7 @@ public sealed class FanSubWorkGroupPersistenceTests
         }
         await db.SaveChangesAsync();
         Assert.Equal(volume.Key, (await queries.FindWorkUnit(chapter.Key)).ToNullable()!.GroupId);
+        Assert.Equal(unitCoverId, (await queries.FindWorkUnit(chapter.Key)).ToNullable()!.CoverImageId);
         var novelGroups = await queries.ListWorkGroups(novel.Key, new ListRequest(new Flipper(1, 10), None, None));
         Assert.Equal(volume.Key, Assert.Single(novelGroups.Results.GetOrElse([])).Id);
         Assert.Equal(coverId, Assert.Single(novelGroups.Results.GetOrElse([])).CoverImageId);
@@ -491,11 +686,27 @@ public sealed class FanSubWorkGroupPersistenceTests
         Assert.Equal(12, Assert.Single(publicNovel.Groups).TotalUnits);
         Assert.Equal(coverId, Assert.Single(publicNovel.Groups).CoverImageId);
         Assert.Equal(volume.Key, Assert.Single(publicNovel.Units).GroupId);
+        Assert.Equal(unitCoverId, Assert.Single(publicNovel.Units).CoverImageId);
         var derived = Assert.Single(publicNovel.TranslationProgress);
         Assert.Equal("ja", derived.Locale, ignoreCase: true);
         Assert.Equal(Some(1), derived.CompletedUnits);
         Assert.Equal(Some(12), derived.TotalUnits);
         Assert.True(derived.CompletedGroups.IsNone());
+        Assert.IsType<VersionedSaveResult.Saved>(await unitCommands.Update(chapter.Key, 4,
+            new WorkUnitDraft("Chapter 1", 1, novel.Key, CoverImageId: Some<Option<Guid>>(None))));
+        Assert.Null((await queries.FindWorkUnit(chapter.Key)).ToNullable()!.CoverImageId);
+        var disposableUnit = Guid.NewGuid();
+        var disposableCoverId = Guid.NewGuid();
+        unitFiles.GetScoped(FanSubFileTypes.WorkUnitCovers, disposableUnit, disposableCoverId, Arg.Any<CancellationToken>())
+            .Returns(Some(new IModuleFiles.FileMetadata(disposableCoverId, 1, "cover.png", "image/png", 1)));
+        Assert.True(await unitCommands.Ensure(disposableUnit,
+            new WorkUnitDraft("Disposable chapter", 20, novel.Key, CoverImageId: Some(Some(disposableCoverId)))));
+        Assert.True(await unitCommands.Delete(disposableUnit));
+        unitFiles.DeleteScoped(FanSubFileTypes.WorkUnitCovers, disposableUnit, Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        Assert.Equal(HardDeleteResult.Deleted, await unitCommands.HardDelete(disposableUnit));
+        await unitFiles.Received(1).DeleteScoped(FanSubFileTypes.WorkUnitCovers, disposableUnit,
+            Arg.Any<CancellationToken>());
         var secondVolume = Assert.IsType<VersionedSaveResult.Saved>(await new WorkGroupCommands(module, Substitute.For<IModuleFiles>())
             .Create(new WorkGroupDraft("Volume 2", 2, novel.Key))).Id;
         novelCatalog = (await queries.FindPublicIntellectualPropertyCatalog(propertyId)).ToNullable()!;
@@ -653,7 +864,7 @@ public sealed class FanSubWorkGroupPersistenceTests
         Assert.IsType<VersionedSaveResult.Rejected>(await works.Update(workId, 1,
             new WorkDraft("Manga", "", WorkKind.AnimeSeries, propertyId)));
 
-        var units = new WorkUnitCommands(module);
+        var units = new WorkUnitCommands(module, Substitute.For<IModuleFiles>());
         Assert.IsType<VersionedSaveResult.Rejected>(await units.SetGroup(unitId, 1, Some(Guid.NewGuid())));
         Assert.IsType<VersionedSaveResult.Rejected>(await units.SetGroup(unitId, 1, Some(season.Key)));
         Assert.IsType<VersionedSaveResult.Saved>(await units.SetGroup(unitId, 1, Some(first.Key)));
@@ -836,6 +1047,11 @@ public sealed class FanSubWorkGroupPersistenceTests
         seed.Add(softUnit);
         seed.Entry(softUnit).StampVersionedKey(softUnitId, 1);
         seed.Entry(softUnit).Property<Guid>("WorkId").CurrentValue = groupWorkId;
+        var lifecycleRaceGroupId = Guid.NewGuid();
+        var lifecycleRaceGroup = new WorkGroup("Lifecycle edit race", 4);
+        seed.Add(lifecycleRaceGroup);
+        seed.Entry(lifecycleRaceGroup).StampVersionedKey(lifecycleRaceGroupId, 1);
+        seed.Entry(lifecycleRaceGroup).Property<Guid>("WorkId").CurrentValue = groupWorkId;
         await seed.SaveChangesAsync();
 
         {
@@ -843,7 +1059,7 @@ public sealed class FanSubWorkGroupPersistenceTests
             await using var weak = await weakContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
             var weakGroups = new WorkGroupCommands(weakContext, Substitute.For<IModuleFiles>());
             var weakWorks = new WorkCommands(weakContext, Substitute.For<IModuleFiles>());
-            var weakUnits = new WorkUnitCommands(weakContext);
+            var weakUnits = new WorkUnitCommands(weakContext, Substitute.For<IModuleFiles>());
             await Assert.ThrowsAsync<InvalidOperationException>(() => weakGroups.Create(new("Bad", 2, groupWorkId)));
             await Assert.ThrowsAsync<InvalidOperationException>(() => weakGroups.Ensure(Guid.NewGuid(), new("Bad", 2, groupWorkId)));
             await Assert.ThrowsAsync<InvalidOperationException>(() => weakGroups.Delete(groupId));
@@ -876,7 +1092,7 @@ public sealed class FanSubWorkGroupPersistenceTests
             await using var assigning = new WebContextPostgres(options, WebToolsModules.Catalog);
             await using var removing = new WebContextPostgres(options, WebToolsModules.Catalog);
             await using var assignment = await assigning.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-            Assert.IsType<VersionedSaveResult.Saved>(await new WorkUnitCommands(assigning).SetGroup(unitId, 1, Some(groupId)));
+            Assert.IsType<VersionedSaveResult.Saved>(await new WorkUnitCommands(assigning, Substitute.For<IModuleFiles>()).SetGroup(unitId, 1, Some(groupId)));
             await using var deletion = await removing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             var groups = new WorkGroupCommands(removing, Substitute.For<IModuleFiles>());
             Assert.True(await groups.Delete(groupId));
@@ -893,7 +1109,7 @@ public sealed class FanSubWorkGroupPersistenceTests
             await using var assigning = new WebContextPostgres(options, WebToolsModules.Catalog);
             await using var deleting = new WebContextPostgres(options, WebToolsModules.Catalog);
             await using var assignment = await assigning.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-            Assert.IsType<VersionedSaveResult.Saved>(await new WorkUnitCommands(assigning).SetGroup(softUnitId, 1, Some(softGroupId)));
+            Assert.IsType<VersionedSaveResult.Saved>(await new WorkUnitCommands(assigning, Substitute.For<IModuleFiles>()).SetGroup(softUnitId, 1, Some(softGroupId)));
             await using var deletion = await deleting.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             Assert.True(await new WorkGroupCommands(deleting, Substitute.For<IModuleFiles>()).Delete(softGroupId));
             await deletion.CommitAsync();
@@ -910,8 +1126,38 @@ public sealed class FanSubWorkGroupPersistenceTests
             var visible = (await new FanSubCatalogQueries(verify).FindWorkUnit(softUnitId)).ToNullable()!;
             Assert.Null(visible.GroupId);
             Assert.Equal(assignmentCommitted ? 2 : 1, visible.Version);
-            Assert.IsType<VersionedSaveResult.Saved>(await new WorkUnitCommands(verify).Update(
+            Assert.IsType<VersionedSaveResult.Saved>(await new WorkUnitCommands(verify, Substitute.For<IModuleFiles>()).Update(
                 softUnitId, visible.Version, new WorkUnitDraft("Edited after deletion", 2, groupWorkId)));
+        }
+        {
+            await using var deleting = new WebContextPostgres(options, WebToolsModules.Catalog);
+            await using var editing = new WebContextPostgres(options, WebToolsModules.Catalog);
+            await using var deletion = await deleting.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            Assert.Equal(VersionedLifecycleResult.Applied,
+                await new WorkGroupCommands(deleting, Substitute.For<IModuleFiles>())
+                    .DeleteObserved(lifecycleRaceGroupId, 1, 0));
+            await using var edit = await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            Assert.IsType<VersionedSaveResult.Saved>(
+                await new WorkGroupCommands(editing, Substitute.For<IModuleFiles>())
+                    .Update(lifecycleRaceGroupId, 1, new WorkGroupDraft("Edited during delete", 5, groupWorkId)));
+            await edit.CommitAsync();
+
+            var deletionCommitted = true;
+            try
+            {
+                await deletion.CommitAsync();
+            }
+            catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.SerializationFailure)
+            {
+                deletionCommitted = false;
+            }
+
+            Assert.False(deletionCommitted);
+            await using var verify = new WebContextPostgres(options, WebToolsModules.Catalog);
+            var visible = (await new FanSubCatalogQueries(verify).FindWorkGroup(lifecycleRaceGroupId)).ToNullable();
+            Assert.NotNull(visible);
+            Assert.Equal(2, visible.Version);
+            Assert.Equal("Edited during delete", visible.Name);
         }
     }
 }

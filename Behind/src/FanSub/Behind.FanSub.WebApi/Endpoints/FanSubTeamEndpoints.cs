@@ -40,7 +40,8 @@ public sealed record FanSubTeamResponse(
     string? WebsiteUrl,
     string Description,
     Guid? LogoId,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken);
 
 public sealed record FanSubTeamsResponse(PageResponse<FanSubTeamResponse> Items);
 
@@ -65,7 +66,8 @@ public static class FanSubTeamEndpoints
                 var results = await queries.ListTeams(
                     CreateListRequest(page, pageSize, query.Search),
                     query.State,
-                    httpContext.RequestAborted);
+                    httpContext.RequestAborted,
+                    includeLifecycleTokens: true);
 
                 return Results.Json(new FanSubTeamsResponse(results.ToPageResponse(ToResponse)));
             });
@@ -130,5 +132,6 @@ public static class FanSubTeamEndpoints
             item.WebsiteUrl.ToNullable(),
             item.Description,
             item.LogoId.ToNullable(),
-            item.IsDeleted);
+            item.IsDeleted,
+            item.LifecycleToken);
 }

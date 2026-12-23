@@ -10,9 +10,13 @@ function (CatalogManager, api, template) {
         var guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         this.ownerId = ownerId;
         this.ownerScope = ownerScope;
+        this.propertyName = params.propertyName || "";
+        this.workName = params.workName || "";
         this.backUrl = "#/manage/fansub/intellectual-properties"
-            + (workScoped ? "/" + encodeURIComponent(propertyId) + "/works" : "");
+            + (workScoped ? "/" + encodeURIComponent(propertyId) + "/works"
+                + (this.propertyName ? "?propertyName=" + encodeURIComponent(this.propertyName) : "") : "");
         CatalogManager(this, {
+            lifecycle: true,
             hasDescription: false,
             searchable: true,
             invalidMessage: "fansub.aliases.invalid",
@@ -28,9 +32,12 @@ function (CatalogManager, api, template) {
                 draft.ownerScope = ownerScope;
                 return true;
             },
-            list: function (page, search) { return api.list(ownerScope, ownerId, page, search); },
+            list: function (page, search, _, deleted) { return api.list(ownerScope, ownerId, page, search, deleted); },
             create: function (draft) { return api.create(draft); },
-            update: function (id, draft) { return api.update(id, draft); }
+            update: function (id, draft) { return api.update(id, draft); },
+            lifecycle: function (id, action, version, lifecycleToken) {
+                return api.lifecycle(id, action, version, lifecycleToken);
+            }
         });
         this.newAlias = this.newItem;
     }

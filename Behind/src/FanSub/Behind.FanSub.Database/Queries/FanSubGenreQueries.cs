@@ -12,8 +12,12 @@ public sealed class FanSubGenreQueries(IFanSubContext context) : IFanSubGenreQue
     public async Task<PagedResult<GenreListing>> ListGenres(
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false)
     {
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
         using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var page = request.Flipper;
         var rows = InState(context.Genres, state);
@@ -35,6 +39,19 @@ public sealed class FanSubGenreQueries(IFanSubContext context) : IFanSubGenreQue
                         state == DeletionState.Deleted)))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
+
+        if (includeLifecycleTokens)
+        {
+            var lifecycleTokens = await context.LifecycleTokensAsync(
+                nameof(Genre),
+                results.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+                cancellationToken);
+            results = results.Select(row => row with
+            {
+                LifecycleToken = lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)]
+            }).ToList();
+            await transaction!.CommitAsync(cancellationToken);
+        }
 
         return page.ToPage(total, results);
     }
@@ -195,4 +212,6 @@ public sealed class FanSubGenreQueries(IFanSubContext context) : IFanSubGenreQue
     private IQueryable<TEntity> InState<TEntity>(IQueryable<TEntity> rows, DeletionState state)
         where TEntity : class =>
         context.InDeletionState(rows, state).LatestOf(rows);
+
+    private static string LifecycleEntityKey(Guid id, long version) => $"{id}:{version}";
 }

@@ -64,22 +64,46 @@ public sealed class FanSubCatalogLinkCommands(IFanSubContext context) : IFanSubC
 
     public Task<CatalogLinkLifecycleResult> Delete(
         Guid id, long expectedVersion, CancellationToken cancellationToken = default) =>
-        MutateLifecycle(id, expectedVersion, DeletionState.Active,
+        MutateLifecycle(id, expectedVersion, null, DeletionState.Active,
+            async () => await Database.MarkSoftDeletedAsync(Rows.OfKey(id), cancellationToken),
+            cancellationToken);
+
+    public Task<CatalogLinkLifecycleResult> DeleteObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default) =>
+        MutateLifecycle(id, expectedVersion, expectedLifecycleToken, DeletionState.Active,
             async () => await Database.MarkSoftDeletedAsync(Rows.OfKey(id), cancellationToken),
             cancellationToken);
 
     public Task<CatalogLinkLifecycleResult> Restore(
         Guid id, long expectedVersion, CancellationToken cancellationToken = default) =>
-        MutateLifecycle(id, expectedVersion, DeletionState.Deleted,
+        MutateLifecycle(id, expectedVersion, null, DeletionState.Deleted,
+            async () => await Database.MarkRestoredAsync(Rows.OfKey(id), cancellationToken),
+            cancellationToken);
+
+    public Task<CatalogLinkLifecycleResult> RestoreObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default) =>
+        MutateLifecycle(id, expectedVersion, expectedLifecycleToken, DeletionState.Deleted,
             async () => await Database.MarkRestoredAsync(Rows.OfKey(id), cancellationToken),
             cancellationToken);
 
     public async Task<CatalogLinkLifecycleResult> HardDelete(
         Guid id, long expectedVersion, CancellationToken cancellationToken = default)
+        => await HardDelete(id, expectedVersion, null, cancellationToken);
+
+    public async Task<CatalogLinkLifecycleResult> HardDeleteObserved(
+        Guid id, long expectedVersion, long expectedLifecycleToken, CancellationToken cancellationToken = default)
+        => await HardDelete(id, expectedVersion, expectedLifecycleToken, cancellationToken);
+
+    private async Task<CatalogLinkLifecycleResult> HardDelete(
+        Guid id,
+        long expectedVersion,
+        long? expectedLifecycleToken,
+        CancellationToken cancellationToken)
     {
         await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         using var includeDeleted = context.SoftDelete.IncludeDeleted();
-        var state = await CheckLifecycleVersion(id, expectedVersion, DeletionState.Deleted, cancellationToken);
+        var state = await CheckLifecycleVersion(
+            id, expectedVersion, expectedLifecycleToken, DeletionState.Deleted, cancellationToken);
         if (state != CatalogLinkLifecycleResult.Applied)
         {
             return state;
@@ -173,13 +197,14 @@ public sealed class FanSubCatalogLinkCommands(IFanSubContext context) : IFanSubC
     private async Task<CatalogLinkLifecycleResult> MutateLifecycle(
         Guid id,
         long expectedVersion,
+        long? expectedLifecycleToken,
         DeletionState state,
         Func<Task<int>> mutation,
         CancellationToken cancellationToken)
     {
         await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         using var includeDeleted = context.SoftDelete.IncludeDeleted();
-        var check = await CheckLifecycleVersion(id, expectedVersion, state, cancellationToken);
+        var check = await CheckLifecycleVersion(id, expectedVersion, expectedLifecycleToken, state, cancellationToken);
         if (check != CatalogLinkLifecycleResult.Applied)
         {
             return check;
@@ -196,6 +221,7 @@ public sealed class FanSubCatalogLinkCommands(IFanSubContext context) : IFanSubC
     private async Task<CatalogLinkLifecycleResult> CheckLifecycleVersion(
         Guid id,
         long expectedVersion,
+        long? expectedLifecycleToken,
         DeletionState state,
         CancellationToken cancellationToken)
     {
@@ -215,6 +241,12 @@ public sealed class FanSubCatalogLinkCommands(IFanSubContext context) : IFanSubC
             return CatalogLinkLifecycleResult.NotFound;
         }
         if (latest.Version != expectedVersion)
+        {
+            return CatalogLinkLifecycleResult.VersionConflict;
+        }
+        if (expectedLifecycleToken.HasValue
+            && await context.LifecycleTokenAsync(
+                nameof(CatalogLink), $"{id}:{latest.Version}", cancellationToken) != expectedLifecycleToken.Value)
         {
             return CatalogLinkLifecycleResult.VersionConflict;
         }

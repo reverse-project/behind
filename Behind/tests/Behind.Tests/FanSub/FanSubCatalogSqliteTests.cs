@@ -306,7 +306,7 @@ public sealed class FanSubCatalogSqliteTests
         var moduleDatabase = FanSubModule.Descriptor.Database.Match(
             () => throw new InvalidOperationException("FanSub module database descriptor is missing."),
             database => database);
-        Assert.Equal(19, moduleDatabase.SoftDeletedEntities.Count);
+        Assert.Equal(20, moduleDatabase.SoftDeletedEntities.Count);
         Assert.Contains(typeof(WorkGroup), moduleDatabase.SoftDeletedEntities);
         Assert.Contains(typeof(CatalogLink), moduleDatabase.SoftDeletedEntities);
         Assert.Contains(typeof(WikiPage), moduleDatabase.SoftDeletedEntities);
@@ -326,7 +326,7 @@ public sealed class FanSubCatalogSqliteTests
         Assert.Contains(typeof(FanSubReleaseSubmission), moduleDatabase.ContentRestrictedEntities);
         Assert.Contains(typeof(Work), moduleDatabase.ContentRestrictedEntities);
         Assert.Contains(typeof(WorkGroup), moduleDatabase.ContentRestrictedEntities);
-        Assert.Equal(12, moduleDatabase.ContentLocaleEditPolicies.Count);
+        Assert.Equal(13, moduleDatabase.ContentLocaleEditPolicies.Count);
         Assert.Equal(FanSubModuleNames.CatalogWriteGrant, moduleDatabase.ContentLocaleEditPolicies[nameof(WorkGroup)]);
         Assert.Contains(typeof(WikiPage), moduleDatabase.ContentRestrictedEntities);
         Assert.Equal(FanSubModuleNames.WikiWriteGrant, moduleDatabase.ContentLocaleEditPolicies[nameof(WikiPage)]);

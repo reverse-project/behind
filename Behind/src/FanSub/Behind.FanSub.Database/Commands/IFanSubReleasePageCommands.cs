@@ -47,6 +47,14 @@ public interface IFanSubReleasePageCommands
         long expectedPageVersion,
         CancellationToken cancellationToken = default);
 
+    Task<VersionedSaveResult> DeleteDraftPageObserved(
+        Guid releaseId,
+        long releaseVersion,
+        Guid pageId,
+        long expectedPageVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default);
+
     Task<VersionedSaveResult> DeleteDraftPageLegacy(
         Guid releaseId,
         long releaseVersion,
@@ -59,8 +67,24 @@ public interface IFanSubReleasePageCommands
         Guid pageId,
         CancellationToken cancellationToken = default);
 
+    Task<VersionedSaveResult> RestoreDraftPageObserved(
+        Guid releaseId,
+        long releaseVersion,
+        Guid pageId,
+        long expectedPageVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default);
+
     Task<HardDeleteResult> HardDeletePage(
         Guid releaseId,
         Guid pageId,
+        CancellationToken cancellationToken = default);
+
+    Task<HardDeleteResult> HardDeletePageObserved(
+        Guid releaseId,
+        long releaseVersion,
+        Guid pageId,
+        long expectedPageVersion,
+        long expectedLifecycleToken,
         CancellationToken cancellationToken = default);
 }

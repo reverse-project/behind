@@ -12,4 +12,5 @@ public sealed record CatalogLinkListing(
     CatalogLinkKind Kind,
     string Label,
     string Url,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken = 0);

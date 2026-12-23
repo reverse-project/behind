@@ -26,6 +26,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.FanSub;
@@ -46,18 +47,21 @@ public sealed class FanSubWikiPersistenceTests
             .UseSqlite(connection, provider => provider.MigrationsHistoryTable(FanSubModule.Descriptor.MigrationsHistoryTable))
             .Options;
         await using var context = new FanSubContextSqlite(options);
+        var propertyId = Guid.NewGuid();
         if (upgrade)
         {
             await context.GetService<IMigrator>().MigrateAsync("20261221055743_AddFanSubFavourites");
+            await context.Database.ExecuteSqlAsync(
+                $"INSERT INTO \"FanSubIntellectualProperties\" (\"Key\", \"Version\", \"Name\", \"Description\") VALUES ({propertyId}, {1L}, {"Existing"}, {""})");
         }
         else
         {
             await context.Database.MigrateAsync();
+            var property = new IntellectualProperty("Existing", "");
+            context.Set<IntellectualProperty>().Add(property);
+            context.Entry(property).StampVersionedKey(propertyId, 1);
+            await context.SaveChangesAsync();
         }
-        var property = new IntellectualProperty("Existing", "");
-        context.Set<IntellectualProperty>().Add(property);
-        context.Entry(property).StampVersionedKey(Guid.NewGuid(), 1);
-        await context.SaveChangesAsync();
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
         Assert.Equal("Existing", (await context.Set<IntellectualProperty>().SingleAsync()).Name);
@@ -80,6 +84,90 @@ public sealed class FanSubWikiPersistenceTests
         await using var context = new WebContextSqlite(options, WebToolsModules.Catalog);
         TestDbContextFactory.InitializeSchema(context);
         await ExerciseWiki(context, conflict);
+    }
+
+    [Fact]
+    public async Task WikiLifecycleRejectsPagesWhoseOwnerIsHidden()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>()
+            .UseSqlite(connection)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), new FixedTimeProvider(AuditAt)))
+            .Options;
+        await using var context = new WebContextSqlite(options, WebToolsModules.Catalog);
+        TestDbContextFactory.InitializeSchema(context);
+
+        var propertyId = Guid.NewGuid();
+        var property = new IntellectualProperty("Hidden owner", "");
+        context.Add(property);
+        context.Entry(property).StampVersionedKey(propertyId, 1);
+        await context.SaveChangesAsync();
+
+        var wikiCommands = new FanSubWikiCommands(context);
+        var pageId = Assert.IsType<VersionedSaveResult.Saved>(await wikiCommands.Create(
+            new WikiPageDraft("Owned page", "Body", Some(propertyId), None, None))).Id.Key;
+        var propertyCommands = new IntellectualPropertyCommands(context, Substitute.For<IModuleFiles>());
+        Assert.Equal(
+            Behind.Common.Database.VersionedLifecycleResult.Applied,
+            await propertyCommands.DeleteObserved(propertyId, 1, 0));
+
+        Assert.Equal(VersionedWikiLifecycleResult.NotFound, await wikiCommands.DeleteObserved(pageId, 1, 0));
+        Assert.Empty((await new FanSubWikiQueries(context).List(
+            new ListRequest(new Flipper(1, 10), None, None))).Results.GetOrElse([]));
+    }
+
+    [Fact]
+    public async Task SqliteWikiObservedDeleteRacingVersionedEditRejectsStaleDelete()
+    {
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = $"fansub-wiki-lifecycle-race-{Guid.NewGuid():N}",
+            Mode = SqliteOpenMode.Memory,
+            Cache = SqliteCacheMode.Shared,
+            DefaultTimeout = 1,
+            Pooling = false
+        }.ToString();
+        await using var anchor = new SqliteConnection(connectionString);
+        await anchor.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>()
+            .UseSqlite(connectionString)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System))
+            .Options;
+        Guid pageId;
+        await using (var seed = new WebContextSqlite(options, WebToolsModules.Catalog))
+        {
+            TestDbContextFactory.InitializeSchema(seed);
+            var created = Assert.IsType<VersionedSaveResult.Saved>(
+                await new FanSubWikiCommands(seed).Create(
+                    new WikiPageDraft("Lifecycle race", "Original body", None, None, None))).Id;
+            pageId = created.Key;
+        }
+
+        await using var editing = new WebContextSqlite(options, WebToolsModules.Catalog);
+        await using var deleting = new WebContextSqlite(options, WebToolsModules.Catalog);
+        await using var editTransaction =
+            await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new FanSubWikiCommands(editing).Update(
+                pageId, 1, new WikiPageDraft("Edited during delete", "Edited body", None, None, None)));
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(
+            () => new FanSubWikiCommands(deleting).DeleteObserved(pageId, 1, 0));
+        var sqliteException = exception as SqliteException ?? exception.InnerException as SqliteException;
+        Assert.NotNull(sqliteException);
+        Assert.Contains(sqliteException.SqliteErrorCode, new[] { 5, 6 });
+        await editTransaction.CommitAsync();
+
+        await using var verify = new WebContextSqlite(options, WebToolsModules.Catalog);
+        var visible = Required(await new FanSubWikiQueries(verify).Find(pageId));
+        Assert.Equal(2, visible.Version);
+        Assert.Equal("Edited during delete", visible.Title);
+        Assert.Equal(
+            VersionedWikiLifecycleResult.VersionConflict,
+            await new FanSubWikiCommands(verify).DeleteObserved(pageId, 1, 0));
     }
 
     [Theory]
@@ -106,18 +194,21 @@ public sealed class FanSubWikiPersistenceTests
             .Options;
         await using (var migration = new FanSubContextPostgres(migrationOptions))
         {
+            var propertyId = Guid.NewGuid();
             if (upgrade)
             {
                 await migration.GetService<IMigrator>().MigrateAsync("20261221055746_AddFanSubFavourites");
+                await migration.Database.ExecuteSqlAsync(
+                    $"INSERT INTO \"FanSubIntellectualProperties\" (\"Key\", \"Version\", \"Name\", \"Description\") VALUES ({propertyId}, {1L}, {"Existing"}, {""})");
             }
             else
             {
                 await migration.Database.MigrateAsync();
+                var property = new IntellectualProperty("Existing", "");
+                migration.Set<IntellectualProperty>().Add(property);
+                migration.Entry(property).StampVersionedKey(propertyId, 1);
+                await migration.SaveChangesAsync();
             }
-            var property = new IntellectualProperty("Existing", "");
-            migration.Set<IntellectualProperty>().Add(property);
-            migration.Entry(property).StampVersionedKey(Guid.NewGuid(), 1);
-            await migration.SaveChangesAsync();
             await migration.Database.MigrateAsync();
             await migration.Database.MigrateAsync();
             Assert.Equal("Existing", (await migration.Set<IntellectualProperty>().SingleAsync()).Name);
@@ -132,6 +223,44 @@ public sealed class FanSubWikiPersistenceTests
             .Options;
         await using var context = new WebContextPostgres(options, WebToolsModules.Catalog);
         await ExerciseWiki(context, conflict);
+        await ExercisePostgresWikiLifecycleRace(options);
+    }
+
+    private static async Task ExercisePostgresWikiLifecycleRace(DbContextOptions<WebContextPostgres> options)
+    {
+        Guid pageId;
+        await using (var seed = new WebContextPostgres(options, WebToolsModules.Catalog))
+        {
+            var created = Assert.IsType<VersionedSaveResult.Saved>(
+                await new FanSubWikiCommands(seed).Create(
+                    new WikiPageDraft("Lifecycle race", "Original body", None, None, None))).Id;
+            pageId = created.Key;
+        }
+
+        await using var deleting = new WebContextPostgres(options, WebToolsModules.Catalog);
+        await using var editing = new WebContextPostgres(options, WebToolsModules.Catalog);
+        await using var deletion =
+            await deleting.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.Equal(
+            VersionedWikiLifecycleResult.Applied,
+            await new FanSubWikiCommands(deleting).DeleteObserved(pageId, 1, 0));
+        await using var edit =
+            await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new FanSubWikiCommands(editing).Update(
+                pageId, 1, new WikiPageDraft("Edited during delete", "Edited body", None, None, None)));
+        await edit.CommitAsync();
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => deletion.CommitAsync());
+        Assert.Equal(PostgresErrorCodes.SerializationFailure, exception.SqlState);
+
+        await using var verify = new WebContextPostgres(options, WebToolsModules.Catalog);
+        var visible = Required(await new FanSubWikiQueries(verify).Find(pageId));
+        Assert.Equal(2, visible.Version);
+        Assert.Equal("Edited during delete", visible.Title);
+        Assert.Equal(
+            VersionedWikiLifecycleResult.VersionConflict,
+            await new FanSubWikiCommands(verify).DeleteObserved(pageId, 1, 0));
     }
 
     private static async Task ExerciseWiki(IFanSubContext module, WikiVersionConflictInjector conflict)
@@ -196,6 +325,15 @@ public sealed class FanSubWikiPersistenceTests
                 new DefaultHttpContext(),
                 commands));
         Assert.Equal(1, apiCreated.Value!.Version);
+        if (context.Database.IsNpgsql())
+        {
+            await using var weak = await context.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => queries.Find(apiCreated.Value.Id));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => queries.List(
+                new ListRequest(new Flipper(1, 10), None, None)));
+            await weak.RollbackAsync();
+        }
         var apiUpdated = Assert.IsType<JsonHttpResult<VersionedSavedResponse>>(
             await FanSubWikiEndpoints.Update(
                 apiCreated.Value.Id,
@@ -328,30 +466,40 @@ public sealed class FanSubWikiPersistenceTests
         Assert.Equal("Draft body", Required(await queries.Find(created.Key)).Body);
         Assert.Equal(
             VersionedWikiLifecycleResult.Applied,
-            await commands.Delete(created.Key, 4));
+            await commands.DeleteObserved(created.Key, 4, 0));
         Assert.True((await queries.FindPublished(created.Key)).IsNone());
         var deleted = await queries.List(new ListRequest(new Flipper(1, 10), None, None), DeletionState.Deleted);
-        Assert.True(Assert.Single(deleted.Results.GetOrElse([])).IsDeleted);
+        var deletedPage = Assert.Single(deleted.Results.GetOrElse([]));
+        Assert.True(deletedPage.IsDeleted);
+        Assert.Equal(1, deletedPage.LifecycleToken);
         Assert.Equal(
             VersionedWikiLifecycleResult.VersionConflict,
             await commands.Restore(created.Key, 3));
         Assert.Equal(
+            VersionedWikiLifecycleResult.VersionConflict,
+            await commands.RestoreObserved(created.Key, 4, 0));
+        Assert.Equal(
             VersionedWikiLifecycleResult.Applied,
-            await commands.Restore(created.Key, 4));
+            await commands.RestoreObserved(created.Key, 4, 1));
         Assert.Equal("Draft body", Required(await queries.FindPublished(created.Key)).Body);
         Assert.Equal(
+            VersionedWikiLifecycleResult.VersionConflict,
+            await commands.DeleteObserved(created.Key, 4, 0));
+        var restoredPage = Required(await queries.Find(created.Key));
+        Assert.Equal(2, restoredPage.LifecycleToken);
+        Assert.Equal(
             VersionedWikiLifecycleResult.Applied,
-            await commands.Delete(created.Key, 4));
+            await commands.DeleteObserved(created.Key, 4, restoredPage.LifecycleToken));
         Assert.Equal(
             VersionedWikiLifecycleResult.VersionConflict,
-            await commands.HardDelete(created.Key, 3));
+            await commands.HardDeleteObserved(created.Key, 4, 1));
         Assert.Contains((await queries.List(
             new ListRequest(new Flipper(1, 10), None, None),
             DeletionState.Deleted)).Results.GetOrElse([]),
             item => item.Id == created.Key);
         Assert.Equal(
             VersionedWikiLifecycleResult.Applied,
-            await commands.HardDelete(created.Key, 4));
+            await commands.HardDeleteObserved(created.Key, 4, 3));
         Assert.True((await queries.Find(created.Key)).IsNone());
         await ExercisePublishErrors(module, conflict);
     }

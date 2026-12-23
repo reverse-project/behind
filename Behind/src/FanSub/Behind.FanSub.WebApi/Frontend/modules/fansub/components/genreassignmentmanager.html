@@ -1,6 +1,7 @@
 <main class="container-fluid behind-full">
     <h1 data-bind="t: 'fansub.genreAssignments.manage'">Manage genre assignments</h1>
-    <a data-bind="attr: { href: backUrl }, click: canLeave, t: 'fansub.genreAssignments.back'">Back</a>
+    <a class="btn btn-outline-secondary" data-bind="attr: { href: backUrl }, click: canLeave, t: 'fansub.genreAssignments.back'">Back</a>
+    <p class="fw-bold mt-2" data-bind="visible: propertyName || workName, text: workName ? (propertyName ? propertyName + ' - ' : '') + workName : propertyName"></p>
     <p class="text-danger" role="alert" aria-live="assertive" data-bind="visible: error, text: error"></p>
     <p class="alert alert-success" role="status" aria-live="polite" data-bind="visible: notice, text: notice"></p>
     <p role="status" aria-live="polite" data-bind="visible: busy, t: 'fansub.genreAssignments.loading'">Loading</p>

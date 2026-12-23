@@ -14,10 +14,15 @@ function (ko, i18n, session, contentLocale, api, template) {
         var appliedRelationshipKind = "";
         function emptyPage() { return { items: [], page: 1, pageCount: 0, total: 0 }; }
         self.t = i18n.t;
-        self.backUrl = "#/manage/fansub/intellectual-properties/" + encodeURIComponent(propertyId) + "/works";
+        self.propertyName = params.propertyName || "";
+        self.workName = params.workName || "";
+        self.backUrl = "#/manage/fansub/intellectual-properties/" + encodeURIComponent(propertyId) + "/works"
+            + (self.propertyName ? "?propertyName=" + encodeURIComponent(self.propertyName) : "");
         self.items = ko.observable(emptyPage());
         self.choices = ko.observable(emptyPage());
         self.sourceName = ko.observable("");
+        self.showDeleted = ko.observable(false);
+        self.lifecycleEnabled = true;
         self.search = ko.observable("");
         self.relationshipSearch = ko.observable("");
         self.relationshipKind = ko.observable("");
@@ -30,6 +35,8 @@ function (ko, i18n, session, contentLocale, api, template) {
         self.error = ko.observable("");
         self.notice = ko.observable("");
         self.canWrite = ko.pureComputed(function () { return session.hasGrant("FanSubCatalogManagement.Write"); });
+        self.canDelete = ko.pureComputed(function () { return session.hasGrant("FanSubCatalogManagement.Delete"); });
+        self.canRestore = ko.pureComputed(function () { return session.hasGrant("RawDatabase.Manage"); });
         self.kindLabel = function (kind) {
             var keys = ["adaptation", "prequel", "sequel", "spinOff", "sourceWork", "related"];
             return keys[kind] ? i18n.t("fansub.relationships." + keys[kind]) : String(kind);
@@ -59,8 +66,15 @@ function (ko, i18n, session, contentLocale, api, template) {
                     : response.status === 400 ? "fansub.relationships.invalid" : "fansub.properties.error");
         }
         function refresh(page, ticket, afterMutation) {
-            return api.list(workId, page, appliedRelationshipSearch, appliedRelationshipKind).then(function (response) {
-                if (disposed || ticket !== generation || response.stale) { return; }
+            return api.list(workId, page, appliedRelationshipSearch, appliedRelationshipKind, self.showDeleted()).then(function (response) {
+                if (disposed || ticket !== generation) { return; }
+                if (response.stale) {
+                    if (afterMutation) {
+                        self.ready(false);
+                        self.error(i18n.t("fansub.properties.refreshFailed"));
+                    }
+                    return;
+                }
                 if (!response.ok) {
                     self.ready(false);
                     self.items(emptyPage());
@@ -68,8 +82,17 @@ function (ko, i18n, session, contentLocale, api, template) {
                     self.error(afterMutation ? i18n.t("fansub.properties.refreshFailed") : failure(response));
                     return;
                 }
-                self.items(response.data.items);
-                var match = response.data.items.items.find(function (item) {
+                var resultItems = response.data && response.data.items;
+                if (!resultItems || !Array.isArray(resultItems.items)
+                    || resultItems.items.some(function (item) {
+                        return !item || item.isDeleted !== self.showDeleted()
+                            || !Number.isSafeInteger(item.version) || item.version < 1
+                            || !Number.isSafeInteger(item.lifecycleToken) || item.lifecycleToken < 0;
+                    })) {
+                    throw new Error("Invalid relationship management list response.");
+                }
+                self.items(resultItems);
+                var match = resultItems.items.find(function (item) {
                     return item.sourceWorkId.toLowerCase() === workId.toLowerCase()
                         || item.targetWorkId.toLowerCase() === workId.toLowerCase();
                 });
@@ -111,6 +134,11 @@ function (ko, i18n, session, contentLocale, api, template) {
             if (self.busy() || !mayDiscard()) { return Promise.resolve(); }
             return load(1);
         };
+        self.toggleDeleted = function () {
+            if (self.busy() || !self.canRestore() || !mayDiscard()) { return Promise.resolve(); }
+            self.showDeleted(!self.showDeleted());
+            return load(1);
+        };
         self.findRelationships = function () {
             if (self.busy() || !mayDiscard()) { return Promise.resolve(); }
             appliedRelationshipSearch = self.relationshipSearch().trim();
@@ -123,7 +151,7 @@ function (ko, i18n, session, contentLocale, api, template) {
         };
         self.canLeave = function () { return !self.busy() && mayDiscard(); };
         self.select = function (item) {
-            if (self.busy() || !self.ready() || !mayDiscard()) { return; }
+            if (self.busy() || !self.ready() || self.showDeleted() || !mayDiscard()) { return; }
             self.selected(item);
             self.target(null);
             self.kind(String(item.kind));
@@ -131,13 +159,15 @@ function (ko, i18n, session, contentLocale, api, template) {
             self.notice("");
         };
         self.newRelationship = function () {
-            if (self.busy() || !mayDiscard()) { return; }
+            if (self.busy() || self.showDeleted() || !mayDiscard()) { return; }
             clearForm();
             self.error("");
             self.notice("");
         };
         self.findTargets = function (page, newSearch) {
-            if (self.busy() || !self.ready() || !self.canWrite() || self.selected()) { return Promise.resolve(); }
+            if (self.busy() || !self.ready() || self.showDeleted() || !self.canWrite() || self.selected()) {
+                return Promise.resolve();
+            }
             if (newSearch) { appliedSearch = self.search().trim(); }
             var ticket = generation;
             self.busy(true);
@@ -168,7 +198,7 @@ function (ko, i18n, session, contentLocale, api, template) {
             self.notice("");
         };
         self.save = function () {
-            if (self.busy() || !self.ready() || !self.canWrite()) { return Promise.resolve(); }
+            if (self.busy() || !self.ready() || self.showDeleted() || !self.canWrite()) { return Promise.resolve(); }
             var selected = self.selected();
             var target = self.target();
             if (!/^[0-5]$/.test(self.kind()) || (!selected && (!target || target.id.toLowerCase() === workId.toLowerCase()))) {
@@ -208,14 +238,71 @@ function (ko, i18n, session, contentLocale, api, template) {
                 if (!disposed && ticket === generation) { self.busy(false); }
             });
         };
+        self.lifecycle = function (item, action) {
+            var isDelete = action === "delete";
+            var isRestore = action === "restore";
+            var isHardDelete = action === "hard/delete";
+            var confirmationKey = isDelete ? "fansub.properties.confirmDelete"
+                : isRestore ? "fansub.properties.confirmRestore"
+                    : isHardDelete ? "fansub.properties.confirmHardDelete" : null;
+            if (!self.lifecycleEnabled || !item || !confirmationKey || self.busy() || !self.ready()
+                || !self.canWrite() || (isDelete && (!self.canDelete() || self.showDeleted() || item.isDeleted))
+                || ((isRestore || isHardDelete) && (!self.canRestore() || !self.showDeleted() || !item.isDeleted))
+                || !Number.isSafeInteger(item.version) || item.version < 1
+                || !Number.isSafeInteger(item.lifecycleToken) || item.lifecycleToken < 0
+                || !mayDiscard() || !window.confirm(i18n.t(confirmationKey))) {
+                return Promise.resolve();
+            }
+            var ticket = generation;
+            var page = self.items().page;
+            self.busy(true);
+            self.error("");
+            self.notice("");
+            return Promise.resolve().then(function () {
+                return api.lifecycle(item.id, action, item.version, item.lifecycleToken);
+            }).then(function (response) {
+                if (disposed || ticket !== generation || response.stale) { return; }
+                if (!response.ok) {
+                    var message = response.status === 409
+                        ? isHardDelete ? "fansub.properties.lifecycleRejected" : "fansub.properties.lifecycleConflict"
+                        : response.status === 403 ? "fansub.properties.denied"
+                            : response.status === 404 ? "fansub.properties.lifecycleMissing"
+                                : response.status === 0 || response.status >= 500
+                                    ? "fansub.properties.lifecycleUncertain"
+                                    : "fansub.properties.lifecycleError";
+                    self.error(i18n.t(message));
+                    if (response.status === 409 || response.status === 404) { clearForm(); }
+                    self.ready(false);
+                    return refresh(page, ticket, true);
+                }
+                clearForm();
+                self.choices(emptyPage());
+                self.ready(false);
+                self.notice(i18n.t("fansub.properties.lifecycleSaved"));
+                return refresh(page, ticket, true);
+            }).catch(function () {
+                if (!disposed && ticket === generation) {
+                    self.ready(false);
+                    self.error(i18n.t("fansub.properties.lifecycleUncertain"));
+                }
+            }).finally(function () {
+                if (!disposed && ticket === generation) { self.busy(false); }
+            });
+        };
+        function resetAccess() {
+            if (!self.canRestore()) { self.showDeleted(false); }
+            reset();
+        }
         var identity = session.generation.subscribe(reset);
-        var grants = session.grants.subscribe(reset);
+        var grants = session.grants.subscribe(resetAccess);
         var locale = contentLocale.current.subscribe(reset);
         self.dispose = function () {
             disposed = true;
             generation++;
             identity.dispose(); grants.dispose(); locale.dispose();
             self.canWrite.dispose();
+            self.canDelete.dispose();
+            self.canRestore.dispose();
         };
         load(1);
     }

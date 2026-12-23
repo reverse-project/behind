@@ -65,12 +65,14 @@ résztvevőinek aktuális nevei; a műfajok látható IP-hez vagy műhöz rendel
 műfajok. Az értékek rendezve szerepelnek. A felület csapatazonosítót használ;
 a korábbi név szerinti részszöveges szűrés továbbra is elérhető.
 
-A `GET /fansub/catalog/teams?page=1&pageSize=10&search=name&language=en-US`
+A `GET /fansub/catalog/teams?page=1&pageSize=10&search=name&language=en`
 ugyanezt a jogosultságot igényli, válasza `{items:{total,page,pageCount,pageSize,
 items:[{id,name,shortCode,description,websiteUrl,logoImageUrl,releaseCount,
 workCount,languages}]}}`. Az aktív, látható csapatokat közzétett kiadás nélkül
 is felsorolja. A keresés névben vagy rövid kódban, a nyelvi szűrés közzétett
-kiadás nyelvében keres, kis- és nagybetűtől függetlenül. A rendezés név, majd
+kiadás nyelvében keres, kis- és nagybetűtől függetlenül. A kétbetűs nyelvkód
+a területi változatokra is illeszkedik (például az `en` az `en-US` értékre);
+a hosszabb nyelvkód továbbra is pontos egyezést keres. A rendezés név, majd
 azonosító szerinti. A számlálók különböző látható közzétett kiadásokat és
 műveket számolnak, a nyelvek ismétlés nélkül, rendezve szerepelnek. A piszkozatok,
 törölt vagy korlátozott tulajdonosok, kiadások és tagságok, valamint hiányzó
@@ -97,6 +99,8 @@ lekért, nem lapozott epizódlistát helyben szűri, a kiadási és előrehalad�
 számlálók módosítása nélkül.
 Minden csoport `coverImageUrl` értéke null is lehet; a képre ugyanazok a
 csoport-, mű-, IP-, korhatár- és tartalmi nyelvi szabályok vonatkoznak.
+A műegység csak aktuális borító esetén tartalmaz `coverImageUrl` mezőt; a kép
+aktív műegységet és nyilvánosan látható tulajdonosi láncot igényel.
 A művek tájékoztató `status` mezője `Active`, `Closed`, `Planned` vagy
 `Rejected`, a `translationProgress` pedig nyelvenkénti kiadásszámlálókat tartalmaz.
 Az elemek mezői: `locale`, `completedUnits`, `totalUnits`, `completedGroups`,

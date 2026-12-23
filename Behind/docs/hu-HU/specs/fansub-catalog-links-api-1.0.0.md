@@ -12,7 +12,9 @@ tárolására vagy terjesztésére.
 | `GET /fansub/manage/catalog-links?ownerScope=0&ownerId={id}&page=1&deleted=false&search=shop&kind=1` | `FanSubCatalogManagement.Write` | A kiválasztott tulajdonos hivatkozásainak egy oldalát adja vissza. A törölt rekordok listázásához `RawDatabase.Manage` is kell. |
 
 Mindkét válasz alakja `{items:{total,page,pageCount,pageSize,items:[...]}}`.
-A hivatkozás mezői: `{id,version,ownerScope,ownerId,kind,label,url,isDeleted}`.
+A hivatkozás mezői: `{id,version,ownerScope,ownerId,kind,label,url,isDeleted,lifecycleToken}`.
+A törlési token az adott entitásverzió monoton növekvő generációja; nem
+hozzáférési hitelesítő adat.
 Az `ownerScope` értéke `0` szellemi tulajdon, `1` mű, `2` műegység,
 `3` kötet vagy évad esetén.
 A `kind` értéke `0` külső hivatkozás, `1` vásárlási hivatkozás esetén. Az URL
@@ -41,15 +43,21 @@ Törölt hivatkozások nem jelennek meg.
 | `POST /fansub/manage/catalog-links/{id}/delete/versioned` | `FanSubCatalogManagement.Delete` | Az `{expectedVersion}` alapján törli a megfigyelt verziót. |
 | `POST /fansub/manage/catalog-links/{id}/restore/versioned` | `RawDatabase.Manage` | Az `{expectedVersion}` alapján visszaállítja a megfigyelt törölt verziót. |
 | `POST /fansub/manage/catalog-links/{id}/hard/delete/versioned` | `RawDatabase.Manage` | Az `{expectedVersion}` alapján véglegesen törli a megfigyelt törölt verziót. |
+| `POST /fansub/manage/catalog-links/{id}/delete/observed` | `FanSubCatalogManagement.Delete` | Az `{expectedVersion,expectedLifecycleToken}` értékekkel töröl, az elavult életciklus-tokeneket elutasítja. |
+| `POST /fansub/manage/catalog-links/{id}/restore/observed` | `RawDatabase.Manage` | Az `{expectedVersion,expectedLifecycleToken}` értékekkel állít vissza, az elavult életciklus-tokeneket elutasítja. |
+| `POST /fansub/manage/catalog-links/{id}/hard/delete/observed` | `RawDatabase.Manage` | Az `{expectedVersion,expectedLifecycleToken}` értékekkel véglegesen töröl, az elavult életciklus-tokeneket elutasítja. |
 
 Elavult verzió vagy elutasított mentés esetén `409`, hiányzó vagy nem elérhető
 rekord esetén `404` a válasz. A kiszolgáló mentéskor ellenőrzi a hivatkozást
 és a tulajdonosi láncot. A hivatkozási előzményekkel rendelkező tulajdonos
 csak a hivatkozások végleges törlése után törölhető véglegesen. A hivatkozások
 kezelése előtt a törölt tulajdonost vissza kell állítani. Példák a
-`src/FanSub/Behind.FanSub.WebApi/FanSubCatalogLinks.http` fájlban találhatók;
-a kérés- és válaszformákat a
-`docs/schemas/fansub-catalog-links-api-1.0.0.schema.json` írja le.
+`src/FanSub/Behind.FanSub.WebApi/FanSubCatalogLinks.http` fájlban találhatók.
+A `/versioned` végpontok kompatibilitási okból megmaradnak, de csak az
+`expectedVersion` értéket ellenőrzik; a törlés-visszaállítás-törlés ABA
+helyzetet csak az `/observed` végpontok hárítják el a törlési tokennel.
+A kérés- és válaszformákat a `docs/schemas/fansub-catalog-links-api-1.0.0.schema.json`
+írja le.
 
 ## Művek hírcsoportjai
 

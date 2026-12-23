@@ -3,6 +3,7 @@ define(["ko", "modules/fansub/models/catalogmanager", "modules/fansub/models/wor
 function (ko, CatalogManager, api, template) {
     function WorkManager(params) {
         var propertyId = params.propertyId;
+        var propertyName = params.propertyName || "";
         var guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         var self = this;
         var assignmentGeneration = 0;
@@ -10,9 +11,25 @@ function (ko, CatalogManager, api, template) {
         var appliedTeamAssignmentSearch = "";
         var appliedTeamAssignmentStatus = "all";
         this.propertyId = propertyId;
+        this.propertyName = propertyName;
+        this.unitsHref = function (work) {
+            return "#/manage/fansub/intellectual-properties/" + encodeURIComponent(propertyId)
+                + "/works/" + encodeURIComponent(work.id) + "/units?propertyName="
+                + encodeURIComponent(work.intellectualPropertyName || propertyName) + "&workName=" + encodeURIComponent(work.name);
+        };
+        this.detailHref = function (work, section) {
+            return "#/manage/fansub/intellectual-properties/" + encodeURIComponent(propertyId)
+                + "/works/" + encodeURIComponent(work.id) + "/" + section + "?propertyName="
+                + encodeURIComponent(work.intellectualPropertyName || propertyName) + "&workName=" + encodeURIComponent(work.name);
+        };
         this.kindLabel = function (kind) {
             var labels = ["manga", "series", "film", "ova", "visualNovel", "lightNovel"];
             return this.t("fansub.works." + (labels[kind] || "unknown"));
+        };
+        this.partsLabel = function (kind) {
+            return self.t(kind === 1 ? "fansub.catalogUi.manageSeasonsEpisodes"
+                : kind === 0 || kind === 4 || kind === 5 ? "fansub.catalogUi.manageVolumesChapters"
+                    : "fansub.catalogUi.manageParts");
         };
         this.statusLabel = function (status) {
             return this.t("fansub.works.status" + (["Active", "Closed", "Planned", "Rejected"][status] || "Active"));
@@ -63,9 +80,12 @@ function (ko, CatalogManager, api, template) {
                 draft.status = Number(self.status());
                 return true;
             },
-            list: function (page, search) { return api.list(propertyId, page, search); },
+            list: function (page, search, _, deleted) { return api.list(propertyId, page, search, deleted); },
             create: function (draft) { return api.create(propertyId, draft); },
-            update: function (id, draft) { return api.update(propertyId, id, draft); }
+            update: function (id, draft) { return api.update(propertyId, id, draft); },
+            lifecycle: function (id, action, version, lifecycleToken) {
+                return api.lifecycle(id, action, version, lifecycleToken);
+            }
         });
         function resetTeamAssignmentState() {
             assignmentGeneration++;

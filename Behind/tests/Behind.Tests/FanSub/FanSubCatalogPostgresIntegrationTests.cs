@@ -82,10 +82,16 @@ public sealed class FanSubCatalogPostgresIntegrationTests
         context.Entry(property).Property<Guid?>("HeaderImageId").CurrentValue = headerImageId;
 
         var workKey = Guid.NewGuid();
-        var work = new Work("Adaptation", string.Empty, WorkKind.AnimeSeries);
+        var work = new Work("Adaptation", string.Empty, WorkKind.Manga);
         works.Add(work);
         context.Entry(work).StampVersionedKey(workKey, 1);
         context.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyKey;
+
+        var relatedWorkKey = Guid.NewGuid();
+        var relatedWork = new Work("Related work", string.Empty, WorkKind.Manga);
+        works.Add(relatedWork);
+        context.Entry(relatedWork).StampVersionedKey(relatedWorkKey, 1);
+        context.Entry(relatedWork).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyKey;
 
         var unit = new WorkUnit("Episode 1", 1);
         units.Add(unit);
@@ -95,9 +101,10 @@ public sealed class FanSubCatalogPostgresIntegrationTests
 
         var relationship = new WorkRelationship(WorkRelationshipKind.Adaptation);
         relationships.Add(relationship);
-        context.Entry(relationship).StampVersionedKey(Guid.NewGuid(), 1);
+        var relationshipKey = Guid.NewGuid();
+        context.Entry(relationship).StampVersionedKey(relationshipKey, 1);
         context.Entry(relationship).Property<Guid>("SourceWorkId").CurrentValue = workKey;
-        context.Entry(relationship).Property<Guid>("TargetWorkId").CurrentValue = Guid.NewGuid();
+        context.Entry(relationship).Property<Guid>("TargetWorkId").CurrentValue = relatedWorkKey;
 
         var genreKey = Guid.NewGuid();
         var genre = new Genre("Adventure");
@@ -179,6 +186,56 @@ public sealed class FanSubCatalogPostgresIntegrationTests
 
         await context.SaveChangesAsync();
 
+        var groupCommands = new WorkGroupCommands(context, Substitute.For<IModuleFiles>());
+        var groupKey = Assert.IsType<VersionedSaveResult.Saved>(
+            await groupCommands.Create(new WorkGroupDraft("Transaction group", 1, workKey))).Id.Key;
+        var activeGroup = await groupCommands.ObserveLifecycle(groupKey)
+            ?? throw new InvalidOperationException("The created group was not observable.");
+        Assert.Equal(new VersionedLifecycleSnapshot(1, false, 0), activeGroup);
+        await using (var transaction = await context.Database.BeginTransactionAsync(
+                         System.Data.IsolationLevel.ReadCommitted))
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                groupCommands.DeleteObserved(groupKey, activeGroup.Version, activeGroup.LifecycleToken));
+            await transaction.RollbackAsync();
+        }
+        Assert.Equal(activeGroup, await groupCommands.ObserveLifecycle(groupKey));
+        await using (var transaction = await context.Database.BeginTransactionAsync(
+                         System.Data.IsolationLevel.Serializable))
+        {
+            Assert.Equal(VersionedLifecycleResult.Applied,
+                await groupCommands.DeleteObserved(groupKey, activeGroup.Version, activeGroup.LifecycleToken));
+            await transaction.RollbackAsync();
+        }
+        context.ChangeTracker.Clear();
+        Assert.Equal(activeGroup, await groupCommands.ObserveLifecycle(groupKey));
+
+        var relationshipQueries = new FanSubCatalogQueries(context);
+        var activeRelationships = await relationshipQueries.ListWorkRelationships(
+            workKey,
+            new ListRequest(new Flipper(1, 10), None, None),
+            includeLifecycleTokens: true);
+        var activeRelationship = Assert.Single(activeRelationships.Results.GetOrElse([]));
+        Assert.Equal(0, activeRelationship.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await new WorkRelationshipCommands(context).DeleteObserved(
+                relationshipKey, activeRelationship.Version, activeRelationship.LifecycleToken));
+        var deletedRelationship = Assert.Single((await relationshipQueries.ListWorkRelationships(
+            workKey,
+            new ListRequest(new Flipper(1, 10), None, None),
+            DeletionState.Deleted,
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.True(deletedRelationship.IsDeleted);
+        Assert.Equal(1, deletedRelationship.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await new WorkRelationshipCommands(context).RestoreObserved(
+                relationshipKey, deletedRelationship.Version, deletedRelationship.LifecycleToken));
+        var restoredRelationship = Assert.Single((await relationshipQueries.ListWorkRelationships(
+            workKey,
+            new ListRequest(new Flipper(1, 10), None, None),
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(2, restoredRelationship.LifecycleToken);
+
         var savedAlias = Assert.IsType<VersionedSaveResult.Saved>(
             await new CatalogAliasCommands(context).Create(
                 new CatalogAliasDraft(
@@ -188,7 +245,9 @@ public sealed class FanSubCatalogPostgresIntegrationTests
         var aliasPage = await new FanSubCatalogQueries(context).ListCatalogAliases(
             CatalogAliasOwnerScope.IntellectualProperty,
             propertyKey,
-            new ListRequest(new Flipper(1, 10), None, None));
+            new ListRequest(new Flipper(1, 10), None, None),
+            includeLifecycleTokens: true);
+        Assert.Equal(0, Assert.Single(aliasPage.Results.GetOrElse([])).LifecycleToken);
         Assert.IsType<VersionedSaveResult.Saved>(
             await new IntellectualPropertyGenreCommands(context)
                 .Create(new IntellectualPropertyGenreDraft(propertyKey, genreKey)));
@@ -229,21 +288,31 @@ public sealed class FanSubCatalogPostgresIntegrationTests
             1,
             reorderPageIds[1],
             1);
-        var currentDelete = await pageCommands.DeleteDraftPage(
+        var currentPage = Assert.Single(persistedOrder, page => page.Id == reorderPageIds[1]);
+        var currentDelete = await pageCommands.DeleteDraftPageObserved(
             reorderReleaseKey,
             1,
             reorderPageIds[1],
-            2);
+            currentPage.Version,
+            currentPage.LifecycleToken);
         var pagesAfterDelete = (await new FanSubReleasePageQueries(context).ListDraft(reorderReleaseKey, 1))
             .Match(() => [], pages => pages.ToArray());
+        var deletedPage = Assert.Single((await new FanSubReleasePageQueries(context).ListDraft(
+            reorderReleaseKey, 1, state: DeletionState.Deleted)).GetOrElse([]));
+        var restoredPage = await pageCommands.RestoreDraftPageObserved(
+            reorderReleaseKey, 1, deletedPage.Id, deletedPage.Version, deletedPage.LifecycleToken);
+        var staleDeleteAfterRestore = await pageCommands.DeleteDraftPageObserved(
+            reorderReleaseKey, 1, deletedPage.Id, deletedPage.Version, currentPage.LifecycleToken);
+        var activePageAfterRestore = Assert.Single((await new FanSubReleasePageQueries(context)
+            .ListDraft(reorderReleaseKey, 1)).GetOrElse([]), page => page.Id == deletedPage.Id);
 
         Assert.Equal(1, await properties.CountAsync());
         Assert.Equal(
             headerImageId,
             await properties.Select(row => EF.Property<Guid?>(row, "HeaderImageId")).SingleAsync());
-        Assert.Equal(1, await works.CountAsync());
+        Assert.Equal(2, await works.CountAsync());
         Assert.Equal(1, await units.CountAsync());
-        Assert.Equal(3, await releasePages.CountAsync());
+        Assert.Equal(5, await releasePages.CountAsync());
         Assert.Equal(1, await relationships.CountAsync());
         Assert.Equal(1, await genres.CountAsync());
         Assert.Equal(1, await context.Set<CatalogAlias>().CountAsync());
@@ -266,6 +335,10 @@ public sealed class FanSubCatalogPostgresIntegrationTests
         Assert.IsType<VersionedSaveResult.VersionConflict>(staleDelete);
         Assert.IsType<VersionedSaveResult.Saved>(currentDelete);
         Assert.Equal(reorderPageIds[0], Assert.Single(pagesAfterDelete).Id);
+        Assert.Equal(1, deletedPage.LifecycleToken);
+        Assert.IsType<VersionedSaveResult.Saved>(restoredPage);
+        Assert.IsType<VersionedSaveResult.VersionConflict>(staleDeleteAfterRestore);
+        Assert.Equal(2, activePageAfterRestore.LifecycleToken);
 
         var linkedAccountId = Guid.NewGuid();
         var accountLinkId = Guid.NewGuid();
@@ -461,15 +534,46 @@ public sealed class FanSubCatalogPostgresIntegrationTests
             Assert.True((await new FanSubCatalogQueries(hiddenLocale).FindPublishedReleaseArchiveForRelease(releaseKey)).IsNone());
         }
 
-        Assert.True(await new WorkUnitCommands(context).Delete(unitKey));
-        Assert.Equal(HardDeleteResult.Rejected, await new WorkUnitCommands(context).HardDelete(unitKey));
+        var unitQueries = new FanSubCatalogQueries(context);
+        var activeUnit = Assert.Single((await unitQueries.ListWorkUnits(
+            workKey,
+            new ListRequest(new Flipper(1, 10), None, None),
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(0, activeUnit.LifecycleToken);
+        var unitCommands = new WorkUnitCommands(context, Substitute.For<IModuleFiles>());
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await unitCommands.DeleteObserved(unitKey, activeUnit.Version, activeUnit.LifecycleToken));
+        var deletedUnit = Assert.Single((await unitQueries.ListWorkUnits(
+            workKey,
+            new ListRequest(new Flipper(1, 10), None, None),
+            DeletionState.Deleted,
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(1, deletedUnit.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await unitCommands.RestoreObserved(unitKey, deletedUnit.Version, deletedUnit.LifecycleToken));
+        var restoredUnit = Assert.Single((await unitQueries.ListWorkUnits(
+            workKey,
+            new ListRequest(new Flipper(1, 10), None, None),
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(2, restoredUnit.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await unitCommands.DeleteObserved(unitKey, restoredUnit.Version, restoredUnit.LifecycleToken));
+        var deletedUnitAgain = Assert.Single((await unitQueries.ListWorkUnits(
+            workKey,
+            new ListRequest(new Flipper(1, 10), None, None),
+            DeletionState.Deleted,
+            includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(3, deletedUnitAgain.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await unitCommands.HardDeleteObserved(
+                unitKey, deletedUnitAgain.Version, deletedUnitAgain.LifecycleToken));
 
         await using (var migrationContext = new FanSubContextPostgres(migrationOptions))
         {
             await migrationContext.Database.MigrateAsync();
         }
 
-        Assert.Equal(1, await works.CountAsync());
+        Assert.Equal(2, await works.CountAsync());
         using (context.SoftDelete.IncludeDeleted())
         {
             Assert.Equal(1, await units.CountAsync());

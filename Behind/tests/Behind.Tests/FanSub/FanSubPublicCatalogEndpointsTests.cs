@@ -2,14 +2,22 @@ using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
+using Behind.FanSub.Database;
+using Behind.FanSub.Database.Commands;
 using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Database.Queries;
+using Behind.FanSub.Database.Sqlite;
 using Behind.FanSub.Domain;
 using Behind.FanSub.WebApi.Configuration;
 using Behind.FanSub.WebApi.Endpoints;
 using Behind.Tests.Helpers;
+using Behind.Web.Database.Sqlite;
+using Behind.Web.Tools;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using System.Text.Json;
@@ -286,6 +294,12 @@ public sealed class FanSubPublicCatalogEndpointsTests
     [Fact]
     public async Task UploadHeaderImageStoresAndVersionsAValidatedImage()
     {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var database = new FanSubContextSqlite(
+            new DbContextOptionsBuilder<FanSubContextSqlite>().UseSqlite(connection).Options);
+        var context = Substitute.For<IFanSubContext>();
+        context.Context.Returns(database);
         var id = Guid.NewGuid();
         var imageId = Guid.NewGuid();
         var coverImageId = Guid.NewGuid();
@@ -296,21 +310,44 @@ public sealed class FanSubPublicCatalogEndpointsTests
                 id, 3, "Example", "Description", null, false, coverImageId)));
         var files = Substitute.For<IModuleFiles>();
         files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>())
-            .Returns(imageId);
+            .Returns(_ =>
+            {
+                Assert.NotNull(database.Database.CurrentTransaction);
+                return Task.FromResult(imageId);
+            });
+        files.Attach(
+                FanSubFileTypes.IntellectualPropertyHeaderImages,
+                id,
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Assert.NotNull(database.Database.CurrentTransaction);
+                return Task.CompletedTask;
+            });
         files.GetScoped(
                 FanSubFileTypes.IntellectualPropertyHeaderImages,
                 id,
                 imageId,
                 Arg.Any<CancellationToken>())
-            .Returns(Some(new IModuleFiles.FileMetadata(
-                imageId,
-                1,
-                "header.png",
-                "image/png",
-                content.Length)));
+            .Returns(_ =>
+            {
+                Assert.NotNull(database.Database.CurrentTransaction);
+                return Task.FromResult(Some(new IModuleFiles.FileMetadata(
+                    imageId,
+                    1,
+                    "header.png",
+                    "image/png",
+                    content.Length)));
+            });
         var commands = Substitute.For<IVersionedCommands<IntellectualPropertyDraft>>();
         commands.Update(id, 3, Arg.Any<IntellectualPropertyDraft>(), Arg.Any<CancellationToken>())
-            .Returns(new VersionedSaveResult.Saved(new VersionedKey<Guid>(id, 4)));
+            .Returns(_ =>
+            {
+                Assert.NotNull(database.Database.CurrentTransaction);
+                return Task.FromResult<VersionedSaveResult>(
+                    new VersionedSaveResult.Saved(new VersionedKey<Guid>(id, 4)));
+            });
         var httpContext = RequestWith(content);
 
         var result = await FanSubPublicCatalogEndpoints.UploadHeaderImage(
@@ -320,6 +357,7 @@ public sealed class FanSubPublicCatalogEndpointsTests
             "header.png",
             queries,
             commands,
+            context,
             files,
             Configuration());
 
@@ -331,6 +369,7 @@ public sealed class FanSubPublicCatalogEndpointsTests
             id,
             Arg.Is<IReadOnlyCollection<Guid>>(keys => keys.SequenceEqual(new[] { imageId })),
             Arg.Any<CancellationToken>());
+        Assert.Null(database.Database.CurrentTransaction);
         await commands.Received(1).Update(
             id,
             3,
@@ -340,6 +379,123 @@ public sealed class FanSubPublicCatalogEndpointsTests
                 && draft.HeaderImageId == Some(imageId)
                 && draft.CoverImageId == Some(coverImageId)),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UploadHeaderImageRechecksOwnerInsideSerializableTransaction()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var database = new FanSubContextSqlite(
+            new DbContextOptionsBuilder<FanSubContextSqlite>().UseSqlite(connection).Options);
+        var context = Substitute.For<IFanSubContext>();
+        context.Context.Returns(database);
+        var id = Guid.NewGuid();
+        var content = TestImages.Png(16, 16);
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        var lookupCount = 0;
+        queries.FindIntellectualProperty(id, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                lookupCount++;
+                if (lookupCount == 2)
+                {
+                    Assert.NotNull(database.Database.CurrentTransaction);
+                    Assert.Equal(
+                        System.Data.IsolationLevel.Serializable,
+                        database.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel);
+                }
+
+                return Task.FromResult(lookupCount == 1
+                    ? Some(new IntellectualPropertyListing(id, 3, "Example", "Description", null, false))
+                    : None);
+            });
+        var files = Substitute.For<IModuleFiles>();
+
+        var result = await FanSubPublicCatalogEndpoints.UploadHeaderImage(
+            id,
+            RequestWith(content),
+            3,
+            "header.png",
+            queries,
+            Substitute.For<IVersionedCommands<IntellectualPropertyDraft>>(),
+            context,
+            files,
+            Configuration());
+
+        Assert.IsType<NotFound>(result);
+        Assert.Equal(2, lookupCount);
+        await files.DidNotReceive().Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>());
+        Assert.Null(database.Database.CurrentTransaction);
+    }
+
+    [Fact]
+    public async Task UploadHeaderImageDoesNotStoreFileWhenOwnerIsDeletedDuringBodyRead()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var database = new WebContextSqlite(
+            new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(connection).Options,
+            WebToolsModules.Catalog);
+        await database.Database.EnsureCreatedAsync();
+        var id = Guid.NewGuid();
+        var property = new IntellectualProperty("Example", "Description");
+        database.IntellectualProperties.Add(property);
+        database.Entry(property).StampVersionedKey(id, 1);
+        await database.SaveChangesAsync();
+
+        var files = Substitute.For<IModuleFiles>();
+        var commands = new IntellectualPropertyCommands(database, files);
+        var catalogQueries = new FanSubCatalogQueries(database);
+        var lookupCount = 0;
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindIntellectualProperty(id, Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                lookupCount++;
+                if (lookupCount == 2)
+                {
+                    Assert.NotNull(database.Database.CurrentTransaction);
+                    Assert.Equal(
+                        System.Data.IsolationLevel.Serializable,
+                        database.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel);
+                }
+
+                return catalogQueries.FindIntellectualProperty(id, call.Arg<CancellationToken>());
+            });
+
+        var content = TestImages.Png(16, 16);
+        var body = new PausingReadStream(content);
+        var httpContext = RequestWith(content);
+        httpContext.Request.Body = body;
+        var upload = FanSubPublicCatalogEndpoints.UploadHeaderImage(
+            id,
+            httpContext,
+            1,
+            "header.png",
+            queries,
+            commands,
+            database,
+            files,
+            Configuration());
+
+        var deleted = false;
+        try
+        {
+            await body.ReadStarted.WaitAsync(TimeSpan.FromSeconds(5));
+            deleted = await commands.Delete(id);
+        }
+        finally
+        {
+            body.ContinueReading();
+        }
+
+        var result = await upload;
+        Assert.True(deleted);
+        Assert.IsType<NotFound>(result);
+        Assert.Equal(2, lookupCount);
+        await files.DidNotReceive().Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>());
+        Assert.Null(database.Database.CurrentTransaction);
     }
 
     [Fact]
@@ -359,6 +515,7 @@ public sealed class FanSubPublicCatalogEndpointsTests
             null,
             queries,
             Substitute.For<IVersionedCommands<IntellectualPropertyDraft>>(),
+            Substitute.For<IFanSubContext>(),
             files,
             Configuration());
 
@@ -423,4 +580,5 @@ public sealed class FanSubPublicCatalogEndpointsTests
         options.Value.Returns(new FanSubConfiguration());
         return options;
     }
+
 }

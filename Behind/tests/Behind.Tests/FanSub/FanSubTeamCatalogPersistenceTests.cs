@@ -7,6 +7,7 @@ using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Postgres;
 using Behind.Core.Domain;
 using Behind.FanSub.Database;
+using Behind.FanSub.Database.Aggregates;
 using Behind.FanSub.Database.Commands;
 using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Database.Postgres;
@@ -29,6 +30,133 @@ namespace Behind.Tests.FanSub;
 public sealed class FanSubTeamCatalogPersistenceTests
 {
     [Fact]
+    public async Task SqliteTeamObservedDeleteRacingVersionedEditRejectsStaleDelete()
+    {
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = $"fansub-team-lifecycle-race-{Guid.NewGuid():N}",
+            Mode = SqliteOpenMode.Memory,
+            Cache = SqliteCacheMode.Shared,
+            DefaultTimeout = 1,
+            Pooling = false
+        }.ToString();
+        await using var anchor = new SqliteConnection(connectionString);
+        await anchor.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>()
+            .UseSqlite(connectionString)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System))
+            .Options;
+        var files = Substitute.For<IModuleFiles>();
+        Guid teamId;
+        var initial = new FanSubTeamDraft(
+            "Lifecycle race", Guid.NewGuid().ToString("N")[..16], [], None, "Original profile", None);
+        await using (var seed = new WebContextSqlite(options, WebToolsModules.Catalog))
+        {
+            TestDbContextFactory.InitializeSchema(seed);
+            teamId = Assert.IsType<VersionedSaveResult.Saved>(
+                await new FanSubTeamCommands(seed, files).Create(initial)).Id.Key;
+        }
+
+        await using var editing = new WebContextSqlite(options, WebToolsModules.Catalog);
+        await using var deleting = new WebContextSqlite(options, WebToolsModules.Catalog);
+        await using var editTransaction =
+            await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new FanSubTeamCommands(editing, files).Update(
+                teamId, 1, initial with { FullName = "Edited during delete", Description = "Edited profile" }));
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(
+            () => new FanSubTeamCommands(deleting, files).DeleteObserved(teamId, 1, 0));
+        var sqliteException = exception as SqliteException ?? exception.InnerException as SqliteException;
+        Assert.NotNull(sqliteException);
+        Assert.Contains(sqliteException.SqliteErrorCode, new[] { 5, 6 });
+        await editTransaction.CommitAsync();
+
+        await using var verify = new WebContextSqlite(options, WebToolsModules.Catalog);
+        var visible = (await new FanSubCatalogQueries(verify).FindTeam(teamId)).Match(
+            () => throw new InvalidOperationException("Team not found."),
+            value => value);
+        Assert.Equal(2, visible.Version);
+        Assert.Equal("Edited during delete", visible.FullName);
+        Assert.Equal(
+            VersionedLifecycleResult.Conflict,
+            await new FanSubTeamCommands(verify, files).DeleteObserved(teamId, 1, 0));
+    }
+
+    [Fact]
+    public async Task SqliteReleaseObservedDeleteRacingVersionedEditRejectsStaleDelete()
+    {
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = $"fansub-release-lifecycle-race-{Guid.NewGuid():N}",
+            Mode = SqliteOpenMode.Memory,
+            Cache = SqliteCacheMode.Shared,
+            DefaultTimeout = 1,
+            Pooling = false
+        }.ToString();
+        await using var anchor = new SqliteConnection(connectionString);
+        await anchor.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>()
+            .UseSqlite(connectionString)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System))
+            .Options;
+        var files = Substitute.For<IModuleFiles>();
+        var unitId = Guid.NewGuid();
+        var draft = new ReleaseDraft(unitId, "en-US", "Original description");
+        await using (var seed = new WebContextSqlite(options, WebToolsModules.Catalog))
+        {
+            TestDbContextFactory.InitializeSchema(seed);
+            var property = new IntellectualProperty("Release race property", "");
+            var propertyId = Guid.NewGuid();
+            seed.Add(property);
+            seed.Entry(property).StampVersionedKey(propertyId, 1);
+            var work = new Work("Release race work", "", WorkKind.AnimeSeries);
+            var workId = Guid.NewGuid();
+            seed.Add(work);
+            seed.Entry(work).StampVersionedKey(workId, 1);
+            seed.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
+            var unit = new WorkUnit("Episode", 1);
+            seed.Add(unit);
+            seed.Entry(unit).StampVersionedKey(unitId, 1);
+            seed.Entry(unit).Property<Guid>("WorkId").CurrentValue = workId;
+            await seed.SaveChangesAsync();
+        }
+
+        Guid releaseId;
+        await using (var seed = new WebContextSqlite(options, WebToolsModules.Catalog))
+        {
+            releaseId = Assert.IsType<VersionedSaveResult.Saved>(
+                await new ReleaseCommands(seed, files).Create(draft)).Id.Key;
+        }
+
+        await using var editing = new WebContextSqlite(options, WebToolsModules.Catalog);
+        await using var deleting = new WebContextSqlite(options, WebToolsModules.Catalog);
+        await using var editTransaction =
+            await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new ReleaseCommands(editing, files).Update(
+                releaseId, 1, draft with { Description = "Edited during delete" }));
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(
+            () => new ReleaseCommands(deleting, files).DeleteObserved(releaseId, 1, 0));
+        var sqliteException = exception as SqliteException ?? exception.InnerException as SqliteException;
+        Assert.NotNull(sqliteException);
+        Assert.Contains(sqliteException.SqliteErrorCode, new[] { 5, 6 });
+        await editTransaction.CommitAsync();
+
+        await using var verify = new WebContextSqlite(options, WebToolsModules.Catalog);
+        var visible = Assert.Single((await new FanSubCatalogQueries(verify).ListReleases(
+            new ListRequest(new Flipper(1, 10), None, None), Some(unitId))).Results.GetOrElse([]));
+        Assert.Equal(2, visible.Version);
+        Assert.Equal("Edited during delete", visible.Description);
+        Assert.Equal(
+            VersionedLifecycleResult.Conflict,
+            await new ReleaseCommands(verify, files).DeleteObserved(releaseId, 1, 0));
+    }
+
+    [Fact]
     public async Task SqliteTeamsAndChoicesRespectPublicVisibility()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -37,11 +165,14 @@ public sealed class FanSubTeamCatalogPersistenceTests
         await using var context = new WebContextSqlite(options, WebToolsModules.Catalog);
         TestDbContextFactory.InitializeSchema(context);
         await Exercise(context);
-        await ExercisePageKindRules(context);
         var auditedOptions = new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(connection)
             .AddInterceptors(new AuditSaveChangesInterceptor(
                 () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System)).Options;
         await using var audited = new WebContextSqlite(auditedOptions, WebToolsModules.Catalog);
+        await ExercisePageKindRules(audited);
+        await ExerciseTeamLifecycle(audited);
+        await ExerciseReleaseLifecycle(audited);
+        await ExerciseOwnerScopedFileCleanup(audited);
         await ExerciseDeliveryVersionCopies(audited);
         await ExerciseReleaseCompletion(audited);
     }
@@ -74,12 +205,17 @@ public sealed class FanSubTeamCatalogPersistenceTests
             .UseNpgsql(postgres.GetConnectionString()).Options;
         await using var context = new WebContextPostgres(options, WebToolsModules.Catalog);
         await Exercise(context);
-        await ExercisePageKindRules(context);
         var auditedOptions = new DbContextOptionsBuilder<WebContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString())
             .AddInterceptors(new AuditSaveChangesInterceptor(
                 () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System)).Options;
         await using var audited = new WebContextPostgres(auditedOptions, WebToolsModules.Catalog);
+        await ExercisePageKindRules(audited);
+        await ExerciseTeamLifecycle(audited);
+        await ExerciseReleaseLifecycle(audited);
+        await ExercisePostgresTeamLifecycleRace(auditedOptions);
+        await ExercisePostgresReleaseLifecycleRace(auditedOptions);
+        await ExerciseOwnerScopedFileCleanup(audited);
         await ExerciseDeliveryVersionCopies(audited);
         await ExerciseReleaseCompletion(audited);
     }
@@ -230,10 +366,13 @@ public sealed class FanSubTeamCatalogPersistenceTests
         db.Add(property);
         db.Entry(property).StampVersionedKey(propertyId, 1);
         var files = Substitute.For<IModuleFiles>();
+        var imageId = Guid.NewGuid();
+        files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(imageId);
         files.GetScoped(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(call => Some(new IModuleFiles.FileMetadata(
                 call.ArgAt<Guid>(2), 1, "page.png", "image/png", 1)));
-        var pageCommands = new ReleasePageCommands(module, files, Substitute.For<IFanSubTeamMemberAccountLinkQueries>());
+        var accountLinks = Substitute.For<IFanSubTeamMemberAccountLinkQueries>();
+        var pageCommands = new ReleasePageCommands(module, files, accountLinks);
         var cases = new Dictionary<WorkKind, (Guid Work, Guid Unit, Guid Release)>();
         foreach (var kind in Enum.GetValues<WorkKind>())
         {
@@ -254,6 +393,22 @@ public sealed class FanSubTeamCatalogPersistenceTests
             db.Entry(release).StampVersionedKey(releaseId, 1);
             db.Entry(release).Property<Guid>("WorkUnitId").CurrentValue = unitId;
         }
+        var manga = cases[WorkKind.Manga];
+        var teamId = Guid.NewGuid();
+        var team = new FanSubTeam("Page upload team", "PAGEUPLOAD", [], "");
+        db.Add(team);
+        db.Entry(team).StampVersionedKey(teamId, 1);
+        var membership = new ReleaseTeamMembership();
+        db.Add(membership);
+        db.Entry(membership).StampVersionedKey(Guid.NewGuid(), 1);
+        db.Entry(membership).Property<Guid>("ReleaseId").CurrentValue = manga.Release;
+        db.Entry(membership).Property<long>("ReleaseVersion").CurrentValue = 1;
+        db.Entry(membership).Property<Guid>("TeamId").CurrentValue = teamId;
+        db.Entry(membership).Property<long>("TeamVersion").CurrentValue = 1;
+        var accountId = Guid.NewGuid();
+        accountLinks.IsWorkUploaderAccountAllowed(
+                manga.Work, teamId, 1, accountId, Arg.Any<CancellationToken>())
+            .Returns(true);
         await db.SaveChangesAsync();
 
         foreach (var (kind, ids) in cases)
@@ -275,13 +430,12 @@ public sealed class FanSubTeamCatalogPersistenceTests
             }
         }
 
-        var manga = cases[WorkKind.Manga];
         var anime = cases[WorkKind.AnimeSeries];
         var workResult = await new WorkCommands(module, files)
             .Update(manga.Work, 1, new WorkDraft("Manga", "", WorkKind.AnimeSeries, propertyId));
         Assert.Equal(FanSubRejections.WorkHasReleasePages,
             Assert.IsType<VersionedSaveResult.Rejected>(workResult).Reason);
-        var unitResult = await new WorkUnitCommands(module)
+        var unitResult = await new WorkUnitCommands(module, Substitute.For<IModuleFiles>())
             .Update(manga.Unit, 1, new WorkUnitDraft("Part", 2, anime.Work));
         Assert.Equal(FanSubRejections.WorkHasReleasePages,
             Assert.IsType<VersionedSaveResult.Rejected>(unitResult).Reason);
@@ -297,6 +451,47 @@ public sealed class FanSubTeamCatalogPersistenceTests
                 () => throw new InvalidOperationException("Release not found."), value => value);
             Assert.Equal(kind, listing.WorkKind);
         }
+
+        var pageQueries = new FanSubReleasePageQueries(module);
+        var activePage = Assert.Single((await pageQueries.ListDraft(manga.Release, 1)).GetOrElse([]));
+        Assert.Equal(0, activePage.LifecycleToken);
+        Assert.IsType<VersionedSaveResult.Saved>(await pageCommands.DeleteDraftPageObserved(
+                manga.Release, 1, activePage.Id, activePage.Version, activePage.LifecycleToken));
+        var deletedPage = Assert.Single((await pageQueries.ListDraft(
+                manga.Release, 1, state: DeletionState.Deleted)).GetOrElse([]));
+        Assert.Equal(1, deletedPage.LifecycleToken);
+        Assert.IsType<VersionedSaveResult.Saved>(await pageCommands.RestoreDraftPageObserved(
+                manga.Release, 1, deletedPage.Id, deletedPage.Version, deletedPage.LifecycleToken));
+        var restoredPage = Assert.Single((await pageQueries.ListDraft(manga.Release, 1)).GetOrElse([]));
+        Assert.Equal(2, restoredPage.LifecycleToken);
+        Assert.IsType<VersionedSaveResult.Saved>(await pageCommands.DeleteDraftPageObserved(
+                manga.Release, 1, restoredPage.Id, restoredPage.Version, restoredPage.LifecycleToken));
+        var deletedAgain = Assert.Single((await pageQueries.ListDraft(
+                manga.Release, 1, state: DeletionState.Deleted)).GetOrElse([]));
+        Assert.Equal(3, deletedAgain.LifecycleToken);
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await pageCommands.RestoreDraftPageObserved(
+                manga.Release, 1, deletedAgain.Id, deletedAgain.Version, deletedPage.LifecycleToken));
+
+        files.Attach(
+                FanSubFileTypes.ReleasePages,
+                manga.Release,
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException(new IOException("Page storage is unavailable.")));
+        await Assert.ThrowsAsync<IOException>(() => pageCommands.Upload(
+            manga.Release,
+            1,
+            teamId,
+            accountId,
+            "upload-failure.png",
+            TestImages.Png(2, 2),
+            100_000,
+            100));
+        await files.Received(1).DeleteScopedFile(
+            FanSubFileTypes.ReleasePages,
+            manga.Release,
+            imageId,
+            Arg.Any<CancellationToken>());
     }
 
     private static async Task ExerciseDeliveryVersionCopies(IFanSubContext module)
@@ -369,6 +564,68 @@ public sealed class FanSubTeamCatalogPersistenceTests
         accounts.IsWorkUploaderAccountAllowed(workId, teamId, 1, accountId, Arg.Any<CancellationToken>())
             .Returns(true);
         var delivery = new ReleaseDeliveryCommands(module, files, accounts);
+        var failedFileId = Guid.NewGuid();
+        var failingFiles = Substitute.For<IModuleFiles>();
+        failingFiles.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>())
+            .Returns(failedFileId);
+        failingFiles.Attach(
+                FanSubFileTypes.ReleaseDeliveryFiles,
+                releaseId,
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException(new IOException("Delivery storage is unavailable.")));
+        var failingDelivery = new ReleaseDeliveryCommands(module, failingFiles, accounts);
+        await Assert.ThrowsAsync<IOException>(() => failingDelivery.AddFile(
+            releaseId,
+            1,
+            teamId,
+            accountId,
+            "upload-failure.srt",
+            "text"u8.ToArray(),
+            1024));
+        await failingFiles.Received(1).DeleteScopedFile(
+            FanSubFileTypes.ReleaseDeliveryFiles,
+            releaseId,
+            failedFileId,
+            Arg.Any<CancellationToken>());
+
+        var missingScopedFileId = Guid.NewGuid();
+        var missingScopeFiles = Substitute.For<IModuleFiles>();
+        missingScopeFiles.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>())
+            .Returns(missingScopedFileId);
+        missingScopeFiles.Attach(
+                FanSubFileTypes.ReleaseDeliveryFiles,
+                releaseId,
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        missingScopeFiles.GetScoped(
+                FanSubFileTypes.ReleaseDeliveryFiles,
+                releaseId,
+                missingScopedFileId,
+                Arg.Any<CancellationToken>())
+            .Returns(None);
+        missingScopeFiles.DeleteScopedFile(
+                FanSubFileTypes.ReleaseDeliveryFiles,
+                releaseId,
+                missingScopedFileId,
+                Arg.Any<CancellationToken>())
+            .Returns(true);
+        var missingScopeDelivery = new ReleaseDeliveryCommands(module, missingScopeFiles, accounts);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => missingScopeDelivery.AddFile(
+            releaseId,
+            1,
+            teamId,
+            accountId,
+            "missing-scope.srt",
+            "text"u8.ToArray(),
+            1024));
+        await missingScopeFiles.Received(1).DeleteScopedFile(
+            FanSubFileTypes.ReleaseDeliveryFiles,
+            releaseId,
+            missingScopedFileId,
+            Arg.Any<CancellationToken>());
+
         var magnet = "magnet:?xt=urn:btih:example";
         var sourceFile = Assert.IsType<VersionedSaveResult.Saved>(await delivery.AddFile(
             releaseId, 1, teamId, accountId, "subtitles.srt", "text"u8.ToArray(), 1024));
@@ -414,18 +671,36 @@ public sealed class FanSubTeamCatalogPersistenceTests
         var catalog = new FanSubCatalogQueries(module);
         var submissions = new FanSubReleaseSubmissionQueries(module);
         var deliveryQueries = new FanSubReleaseDeliveryQueries(module, catalog, submissions);
+        if (db.Database.IsNpgsql())
+        {
+            await using var weak = await db.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => deliveryQueries.ListDraft(releaseId, 2));
+            await weak.RollbackAsync();
+        }
         Assert.Equal(2, (await deliveryQueries.ListDraft(releaseId, 2)).Match(() => 0, found => found.Count));
         var removable = Assert.IsType<VersionedSaveResult.Saved>(await delivery.AddLink(
             releaseId, 2, teamId, accountId, "Temporary", "https://example.org/file"));
         Assert.IsType<VersionedSaveResult.VersionConflict>(await delivery.Delete(releaseId, 2, removable.Id.Key, 2));
-        Assert.IsType<VersionedSaveResult.Saved>(await delivery.Delete(releaseId, 2, removable.Id.Key, 1));
+        var activeRemovable = Assert.Single(
+            (await deliveryQueries.ListDraft(releaseId, 2)).GetOrElse([]),
+            item => item.Id == removable.Id.Key);
+        Assert.Equal(0, activeRemovable.LifecycleToken);
+        Assert.IsType<VersionedSaveResult.Saved>(await delivery.DeleteObserved(
+            releaseId, 2, removable.Id.Key, 1, activeRemovable.LifecycleToken));
+        var deletedRemovable = Assert.Single(
+            (await deliveryQueries.ListDraft(releaseId, 2, state: DeletionState.Deleted)).GetOrElse([]));
+        Assert.Equal(1, deletedRemovable.LifecycleToken);
         using (module.SoftDelete.IncludeDeleted())
         {
             Assert.True(await module.ReleaseDeliveryItems.IgnoreQueryFilters().OfKey(removable.Id.Key).AnyAsync());
             Assert.True(await module.InDeletionState(module.ReleaseDeliveryItems, DeletionState.Deleted)
                 .LatestOf(module.ReleaseDeliveryItems).OfKey(removable.Id.Key).AnyAsync());
         }
-        Assert.Equal(HardDeleteResult.Deleted, await delivery.HardDeleteItem(releaseId, removable.Id.Key));
+        Assert.Equal(HardDeleteResult.Rejected, await delivery.HardDeleteItemObserved(
+            releaseId, removable.Id.Key, 1, activeRemovable.LifecycleToken));
+        Assert.Equal(HardDeleteResult.Deleted, await delivery.HardDeleteItemObserved(
+            releaseId, removable.Id.Key, 1, deletedRemovable.LifecycleToken));
         var duplicateFile = Assert.IsType<VersionedSaveResult.Saved>(await delivery.AddFile(
             releaseId, 2, teamId, accountId, "another.srt", "text"u8.ToArray(), 1024));
         Assert.IsType<VersionedSaveResult.Saved>(await delivery.Delete(releaseId, 2, duplicateFile.Id.Key, 1));
@@ -488,6 +763,331 @@ public sealed class FanSubTeamCatalogPersistenceTests
         Assert.Equal(18, restriction.MinimumAge);
         Assert.Equal("hu-HU", (await locales.FindContentLocale(nameof(ReleaseDeliveryItem), itemId, CancellationToken.None))
             .Match(() => "", locale => locale));
+    }
+
+    private static async Task ExerciseOwnerScopedFileCleanup(IFanSubContext module)
+    {
+        var db = module.Context;
+        var releasePropertyId = Guid.NewGuid();
+        var releaseProperty = new IntellectualProperty("Cleanup release property", "");
+        db.Add(releaseProperty);
+        db.Entry(releaseProperty).StampVersionedKey(releasePropertyId, 1);
+        var releaseWorkId = Guid.NewGuid();
+        var releaseWork = new Work("Cleanup release work", "", WorkKind.AnimeSeries);
+        db.Add(releaseWork);
+        db.Entry(releaseWork).StampVersionedKey(releaseWorkId, 1);
+        db.Entry(releaseWork).Property<Guid>("IntellectualPropertyId").CurrentValue = releasePropertyId;
+        var unitId = Guid.NewGuid();
+        var unit = new WorkUnit("Cleanup unit", 1);
+        db.Add(unit);
+        db.Entry(unit).StampVersionedKey(unitId, 1);
+        db.Entry(unit).Property<Guid>("WorkId").CurrentValue = releaseWorkId;
+        db.Entry(unit).Property<Guid?>(IntellectualPropertyConfiguration.CoverImageIdProperty).CurrentValue =
+            Guid.NewGuid();
+
+        var releaseId = Guid.NewGuid();
+        var release = new Release("en-US", ReleaseStatus.Draft, "");
+        db.Add(release);
+        db.Entry(release).StampVersionedKey(releaseId, 1);
+        db.Entry(release).Property<Guid>("WorkUnitId").CurrentValue = unitId;
+
+        var teamId = Guid.NewGuid();
+        var team = new FanSubTeam("Cleanup team", $"cleanup-{teamId:N}"[..16], ["Member"], "");
+        db.Add(team);
+        db.Entry(team).StampVersionedKey(teamId, 1);
+        db.Entry(team).Property<Guid?>("LogoId").CurrentValue = Guid.NewGuid();
+        await db.SaveChangesAsync();
+
+        var files = Substitute.For<IModuleFiles>();
+        files.DeleteScoped(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        var logoId = Guid.NewGuid();
+        files.Exists(FanSubFileTypes.TeamLogos, logoId, Arg.Any<CancellationToken>()).Returns(true);
+        files.GetScoped(FanSubFileTypes.TeamLogos, teamId, logoId, Arg.Any<CancellationToken>())
+            .Returns(Some(new IModuleFiles.FileMetadata(logoId, 1, "logo.png", "image/png", 1)));
+        files.Attach(FanSubFileTypes.TeamLogos, teamId, Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Assert.NotNull(db.Database.CurrentTransaction);
+                return Task.CompletedTask;
+            });
+        var teamCommands = new FanSubTeamCommands(module, files);
+        Assert.IsType<VersionedSaveResult.Saved>(await teamCommands.Update(
+            teamId,
+            1,
+            new FanSubTeamDraft("Cleanup team", $"cleanup-{teamId:N}"[..16], ["Member"], None,
+                "Cleanup team profile.", Some(logoId))));
+        Assert.True(await teamCommands.Delete(teamId));
+        db.ChangeTracker.Clear();
+        Assert.Equal(HardDeleteResult.Deleted, await teamCommands.HardDelete(teamId));
+        var releaseCommands = new ReleaseCommands(module, files);
+        Assert.True(await releaseCommands.Delete(releaseId));
+        db.ChangeTracker.Clear();
+        Assert.Equal(HardDeleteResult.Deleted, await releaseCommands.HardDelete(releaseId));
+
+        await files.Received(1).DeleteScoped(FanSubFileTypes.TeamLogos, teamId, Arg.Any<CancellationToken>());
+        await files.Received(1).DeleteScoped(FanSubFileTypes.ReleasePages, releaseId, Arg.Any<CancellationToken>());
+        await files.Received(1).DeleteScoped(FanSubFileTypes.ReleaseDeliveryFiles, releaseId,
+            Arg.Any<CancellationToken>());
+        await files.Received(1).DeleteScoped(FanSubFileTypes.ReleaseDownloads, releaseId,
+            Arg.Any<CancellationToken>());
+    }
+
+    private static async Task ExercisePostgresTeamLifecycleRace(
+        DbContextOptions<WebContextPostgres> options)
+    {
+        var files = Substitute.For<IModuleFiles>();
+        Guid teamId;
+        var initial = new FanSubTeamDraft(
+            "Lifecycle race", Guid.NewGuid().ToString("N")[..16], [], None, "Original profile", None);
+        await using (var seed = new WebContextPostgres(options, WebToolsModules.Catalog))
+        {
+            teamId = Assert.IsType<VersionedSaveResult.Saved>(
+                await new FanSubTeamCommands(seed, files).Create(initial)).Id.Key;
+        }
+
+        await using var deleting = new WebContextPostgres(options, WebToolsModules.Catalog);
+        await using var editing = new WebContextPostgres(options, WebToolsModules.Catalog);
+        await using var deletion =
+            await deleting.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.Equal(
+            VersionedLifecycleResult.Applied,
+            await new FanSubTeamCommands(deleting, files).DeleteObserved(teamId, 1, 0));
+        await using var edit =
+            await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new FanSubTeamCommands(editing, files).Update(
+                teamId, 1, initial with { FullName = "Edited during delete", Description = "Edited profile" }));
+        await edit.CommitAsync();
+
+        var exception = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => deletion.CommitAsync());
+        Assert.Equal(Npgsql.PostgresErrorCodes.SerializationFailure, exception.SqlState);
+
+        await using var verify = new WebContextPostgres(options, WebToolsModules.Catalog);
+        var visible = (await new FanSubCatalogQueries(verify).FindTeam(teamId)).Match(
+            () => throw new InvalidOperationException("Team not found."),
+            value => value);
+        Assert.Equal(2, visible.Version);
+        Assert.Equal("Edited during delete", visible.FullName);
+        Assert.Equal(
+            VersionedLifecycleResult.Conflict,
+            await new FanSubTeamCommands(verify, files).DeleteObserved(teamId, 1, 0));
+    }
+
+    private static async Task ExercisePostgresReleaseLifecycleRace(
+        DbContextOptions<WebContextPostgres> options)
+    {
+        var files = Substitute.For<IModuleFiles>();
+        var unitId = Guid.NewGuid();
+        var draft = new ReleaseDraft(unitId, "en-US", "Original description");
+        Guid releaseId;
+        await using (var seed = new WebContextPostgres(options, WebToolsModules.Catalog))
+        {
+            var property = new IntellectualProperty("Release race property", "");
+            var propertyId = Guid.NewGuid();
+            seed.Add(property);
+            seed.Entry(property).StampVersionedKey(propertyId, 1);
+            var work = new Work("Release race work", "", WorkKind.AnimeSeries);
+            var workId = Guid.NewGuid();
+            seed.Add(work);
+            seed.Entry(work).StampVersionedKey(workId, 1);
+            seed.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
+            var unit = new WorkUnit("Episode", 1);
+            seed.Add(unit);
+            seed.Entry(unit).StampVersionedKey(unitId, 1);
+            seed.Entry(unit).Property<Guid>("WorkId").CurrentValue = workId;
+            await seed.SaveChangesAsync();
+            releaseId = Assert.IsType<VersionedSaveResult.Saved>(
+                await new ReleaseCommands(seed, files).Create(draft)).Id.Key;
+        }
+
+        await using var deleting = new WebContextPostgres(options, WebToolsModules.Catalog);
+        await using var editing = new WebContextPostgres(options, WebToolsModules.Catalog);
+        await using var deletion =
+            await deleting.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.Equal(
+            VersionedLifecycleResult.Applied,
+            await new ReleaseCommands(deleting, files).DeleteObserved(releaseId, 1, 0));
+        await using var edit =
+            await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new ReleaseCommands(editing, files).Update(
+                releaseId, 1, draft with { Description = "Edited during delete" }));
+        await edit.CommitAsync();
+
+        var exception = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => deletion.CommitAsync());
+        Assert.Equal(Npgsql.PostgresErrorCodes.SerializationFailure, exception.SqlState);
+
+        await using var verify = new WebContextPostgres(options, WebToolsModules.Catalog);
+        var visible = Assert.Single((await new FanSubCatalogQueries(verify).ListReleases(
+            new ListRequest(new Flipper(1, 10), None, None), Some(unitId))).Results.GetOrElse([]));
+        Assert.Equal(2, visible.Version);
+        Assert.Equal("Edited during delete", visible.Description);
+        Assert.Equal(
+            VersionedLifecycleResult.Conflict,
+            await new ReleaseCommands(verify, files).DeleteObserved(releaseId, 1, 0));
+    }
+
+    private static async Task ExerciseTeamLifecycle(IFanSubContext module)
+    {
+        var commands = new FanSubTeamCommands(module, Substitute.For<IModuleFiles>());
+        var id = Guid.NewGuid();
+        var draft = new FanSubTeamDraft("Lifecycle team", id.ToString("N")[..16], [], None, "Lifecycle test", None);
+        var created = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(draft));
+        var queries = new FanSubCatalogQueries(module);
+        var request = new ListRequest(new Flipper(1, 10), Some("Lifecycle team"), None);
+
+        var active = Assert.Single((await queries.ListTeams(request, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(created.Id.Key, active.Id);
+        Assert.Equal(0, active.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.DeleteObserved(active.Id, active.Version, active.LifecycleToken));
+
+        var deleted = Assert.Single((await queries.ListTeams(
+            request, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(1, deleted.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.RestoreObserved(deleted.Id, deleted.Version, deleted.LifecycleToken));
+
+        var restored = Assert.Single((await queries.ListTeams(request, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(2, restored.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.DeleteObserved(restored.Id, restored.Version, restored.LifecycleToken));
+
+        var deletedAgain = Assert.Single((await queries.ListTeams(
+            request, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(3, deletedAgain.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await commands.RestoreObserved(deletedAgain.Id, deletedAgain.Version, deleted.LifecycleToken));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.HardDeleteObserved(deletedAgain.Id, deletedAgain.Version, deletedAgain.LifecycleToken));
+    }
+
+    private static async Task ExerciseReleaseLifecycle(IFanSubContext module)
+    {
+        var db = module.Context;
+        var propertyId = Guid.NewGuid();
+        var property = new IntellectualProperty("Release lifecycle property", "");
+        db.Add(property);
+        db.Entry(property).StampVersionedKey(propertyId, 1);
+        var workId = Guid.NewGuid();
+        var work = new Work("Release lifecycle work", "", WorkKind.Manga);
+        db.Add(work);
+        db.Entry(work).StampVersionedKey(workId, 1);
+        db.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
+        var unitId = Guid.NewGuid();
+        var unit = new WorkUnit("Episode", 1);
+        db.Add(unit);
+        db.Entry(unit).StampVersionedKey(unitId, 1);
+        db.Entry(unit).Property<Guid>("WorkId").CurrentValue = workId;
+        await db.SaveChangesAsync();
+
+        var files = Substitute.For<IModuleFiles>();
+        var commands = new ReleaseCommands(module, files);
+        var created = Assert.IsType<VersionedSaveResult.Saved>(
+            await commands.Create(new ReleaseDraft(unitId, "en-US", "Lifecycle")));
+        var pageId = Guid.NewGuid();
+        var imageId = Guid.NewGuid();
+        var page = new ReleasePage(imageId, "reference.png", 0);
+        db.Add(page);
+        db.Entry(page).StampVersionedKey(pageId, 1);
+        db.Entry(page).Property<Guid>("ReleaseId").CurrentValue = created.Id.Key;
+        db.Entry(page).Property<long>("ReleaseVersion").CurrentValue = created.Id.Version;
+        var checklist = new ReleaseChecklistItem("Retained checklist item", "en-US", false);
+        db.Add(checklist);
+        db.Entry(checklist).StampVersionedKey(Guid.NewGuid(), 1);
+        db.Entry(checklist).Property<Guid>("ReleaseId").CurrentValue = created.Id.Key;
+        db.Entry(checklist).Property<long>("ReleaseVersion").CurrentValue = created.Id.Version;
+        var archive = new ReleaseArchiveRecord(Guid.NewGuid(), "{}");
+        db.Add(archive);
+        db.Entry(archive).StampVersionedKey(created.Id.Key, created.Id.Version);
+        await db.SaveChangesAsync();
+
+        var pageFiles = Substitute.For<IModuleFiles>();
+        var pageCommands = new ReleasePageCommands(
+            module, pageFiles, Substitute.For<IFanSubTeamMemberAccountLinkQueries>());
+        var pageQueries = new FanSubReleasePageQueries(module);
+        var activePage = Assert.Single((await pageQueries.ListDraft(created.Id.Key, created.Id.Version)).GetOrElse([]));
+        Assert.Equal(0, activePage.LifecycleToken);
+        Assert.IsType<VersionedSaveResult.Saved>(await pageCommands.DeleteDraftPageObserved(
+            created.Id.Key, created.Id.Version, activePage.Id, activePage.Version, activePage.LifecycleToken));
+        var deletedPage = Assert.Single((await pageQueries.ListDraft(
+            created.Id.Key, created.Id.Version, state: DeletionState.Deleted)).GetOrElse([]));
+        Assert.Equal(1, deletedPage.LifecycleToken);
+        Assert.Equal(HardDeleteResult.Rejected, await pageCommands.HardDeletePageObserved(
+            created.Id.Key, created.Id.Version, deletedPage.Id, deletedPage.Version, deletedPage.LifecycleToken));
+        await pageFiles.DidNotReceive().DeleteScopedFile(
+            FanSubFileTypes.ReleasePages, created.Id.Key, imageId, Arg.Any<CancellationToken>());
+
+        var queries = new FanSubCatalogQueries(module);
+        var request = new ListRequest(new Flipper(1, 10), None, None);
+
+        var active = Assert.Single((await queries.ListReleases(
+            request, Some(unitId), includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(created.Id.Key, active.Id);
+        Assert.Equal(0, active.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.DeleteObserved(active.Id, active.Version, active.LifecycleToken));
+
+        var deleted = Assert.Single((await queries.ListReleases(
+            request, Some(unitId), state: DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(1, deleted.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.RestoreObserved(deleted.Id, deleted.Version, deleted.LifecycleToken));
+
+        var restored = Assert.Single((await queries.ListReleases(
+            request, Some(unitId), includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(2, restored.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.DeleteObserved(restored.Id, restored.Version, restored.LifecycleToken));
+
+        var deletedAgain = Assert.Single((await queries.ListReleases(
+            request, Some(unitId), state: DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(3, deletedAgain.LifecycleToken);
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await commands.RestoreObserved(deletedAgain.Id, deletedAgain.Version, deleted.LifecycleToken));
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await commands.HardDeleteObserved(deletedAgain.Id, deletedAgain.Version, deleted.LifecycleToken));
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await commands.HardDeleteObserved(
+                deletedAgain.Id, deletedAgain.Version, deletedAgain.LifecycleToken));
+        Assert.True(await module.ReleaseChecklistItems.IgnoreQueryFilters().AnyAsync(
+            item => EF.Property<Guid>(item, "ReleaseId") == created.Id.Key));
+        await files.DidNotReceive().DeleteScoped(
+            Arg.Any<string>(), created.Id.Key, Arg.Any<CancellationToken>());
+
+        var historicalReleaseId = Guid.NewGuid();
+        var publishedHistory = new Release("en-US", ReleaseStatus.Published, "Published version");
+        db.Add(publishedHistory);
+        db.Entry(publishedHistory).StampVersionedKey(historicalReleaseId, 1);
+        db.Entry(publishedHistory).Property<Guid>("WorkUnitId").CurrentValue = unitId;
+        var draftRevision = new Release("en-US", ReleaseStatus.Draft, "Current draft");
+        db.Add(draftRevision);
+        db.Entry(draftRevision).StampVersionedKey(historicalReleaseId, 2);
+        db.Entry(draftRevision).Property<Guid>("WorkUnitId").CurrentValue = unitId;
+        var thanks = new NewsThank(Guid.NewGuid(), historicalReleaseId, 1, Guid.NewGuid());
+        db.Add(thanks);
+        await db.SaveChangesAsync();
+
+        Assert.False(await module.ReleaseArchiveRecords.IgnoreQueryFilters().AnyAsync(
+            item => EF.Property<Guid>(item, VersionedColumns.Key) == historicalReleaseId));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await commands.DeleteObserved(historicalReleaseId, 2, 0));
+        var deletedHistorical = (await queries.ListReleases(
+                request, Some(unitId), state: DeletionState.Deleted, includeLifecycleTokens: true))
+            .Results.GetOrElse([])
+            .Single(item => item.Id == historicalReleaseId);
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await commands.HardDeleteObserved(
+                deletedHistorical.Id, deletedHistorical.Version, deletedHistorical.LifecycleToken));
+        Assert.True(await db.Set<NewsThank>().AnyAsync(item =>
+            item.NewsId == thanks.NewsId
+            && item.ReleaseId == historicalReleaseId
+            && item.ReleaseVersion == 1
+            && item.UserId == thanks.UserId));
+        await files.DidNotReceive().DeleteScoped(
+            Arg.Any<string>(), historicalReleaseId, Arg.Any<CancellationToken>());
     }
 
     private static async Task Exercise(IFanSubContext module)
@@ -588,6 +1188,13 @@ public sealed class FanSubTeamCatalogPersistenceTests
         Assert.Empty((await queries.ListPublicTeams(Request(int.MaxValue, 100))).Results.GetOrElse([]));
         Assert.Equal(teamId, Assert.Single((await queries.ListPublicTeams(Request(1, 10, " alpha "))).Results.GetOrElse([])).Id);
         Assert.Equal(1, (await queries.ListPublicTeams(Request(1, 1), Some(" EN-us "))).Total);
+        Assert.Equal(1, (await queries.ListPublicTeams(Request(1, 1), Some(" en "))).Total);
+        Assert.Equal(1, (await queries.ListPublicTeams(Request(1, 1), Some("hu"))).Total);
+        Assert.Equal(0, (await queries.ListPublicTeams(Request(1, 1), Some("ja"))).Total);
+        Assert.Equal(0, (await queries.ListPublicTeams(Request(1, 1), Some("fr"))).Total);
+        Assert.Equal(0, (await queries.ListPublicTeams(Request(1, 1), Some("it"))).Total);
+        Assert.Equal(0, (await queries.ListPublicTeams(Request(1, 1), Some("de"))).Total);
+        Assert.Equal(0, (await queries.ListPublicTeams(Request(1, 1), Some("en-GB"))).Total);
         Assert.Equal(0, (await queries.ListPublicTeams(Request(1, 1), Some("ja-JP"))).Total);
         Assert.Equal(0, (await queries.ListPublicTeams(Request(1, 1), Some("fr-FR"))).Total);
         var stats = (await queries.ListPublicTeamStatistics([teamId, emptyTeamId, hiddenOnlyTeamId, deletedTeamId]))

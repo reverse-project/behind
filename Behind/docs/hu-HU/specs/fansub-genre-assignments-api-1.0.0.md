@@ -1,8 +1,9 @@
 # FanSub műfaj-hozzárendelés kezelési HTTP API 1.0.0
 
-Állapot: aktuális. Minden útvonalhoz telepített és engedélyezett FanSub modul,
-valamint `FanSubCatalogManagement.Write` jogosultság szükséges. A nem
-hitelesített kérés válasza `401`; hozzáférés hiányában `403`.
+Állapot: aktuális. Az útvonalakhoz telepített és engedélyezett FanSub modul
+szükséges. A hozzárendelések olvasásához és írásához
+`FanSubCatalogManagement.Write` jogosultság kell. A nem hitelesített kérés
+válasza `401`; hozzáférés hiányában `403`.
 
 ## Hozzárendelések olvasása
 
@@ -32,6 +33,29 @@ kerülnek a listába.
 Az `id` és a `version` a közvetlen listákban a hozzárendelést, az effektív
 listában a műfajt azonosítja.
 
+## Közös műfajok kezelése
+
+A `GET /fansub/manage/genres` útvonal `page`, `pageSize`, `search` és `deleted`
+paramétereket fogad. `200` választ ad `Cache-Control: no-store` fejléccel; a
+sorok `id`, `version`, `name`, `isDeleted` és `lifecycleToken` mezőket
+tartalmaznak. A `deleted=true` nézethez ezen felül `RawDatabase.Manage`
+jogosultság szükséges.
+
+A kezelőlista az entitás verziójával azonos szerializálható pillanatképből
+adja vissza az életciklus-tokeneket. Az életciklus-kérések mindkét értéket
+megkövetelik:
+
+| Metódus és útvonal | Jogosultság | Eredmény |
+| --- | --- | --- |
+| `GET /fansub/manage/genres/{id}/lifecycle` | `FanSubCatalogManagement.Write` | Aktuális `{version,isDeleted,lifecycleToken}` pillanatkép. |
+| `POST /fansub/manage/genres/{id}/delete/observed` | `FanSubCatalogManagement.Delete` | Törlés a megfigyelt `{expectedVersion,expectedLifecycleToken}` értékekkel. |
+| `POST /fansub/manage/genres/{id}/restore/observed` | `RawDatabase.Manage` | Visszaállítás a megfigyelt életciklus-értékekkel. |
+| `POST /fansub/manage/genres/{id}/hard/delete/observed` | `RawDatabase.Manage` | Nem hivatkozott műfaj végleges törlése. |
+
+Az elavult verzió vagy életciklus-token válasza `409`. Végleges törléskor
+szintén `409` érkezik, ha bármely műfaj-hozzárendelés hivatkozik a műfajra.
+A felület minden művelet előtt megerősítést kér, majd frissíti a listát.
+
 ## Műfaj hozzárendelése
 
 | Metódus és útvonal | Eredmény |
@@ -47,12 +71,14 @@ szűrők alapján ellenőrzi a rendszer.
 
 ## Hatókör és kompatibilitás
 
-Ez a szerződés nem vezet be módosítási, eltávolítási vagy törölt elemeket
-listázó műveletet, és nem ad életciklus-egyidejűségi garanciát. A meglévő
-adattárat használja; migráció nem szükséges.
+A műfaj-életciklus kezelése és a megfigyelt útvonalak a meglévő adattárat
+használják; migráció nem szükséges. A régi, megfigyelés nélküli életciklus-
+útvonalak kompatibilitás miatt megmaradnak, de a kezelőfelület megfigyelt
+kéréseket használ.
 
 A válaszsémák a
 [`fansub-genre-assignments-api-1.0.0.schema.json`](../../schemas/fansub-genre-assignments-api-1.0.0.schema.json)
-fájlban találhatók: `assignmentListResponse`, `effectiveGenresResponse`,
+fájlban találhatók: `managedGenresResponse`, `lifecycleRequest`,
+`lifecycleSnapshot`, `assignmentListResponse`, `effectiveGenresResponse`,
 `versionedSavedResponse` és `conflictResponse`. Kéréspéldák:
 `src/FanSub/Behind.FanSub.WebApi/FanSubGenreAssignments.http`.

@@ -14,6 +14,7 @@ using Behind.FanSub.Database.Queries;
 using Behind.FanSub.Domain;
 using Behind.FanSub.WebApi.Configuration;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -30,7 +31,8 @@ public sealed record ReleasePageResponse(
     long ReleaseVersion,
     Guid ImageId,
     string FileName,
-    int Position);
+    int Position,
+    long LifecycleToken = 0);
 
 /// <summary>The ordered pages in a current draft release.</summary>
 public sealed record ReleasePagesResponse(IReadOnlyList<ReleasePageResponse> Pages);
@@ -82,6 +84,11 @@ public sealed record ReleasePageLegacyDeleteRequest(
 public sealed record ReleasePageDeleteRequest(
     [property: Range(1, long.MaxValue)] long ReleaseVersion,
     [property: Range(1, long.MaxValue)] long ExpectedPageVersion);
+
+public sealed record ReleasePageObservedLifecycleRequest(
+    [property: Range(1, long.MaxValue)] long ReleaseVersion,
+    [property: Range(1, long.MaxValue)] long ExpectedPageVersion,
+    [property: Range(0, long.MaxValue)] long ExpectedLifecycleToken);
 
 /// <summary>A page image and its position in the currently published release.</summary>
 public sealed record ReaderPageResponse(Guid Id, string FileName, int Position, string ImageUrl);
@@ -352,7 +359,9 @@ public static class FanSubReleasePageEndpoints
         Guid releaseId,
         HttpContext httpContext,
         IFanSubReleasePageQueries queries,
-        [FromQuery] long releaseVersion)
+        IAuthorizationService authorization,
+        [FromQuery] long releaseVersion,
+        [FromQuery] bool deleted = false)
     {
         httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
         if (releaseVersion < 1)
@@ -360,10 +369,13 @@ public static class FanSubReleasePageEndpoints
             return Results.BadRequest();
         }
 
-        var pages = await queries.ListDraft(releaseId, releaseVersion, httpContext.RequestAborted);
-        return pages.Match(
-            () => Results.NotFound(),
-            items => Results.Json(new ReleasePagesResponse(items.Select(ToResponse).ToArray())));
+        return await httpContext.WithDeletionState(authorization, deleted, async state =>
+        {
+            var pages = await queries.ListDraft(releaseId, releaseVersion, httpContext.RequestAborted, state);
+            return pages.Match(
+                () => Results.NotFound(),
+                items => Results.Json(new ReleasePagesResponse(items.Select(ToResponse).ToArray())));
+        });
     }
 
     [IgnoreETag]
@@ -580,6 +592,32 @@ public static class FanSubReleasePageEndpoints
     }
 
     [IgnoreETag]
+    public static async Task<IResult> DeleteDraftPageObserved(
+        Guid releaseId,
+        Guid pageId,
+        HttpContext httpContext,
+        [FromBody] ReleasePageObservedLifecycleRequest? request,
+        IFanSubReleasePageCommands commands)
+    {
+        httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
+        if (request is null)
+        {
+            return Results.BadRequest();
+        }
+
+        var result = await commands.DeleteDraftPageObserved(
+            releaseId,
+            request.ReleaseVersion,
+            pageId,
+            request.ExpectedPageVersion,
+            request.ExpectedLifecycleToken,
+            httpContext.RequestAborted);
+        return result is VersionedSaveResult.Saved
+            ? Results.NoContent()
+            : result.ToResult();
+    }
+
+    [IgnoreETag]
     public static async Task<IResult> DeleteDraftPageLegacy(
         Guid releaseId,
         Guid pageId,
@@ -628,12 +666,61 @@ public static class FanSubReleasePageEndpoints
     }
 
     [IgnoreETag]
+    public static async Task<IResult> RestoreDraftPageObserved(
+        Guid releaseId,
+        Guid pageId,
+        HttpContext httpContext,
+        [FromBody] ReleasePageObservedLifecycleRequest? request,
+        IFanSubReleasePageCommands commands)
+    {
+        httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
+        if (request is null)
+        {
+            return Results.BadRequest();
+        }
+
+        var result = await commands.RestoreDraftPageObserved(
+            releaseId,
+            request.ReleaseVersion,
+            pageId,
+            request.ExpectedPageVersion,
+            request.ExpectedLifecycleToken,
+            httpContext.RequestAborted);
+        return result is VersionedSaveResult.Saved
+            ? Results.NoContent()
+            : result.ToResult();
+    }
+
+    [IgnoreETag]
     public static async Task<IResult> HardDeletePage(
         Guid releaseId,
         Guid pageId,
         HttpContext httpContext,
         IFanSubReleasePageCommands commands) =>
         (await commands.HardDeletePage(releaseId, pageId, httpContext.RequestAborted)).ToResult();
+
+    [IgnoreETag]
+    public static async Task<IResult> HardDeletePageObserved(
+        Guid releaseId,
+        Guid pageId,
+        HttpContext httpContext,
+        [FromBody] ReleasePageObservedLifecycleRequest? request,
+        IFanSubReleasePageCommands commands)
+    {
+        httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
+        if (request is null)
+        {
+            return Results.BadRequest();
+        }
+
+        return (await commands.HardDeletePageObserved(
+            releaseId,
+            request.ReleaseVersion,
+            pageId,
+            request.ExpectedPageVersion,
+            request.ExpectedLifecycleToken,
+            httpContext.RequestAborted)).ToResult();
+    }
 
     internal static async Task<(byte[]? Content, bool TooLarge)> ReadBounded(
         Stream source,
@@ -927,7 +1014,8 @@ public static class FanSubReleasePageEndpoints
             page.ReleaseVersion,
             page.ImageId,
             page.FileName,
-            page.Position);
+            page.Position,
+            page.LifecycleToken);
 
     private static ReaderReleaseResponse ToReaderResponse(PublishedReleasePageSet release) =>
         new(

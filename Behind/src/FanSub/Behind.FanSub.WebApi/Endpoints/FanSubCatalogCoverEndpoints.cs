@@ -32,6 +32,7 @@ public static class FanSubCatalogCoverEndpoints
         [FromQuery] string? fileName,
         IFanSubCatalogQueries queries,
         IVersionedCommands<IntellectualPropertyDraft> commands,
+        IFanSubContext context,
         [FromServices] IModuleFiles files,
         IOptionsSnapshot<FanSubConfiguration> configuration)
     {
@@ -56,6 +57,17 @@ public static class FanSubCatalogCoverEndpoints
         {
             return error;
         }
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, httpContext.RequestAborted);
+        var currentProperty = (await queries.FindIntellectualProperty(id, httpContext.RequestAborted)).ToNullable();
+        if (currentProperty is null)
+        {
+            return Results.NotFound();
+        }
+        if (currentProperty.Version != expectedVersion)
+        {
+            return new VersionedSaveResult.VersionConflict().ToResult();
+        }
+
         var imageId = await StoreCover(
             files,
             FanSubFileTypes.IntellectualPropertyCovers,
@@ -75,22 +87,17 @@ public static class FanSubCatalogCoverEndpoints
             id,
             expectedVersion,
             new IntellectualPropertyDraft(
-                property.Name,
-                property.Description,
-                property.HeaderImageId is { } headerImageId ? Some(headerImageId) : None,
+                currentProperty.Name,
+                currentProperty.Description,
+                currentProperty.HeaderImageId is { } headerImageId ? Some(headerImageId) : None,
                 Some(imageId)),
             httpContext.RequestAborted);
         if (result is not VersionedSaveResult.Saved saved)
         {
-            await RemoveRejectedCover(
-                files,
-                FanSubFileTypes.IntellectualPropertyCovers,
-                id,
-                imageId,
-                httpContext.RequestAborted);
             return result.ToResult();
         }
 
+        await transaction.CommitAsync(httpContext.RequestAborted);
         var url = IntellectualPropertyCoverUrl(id, imageId, management: true);
         return Results.Created(url, new CatalogCoverImageUploadResponse(id, saved.Id.Version, imageId, url));
     }
@@ -137,6 +144,7 @@ public static class FanSubCatalogCoverEndpoints
         [FromQuery] string? fileName,
         IFanSubCatalogQueries queries,
         IVersionedCommands<WorkDraft> commands,
+        IFanSubContext context,
         [FromServices] IModuleFiles files,
         IOptionsSnapshot<FanSubConfiguration> configuration)
     {
@@ -161,6 +169,17 @@ public static class FanSubCatalogCoverEndpoints
         {
             return error;
         }
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, httpContext.RequestAborted);
+        var currentWork = (await queries.FindWork(id, httpContext.RequestAborted)).ToNullable();
+        if (currentWork is null || currentWork.IntellectualPropertyId != intellectualPropertyId)
+        {
+            return Results.NotFound();
+        }
+        if (currentWork.Version != expectedVersion)
+        {
+            return new VersionedSaveResult.VersionConflict().ToResult();
+        }
+
         var imageId = await StoreCover(
             files,
             FanSubFileTypes.WorkCovers,
@@ -180,20 +199,20 @@ public static class FanSubCatalogCoverEndpoints
             id,
             expectedVersion,
             new WorkDraft(
-                work.Name,
-                work.Description,
-                work.Kind,
+                currentWork.Name,
+                currentWork.Description,
+                currentWork.Kind,
                 intellectualPropertyId,
                 Some(imageId),
-                work.Status,
-                work.TranslationProgress),
+                currentWork.Status,
+                currentWork.TranslationProgress),
             httpContext.RequestAborted);
         if (result is not VersionedSaveResult.Saved saved)
         {
-            await RemoveRejectedCover(files, FanSubFileTypes.WorkCovers, id, imageId, httpContext.RequestAborted);
             return result.ToResult();
         }
 
+        await transaction.CommitAsync(httpContext.RequestAborted);
         var url = WorkCoverUrl(intellectualPropertyId, id, imageId, management: true);
         return Results.Created(url, new CatalogCoverImageUploadResponse(id, saved.Id.Version, imageId, url));
     }
@@ -269,7 +288,6 @@ public static class FanSubCatalogCoverEndpoints
             httpContext.RequestAborted);
         if (result is not VersionedSaveResult.Saved saved)
         {
-            await RemoveRejectedCover(files, FanSubFileTypes.WorkGroupCovers, id, imageId, httpContext.RequestAborted);
             return result.ToResult();
         }
         await transaction.CommitAsync(httpContext.RequestAborted);
@@ -338,6 +356,127 @@ public static class FanSubCatalogCoverEndpoints
             return Results.NotFound();
         }
         return await ServePublicImage(httpContext, files, FanSubFileTypes.WorkGroupCovers, id, imageId, configuration.Value);
+    }
+
+    [IgnoreETag]
+    public static async Task<IResult> UploadWorkUnitCoverImage(
+        Guid workId,
+        Guid id,
+        HttpContext httpContext,
+        [FromQuery] long expectedVersion,
+        [FromQuery] string? fileName,
+        IFanSubCatalogQueries queries,
+        IVersionedCommands<WorkUnitDraft> commands,
+        IFanSubContext context,
+        [FromServices] IModuleFiles files,
+        IOptionsSnapshot<FanSubConfiguration> configuration)
+    {
+        httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
+        if (expectedVersion < 1)
+        {
+            return Results.BadRequest();
+        }
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, httpContext.RequestAborted);
+        var unit = (await queries.FindWorkUnit(id, httpContext.RequestAborted)).ToNullable();
+        if (unit is null || unit.WorkId != workId)
+        {
+            return Results.NotFound();
+        }
+        if (unit.Version != expectedVersion)
+        {
+            return new VersionedSaveResult.VersionConflict().ToResult();
+        }
+        var (upload, error) = await ReadUpload(httpContext, fileName, configuration.Value);
+        if (error is not null)
+        {
+            return error;
+        }
+        var imageId = await StoreCover(files, FanSubFileTypes.WorkUnitCovers, id, upload!, httpContext.RequestAborted);
+        var result = await commands.Update(id, expectedVersion,
+            new WorkUnitDraft(
+                unit.Name,
+                unit.Position,
+                workId,
+                GroupId: Some(unit.GroupId.ToOption()),
+                IsFiller: Some(unit.IsFiller),
+                CoverImageId: Some(Some(imageId))),
+            httpContext.RequestAborted);
+        if (result is not VersionedSaveResult.Saved saved)
+        {
+            return result.ToResult();
+        }
+        await transaction.CommitAsync(httpContext.RequestAborted);
+        var url = WorkUnitManagementCoverUrl(workId, id, imageId);
+        return Results.Created(url, new CatalogCoverImageUploadResponse(id, saved.Id.Version, imageId, url));
+    }
+
+    [IgnoreETag]
+    public static async Task<IResult> RemoveWorkUnitCoverImage(
+        Guid workId,
+        Guid id,
+        HttpContext httpContext,
+        [FromQuery] long expectedVersion,
+        IFanSubCatalogQueries queries,
+        IVersionedCommands<WorkUnitDraft> commands)
+    {
+        httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
+        if (expectedVersion < 1)
+        {
+            return Results.BadRequest();
+        }
+        var unit = (await queries.FindWorkUnit(id, httpContext.RequestAborted)).ToNullable();
+        if (unit is null || unit.WorkId != workId || unit.CoverImageId is null)
+        {
+            return Results.NotFound();
+        }
+        if (unit.Version != expectedVersion)
+        {
+            return new VersionedSaveResult.VersionConflict().ToResult();
+        }
+        return (await commands.Update(id, expectedVersion,
+            new WorkUnitDraft(
+                unit.Name,
+                unit.Position,
+                workId,
+                GroupId: Some(unit.GroupId.ToOption()),
+                IsFiller: Some(unit.IsFiller),
+                CoverImageId: Some<Option<Guid>>(None)),
+            httpContext.RequestAborted)).ToResult();
+    }
+
+    [IgnoreETag]
+    public static Task<IResult> ManagementWorkUnitCoverImage(
+        Guid workId,
+        Guid id,
+        Guid imageId,
+        HttpContext httpContext,
+        IFanSubCatalogQueries queries,
+        [FromServices] IModuleFiles files,
+        IOptionsSnapshot<FanSubConfiguration> configuration) =>
+        ServeManagementImage(httpContext, queries.FindWorkUnit(id, httpContext.RequestAborted),
+            id, imageId, FanSubFileTypes.WorkUnitCovers, unit => unit.CoverImageId, files,
+            configuration.Value, unit => unit.WorkId == workId);
+
+    [IgnoreETag]
+    public static async Task<IResult> PublicWorkUnitCoverImage(
+        Guid intellectualPropertyId,
+        Guid workId,
+        Guid id,
+        Guid imageId,
+        HttpContext httpContext,
+        IFanSubCatalogQueries queries,
+        [FromServices] IModuleFiles files,
+        IOptionsSnapshot<FanSubConfiguration> configuration)
+    {
+        var unit = (await queries.FindWorkUnit(id, httpContext.RequestAborted)).ToNullable();
+        var work = (await queries.FindWork(workId, httpContext.RequestAborted)).ToNullable();
+        if (unit is null || unit.WorkId != workId || unit.CoverImageId != imageId
+            || work is null || work.IntellectualPropertyId != intellectualPropertyId
+            || (await queries.FindPublicIntellectualProperty(intellectualPropertyId, httpContext.RequestAborted)).IsNone())
+        {
+            return Results.NotFound();
+        }
+        return await ServePublicImage(httpContext, files, FanSubFileTypes.WorkUnitCovers, id, imageId, configuration.Value);
     }
 
     [IgnoreETag]
@@ -450,6 +589,12 @@ public static class FanSubCatalogCoverEndpoints
     internal static string WorkGroupManagementCoverUrl(Guid workId, Guid id, Guid imageId) =>
         $"/fansub/manage/works/{workId}/groups/{id}/cover-images/{imageId}";
 
+    internal static string WorkUnitCoverUrl(Guid intellectualPropertyId, Guid workId, Guid id, Guid imageId) =>
+        $"/fansub/catalog/intellectual-properties/{intellectualPropertyId}/works/{workId}/units/{id}/cover-images/{imageId}";
+
+    internal static string WorkUnitManagementCoverUrl(Guid workId, Guid id, Guid imageId) =>
+        $"/fansub/manage/works/{workId}/units/{id}/cover-images/{imageId}";
+
     private static async Task<(UploadContent? Upload, IResult? Error)> ReadUpload(
         HttpContext httpContext,
         string? fileName,
@@ -508,19 +653,6 @@ public static class FanSubCatalogCoverEndpoints
             cancellationToken);
         await files.Attach(fileType, ownerId, [imageId], cancellationToken);
         return imageId;
-    }
-
-    private static async Task RemoveRejectedCover(
-        IModuleFiles files,
-        string fileType,
-        Guid ownerId,
-        Guid imageId,
-        CancellationToken cancellationToken)
-    {
-        if (!await files.DeleteScopedFile(fileType, ownerId, imageId, cancellationToken))
-        {
-            throw new InvalidOperationException("The rejected cover could not be removed.");
-        }
     }
 
     private static async Task<IResult> ServeManagementImage<TListing>(

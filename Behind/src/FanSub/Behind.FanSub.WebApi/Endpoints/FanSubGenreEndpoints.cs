@@ -24,6 +24,15 @@ public sealed record GenreResponse(Guid Id, long Version, string Name, bool IsDe
 
 public sealed record GenresResponse(PageResponse<GenreResponse> Genres);
 
+public sealed record ManagedGenreResponse(
+    Guid Id,
+    long Version,
+    string Name,
+    bool IsDeleted,
+    long LifecycleToken);
+
+public sealed record ManagedGenresResponse(PageResponse<ManagedGenreResponse> Genres);
+
 /// <summary>A direct genre assignment to a catalog owner.</summary>
 public sealed record GenreAssignmentResponse(
     Guid Id,
@@ -89,14 +98,16 @@ public static class FanSubGenreEndpoints
                         ManagedListExtensions.MaxPageSize),
                     query.Search,
                         None);
-                var genres = await queries.ListGenres(request, query.State, httpContext.RequestAborted);
+                var genres = await queries.ListGenres(
+                    request, query.State, httpContext.RequestAborted, includeLifecycleTokens: true);
 
-                return Results.Json(new GenresResponse(
-                    genres.ToPageResponse(genre => new GenreResponse(
+                return Results.Json(new ManagedGenresResponse(
+                    genres.ToPageResponse(genre => new ManagedGenreResponse(
                         genre.Id,
                         genre.Version,
                         genre.Name,
-                        genre.IsDeleted))));
+                        genre.IsDeleted,
+                        genre.LifecycleToken))));
             });
 
     [IgnoreETag]

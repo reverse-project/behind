@@ -1,18 +1,26 @@
 <div>
     <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p class="text-muted" data-bind="visible: showDeleted() && !items().length, t: 'fansub.delivery.noDeleted'">No deleted delivery items found.</p>
     <ul data-bind="foreach: items">
         <li>
-            <!-- ko if: kind === 0 -->
-            <button type="button" class="btn btn-link" data-bind="click: $parent.download, enable: !$parent.busy() && !$parent.disabled(), text: name"></button>
-            <!-- /ko -->
-            <!-- ko if: $parent.validLink($data) -->
-            <a target="_blank" rel="noopener noreferrer nofollow" data-bind="attr: { href: address }, text: name"></a>
-            <!-- /ko -->
-            <!-- ko if: kind !== 0 && !$parent.validLink($data) -->
+            <!-- ko if: $parent.showDeleted() -->
             <span data-bind="text: name"></span>
             <!-- /ko -->
-            <!-- ko if: $parent.canDelete -->
+            <!-- ko if: !$parent.showDeleted() && kind === 0 -->
+            <button type="button" class="btn btn-link" data-bind="click: $parent.download, enable: !$parent.busy() && !$parent.disabled(), text: name"></button>
+            <!-- /ko -->
+            <!-- ko if: !$parent.showDeleted() && $parent.validLink($data) -->
+            <a target="_blank" rel="noopener noreferrer nofollow" data-bind="attr: { href: address }, text: name"></a>
+            <!-- /ko -->
+            <!-- ko if: !$parent.showDeleted() && kind !== 0 && !$parent.validLink($data) -->
+            <span data-bind="text: name"></span>
+            <!-- /ko -->
+            <!-- ko if: !$parent.showDeleted() && $parent.canDelete() -->
             <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.remove, enable: !$parent.busy() && !$parent.disabled(), t: 'fansub.editor.remove'">Remove</button>
+            <!-- /ko -->
+            <!-- ko if: $parent.showDeleted() && $parent.canManageDeletedRecords() -->
+            <button type="button" class="btn btn-sm btn-outline-primary" data-bind="click: $parent.restore, enable: !$parent.busy() && !$parent.disabled(), t: 'fansub.delivery.restore'">Restore</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.hardDelete, enable: !$parent.busy() && !$parent.disabled(), t: 'fansub.delivery.hardDelete'">Permanently delete</button>
             <!-- /ko -->
         </li>
     </ul>

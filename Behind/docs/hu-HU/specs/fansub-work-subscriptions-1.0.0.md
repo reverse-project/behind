@@ -14,8 +14,9 @@ A `GET` és `PUT` nem elérhető vagy hiányzó műnél `404` választ ad. Hitel
 nélkül `401`, jogosultság hiányában `403` a válasz. A módosítások idempotensek.
 Egyidejű PostgreSQL módosítások szerializációs ütközésnél `409` választ adhatnak; a kliens
 újraolvashatja az aktuális állapotot, majd megismételheti a kívánt módosítást.
-Minden sikeres közzététel, beleértve a módosított vagy más nyelvű kiadást is,
-értesíti az akkori feliratkozókat. A megjelenítés és push küldés újra ellenőrzi
+Minden sikeres kiadásközzététel, beleértve az új változatot vagy más nyelvű
+kiadást is, értesíti az akkori feliratkozókat. A wiki módosításai nem hoznak
+létre ilyen értesítést. A megjelenítés és push küldés újra ellenőrzi
 az aktuális jogosultságot, nyelvet, életkort és a közzétett kiadás láthatóságát.
 A leiratkozás a későbbi értesítéseket leállítja, a korábbiakat nem törli.
 

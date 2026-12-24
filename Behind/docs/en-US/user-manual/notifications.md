@@ -9,8 +9,8 @@ notification list, not the original message or moderation task.
 Notifications cover private messages/replies, new reports, registration approvals,
 forum moderation and review results, FanSub team, account-link and release reviews and decisions,
 contact requests and completed schedule runs. Subscribe on a FanSub work or reader
-page to receive an alert for every publication, including revisions; unsubscribe
-to stop future alerts.
+page to receive an alert when a release is published, including revisions.
+Wiki changes do not generate these alerts; unsubscribe to stop future alerts.
 Account-link moderators can review link and removal requests from the
 **Team account-link moderation** tab in FanSub administration.
 You only see notices for content you can currently access. Existing email

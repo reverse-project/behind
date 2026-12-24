@@ -24,8 +24,9 @@ A Core menüharangot, felhasználónkénti tartós olvasási/archiválási álla
 és opcionális titkosított Web Push-t biztosít. A modulok a Common.Database.Modules
 `IModuleNotifications` felületével publikálnak Core-függőség nélkül; a
 Common.WebApi `IModuleNotificationAccess` ellenőrzi a forrás láthatóságát.
-A `RaiseMany` a címzettenkénti, például FanSub-közzétételi értesítési
-kötegelt publikálását támogatja.
+A `RaiseMany` támogatja a címzettenkénti értesítések kötegelt publikálását.
+A FanSub ezt a kiadások és új változataik közzétételekor használja, a wiki
+módosításakor nem.
 A privát üzenetek, jelentések, regisztráció, fórummoderáció, kapcsolatkérelmek
 és ütemezett futások bekötöttek; a meglévő e-mail-kézbesítés változatlan.
 Asztali/Android-böngésző és telepített iOS webalkalmazás feliratkozhat.

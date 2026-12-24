@@ -24,6 +24,8 @@ using Behind.FanSub.WebApi.ContentLinks;
 using Behind.FanSub.WebApi.Endpoints;
 using Behind.FanSub.WebApi.Profile;
 using Behind.Tests.Helpers;
+using Behind.Sites.BehindDotHu.Database.Sqlite;
+using Behind.Sites.BehindDotHu.Tools;
 using Behind.Web.Database.Sqlite;
 using Behind.Web.Tools;
 using Microsoft.AspNetCore.Authorization;
@@ -31,6 +33,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -2251,6 +2254,68 @@ public sealed class FanSubGenreTests : IDisposable
     }
 
     [Fact]
+    public async Task TranslationWorkUnitSearchFiltersAndPagesInSql()
+    {
+        var (propertyId, workId) = await _bed.CreateOwnerChainAsync("Őrzők", "Évad");
+        var first = await _bed.CreateAsync(new WorkUnitDraft("Árvíz 𐐀 %_\\[]().*+?{}^$|# ς", 1, workId));
+        var second = await _bed.CreateAsync(new WorkUnitDraft("Árvíz 𐐀 %_\\[]().*+?{}^$|# second σ", 2, workId));
+        await _bed.CreateAsync(new WorkUnitDraft("Árvíz unrelated", 3, workId));
+        var statements = new List<string>();
+        await using var context = _bed.Read(statements.Add);
+        var queries = new FanSubCatalogQueries(context);
+        var page = await queries.ListTranslationWorkUnits(
+            new ListRequest(new Flipper(2, 1), Some("árvíz 𐐨 %_\\[]().*+?{}^$|#"), None));
+        Assert.Equal(2, page.Total);
+        Assert.Equal(second, Assert.Single(page.Results.GetOrElse([])).Id);
+        Assert.Contains(statements, sql => sql.Contains("COUNT(", StringComparison.OrdinalIgnoreCase)
+            && sql.Contains("REGEXP", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(statements, sql => sql.Contains("LIMIT", StringComparison.OrdinalIgnoreCase)
+            && sql.Contains("OFFSET", StringComparison.OrdinalIgnoreCase)
+            && sql.Contains("REGEXP", StringComparison.OrdinalIgnoreCase));
+
+        foreach (var term in new[] { "σ", "ς", "Σ" })
+        {
+            var sigma = await queries.ListTranslationWorkUnits(
+                new ListRequest(new Flipper(1, 10), Some(term), None));
+            Assert.Equal(2, sigma.Total);
+        }
+        var literalDot = await queries.ListTranslationWorkUnits(
+            new ListRequest(new Flipper(1, 10), Some("."), None));
+        Assert.Equal(2, literalDot.Total);
+        var dotless = await queries.ListTranslationWorkUnits(
+            new ListRequest(new Flipper(1, 10), Some("ı"), None));
+        Assert.Equal(0, dotless.Total);
+
+        foreach (var name in new[] { "őRZŐK", "éVAD" })
+        {
+            var parent = await queries.ListTranslationWorkUnits(
+                new ListRequest(new Flipper(1, 1), Some(name), None));
+            Assert.Equal(3, parent.Total);
+            Assert.Equal(first, Assert.Single(parent.Results.GetOrElse([])).Id);
+        }
+
+        await using var site = _bed.ReadSite();
+        var siteResult = await new FanSubCatalogQueries(site).ListTranslationWorkUnits(
+            new ListRequest(new Flipper(1, 1), Some("árvíz 𐐨"), None));
+        Assert.Equal(2, siteResult.Total);
+        Assert.Equal(first, Assert.Single(siteResult.Results.GetOrElse([])).Id);
+
+        context.HiddenContentIds = [propertyId];
+        var hidden = await queries.ListTranslationWorkUnits(
+            new ListRequest(new Flipper(1, 10), Some("árvíz"), None));
+        Assert.Equal(0, hidden.Total);
+    }
+
+    [Fact]
+    public async Task TranslationWorkUnitSearchHandlesEmbeddedNullOnSqlite()
+    {
+        var (_, workId) = await _bed.CreateOwnerChainAsync();
+        var id = await _bed.CreateAsync(new WorkUnitDraft("A\0B", 1, workId));
+        var found = await _bed.ListTranslationWorkUnitsAsync(Some("a\0b"));
+        Assert.Equal(id, Assert.Single(found.Results.GetOrElse([])).Id);
+    }
+
+    [Fact]
     public async Task CreditAccountLinksAreOptionalAndRejectEmptyIdentifiers()
     {
         var (ipId, workId) = await _bed.CreateOwnerChainAsync();
@@ -3045,6 +3110,17 @@ public sealed class FanSubGenreTests : IDisposable
         public WebContextSqlite Read() =>
             new(new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(_connection).Options, WebToolsModules.Catalog);
 
+        public WebContextSqlite Read(Action<string> log) =>
+            new(new DbContextOptionsBuilder<WebContextSqlite>()
+                .UseSqlite(_connection)
+                .LogTo(log, [RelationalEventId.CommandExecuted])
+                .Options, WebToolsModules.Catalog);
+
+        public BehindDotHuContextSqlite ReadSite() =>
+            new(new DbContextOptionsBuilder<BehindDotHuContextSqlite>()
+                .UseSqlite(_connection)
+                .Options, BehindDotHuToolsModules.Catalog);
+
         public WebContextSqlite Write() =>
             new(
                 new DbContextOptionsBuilder<WebContextSqlite>()
@@ -3533,15 +3609,16 @@ public sealed class FanSubGenreTests : IDisposable
         public Task<IReadOnlyList<AuditLabel>> GetAuditLabelsAsync(params Guid[] ids) =>
             WithContextAsync(context => new FanSubAuditLabelSource(context).LabelsAsync(ids));
 
-        public async Task<(Guid IpId, Guid WorkId)> CreateOwnerChainAsync()
+        public async Task<(Guid IpId, Guid WorkId)> CreateOwnerChainAsync(
+            string propertyName = "Example", string workName = "Adaptation")
         {
             var ipId = Guid.NewGuid();
             var workId = Guid.NewGuid();
             await using var context = Write();
-            var property = new IntellectualProperty("Example", string.Empty);
+            var property = new IntellectualProperty(propertyName, string.Empty);
             context.IntellectualProperties.Add(property);
             context.Entry(property).StampVersionedKey(ipId, 1);
-            var work = new Work("Adaptation", string.Empty, WorkKind.Manga);
+            var work = new Work(workName, string.Empty, WorkKind.Manga);
             context.Works.Add(work);
             context.Entry(work).StampVersionedKey(workId, 1);
             context.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = ipId;

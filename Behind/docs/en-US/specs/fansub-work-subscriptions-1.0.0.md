@@ -14,8 +14,9 @@ The authenticated user's subscription to a work is managed at
 requests return `401`; missing grants return `403`. Mutations are idempotent.
 Concurrent PostgreSQL changes can return `409` on a serialization conflict; clients can
 read the current state and retry the desired mutation.
-Each successful publication, including a revision or a release in another language,
-creates a notification for subscribers at publication time. Notification access
+Each successful release publication, including a revision or a release in another
+language, creates a notification for subscribers at publication time. Wiki changes
+do not create these notifications. Notification access
 and push delivery recheck the user's current permissions, locale, age and the
 published release's visibility. Unsubscribing stops future notifications without
 deleting existing inbox history.

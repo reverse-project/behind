@@ -5,10 +5,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Behind.FanSub.Database.Postgres.Migrations;
 
-/// <inheritdoc />
 public partial class _20261224162044_AddFanSubWorkSubscriptions : Migration
 {
-    /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.CreateTable(
@@ -32,7 +30,6 @@ public partial class _20261224162044_AddFanSubWorkSubscriptions : Migration
             columns: new[] { "WorkId", "UserId" });
     }
 
-    /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropTable(

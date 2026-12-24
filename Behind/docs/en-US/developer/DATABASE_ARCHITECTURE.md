@@ -66,9 +66,10 @@ publish inside the content save transaction. Device endpoints and encryption
 keys are sensitive in raw editing and audit labels; inbox data is never cached.
 Background checks scope and restore per-user age/locale filters before delivery.
 See [notification contract](../specs/notifications-1.0.0.md).
-FanSub work subscriptions use an append-only versioned table. Each publication
-stages recipient-specific notifications in its own transaction through
-`IModuleNotifications.RaiseMany`.
+FanSub work subscriptions use an append-only versioned table. Each release
+publication, including a revision, stages recipient-specific notifications in
+the release transaction through `IModuleNotifications.RaiseMany`; wiki changes
+do not.
 
 ## Service identities
 

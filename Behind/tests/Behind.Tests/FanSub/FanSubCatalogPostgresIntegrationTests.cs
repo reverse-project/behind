@@ -11,10 +11,13 @@ using Behind.FanSub.Database.Postgres;
 using Behind.FanSub.Database.Queries;
 using Behind.FanSub.Domain;
 using Behind.FanSub.WebApi;
+using Behind.Sites.BehindDotHu.Database.Postgres;
+using Behind.Sites.BehindDotHu.Tools;
 using Behind.Web.Database.Postgres;
 using Behind.Web.Tools;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
@@ -27,6 +30,100 @@ namespace Behind.Tests.FanSub;
 [Trait("Category", "Integration")]
 public sealed class FanSubCatalogPostgresIntegrationTests
 {
+    [Fact]
+    public async Task TranslationWorkUnitSearchFiltersAndPagesInSql()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"]
+            ?? throw new InvalidOperationException("Postgres:Image is required.");
+        await using var postgres = new PostgreSqlBuilder(image)
+            .WithLabel("behind.test", "fansub-translation-search").Build();
+        await postgres.StartAsync();
+        var coreOptions = new DbContextOptionsBuilder<CoreContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString()).Options;
+        await using (var core = new CoreContextPostgres(coreOptions))
+        {
+            await core.Database.MigrateAsync();
+        }
+        var migrationOptions = new DbContextOptionsBuilder<FanSubContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString(),
+                provider => provider.MigrationsHistoryTable(FanSubModule.Descriptor.MigrationsHistoryTable)).Options;
+        await using (var migrations = new FanSubContextPostgres(migrationOptions))
+        {
+            await migrations.Database.MigrateAsync();
+        }
+
+        var statements = new List<string>();
+        var options = new DbContextOptionsBuilder<WebContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString())
+            .LogTo(statements.Add, [RelationalEventId.CommandExecuted]).Options;
+        await using var context = new WebContextPostgres(options, WebToolsModules.Catalog);
+        var propertyId = Guid.NewGuid();
+        var workId = Guid.NewGuid();
+        var firstId = Guid.NewGuid();
+        var secondId = Guid.NewGuid();
+        var property = new IntellectualProperty("Őrzők", "");
+        var work = new Work("Évad", "", WorkKind.Manga);
+        var first = new WorkUnit("Árvíz 𐐀 %_\\[]().*+?{}^$|# ς", 1);
+        var second = new WorkUnit("Árvíz 𐐀 %_\\[]().*+?{}^$|# second σ", 2);
+        var unrelated = new WorkUnit("Árvíz unrelated", 3);
+        context.Add(property);
+        context.Entry(property).StampVersionedKey(propertyId, 1);
+        context.Add(work);
+        context.Entry(work).StampVersionedKey(workId, 1);
+        context.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
+        foreach (var (unit, id) in new[] { (first, firstId), (second, secondId), (unrelated, Guid.NewGuid()) })
+        {
+            context.Add(unit);
+            context.Entry(unit).StampVersionedKey(id, 1);
+            context.Entry(unit).Property<Guid>("WorkId").CurrentValue = workId;
+        }
+        await context.SaveChangesAsync();
+        statements.Clear();
+
+        var queries = new FanSubCatalogQueries(context);
+        var page = await queries.ListTranslationWorkUnits(
+            new ListRequest(new Flipper(2, 1), Some("árvíz 𐐨 %_\\[]().*+?{}^$|#"), None));
+        Assert.Equal(2, page.Total);
+        Assert.Equal(secondId, Assert.Single(page.Results.GetOrElse([])).Id);
+        Assert.Contains(statements, sql => sql.Contains("COUNT(", StringComparison.OrdinalIgnoreCase)
+            && sql.Contains("~", StringComparison.Ordinal));
+        Assert.Contains(statements, sql => sql.Contains("LIMIT", StringComparison.OrdinalIgnoreCase)
+            && sql.Contains("OFFSET", StringComparison.OrdinalIgnoreCase)
+            && sql.Contains("~", StringComparison.Ordinal));
+        foreach (var term in new[] { "σ", "ς", "Σ" })
+        {
+            var sigma = await queries.ListTranslationWorkUnits(
+                new ListRequest(new Flipper(1, 10), Some(term), None));
+            Assert.Equal(2, sigma.Total);
+        }
+        var literalDot = await queries.ListTranslationWorkUnits(
+            new ListRequest(new Flipper(1, 10), Some("."), None));
+        Assert.Equal(2, literalDot.Total);
+        foreach (var term in new[] { "ı", "a\0b" })
+        {
+            var absent = await queries.ListTranslationWorkUnits(
+                new ListRequest(new Flipper(1, 10), Some(term), None));
+            Assert.Equal(0, absent.Total);
+        }
+        foreach (var term in new[] { "őRZŐK", "éVAD" })
+        {
+            var parent = await queries.ListTranslationWorkUnits(
+                new ListRequest(new Flipper(1, 1), Some(term), None));
+            Assert.Equal(3, parent.Total);
+            Assert.Equal(firstId, Assert.Single(parent.Results.GetOrElse([])).Id);
+        }
+
+        var siteOptions = new DbContextOptionsBuilder<BehindDotHuContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var site = new BehindDotHuContextPostgres(siteOptions, BehindDotHuToolsModules.Catalog);
+        var sitePage = await new FanSubCatalogQueries(site).ListTranslationWorkUnits(
+            new ListRequest(new Flipper(1, 1), Some("árvíz 𐐨"), None));
+        Assert.Equal(2, sitePage.Total);
+        Assert.Equal(firstId, Assert.Single(sitePage.Results.GetOrElse([])).Id);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

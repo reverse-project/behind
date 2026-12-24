@@ -82,9 +82,10 @@ Az eszközvégpontok és titkosítási kulcsok érzékenyek a nyers szerkesztőb
 és auditcímkékben; az értesítések nem gyorsítótárazhatók.
 A háttérküldés felhasználónként alkalmazza és visszaállítja a kor-/nyelvszűrőket.
 Lásd az [értesítési szerződést](../specs/notifications-1.0.0.md).
-A FanSub műfeliratkozások csak bővülő verziós táblát használnak. Minden
-közzététel a saját tranzakciójában készíti elő a címzettenkénti értesítéseket
-az `IModuleNotifications.RaiseMany` használatával.
+A FanSub műfeliratkozások csak bővülő verziós táblát használnak. A kiadások
+közzététele, beleértve az új változatokat is, a kiadás tranzakciójában készíti
+elő a címzettenkénti értesítéseket az `IModuleNotifications.RaiseMany`
+használatával; a wiki módosításai nem küldenek ilyen értesítést.
 
 ## Szolgáltatásidentitások
 

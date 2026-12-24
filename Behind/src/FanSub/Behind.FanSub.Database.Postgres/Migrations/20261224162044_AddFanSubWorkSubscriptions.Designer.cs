@@ -15,7 +15,6 @@ namespace Behind.FanSub.Database.Postgres.Migrations;
 [Migration("20261224162044_AddFanSubWorkSubscriptions")]
 partial class _20261224162044_AddFanSubWorkSubscriptions
 {
-    /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618

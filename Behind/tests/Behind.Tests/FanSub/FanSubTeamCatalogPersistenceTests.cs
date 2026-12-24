@@ -288,7 +288,9 @@ public sealed class FanSubTeamCatalogPersistenceTests
         var completion = new FanSubReleaseCompletionCommands(module,
             new FanSubReleaseSubmissionCommands(module, TimeProvider.System),
             new ReleaseCommands(module, Substitute.For<IModuleFiles>()));
-        var eligible = await Draft(2, 2);
+        var eligible = await Draft(2, 1);
+        Assert.True(await completion.CanPublishImmediately(
+            eligible.ReleaseId, 1, accountId, true));
         var result = await completion.Complete(eligible.ReleaseId, 1, eligible.TeamId, accountId, true, 1024, 1024);
         Assert.True(result.Published);
         Assert.IsType<VersionedSaveResult.Saved>(result.Result);
@@ -308,23 +310,132 @@ public sealed class FanSubTeamCatalogPersistenceTests
             EF.Property<Guid>(row, "ReleaseId") == noGrant.ReleaseId
             && row.Status == FanSubReleaseSubmissionStatus.Pending));
 
-        var missingTeam = await Draft(21, 20);
+        var denied = await completion.PublishSubmitted(noGrant.ReleaseId, 1, accountId, false, 1024, 1024);
+        Assert.Equal(FanSubRejections.ReleaseSubmissionNotApproved,
+            Assert.IsType<VersionedSaveResult.Rejected>(denied).Reason);
+        var publishedPending = await completion.PublishSubmitted(noGrant.ReleaseId, 1, accountId, true, 1024, 1024);
+        Assert.IsType<VersionedSaveResult.Saved>(publishedPending);
+        Assert.True(await module.FanSubReleaseSubmissions.AnyAsync(row =>
+            EF.Property<Guid>(row, "ReleaseId") == noGrant.ReleaseId
+            && row.Status == FanSubReleaseSubmissionStatus.Approved
+            && EF.Property<Guid?>(row, "ReviewedBy") == accountId));
+
+        var submissions = new FanSubReleaseSubmissionCommands(module, TimeProvider.System);
+        var previouslyApproved = await Draft(1, 0);
+        var approvedSubmission = Assert.IsType<VersionedSaveResult.Saved>(await submissions.Submit(
+            previouslyApproved.ReleaseId, 1, previouslyApproved.TeamId, accountId));
+        Assert.IsType<VersionedSaveResult.Saved>(await submissions.Review(
+            approvedSubmission.Id.Key, approvedSubmission.Id.Version, accountId,
+            FanSubReleaseSubmissionStatus.Approved, None));
+        Assert.IsType<VersionedSaveResult.Saved>(await completion.PublishSubmitted(
+            previouslyApproved.ReleaseId, 1, accountId, false, 1024, 1024));
+
+        var rejectedDraft = await Draft(1, 1);
+        var rejectedSubmission = Assert.IsType<VersionedSaveResult.Saved>(await submissions.Submit(
+            rejectedDraft.ReleaseId, 1, rejectedDraft.TeamId, accountId));
+        Assert.IsType<VersionedSaveResult.Saved>(await submissions.Review(
+            rejectedSubmission.Id.Key, rejectedSubmission.Id.Version, accountId,
+            FanSubReleaseSubmissionStatus.Rejected, None));
+        denied = await completion.PublishSubmitted(rejectedDraft.ReleaseId, 1, accountId, true, 1024, 1024);
+        Assert.Equal(FanSubRejections.ReleaseSubmissionNotApproved,
+            Assert.IsType<VersionedSaveResult.Rejected>(denied).Reason);
+
+        var missingTeam = await Draft(21, 0);
         result = await completion.Complete(missingTeam.ReleaseId, 1, missingTeam.TeamId, accountId, true, 1024, 1024);
         Assert.False(result.Published);
         Assert.IsType<VersionedSaveResult.Saved>(result.Result);
         Assert.True(await module.FanSubReleaseSubmissions.AnyAsync(row =>
             EF.Property<Guid>(row, "ReleaseId") == missingTeam.ReleaseId
             && row.Status == FanSubReleaseSubmissionStatus.Pending));
+        denied = await completion.PublishSubmitted(missingTeam.ReleaseId, 1, accountId, true, 1024, 1024);
+        Assert.Equal(FanSubRejections.ReleaseSubmissionNotApproved,
+            Assert.IsType<VersionedSaveResult.Rejected>(denied).Reason);
+
+        var failedPublication = await Draft(1, 1, false);
+        result = await completion.Complete(
+            failedPublication.ReleaseId, 1, failedPublication.TeamId, accountId, false, 1024, 1024);
+        Assert.IsType<VersionedSaveResult.Saved>(result.Result);
+        var failed = await completion.PublishSubmitted(failedPublication.ReleaseId, 1, accountId, true, 1024, 1024);
+        Assert.Equal(FanSubRejections.ReleaseDeliveryRequired,
+            Assert.IsType<VersionedSaveResult.Rejected>(failed).Reason);
+        db.ChangeTracker.Clear();
+        Assert.False(await module.FanSubReleaseSubmissions.AnyAsync(row =>
+            EF.Property<Guid>(row, "ReleaseId") == failedPublication.ReleaseId
+            && row.Status == FanSubReleaseSubmissionStatus.Approved));
+        Assert.True(await module.FanSubReleaseSubmissions.AnyAsync(row =>
+            EF.Property<Guid>(row, "ReleaseId") == failedPublication.ReleaseId
+            && row.Status == FanSubReleaseSubmissionStatus.Pending));
+
+        async Task Profile(Guid teamId, long version, params string[] members)
+        {
+            var profile = new FanSubTeam("Updated team", teamId.ToString("N")[..16], [.. members], "");
+            db.Add(profile);
+            db.Entry(profile).StampVersionedKey(teamId, version);
+            await db.SaveChangesAsync();
+        }
+
+        var updatedTeam = await Draft(1, 1);
+        await Profile(updatedTeam.TeamId, 2, "Another member", "Member");
+        await Profile(updatedTeam.TeamId, 3, "Member", "Another member");
+        Assert.True(await completion.CanPublishImmediately(updatedTeam.ReleaseId, 1, accountId, true));
+        Assert.False(await completion.CanPublishImmediately(updatedTeam.ReleaseId, 1, accountId, false));
+        result = await completion.Complete(
+            updatedTeam.ReleaseId, 1, updatedTeam.TeamId, accountId, true, 1024, 1024);
+        Assert.True(result.Published);
+        Assert.IsType<VersionedSaveResult.Saved>(result.Result);
+
+        var pendingUpdatedTeam = await Draft(1, 1);
+        var pendingUpdated = await submissions.Submit(
+            pendingUpdatedTeam.ReleaseId, 1, pendingUpdatedTeam.TeamId, accountId);
+        Assert.IsType<VersionedSaveResult.Saved>(pendingUpdated);
+        await Profile(pendingUpdatedTeam.TeamId, 2, "Member", "Another member");
+        Assert.IsType<VersionedSaveResult.Saved>(await completion.PublishSubmitted(
+            pendingUpdatedTeam.ReleaseId, 1, accountId, true, 1024, 1024));
 
         var formerMember = await Draft(1, 1);
-        var newTeamProfile = new FanSubTeam("Updated team", formerMember.TeamId.ToString("N")[..16], ["Member"], "");
-        db.Add(newTeamProfile);
-        db.Entry(newTeamProfile).StampVersionedKey(formerMember.TeamId, 2);
-        await db.SaveChangesAsync();
+        await Profile(formerMember.TeamId, 2, "Another member");
+        await Profile(formerMember.TeamId, 3, "Member");
         result = await completion.Complete(
             formerMember.ReleaseId, 1, formerMember.TeamId, accountId, true, 1024, 1024);
         Assert.False(result.Published);
         Assert.IsType<VersionedSaveResult.Saved>(result.Result);
+
+        var reassignedMember = await Draft(1, 1);
+        await Profile(reassignedMember.TeamId, 2, "Member");
+        var replacementAccount = Guid.NewGuid();
+        var replacementLink = new FanSubTeamMemberAccountLink(
+            replacementAccount, FanSubTeamMemberAccountLinkStatus.Approved);
+        db.Add(replacementLink);
+        var replacementLinkId = Guid.NewGuid();
+        db.Entry(replacementLink).StampVersionedKey(replacementLinkId, 1);
+        db.Entry(replacementLink).Property<Guid>("TeamId").CurrentValue = reassignedMember.TeamId;
+        db.Entry(replacementLink).Property<long>("TeamVersion").CurrentValue = 2;
+        db.Entry(replacementLink).Property<int>("MemberIndex").CurrentValue = 0;
+        db.Entry(replacementLink).Property<Guid>("AccountId").CurrentValue = replacementAccount;
+        await db.SaveChangesAsync();
+        Assert.False(await completion.CanPublishImmediately(reassignedMember.ReleaseId, 1, accountId, true));
+        var removedReplacement = new FanSubTeamMemberAccountLink(
+            replacementAccount, FanSubTeamMemberAccountLinkStatus.Removed);
+        db.Add(removedReplacement);
+        db.Entry(removedReplacement).StampVersionedKey(replacementLinkId, 2);
+        db.Entry(removedReplacement).Property<Guid>("TeamId").CurrentValue = reassignedMember.TeamId;
+        db.Entry(removedReplacement).Property<long>("TeamVersion").CurrentValue = 2;
+        db.Entry(removedReplacement).Property<int>("MemberIndex").CurrentValue = 0;
+        db.Entry(removedReplacement).Property<Guid>("AccountId").CurrentValue = replacementAccount;
+        await db.SaveChangesAsync();
+        Assert.False(await completion.CanPublishImmediately(reassignedMember.ReleaseId, 1, accountId, true));
+
+        var revokedNewerLink = await Draft(1, 1);
+        await Profile(revokedNewerLink.TeamId, 2, "Member");
+        var revoked = new FanSubTeamMemberAccountLink(accountId, FanSubTeamMemberAccountLinkStatus.Removed);
+        db.Add(revoked);
+        db.Entry(revoked).StampVersionedKey(Guid.NewGuid(), 1);
+        db.Entry(revoked).Property<Guid>("TeamId").CurrentValue = revokedNewerLink.TeamId;
+        db.Entry(revoked).Property<long>("TeamVersion").CurrentValue = 2;
+        db.Entry(revoked).Property<int>("MemberIndex").CurrentValue = 0;
+        db.Entry(revoked).Property<Guid>("AccountId").CurrentValue = accountId;
+        await db.SaveChangesAsync();
+        Assert.False(await completion.CanPublishImmediately(revokedNewerLink.ReleaseId, 1, accountId, true));
 
         var removedMember = await Draft(1, 1);
         var linkId = await module.FanSubTeamMemberAccountLinks

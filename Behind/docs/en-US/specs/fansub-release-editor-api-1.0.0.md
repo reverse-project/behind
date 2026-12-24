@@ -8,6 +8,21 @@ The existing draft-page deletion route separately requires that delete grant.
 The versioned JSON Schema for the page and delivery payloads below is
 [`fansub-release-editor-api-1.0.0.schema.json`](../../schemas/fansub-release-editor-api-1.0.0.schema.json).
 
+## Publishing submitted drafts
+
+`POST /fansub/manage/releases/{id}/publish` accepts `{"expectedVersion": 1}`.
+An approved submission can be published by a translation editor. If the
+submission is pending, a moderator who is a current linked member of at least
+one participating team can approve and publish it in one transaction. Other
+review states are not automatically approved. If publication fails, the
+automatic approval is rolled back.
+
+For direct publication, an approved or removal-pending account link from an
+older team profile remains eligible when the linked roster name is present in
+every subsequent profile through the current one. A removed link, a later
+removal of the account, an intervening roster departure, or reassignment of
+the member to another account prevents reliance on the older link.
+
 ## Discarding a draft
 
 `POST /fansub/manage/releases/{id}/discard` accepts

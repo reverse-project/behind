@@ -137,6 +137,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             }
         });
         self.file = ko.observable(null);
+        self.files = ko.observableArray([]);
         self.deliveryFiles = ko.observableArray([]);
         self.deliveryName = ko.observable("");
         self.deliveryAddress = ko.observable("");
@@ -226,6 +227,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
             self.editingChecklist(null);
             self.checklistCompleted(false);
             self.file(null);
+            self.files([]);
             self.deliveryFiles([]);
             self.deliveryName("");
             self.deliveryAddress("");
@@ -378,7 +380,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
         }
         function hasUnsavedDetails() {
             return self.release() && (self.description() !== self.release().description
-                || self.file() || self.deliveryFiles().length || self.deliveryName().trim() || self.deliveryAddress().trim()
+                || self.file() || self.files().length || self.deliveryFiles().length || self.deliveryName().trim() || self.deliveryAddress().trim()
                 || self.personName().trim() || self.position().trim()
                 || self.accountId().trim() || self.checklistText().trim() || self.editingChecklist());
         }
@@ -720,8 +722,16 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
         };
         self.selectFile = function (_, event) {
             var files = event.target.files;
-            self.file(files && files.length ? files[0] : null);
+            self.files([]);
+            Array.prototype.forEach.call(files || [], function (file) {
+                self.files.push(file);
+            });
+            self.file(self.files().length ? self.files()[0] : null);
             event.target.value = "";
+        };
+        self.removeFile = function (file) {
+            self.files.remove(file);
+            self.file(self.files().length ? self.files()[0] : null);
         };
         self.selectDeliveryFile = function (_, event) {
             Array.prototype.forEach.call(event.target.files || [], function (file) {
@@ -789,17 +799,39 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
         };
         self.upload = function (zip) {
             var release = self.release();
-            var file = self.file();
             var teamId = (self.teamId() || "").trim();
+            var files = self.files().slice();
             if (self.showDeletedPages() || !release || !self.isDraft() || !self.supportsPages()
-                || !file || !teamId) {
+                || !files.length || !teamId) {
                 self.error(i18n.t("fansub.editor.uploadRequired"));
                 return Promise.resolve();
             }
             return run(function () {
-                return editor.upload(teamId, release.id, release.version, file, zip);
+                if (zip) {
+                    return editor.upload(teamId, release.id, release.version, files[0], true);
+                }
+                function uploadNext(index) {
+                    if (index >= files.length) {
+                        return Promise.resolve({ ok: true });
+                    }
+                    return editor.upload(teamId, release.id, release.version, files[index], false)
+                        .then(function (response) {
+                            if (!response.ok) {
+                                return response;
+                            }
+                            self.files.remove(files[index]);
+                            if (self.files().length) {
+                                self.file(self.files()[0]);
+                            } else {
+                                self.file(null);
+                            }
+                            return uploadNext(index + 1);
+                        });
+                }
+                return uploadNext(0);
             }, function (_, ticket) {
                 self.file(null);
+                self.files([]);
                 return loadDetails(release, ticket);
             });
         };
@@ -921,7 +953,7 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                 self.error(i18n.t("fansub.editor.uploadRequired"));
                 return Promise.resolve();
             }
-            if (self.file()) {
+            if (self.files().length) {
                 self.error(i18n.t("fansub.editor.pendingPageUpload"));
                 return Promise.resolve();
             }

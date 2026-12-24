@@ -5,6 +5,7 @@ using Behind.Common.Database.Modules;
 using Behind.Common.Storage;
 using Behind.Common.WebApi;
 using Behind.Common.WebApi.Middleware;
+using Behind.FanSub.Common;
 using Behind.FanSub.Database.Commands;
 using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Database.Queries;
@@ -122,14 +123,23 @@ public static class FanSubReleaseEndpoints
     public static async Task<IResult> Publish(
         Guid id,
         PublishReleaseRequest request,
-        IFanSubReleaseCommands commands,
+        HttpContext httpContext,
+        IModuleIdentity identity,
+        IAuthorizationService authorization,
+        IFanSubReleaseCompletionCommands commands,
         IOptionsSnapshot<FanSubConfiguration> configuration,
         CancellationToken cancellationToken)
     {
+        httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
+        var accountId = (await identity.UserId(httpContext)).ToNullable();
+        var canModerate = accountId is not null && (await authorization.AuthorizeAsync(
+            httpContext.User, null, FanSubModuleNames.ReleaseSubmissionModerationGrant)).Succeeded;
         var limits = configuration.Value;
-        var result = await commands.Publish(
+        var result = await commands.PublishSubmitted(
             id,
             request.ExpectedVersion,
+            accountId ?? Guid.Empty,
+            canModerate,
             checked((int)limits.MaxPageImageBytes),
             limits.MaxReleaseArchiveBytes,
             cancellationToken);

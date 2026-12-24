@@ -37,9 +37,9 @@ public static class FanSubReleaseRoutesExtensions
                 .RequireAuthorization(FanSubModuleNames.TranslationWriteGrant)
                 .AddEndpointFilter<DataAnnotationValidationFilter<UpdateReleaseRequest>>();
             releases.MapPost("/manage/releases/{id:guid}/publish", FanSubReleaseEndpoints.Publish)
-                .WithSummary("Publish the exact approved translation release version.")
+                .WithSummary("Publish an approved release, or approve and publish a pending release as an eligible moderator.")
                 .WithDescription(
-                    "Publication creates an immutable published version only after its approved submission and archive are verified.")
+                    "Publication verifies the submission and archive. An eligible moderator may approve a pending submission as part of publication.")
                 .Produces<VersionedSavedResponse>()
                 .Produces(400).Produces(401).Produces(403).Produces(404)
                 .Produces<ReleaseArchiveLimitResponse>(413)
@@ -120,7 +120,7 @@ public static class FanSubReleaseRoutesExtensions
             releases.MapPost(
                     "/manage/releases/{releaseId:guid}/complete",
                     FanSubReleaseEditorEndpoints.Complete)
-                .WithSummary("Submit a draft or immediately publish it when the signed-in moderator belongs to every participating team.")
+                .WithSummary("Submit a draft or immediately publish it when the signed-in moderator belongs to a participating team.")
                 .Produces<CompleteReleaseResponse>().Produces(400).Produces(401).Produces(403).Produces(404)
                 .Produces(413).Produces<VersionedConflictResponse>(409)
                 .RequireAuthorization(FanSubModuleNames.TranslationWriteGrant)

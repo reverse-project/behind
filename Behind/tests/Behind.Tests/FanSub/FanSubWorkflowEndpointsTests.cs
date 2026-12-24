@@ -498,10 +498,12 @@ public sealed class FanSubWorkflowEndpointsTests
     [Fact]
     public async Task PublishMapsArchiveSizeRejectionsToPayloadTooLarge()
     {
-        var commands = Substitute.For<IFanSubReleaseCommands>();
-        commands.Publish(
+        var commands = Substitute.For<IFanSubReleaseCompletionCommands>();
+        commands.PublishSubmitted(
                 Arg.Any<Guid>(),
                 Arg.Any<long>(),
+                Arg.Any<Guid>(),
+                Arg.Any<bool>(),
                 Arg.Any<int>(),
                 Arg.Any<long>(),
                 Arg.Any<CancellationToken>())
@@ -509,10 +511,20 @@ public sealed class FanSubWorkflowEndpointsTests
         var configuration = Substitute.For<IOptionsSnapshot<FanSubConfiguration>>();
         configuration.Value.Returns(new FanSubConfiguration { MaxReleaseArchiveBytes = 4096 });
         var releaseId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var identity = Substitute.For<IModuleIdentity>();
+        identity.UserId(Arg.Any<HttpContext>()).Returns(Some(accountId));
+        var authorization = Substitute.For<IAuthorizationService>();
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Is<object?>(resource => resource == null),
+                FanSubModuleNames.ReleaseSubmissionModerationGrant)
+            .Returns(AuthorizationResult.Success());
 
         var result = await FanSubReleaseEndpoints.Publish(
             releaseId,
             new PublishReleaseRequest(5),
+            new DefaultHttpContext(),
+            identity,
+            authorization,
             commands,
             configuration,
             CancellationToken.None);
@@ -520,9 +532,11 @@ public sealed class FanSubWorkflowEndpointsTests
         Assert.Equal(
             StatusCodes.Status413PayloadTooLarge,
             Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
-        await commands.Received(1).Publish(
+        await commands.Received(1).PublishSubmitted(
             releaseId,
             5,
+            accountId,
+            true,
             checked((int)FanSubConfiguration.DefaultMaxPageImageBytes),
             4096,
             CancellationToken.None);

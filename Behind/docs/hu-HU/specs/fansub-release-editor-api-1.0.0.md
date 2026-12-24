@@ -10,6 +10,21 @@ ez a törlési jogosultság kell.
 A következő oldal- és kézbesítési payloadok verziózott JSON-sémája:
 [`fansub-release-editor-api-1.0.0.schema.json`](../../schemas/fansub-release-editor-api-1.0.0.schema.json).
 
+## Beküldött piszkozat közzététele
+
+A `POST /fansub/manage/releases/{id}/publish` törzse `{"expectedVersion": 1}`.
+A jóváhagyott beküldést egy fordításszerkesztő közzéteheti. Függőben lévő
+beküldést az a moderátor hagyhat jóvá és tehet közzé egy tranzakcióban, aki
+legalább egy részt vevő csapat aktuálisan összekapcsolt tagja. Más elbírálási
+állapot nem kap automatikus jóváhagyást. Sikertelen közzététel esetén az
+automatikus jóváhagyás is visszagördül.
+
+A közvetlen közzétételnél egy korábbi csapatprofil jóváhagyott vagy eltávolításra
+váró fiókösszekapcsolása akkor is érvényes, ha a kapcsolt tagnév minden azóta
+létrejött profilban szerepel. Eltávolított kapcsolat, a fiók későbbi
+eltávolítása, a tag időközbeni távozása vagy más fiókhoz rendelése esetén a
+korábbi kapcsolat nem használható fel.
+
 ## Piszkozat elvetése
 
 A `POST /fansub/manage/releases/{id}/discard` törzse

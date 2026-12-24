@@ -86,7 +86,7 @@
         <button type="button" class="btn btn-primary mt-2" data-bind="click: saveDescription, enable: !busy() && !loading() && !recoveryRequired() && (!isDraft() || detailsReady()), t: isDraft() ? 'fansub.editor.saveDraft' : 'fansub.editor.editPublished'">Save draft</button>
 
         <!-- ko if: isDraft() && detailsReady() -->
-        <p class="alert alert-info mt-3" data-bind="visible: submitted, t: 'fansub.editor.alreadySubmitted'"></p>
+        <p class="alert alert-info mt-3" data-bind="visible: submitted, t: canPublishImmediately() ? 'fansub.editor.submittedModerator' : 'fansub.editor.alreadySubmitted'"></p>
         <p class="alert alert-warning mt-3" data-bind="visible: submitted() && supportsDeliveries() && !supportsPages() && !deliveries().length, t: 'fansub.delivery.submittedWithoutVisibleFiles'"></p>
         <fieldset data-bind="disable: submitted">
         <section class="mt-4">
@@ -165,14 +165,18 @@
                 Show deleted pages
             </button>
             <div data-bind="visible: !showDeletedPages()">
-                <p data-bind="t: 'fansub.editor.uploadInstructions'">Choose one image and upload it, or choose a ZIP containing pictures only and import it. Reorder the pages and check the preview below.</p>
+                <p data-bind="t: 'fansub.editor.uploadInstructions'">Choose one or more images and upload them in order, or choose a ZIP containing pictures only and import it. Reorder the pages and check the preview below.</p>
                 <p data-bind="visible: canDelete, t: 'fansub.editor.replacePageInstructions'">To correct a page, remove it, upload the corrected image, and move it back into position.</p>
-                <label class="d-block mt-2"><span data-bind="t: 'fansub.editor.chooseFile'">Page image or ZIP</span>
-                    <input type="file" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif,application/zip,.zip" data-bind="event: { change: selectFile }, enable: !busy() && !loading()"></label>
-                <p data-bind="text: file() ? file().name : ''"></p>
-                <p class="text-warning" data-bind="visible: !file(), t: 'fansub.editor.selectUploadFile'">Choose an image or picture-only ZIP to upload.</p>
-                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { upload(false); }, enable: !busy() && !loading() && file() && teamId(), t: 'fansub.editor.upload'">Upload page</button>
-                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { upload(true); }, enable: !busy() && !loading() && file() && teamId(), t: 'fansub.editor.import'">Import ZIP</button>
+                <label class="d-block mt-2"><span data-bind="t: 'fansub.editor.chooseFile'">Page images or ZIP</span>
+                    <input type="file" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif,application/zip,.zip" multiple data-bind="event: { change: selectFile }, enable: !busy() && !loading()"></label>
+                <ul data-bind="foreach: files">
+                    <li><span data-bind="text: name"></span>
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.removeFile, enable: !$parent.busy() && !$parent.loading(), t: 'fansub.editor.remove'">Remove</button>
+                    </li>
+                </ul>
+                <p class="text-warning" data-bind="visible: !files().length, t: 'fansub.editor.selectUploadFile'">Choose one or more images or a picture-only ZIP to upload.</p>
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { upload(false); }, enable: !busy() && !loading() && files().length && teamId(), t: 'fansub.editor.upload'">Upload pages</button>
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { upload(true); }, enable: !busy() && !loading() && files().length === 1 && teamId(), t: 'fansub.editor.import'">Import ZIP</button>
                 <p><span data-bind="t: 'fansub.editor.pageCount'">Pages:</span> <span data-bind="text: pages().length"></span></p>
             </div>
             <p data-bind="visible: showDeletedPages() && !pages().length, t: 'fansub.editor.noDeletedPages'">No deleted pages found.</p>
@@ -263,8 +267,8 @@
             <button type="button" class="btn btn-primary mt-2" data-bind="click: addCredit, enable: !busy() && !loading() && personName().trim() && position().trim(), t: 'fansub.editor.addCredit'">Add credit</button>
         </section>
         </fieldset>
-        <p class="mt-4" data-bind="t: submitted() ? 'fansub.editor.publishInstructions' : (canPublishImmediately() ? 'fansub.editor.immediatePublishInstructions' : 'fansub.editor.reviewInstructions')"></p>
-        <button type="button" class="btn btn-success" data-bind="click: submit, enable: !busy() && !loading() && !recoveryRequired() && (submitted() || teamId()), t: submitted() ? 'fansub.editor.publish' : (canPublishImmediately() ? 'fansub.editor.completeAndPublish' : 'fansub.editor.complete')">Submit or publish</button>
+        <p class="mt-4" data-bind="t: submitted() ? (canPublishImmediately() ? 'fansub.editor.publishModeratorInstructions' : 'fansub.editor.publishInstructions') : (canPublishImmediately() ? 'fansub.editor.immediatePublishInstructions' : 'fansub.editor.reviewInstructions')"></p>
+        <button type="button" class="btn btn-success" data-bind="click: submit, enable: !busy() && !loading() && !recoveryRequired() && (submitted() || teamId()), t: submitted() ? (canPublishImmediately() ? 'fansub.editor.publishDirect' : 'fansub.editor.publish') : (canPublishImmediately() ? 'fansub.editor.completeAndPublish' : 'fansub.editor.complete')">Submit or publish</button>
         <!-- ko if: supportsPages() && !showDeletedPages() -->
         <fansub-draft-preview params="releaseId: release().id, releaseVersion: release().version, pages: pages"></fansub-draft-preview>
         <!-- /ko -->

@@ -42,14 +42,16 @@ for (const name of ["releaseeditor", "releasereview", "draftpreview"]) {
     assert.match(releaseEditor, /isDraft\(\) \? 'fansub\.editor\.saveDraft' : 'fansub\.editor\.editPublished'/);
     assert.match(releaseEditor, /fansub\.editor\.revisionInstructions/);
     assert.match(releaseEditor, /fansub\.editor\.replacePageInstructions/);
-    const submittedMessage = releaseEditor.indexOf("t: 'fansub.editor.alreadySubmitted'");
+    const submittedMessage = releaseEditor.indexOf("'fansub.editor.alreadySubmitted'");
     const completeAction = releaseEditor.indexOf("click: submit");
     const lockedEditor = releaseEditor.indexOf('<fieldset data-bind="disable: submitted">');
     const endLockedEditor = releaseEditor.indexOf("</fieldset>", lockedEditor);
     assert.ok(submittedMessage >= 0 && completeAction > endLockedEditor,
         "the single completion action must remain accessible outside the locked fieldset");
+    assert.match(releaseEditor, /submitted\(\) \? \(canPublishImmediately\(\) \? 'fansub\.editor\.publishDirect' : 'fansub\.editor\.publish'\)/);
     assert.match(releaseEditor, /submitted\(\) && supportsDeliveries\(\) && !supportsPages\(\) && !deliveries\(\)\.length/);
     assert.match(releaseEditor, /accept="\.srt,\.zip,\.torrent" multiple/);
+    assert.match(releaseEditor, /accept="image\/png,image\/jpeg,image\/webp,image\/gif,application\/zip,\.[^"]*" multiple/);
     for (const locale of locales) {
         assert.ok(locale["fansub.delivery.requiredForPublication"]);
         assert.ok(locale["fansub.delivery.submittedWithoutVisibleFiles"]);

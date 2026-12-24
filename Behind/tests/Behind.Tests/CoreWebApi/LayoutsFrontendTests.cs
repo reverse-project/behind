@@ -37,7 +37,7 @@ public sealed class LayoutsFrontendTests
         var template = Read("components/sitewidget.html");
 
         Assert.Contains("<!-- ko if: $data.imageUrl -->", template);
-        Assert.Contains("attr: { src: imageUrl }", template);
+        Assert.Contains("attr: { src: $data.imageUrl }", template);
         Assert.Contains("attr: { href: href }", template);
         Assert.Contains("text: title", template);
         var nonMessage = template.IndexOf("<!-- ko ifnot: type === 'core.message' -->", StringComparison.Ordinal);

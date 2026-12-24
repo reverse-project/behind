@@ -125,8 +125,9 @@ public class RawDatabaseFrontendTests
         Assert.NotNull(process);
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        Assert.True(process.ExitCode == 0, (await output) + (await error));
+        await NodeFrontendProcess.WaitForExitAsync(process);
+        var stdout = await output;
+        Assert.True(process.ExitCode == 0 && stdout.Contains("Raw database frontend tests completed", StringComparison.Ordinal), stdout + (await error));
     }
 
     [Fact]

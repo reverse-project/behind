@@ -60,6 +60,7 @@ async function main() {
     page.close();
     assert.equal(page.selected(), null);
     assert.equal(page.rows().length, 0);
+    console.log("Raw database frontend tests completed");
 }
 
 main().catch(error => {

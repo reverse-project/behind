@@ -28,7 +28,7 @@ public class ContentLocaleFrontendTests
         Assert.NotNull(process);
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        await NodeFrontendProcess.WaitForExitAsync(process);
         Assert.True(process.ExitCode == 0, (await output) + (await error));
     }
 }

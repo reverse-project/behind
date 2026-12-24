@@ -435,6 +435,7 @@ async function main() {
     assert.equal(main.parentNode, root);
     shell.route("#/signin-other");
     assert.notEqual(main.parentNode, root);
+    console.log("Invalidation frontend tests completed");
 }
 
 main().catch(error => {

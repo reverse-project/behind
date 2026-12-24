@@ -433,6 +433,7 @@ async function main() {
     scopeComputeds[0]();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(batchRequests.length, 2);
+    console.log("Content locale frontend tests completed");
 }
 
 main().catch(error => {

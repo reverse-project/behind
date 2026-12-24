@@ -9,6 +9,9 @@ const tools = path.resolve(__dirname, "../../tools");
 const images = {
     "publish-core-database-migrator-container.sh": "core-database-migrator",
     "publish-core-tools-container.sh": "core-tools",
+    "publish-sites-behinddothu-container.sh": "sites/behinddothu",
+    "publish-sites-behinddothu-database-migrator-container.sh": "sites/behinddothu-database-migrator",
+    "publish-sites-behinddothu-tools-container.sh": "sites/behinddothu-tools",
     "publish-sites-fse-container.sh": "sites/fse",
     "publish-sites-fse-database-migrator-container.sh": "sites/fse-database-migrator",
     "publish-sites-fse-tools-container.sh": "sites/fse-tools",
@@ -22,6 +25,7 @@ const defaultRepository = "ghcr.io/reverse-project/behind";
 const customRepository = "registry.example:5000/example/behind";
 const toolsProjects = {
     "publish-core-tools-container.sh": "Behind.Web.Tools",
+    "publish-sites-behinddothu-tools-container.sh": "Behind.Sites.BehindDotHu.Tools",
     "publish-sites-fse-tools-container.sh": "Behind.Sites.FSE.Tools",
     "publish-sites-rpdothu-tools-container.sh": "Behind.Sites.RPDotHu.Tools"
 };
@@ -105,8 +109,8 @@ test("publish-all forwards the repository", () => {
             assertImageCommands(commands, image, repository);
         }
         assert.equal(commands.filter(command => command.startsWith("podman manifest push ")).length, 2 * Object.keys(images).length);
-        assert.match(result.stdout, /\[1\/10\] Running/);
-        assert.match(result.stdout, /Published all 10 images/);
+        assert.match(result.stdout, /\[1\/13\] Running/);
+        assert.match(result.stdout, /Published all 13 images/);
     }
 });
 

@@ -10,7 +10,7 @@ fi
 refresh_arguments "$@"
 container_login "$REFRESH_REPOSITORY"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-scripts=(refresh-web.sh refresh-site-fse.sh refresh-site-rpdothu.sh)
+scripts=(refresh-web.sh refresh-site-fse.sh refresh-site-rpdothu.sh refresh-site-behinddothu.sh)
 container_log "Refreshing ${#scripts[@]} deployments"
 for index in "${!scripts[@]}"; do
     container_log "[$((index + 1))/${#scripts[@]}] Running ${scripts[index]}"

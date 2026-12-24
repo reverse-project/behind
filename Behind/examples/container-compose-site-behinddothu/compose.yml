@@ -1,0 +1,109 @@
+x-behind-user: &behind-user
+  user: "${BEHIND_UID:-1000}:${BEHIND_GID:-1000}"
+  userns_mode: keep-id
+
+services:
+  site-behinddothu-tools:
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/behinddothu-tools:latest
+    container_name: site-behinddothu-tools
+    restart: "no"
+    profiles:
+      - init
+    <<: *behind-user
+    command:
+      - startup
+      - create
+      - --data-directory
+      - /app/data
+      - --config-directory
+      - /app/config
+      - --frontend-url
+      - ${BEHIND_FRONTEND_URL:-http://localhost:8083/}
+      - --skip-existing
+    volumes:
+      - ./config:/app/config:Z
+      - ./data:/app/data:Z
+
+  site-behinddothu-database-migrator:
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/behinddothu-database-migrator:latest
+    container_name: site-behinddothu-database-migrator
+    restart: "no"
+    profiles:
+      - init
+    <<: *behind-user
+    environment:
+      - DOTNET_RUNNING_IN_CONTAINER=true
+      - DOTNET_USE_POLLING_FILE_WATCHER=true
+    volumes:
+      - type: bind
+        source: ./config/database.json
+        target: /app/database.json
+        bind:
+          create_host_path: false
+          selinux: Z
+      - type: bind
+        source: ./config/backend.json
+        target: /app/backend.json
+        bind:
+          create_host_path: false
+          selinux: Z
+      - ./data:/app/data:Z
+
+  site-behinddothu:
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/behinddothu:latest
+    container_name: site-behinddothu
+    restart: always
+    <<: *behind-user
+    ports:
+      - "${BEHIND_PORT:-8083}:8080"
+    environment:
+      - DOTNET_RUNNING_IN_CONTAINER=true
+      - DOTNET_USE_POLLING_FILE_WATCHER=true
+    volumes:
+      - ./data:/app/data:Z
+      - type: bind
+        source: ./config/database.json
+        target: /app/database.json
+        bind: &config-bind
+          create_host_path: false
+          selinux: Z
+      - type: bind
+        source: ./config/backend.json
+        target: /app/backend.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/appsettings.json
+        target: /app/appsettings.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/security.json
+        target: /app/security.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/frontend.json
+        target: /app/frontend.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/email.json
+        target: /app/email.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/caching.json
+        target: /app/caching.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/databasemigrator.json
+        target: /app/databasemigrator.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/forum.json
+        target: /app/forum.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/markdownviewer.json
+        target: /app/markdownviewer.json
+        bind: *config-bind
+      - type: bind
+        source: ./config/fansub.json
+        target: /app/fansub.json
+        bind: *config-bind

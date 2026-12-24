@@ -1,7 +1,10 @@
+using System.Runtime.CompilerServices;
 using Behind.Common.Modules;
 using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.Layouts;
 using Microsoft.Extensions.Options;
+
+[assembly: InternalsVisibleTo("Behind.Tests")]
 
 namespace Behind.Sites.BehindDotHu;
 
@@ -11,6 +14,8 @@ public sealed class BehindDotHuLayoutService(
 {
     private readonly LayoutService inner = new(backend, modules);
     private readonly SemaphoreSlim gate = new(1, 1);
+    internal Func<Task> ReadSnapshotBoundary { get; set; } = () => Task.CompletedTask;
+    internal Action SaveAcquired { get; set; } = () => { };
 
     public async Task<LayoutConfiguration> Read(CancellationToken cancellationToken)
     {
@@ -25,6 +30,7 @@ public sealed class BehindDotHuLayoutService(
             }
 
             var configuration = await inner.Read(cancellationToken);
+            await ReadSnapshotBoundary();
             return File.Exists(Path.Combine(directory, "layouts.json"))
                 ? configuration
                 : HomeLayout();
@@ -44,6 +50,7 @@ public sealed class BehindDotHuLayoutService(
 
         try
         {
+            SaveAcquired();
             return await inner.Save(configuration, manageDeleted, cancellationToken);
         }
         finally

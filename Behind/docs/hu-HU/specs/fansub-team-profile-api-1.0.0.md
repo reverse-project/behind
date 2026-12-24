@@ -32,9 +32,12 @@ alkalmazáson belüli nyilvános profilhivatkozást, ha az adott névsorbejegyz�
 az aktuális csapatprofil-verzióban jóváhagyott fiók-hozzárendelés tartozik (az
 eltávolításra váró hozzárendelés az eltávolítás jóváhagyásáig aktív marad).
 Korábbi profilverzióból származó jóváhagyott hozzárendelés is érvényes marad,
-ha a névsorbejegyzés minden köztes verzióban megmaradt; a név törlése, majd
-későbbi újbóli felvétele nem éleszti fel a régi hozzárendelést. Más esetben az
-érték null. A függőben lévő és elutasított hozzárendelések nem hoznak létre
+ha a névsorbejegyzés minden köztes verzióban megmaradt és aktív volt; a név
+törlése, majd későbbi újbóli felvétele, illetve az inaktív tag újraaktiválása
+nem éleszti fel a régi hozzárendelést. Ha egy későbbi profilverzióban ugyanehhez
+a taghoz másik fiókot hagynak jóvá, az új hozzárendelés felülírja a régit akkor
+is, ha a tag végig szerepelt a névsorban és aktív volt. Más esetben az érték
+null. A függőben lévő és elutasított hozzárendelések nem hoznak létre
 profilhivatkozást. A válasz nem tartalmaz fiókazonosítót, linkállapotot vagy
 regisztrációs munkafolyamat-adatot. A `websiteUrl` és a `logoImageUrl` értéke
 lehet null. A logó URL-je kizárólag a csapat aktuális, látható logóját szolgálja ki.

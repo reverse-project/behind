@@ -247,6 +247,8 @@ async function main() {
         pendingImages.push(() => resolve({ ok: true, data: url }));
     });
     const navigation = stale.next();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(pendingImages.length, 2);
     dependencies["models/contentlocale"].current("hu-HU");
     pendingImages.forEach(resolve => resolve());
     await navigation;

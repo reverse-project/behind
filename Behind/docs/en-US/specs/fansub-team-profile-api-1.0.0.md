@@ -30,9 +30,12 @@ required `status` is `Active` or `Inactive`. Each member's
 `profileUrl` is the in-app public profile link only when that roster entry has
 an approved account link for the current team profile version (a link pending
 removal remains active until removal is approved). A link from an earlier
-profile version continues to apply when the roster member remains present in
-every intervening version; removing and later re-adding a name does not restore
-an old link. Otherwise it is null. Pending and rejected account links never
+profile version continues to apply when the roster member remains present and
+active in every intervening version; removing and later re-adding a name, or
+reactivating an inactive member, does not restore an old link. A later profile
+version's approved link to another account for the same member supersedes the
+older link, even when the member remains present and active. Otherwise it is
+null. Pending and rejected account links never
 produce profile links. Account IDs, link statuses and registration workflow
 details are not returned.
 `websiteUrl` and `logoImageUrl` are nullable. The logo URL serves only the

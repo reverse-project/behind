@@ -160,7 +160,7 @@ public sealed class BehindDotHuSiteTests
         using var configuration = new TemporarySiteConfiguration("behinddothu");
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = configuration.ConfigDirectory });
         await using var app = builder.AddBehindDotHu().Build();
-        var layouts = app.Services.GetRequiredService<ILayoutService>();
+        var layouts = Assert.IsType<BehindDotHuLayoutService>(app.Services.GetRequiredService<ILayoutService>());
         var before = await layouts.Read(CancellationToken.None);
         var edited = before with
         {
@@ -169,29 +169,41 @@ public sealed class BehindDotHuSiteTests
                 : layout).ToArray()
         };
 
-        var save = layouts.Save(edited, false, CancellationToken.None);
-        var reads = Enumerable.Range(0, 32)
-            .Select(_ => layouts.Read(CancellationToken.None))
-            .ToArray();
-
-        Assert.True((await save).Error.Match(() => true, _ => false));
-        var snapshots = await Task.WhenAll(reads);
-
-        Assert.All(snapshots, snapshot =>
+        var reachedBoundary = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saveAcquired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        layouts.ReadSnapshotBoundary = () =>
         {
-            Assert.Contains(snapshot.Layouts, layout => layout.Id == "behind-home");
-            var home = Assert.Single(snapshot.Layouts, layout => layout.Id == "behind-home");
-            if (snapshot.Revision == 0)
-            {
-                Assert.Equal("Behind home", home.Name);
-                Assert.Contains(snapshot.Assignments, assignment => assignment.Route == "#/");
-            }
-            else
-            {
-                Assert.Equal(1, snapshot.Revision);
-                Assert.Equal("Snapshot home", home.Name);
-            }
-        });
+            reachedBoundary.TrySetResult();
+            return releaseRead.Task;
+        };
+        layouts.SaveAcquired = () => saveAcquired.TrySetResult();
+        Assert.False(File.Exists(Path.Combine(configuration.DataDirectory, "layouts.json")));
+        var read = layouts.Read(CancellationToken.None);
+        Task<LayoutSaveResult> save;
+        try
+        {
+            await reachedBoundary.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            save = layouts.Save(edited, false, CancellationToken.None);
+            Assert.False(saveAcquired.Task.IsCompleted);
+            Assert.False(save.IsCompleted);
+            Assert.False(File.Exists(Path.Combine(configuration.DataDirectory, "layouts.json")));
+        }
+        finally
+        {
+            releaseRead.TrySetResult();
+        }
+
+        var snapshot = await read;
+        Assert.Equal(0, snapshot.Revision);
+        Assert.Equal("Behind home", Assert.Single(snapshot.Layouts, layout => layout.Id == "behind-home").Name);
+        Assert.Contains(snapshot.Assignments, assignment => assignment.Route == "#/" && assignment.Layout == "behind-home");
+        Assert.True((await save).Error.Match(() => true, _ => false));
+        Assert.True(saveAcquired.Task.IsCompleted);
+        var persisted = await layouts.Read(CancellationToken.None);
+        Assert.Equal(1, persisted.Revision);
+        Assert.Equal("Snapshot home", Assert.Single(persisted.Layouts, layout => layout.Id == "behind-home").Name);
+        Assert.Contains(persisted.Assignments, assignment => assignment.Route == "#/" && assignment.Layout == "behind-home");
     }
 
     [Theory]

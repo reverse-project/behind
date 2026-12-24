@@ -9,34 +9,54 @@ const skin = fs.readFileSync(
     "utf8"
 );
 
-function activateSkipLink(main) {
+function activateSkipLink(main, window) {
     let click;
+    const link = {
+        addEventListener(event, handler) {
+            assert.equal(event, "click");
+            click = handler;
+        }
+    };
     const document = {
         querySelector(selector) {
             assert.equal(selector, ".bh-skip-link");
-            return {
-                addEventListener(event, handler) {
-                    assert.equal(event, "click");
-                    click = handler;
-                }
-            };
+            return link;
         },
         getElementById(id) {
             assert.equal(id, "main-container");
             return main;
         }
     };
-    vm.runInNewContext(skin, { document });
-    click();
+    vm.runInNewContext(skin, window ? { document, window } : { document });
+    if (click) {
+        click();
+    }
+    return link;
 }
 
 test("skip link focuses and scrolls the current content container", () => {
     const calls = [];
-    activateSkipLink({
+    const i18n = {};
+    let bindingTarget;
+    const link = activateSkipLink({
         focus() { calls.push("focus"); },
         scrollIntoView() { calls.push("scroll"); }
+    }, {
+        require(dependencies, callback) {
+            if (dependencies[0] === "config") {
+                callback();
+            } else {
+                callback({
+                    applyBindings(model, target) {
+                        assert.equal(model, i18n);
+                        bindingTarget = target;
+                    }
+                }, i18n);
+            }
+        }
     });
     assert.deepEqual(calls, ["focus", "scroll"]);
+    assert.equal(bindingTarget, link);
 });
 
 test("skip link tolerates an unavailable content container", () => {

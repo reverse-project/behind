@@ -38,9 +38,11 @@ nem éleszti fel a régi hozzárendelést. Ha egy későbbi profilverzióban ugy
 a taghoz másik fiókot hagynak jóvá, az új hozzárendelés felülírja a régit akkor
 is, ha a tag végig szerepelt a névsorban és aktív volt. Más esetben az érték
 null. A függőben lévő és elutasított hozzárendelések nem hoznak létre
-profilhivatkozást. A válasz nem tartalmaz fiókazonosítót, linkállapotot vagy
-regisztrációs munkafolyamat-adatot. A `websiteUrl` és a `logoImageUrl` értéke
-lehet null. A logó URL-je kizárólag a csapat aktuális, látható logóját szolgálja ki.
+profilhivatkozást. A `profileUrl` a `#/user/{id}` útvonalban tartalmazza a
+fiókazonosítót; külön fiókazonosító-mező nincs. A válasz nem tartalmaz
+linkállapotot vagy regisztrációs munkafolyamat-adatot. A `websiteUrl` és a
+`logoImageUrl` értéke lehet null. A logó URL-je kizárólag a csapat aktuális,
+látható logóját szolgálja ki.
 
 A darabszámok és a nyelvek a nyilvánosan látható, megjelent kiadásokból
 származnak. A piszkozatok, törölt kiadások, rejtett tulajdonosok, nem látható

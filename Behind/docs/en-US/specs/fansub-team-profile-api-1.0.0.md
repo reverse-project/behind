@@ -35,9 +35,10 @@ active in every intervening version; removing and later re-adding a name, or
 reactivating an inactive member, does not restore an old link. A later profile
 version's approved link to another account for the same member supersedes the
 older link, even when the member remains present and active. Otherwise it is
-null. Pending and rejected account links never
-produce profile links. Account IDs, link statuses and registration workflow
-details are not returned.
+null. Pending and rejected account links never produce profile links. A
+`profileUrl` includes the account ID in `#/user/{id}`; there is no separate
+account-ID field. Link statuses and registration workflow details are not
+returned.
 `websiteUrl` and `logoImageUrl` are nullable. The logo URL serves only the
 team's current visible logo.
 

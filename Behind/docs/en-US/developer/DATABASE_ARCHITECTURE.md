@@ -147,6 +147,8 @@ Optional content-locale assignments are persisted with the shared database and p
 
 `ContentLocales` stores versioned `ContentLocale` records (`Id`, `EntityType`, `EntityId`, nullable `Locale`). The named `ContentLocale` EF filter uses the common `IContentLocaleContext`, `IContentLocaleStore` and `ContentLocaleScope` contracts. Null assignments make roots neutral and children inherit the effective parent locale. Module edit policies are declared through `ModuleDatabase.ContentLocaleEditPolicies`; ownership-sensitive checks use `IContentLocalePermission`. Raw editing and audit labels include the new entity.
 
+`IContentLocaleStore.FindEffectiveContentLocale` resolves the effective locale using the same parent and visibility graph as `ContentLocaleScope`. Its outer `Option` is empty when the entity is absent from the scope; a present entity's inner `Option` is empty when it is unlocalized.
+
 ## Scheduled site messages
 
 Core's `Messages` table stores immutable `(Key, Version)` versions with `Name`, `Title`, `Content`, `Level`, nullable `StartsAt` and nullable `EndsAt`. Schedule bounds are UTC ticks, using the existing `DateTimeOffsetConverter`; creation/update times and deletion state come only from the audit log. `AddMessages` migrations exist for SQLite and PostgreSQL and are applied through the existing Core migration chain, also for flattened site databases. Run the application database migrator before starting the updated host. The raw editor discovers all columns automatically and audit labels resolve the message name.

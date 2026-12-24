@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Security.Claims;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
@@ -65,17 +66,17 @@ public sealed class FanSubGenreAssignmentEndpointsTests
             Some<IEnumerable<GenreAssignmentListing>>([assignment]));
         var queries = Substitute.For<IFanSubGenreQueries>();
         queries.ListIntellectualPropertyAssignments(
-                Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>())
+                Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>(), Arg.Any<bool>())
             .Returns(page);
         queries.ListWorkAssignments(
-                Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>())
+                Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>(), Arg.Any<bool>())
             .Returns(page);
         using var cancellation = new CancellationTokenSource();
         var http = new DefaultHttpContext { RequestAborted = cancellation.Token };
 
         var result = property
-            ? await FanSubGenreEndpoints.ListPropertyAssignments(ownerId, http, queries, 2, 1000, "  vent  ", " a ")
-            : await FanSubGenreEndpoints.ListWorkAssignments(ownerId, http, queries, 2, 1000, "  vent  ", " a ");
+            ? await FanSubGenreEndpoints.ListPropertyAssignments(ownerId, http, queries, Substitute.For<IAuthorizationService>(), 2, 1000, "  vent  ", " a ")
+            : await FanSubGenreEndpoints.ListWorkAssignments(ownerId, http, queries, Substitute.For<IAuthorizationService>(), 2, 1000, "  vent  ", " a ");
 
         var response = Assert.IsType<JsonHttpResult<GenreAssignmentsResponse>>(result).Value!;
         Assert.Equal("no-store", http.Response.Headers.CacheControl);
@@ -91,18 +92,18 @@ public sealed class FanSubGenreAssignmentEndpointsTests
             await queries.Received(1).ListIntellectualPropertyAssignments(ownerId,
                 Arg.Is<ListRequest>(request => request.Flipper.Index == 2 && request.Flipper.Size == 100
                     && request.Search == Some("vent") && request.Letter == Some("A")),
-                DeletionState.Active, cancellation.Token);
+                DeletionState.Active, cancellation.Token, true);
             await queries.DidNotReceive().ListWorkAssignments(
-                Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>());
+                Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>(), Arg.Any<bool>());
         }
         else
         {
             await queries.Received(1).ListWorkAssignments(ownerId,
                 Arg.Is<ListRequest>(request => request.Flipper.Index == 2 && request.Flipper.Size == 100
                     && request.Search == Some("vent") && request.Letter == Some("A")),
-                DeletionState.Active, cancellation.Token);
+                DeletionState.Active, cancellation.Token, true);
             await queries.DidNotReceive().ListIntellectualPropertyAssignments(
-                Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>());
+                Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>(), Arg.Any<bool>());
         }
         await queries.DidNotReceive().ListEffectiveWorkGenres(
             Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<CancellationToken>());
@@ -133,9 +134,9 @@ public sealed class FanSubGenreAssignmentEndpointsTests
             Arg.Is<ListRequest>(request => request.Flipper.Index == 3 && request.Flipper.Size == 5
                 && request.Search == Some("herit") && request.Letter == Some("#")), cancellation.Token);
         await queries.DidNotReceive().ListWorkAssignments(
-            Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>());
+            Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>(), Arg.Any<bool>());
         await queries.DidNotReceive().ListIntellectualPropertyAssignments(
-            Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>());
+            Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>(), Arg.Any<bool>());
     }
 
     [Theory]
@@ -149,16 +150,16 @@ public sealed class FanSubGenreAssignmentEndpointsTests
         var id = Guid.NewGuid();
         var result = route switch
         {
-            0 => await FanSubGenreEndpoints.ListPropertyAssignments(id, http, queries, letter: "AB"),
-            1 => await FanSubGenreEndpoints.ListWorkAssignments(id, http, queries, letter: "AB"),
+            0 => await FanSubGenreEndpoints.ListPropertyAssignments(id, http, queries, Substitute.For<IAuthorizationService>(), letter: "AB"),
+            1 => await FanSubGenreEndpoints.ListWorkAssignments(id, http, queries, Substitute.For<IAuthorizationService>(), letter: "AB"),
             _ => await FanSubGenreEndpoints.ListEffectiveWorkGenres(id, http, queries, letter: "AB")
         };
         Assert.IsType<BadRequest>(result);
         Assert.Equal("no-store", http.Response.Headers.CacheControl);
         await queries.DidNotReceive().ListIntellectualPropertyAssignments(
-            Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>());
+            Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>(), Arg.Any<bool>());
         await queries.DidNotReceive().ListWorkAssignments(
-            Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>());
+            Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(), Arg.Any<CancellationToken>(), Arg.Any<bool>());
         await queries.DidNotReceive().ListEffectiveWorkGenres(
             Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<CancellationToken>());
     }
@@ -168,18 +169,54 @@ public sealed class FanSubGenreAssignmentEndpointsTests
     {
         var queries = Substitute.For<IFanSubGenreQueries>();
         queries.ListWorkAssignments(Arg.Any<Guid>(), Arg.Any<ListRequest>(), Arg.Any<DeletionState>(),
-                Arg.Any<CancellationToken>())
+                Arg.Any<CancellationToken>(), Arg.Any<bool>())
             .Returns(new PagedResult<GenreAssignmentListing>(0, 1, 0, 10, None));
         var id = Guid.NewGuid();
-        await FanSubGenreEndpoints.ListWorkAssignments(id, new DefaultHttpContext(), queries,
+        await FanSubGenreEndpoints.ListWorkAssignments(id, new DefaultHttpContext(), queries, Substitute.For<IAuthorizationService>(),
             search: "  " + new string('x', 210) + "  ", letter: " ");
         await queries.Received(1).ListWorkAssignments(id,
             Arg.Is<ListRequest>(request => request.Search == Some(new string('x', 200))
-                && request.Letter.IsNone()), DeletionState.Active, Arg.Any<CancellationToken>());
-        await FanSubGenreEndpoints.ListWorkAssignments(id, new DefaultHttpContext(), queries, search: "  ");
+                && request.Letter.IsNone()), DeletionState.Active, Arg.Any<CancellationToken>(), true);
+        await FanSubGenreEndpoints.ListWorkAssignments(id, new DefaultHttpContext(), queries, Substitute.For<IAuthorizationService>(), search: "  ");
         await queries.Received(1).ListWorkAssignments(id,
             Arg.Is<ListRequest>(request => request.Search.IsNone() && request.Letter.IsNone()),
-            DeletionState.Active, Arg.Any<CancellationToken>());
+            DeletionState.Active, Arg.Any<CancellationToken>(), true);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeletedAssignmentsRequireDeveloperGrant(bool property)
+    {
+        var queries = Substitute.For<IFanSubGenreQueries>();
+        var authorization = Substitute.For<IAuthorizationService>();
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), ManagedListExtensions.DeletedRecordsGrant)
+            .Returns(AuthorizationResult.Failed());
+        var owner = Guid.NewGuid();
+        var page = new PagedResult<GenreAssignmentListing>(0, 1, 0, 10, None);
+        queries.ListIntellectualPropertyAssignments(owner, Arg.Any<ListRequest>(), DeletionState.Deleted,
+            Arg.Any<CancellationToken>(), true).Returns(page);
+        queries.ListWorkAssignments(owner, Arg.Any<ListRequest>(), DeletionState.Deleted,
+            Arg.Any<CancellationToken>(), true).Returns(page);
+
+        async Task<IResult> List() => property
+            ? await FanSubGenreEndpoints.ListPropertyAssignments(owner, new DefaultHttpContext(), queries, authorization, deleted: true)
+            : await FanSubGenreEndpoints.ListWorkAssignments(owner, new DefaultHttpContext(), queries, authorization, deleted: true);
+
+        Assert.Equal(403, Assert.IsAssignableFrom<IStatusCodeHttpResult>(await List()).StatusCode);
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), ManagedListExtensions.DeletedRecordsGrant)
+            .Returns(AuthorizationResult.Success());
+        Assert.IsType<JsonHttpResult<GenreAssignmentsResponse>>(await List());
+        if (property)
+        {
+            await queries.Received(1).ListIntellectualPropertyAssignments(owner, Arg.Any<ListRequest>(),
+                DeletionState.Deleted, Arg.Any<CancellationToken>(), true);
+        }
+        else
+        {
+            await queries.Received(1).ListWorkAssignments(owner, Arg.Any<ListRequest>(),
+                DeletionState.Deleted, Arg.Any<CancellationToken>(), true);
+        }
     }
 
     [Theory]
@@ -270,12 +307,26 @@ public sealed class FanSubGenreAssignmentEndpointsTests
         AssertRoute("/fansub/manage/works/{workId:guid}/genres/effective", "GET");
         AssertRoute("/fansub/manage/intellectual-properties/{intellectualPropertyId:guid}/genres/{genreId:guid}", "POST");
         AssertRoute("/fansub/manage/works/{workId:guid}/genres/{genreId:guid}", "POST");
+        foreach (var scope in new[] { "intellectual-property-genres", "work-genres" })
+        {
+            AssertLifecycleRoute($"/fansub/manage/{scope}/{{id:guid}}/delete/observed", FanSubModuleNames.CatalogDeleteGrant);
+            AssertLifecycleRoute($"/fansub/manage/{scope}/{{id:guid}}/restore/observed", ManagedListExtensions.DeletedRecordsGrant);
+            AssertLifecycleRoute($"/fansub/manage/{scope}/{{id:guid}}/hard/delete/observed", ManagedListExtensions.DeletedRecordsGrant);
+        }
 
         void AssertRoute(string path, string method)
         {
             var endpoint = Assert.Single(endpoints, item => item.RoutePattern.RawText == path
                 && item.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains(method) == true);
             Assert.Equal(FanSubModuleNames.CatalogWriteGrant, endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
+            Assert.Equal(FanSubModule.Descriptor.Key, endpoint.Metadata.GetMetadata<ModuleEndpoint>()?.Key);
+        }
+
+        void AssertLifecycleRoute(string path, string grant)
+        {
+            var endpoint = Assert.Single(endpoints, item => item.RoutePattern.RawText == path
+                && item.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("POST") == true);
+            Assert.Equal(grant, endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
             Assert.Equal(FanSubModule.Descriptor.Key, endpoint.Metadata.GetMetadata<ModuleEndpoint>()?.Key);
         }
     }

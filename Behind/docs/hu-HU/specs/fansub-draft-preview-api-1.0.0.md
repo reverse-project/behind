@@ -18,7 +18,12 @@ számított 60 másodperc után lejár. A
 `GET /fansub/pages/draft-preview/{token}` megnyitásához nem kell bejelentkezni,
 így a hivatkozás birtokosa annak lejártáig megtekintheti az adott oldalt. A
 végpont újból ellenőrzi a piszkozat verzióját, az oldal és a kép kapcsolatát,
-valamint a hatókörhöz kötött fájlt. A hivatkozás kiadása és a képfájl válasza
+valamint a hatókörhöz kötött fájlt. A kiadás a piszkozat effektív
+tartalomnyelvét oldja fel, beleértve az örökölt hozzárendeléseket is; ez nem
+függ a kezelői kérés kiválasztott nyelvétől. Ha van hozzárendelt effektív
+nyelv, a hivatkozás ezt a `contentLocale` lekérdezési paraméterben tartalmazza,
+és csak ugyanezzel a nyelvvel váltható be.
+A hivatkozás kiadása és a képfájl válasza
 is `Cache-Control: no-store` fejlécet használ; a képfájl válaszához
 `Referrer-Policy: no-referrer` is tartozik. Az érvénytelen, lejárt, megváltozott
 vagy nem elérhető előnézet 404-es választ ad. A hitelesített kiadási végpont

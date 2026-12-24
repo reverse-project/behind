@@ -1,4 +1,8 @@
+using Behind.Common;
+using Behind.Common.Database;
 using Behind.Common.Database.Modules;
+using Behind.Contact.Database.Postgres;
+using Behind.Contact.WebApi;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Database.Postgres;
 using Behind.FanSub.Database;
@@ -8,6 +12,12 @@ using Behind.FanSub.Database.Postgres;
 using Behind.FanSub.Database.Queries;
 using Behind.FanSub.Domain;
 using Behind.FanSub.WebApi;
+using Behind.Forum.Database.Postgres;
+using Behind.Forum.WebApi;
+using Behind.Quotes.Database.Postgres;
+using Behind.Quotes.WebApi;
+using Behind.Sport.Database.Postgres;
+using Behind.Sport.WebApi;
 using Behind.Tests.Helpers;
 using Behind.Web.Database.Postgres;
 using Behind.Web.Database.Sqlite;
@@ -24,6 +34,107 @@ namespace Behind.Tests.FanSub;
 
 public sealed class FanSubReleasePagePersistenceTests
 {
+    [Fact]
+    public async Task DraftContentLocaleInheritsFromItsIntellectualProperty()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>()
+            .UseSqlite(connection)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System))
+            .Options;
+        await using var context = new WebContextSqlite(options, WebToolsModules.Catalog);
+        TestDbContextFactory.InitializeSchema(context);
+        var ids = await SeedPages(context);
+        var propertyId = await context.Set<IntellectualProperty>()
+            .Select(property => EF.Property<Guid>(property, "Key"))
+            .SingleAsync();
+        var locales = Assert.IsAssignableFrom<IContentLocaleStore>(context);
+        await locales.StageContentLocale(
+            nameof(IntellectualProperty),
+            propertyId,
+            Some("hu-HU"),
+            CancellationToken.None);
+        await context.SaveChangesAsync();
+
+        Assert.Equal(
+            Some<Option<string>>(Some("hu-HU")),
+            await new FanSubReleasePageQueries(context).FindDraftContentLocale(ids.ReleaseId, 1));
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task PostgresDraftContentLocaleInheritsFromItsIntellectualProperty()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"]
+            ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
+        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "fansub-page-locale").Build();
+        await postgres.StartAsync();
+        var coreOptions = new DbContextOptionsBuilder<CoreContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString())
+            .Options;
+        await using (var core = new CoreContextPostgres(coreOptions))
+        {
+            await core.Database.MigrateAsync();
+        }
+        await using (var contact = new ContactContextPostgres(new DbContextOptionsBuilder<ContactContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString(), provider =>
+                provider.MigrationsHistoryTable(ContactModule.Descriptor.MigrationsHistoryTable)).Options))
+        {
+            await contact.Database.MigrateAsync();
+        }
+        await using (var forum = new ForumContextPostgres(new DbContextOptionsBuilder<ForumContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString(), provider =>
+                provider.MigrationsHistoryTable(ForumModule.Descriptor.MigrationsHistoryTable)).Options))
+        {
+            await forum.Database.MigrateAsync();
+        }
+        await using (var quotes = new QuotesContextPostgres(new DbContextOptionsBuilder<QuotesContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString(), provider =>
+                provider.MigrationsHistoryTable(QuotesModule.Descriptor.MigrationsHistoryTable)).Options))
+        {
+            await quotes.Database.MigrateAsync();
+        }
+        await using (var sport = new SportContextPostgres(new DbContextOptionsBuilder<SportContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString(), provider =>
+                provider.MigrationsHistoryTable(SportModule.Descriptor.MigrationsHistoryTable)).Options))
+        {
+            await sport.Database.MigrateAsync();
+        }
+        var moduleOptions = new DbContextOptionsBuilder<FanSubContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString(),
+                provider => provider.MigrationsHistoryTable(FanSubModule.Descriptor.MigrationsHistoryTable))
+            .Options;
+        await using (var module = new FanSubContextPostgres(moduleOptions))
+        {
+            await module.Database.MigrateAsync();
+        }
+        var options = new DbContextOptionsBuilder<WebContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString())
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System))
+            .Options;
+        await using var context = new WebContextPostgres(options, WebToolsModules.Catalog);
+        var ids = await SeedPages(context);
+        var propertyId = await context.Set<IntellectualProperty>()
+            .Select(property => EF.Property<Guid>(property, "Key"))
+            .SingleAsync();
+        var locales = Assert.IsAssignableFrom<IContentLocaleStore>(context);
+        await locales.StageContentLocale(
+            nameof(IntellectualProperty),
+            propertyId,
+            Some("hu-HU"),
+            CancellationToken.None);
+        await context.SaveChangesAsync();
+
+        Assert.Equal(
+            Some<Option<string>>(Some("hu-HU")),
+            await new FanSubReleasePageQueries(context).FindDraftContentLocale(ids.ReleaseId, 1));
+    }
+
     [Fact]
     public async Task HardDeleteRejectsSubmittedPageVersions()
     {

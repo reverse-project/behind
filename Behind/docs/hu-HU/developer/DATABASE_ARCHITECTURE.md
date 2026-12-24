@@ -168,6 +168,8 @@ Az opcionális tartalmi nyelvhozzárendelések a közös adatbázisban maradnak 
 
 A `ContentLocales` verziózott `ContentLocale` rekordokat tárol (`Id`, `EntityType`, `EntityId`, nullázható `Locale`). A `ContentLocale` nevű EF-szűrő a közös `IContentLocaleContext`, `IContentLocaleStore` és `ContentLocaleScope` szerződéseket használja. Null hozzárendeléssel a gyökér nyelv nélkülivé válik, a gyermek a szülő tényleges nyelvét örökli. A modul szerkesztési szabályait a `ModuleDatabase.ContentLocaleEditPolicies`, a tulajdonosfüggő ellenőrzéseket az `IContentLocalePermission` adja. Az új entitást a nyers szerkesztő és az auditfeliratok is kezelik.
 
+Az `IContentLocaleStore.FindEffectiveContentLocale` a `ContentLocaleScope`-szal azonos szülő- és láthatósági gráf szerint oldja fel a tényleges nyelvet. A külső `Option` üres, ha az entitás nincs jelen a hatókörben; a jelen lévő entitás belső `Option` értéke akkor üres, ha nyelv nélküli.
+
 ## Ütemezett webhelyüzenetek
 
 A Core `Messages` táblája változtathatatlan `(Key, Version)` verziókat tárol `Name`, `Title`, `Content`, `Level`, valamint opcionális `StartsAt` és `EndsAt` mezőkkel. Az időhatárok UTC tick értékek a meglévő `DateTimeOffsetConverter` használatával; a létrehozási/módosítási idő és törlési állapot kizárólag az auditnaplóból származik. Az SQLite- és PostgreSQL-`AddMessages` migrációkat a meglévő Core migrációs lánc alkalmazza az egyesített webhely-adatbázisokban is. Az új gazdaalkalmazás indítása előtt futtassa az alkalmazás adatbázis-migrátorát. A nyers szerkesztő minden oszlopot automatikusan felismer, az auditfelirat az üzenet nevét mutatja.

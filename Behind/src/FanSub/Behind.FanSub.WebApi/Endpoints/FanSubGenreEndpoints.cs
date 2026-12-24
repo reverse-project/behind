@@ -40,7 +40,8 @@ public sealed record GenreAssignmentResponse(
     Guid OwnerId,
     Guid GenreId,
     string GenreName,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken = 0);
 
 /// <summary>A page of direct catalog genre assignments.</summary>
 public sealed record GenreAssignmentsResponse(PageResponse<GenreAssignmentResponse> Items);
@@ -115,23 +116,28 @@ public static class FanSubGenreEndpoints
         Guid intellectualPropertyId,
         HttpContext httpContext,
         IFanSubGenreQueries queries,
+        IAuthorizationService authorization,
         [FromQuery] int? page = null,
         [FromQuery] int? pageSize = null,
         [FromQuery] string? search = null,
-        [FromQuery] string? letter = null)
+        [FromQuery] string? letter = null,
+        [FromQuery] bool deleted = false)
     {
-        httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
-        var bucket = LetterBucketExtensions.ParseLetterBucket(letter.ToOption());
-        if (!string.IsNullOrWhiteSpace(letter) && bucket.IsNone())
-        {
-            return Results.BadRequest();
-        }
-        var result = await queries.ListIntellectualPropertyAssignments(
-            intellectualPropertyId,
-            AssignmentListRequest(page, pageSize, search, bucket),
-            DeletionState.Active,
-            httpContext.RequestAborted);
-        return Results.Json(new GenreAssignmentsResponse(result.ToPageResponse(ToResponse)));
+        return await httpContext.WithManagedList(
+            authorization,
+            search,
+            letter,
+            deleted,
+            async query =>
+            {
+                var result = await queries.ListIntellectualPropertyAssignments(
+                    intellectualPropertyId,
+                    AssignmentListRequest(page, pageSize, query.Search, query.Letter),
+                    query.State,
+                    httpContext.RequestAborted,
+                    true);
+                return Results.Json(new GenreAssignmentsResponse(result.ToPageResponse(ToResponse)));
+            });
     }
 
     [IgnoreETag]
@@ -139,23 +145,28 @@ public static class FanSubGenreEndpoints
         Guid workId,
         HttpContext httpContext,
         IFanSubGenreQueries queries,
+        IAuthorizationService authorization,
         [FromQuery] int? page = null,
         [FromQuery] int? pageSize = null,
         [FromQuery] string? search = null,
-        [FromQuery] string? letter = null)
+        [FromQuery] string? letter = null,
+        [FromQuery] bool deleted = false)
     {
-        httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
-        var bucket = LetterBucketExtensions.ParseLetterBucket(letter.ToOption());
-        if (!string.IsNullOrWhiteSpace(letter) && bucket.IsNone())
-        {
-            return Results.BadRequest();
-        }
-        var result = await queries.ListWorkAssignments(
-            workId,
-            AssignmentListRequest(page, pageSize, search, bucket),
-            DeletionState.Active,
-            httpContext.RequestAborted);
-        return Results.Json(new GenreAssignmentsResponse(result.ToPageResponse(ToResponse)));
+        return await httpContext.WithManagedList(
+            authorization,
+            search,
+            letter,
+            deleted,
+            async query =>
+            {
+                var result = await queries.ListWorkAssignments(
+                    workId,
+                    AssignmentListRequest(page, pageSize, query.Search, query.Letter),
+                    query.State,
+                    httpContext.RequestAborted,
+                    true);
+                return Results.Json(new GenreAssignmentsResponse(result.ToPageResponse(ToResponse)));
+            });
     }
 
     [IgnoreETag]
@@ -176,7 +187,7 @@ public static class FanSubGenreEndpoints
         }
         var result = await queries.ListEffectiveWorkGenres(
             workId,
-            AssignmentListRequest(page, pageSize, search, bucket),
+            AssignmentListRequest(page, pageSize, search.ToOption().ToSearchTerm(ManagedListExtensions.MaxSearchLength), bucket),
             httpContext.RequestAborted);
         return Results.Json(new GenresResponse(result.ToPageResponse(
             genre => new GenreResponse(genre.Id, genre.Version, genre.Name, genre.IsDeleted))));
@@ -240,13 +251,13 @@ public static class FanSubGenreEndpoints
         IVersionedCommands<GenreDraft> commands) =>
         (await commands.HardDelete(id, httpContext.RequestAborted)).ToResult();
 
-    private static ListRequest AssignmentListRequest(int? page, int? pageSize, string? search, Option<string> letter) =>
+    private static ListRequest AssignmentListRequest(int? page, int? pageSize, Option<string> search, Option<string> letter) =>
         new(
             Flipper.Create(page.ToOption(), pageSize.ToOption(),
                 ManagedListExtensions.DefaultPageSize, ManagedListExtensions.MaxPageSize),
-            search.ToOption().ToSearchTerm(ManagedListExtensions.MaxSearchLength),
+            search,
             letter);
 
     private static GenreAssignmentResponse ToResponse(GenreAssignmentListing item) =>
-        new(item.Id, item.Version, item.OwnerId, item.GenreId, item.GenreName, item.IsDeleted);
+        new(item.Id, item.Version, item.OwnerId, item.GenreId, item.GenreName, item.IsDeleted, item.LifecycleToken);
 }

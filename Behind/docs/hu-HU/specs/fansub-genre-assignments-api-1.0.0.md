@@ -9,7 +9,10 @@ válasza `401`; hozzáférés hiányában `403`.
 
 Mindhárom olvasás elfogadja az opcionális `page`, `pageSize`, `search` és `letter`
 lekérdezési paramétert, és `200` választ ad `Cache-Control: no-store` fejléccel.
-Csak aktív eredményeket adnak vissza. Nem elérhető, rejtett vagy törölt
+Az effektív olvasás csak aktív eredményeket ad vissza. A két közvetlen
+hozzárendelés olvasása a `deleted=true` paramétert fogadja; a törölt lista
+`RawDatabase.Manage` jogosultságot igényel, és csak törölt hozzárendeléseket
+ad vissza. Nem elérhető, rejtett vagy törölt
 tulajdonos esetén üres oldal érkezik, nem `404`. Az aktuális élő
 láthatósági szűrők érvényesek.
 
@@ -22,8 +25,8 @@ lista esetén a közvetlen és örökölt műfajok ismétlődéseinek eltávolí
 
 | Metódus és útvonal | Válasz |
 | --- | --- |
-| `GET /fansub/manage/intellectual-properties/{intellectualPropertyId}/genres` | `{items:{total,page,pageCount,pageSize,items:[{id,version,ownerId,genreId,genreName,isDeleted}]}}` |
-| `GET /fansub/manage/works/{workId}/genres` | `{items:{total,page,pageCount,pageSize,items:[{id,version,ownerId,genreId,genreName,isDeleted}]}}` |
+| `GET /fansub/manage/intellectual-properties/{intellectualPropertyId}/genres` | `{items:{total,page,pageCount,pageSize,items:[{id,version,ownerId,genreId,genreName,isDeleted,lifecycleToken}]}}` |
+| `GET /fansub/manage/works/{workId}/genres` | `{items:{total,page,pageCount,pageSize,items:[{id,version,ownerId,genreId,genreName,isDeleted,lifecycleToken}]}}` |
 | `GET /fansub/manage/works/{workId}/genres/effective` | `{genres:{total,page,pageCount,pageSize,items:[{id,version,name,isDeleted}]}}` |
 
 Az első két útvonal a közvetlen hozzárendeléseket listázza. Az effektív lista
@@ -68,6 +71,25 @@ Egyik kérésnek sincs törzse. Siker esetén a válasz `200`, tartalma
 aktuális élő láthatósági szűrők által rejtett hivatkozásokat is – a válasz
 `409`, tartalma `{reason}`. A hivatkozásokat az aktuális élő láthatósági
 szűrők alapján ellenőrzi a rendszer.
+
+## Hozzárendelés életciklusa
+
+A közvetlen hozzárendelésekhez életciklus-műveletek tartoznak ugyanabból a
+szerializálható pillanatképből:
+
+| Metódus és útvonal | Jogosultság | Eredmény |
+| --- | --- | --- |
+| `POST /fansub/manage/intellectual-property-genres/{id}/delete/observed` | `FanSubCatalogManagement.Delete` | Megfigyelt értékekkel történő törlés. |
+| `POST /fansub/manage/work-genres/{id}/delete/observed` | `FanSubCatalogManagement.Delete` | Megfigyelt értékekkel történő törlés. |
+| `POST /fansub/manage/intellectual-property-genres/{id}/restore/observed` | `RawDatabase.Manage` | Visszaállítás, ha a tulajdonos és műfaj látható és nincs aktív másodpéldány. |
+| `POST /fansub/manage/work-genres/{id}/restore/observed` | `RawDatabase.Manage` | Visszaállítás, ha a tulajdonosi lánc és műfaj látható és nincs aktív másodpéldány. |
+| `POST /fansub/manage/intellectual-property-genres/{id}/hard/delete/observed` | `RawDatabase.Manage` | Látható törölt hozzárendelés végleges törlése. |
+| `POST /fansub/manage/work-genres/{id}/hard/delete/observed` | `RawDatabase.Manage` | Látható törölt hozzárendelés végleges törlése. |
+
+Az életciklus-műveletek a hozzárendelések olvasásával és létrehozásával
+azonos tulajdonos-, műfaj-, nyelv- és korkorlátokat alkalmaznak. Az elavult
+verzió vagy token `409` választ ad; aktív másodpéldány miatt a visszaállítás
+szintén `409` választ ad, és a törölt sort változatlanul hagyja.
 
 ## Hatókör és kompatibilitás
 

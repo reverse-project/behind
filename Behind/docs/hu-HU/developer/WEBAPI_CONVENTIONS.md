@@ -130,6 +130,8 @@ A `GET /content-locales` `{locales:[codes]}` választ ad. A `GET /content-locale
 
 A fejlécet küldeni nem képes média a validált `contentLocale` lekérdezési paramétert használja. A kezelési láthatóságot a tényleges végpontútvonal, HTTP-metódus és engedélyezett végpontszabályok határozzák meg, nem a kliens által küldött minden-nyelv fejléc. A modul az entitásneveket a `ModuleDatabase.ContentLocaleEditPolicies` mezőben rendeli a meglévő szerkesztési szabályokhoz; a tulajdonosellenőrzést az `IContentLocalePermission` végzi.
 
+Aláírt médiahivatkozásnál az erőforrás effektív tartalmi nyelvét az `IContentLocaleStore.FindEffectiveContentLocale` metódussal kell feloldani, majd a hivatkozást ehhez kötni. A kezelői kérés kiválasztott nyelve nem másolható át az örökölt hozzárendelés ellenőrzése nélkül.
+
 ## Ütemezett webhelyüzenetek
 
 A `GET /messages/manage` `Message.Read` engedélyt követel, és `{messages: {total, page, pageCount, pageSize, items}, letters}` választ ad `page`, `pageSize`, `search`, `letter` és `deleted` lekérdezési paraméterekkel. A töröltek listázásához `RawDatabase.Manage` szükséges. A `GET /messages/{id}` `Message.Read` engedélyt követel; törölt részleteket csak fejlesztők érhetnek el. A `POST /messages` és `POST /messages/{id}` `Message.Write` engedéllyel `{name, title, content, level, startsAt, endsAt}` adatokat fogad. A szint `info`, `success`, `warning` vagy `danger`; az időhatárok opcionális ISO-időbélyegek, a cím opcionális. Hibás bemenetre 400, sikeres mentésre `{id, version}` jár. A `POST /messages/{id}/delete` `Message.Delete`, a `/restore` és `/hard/delete` `RawDatabase.Manage` engedélyt követel.

@@ -7,7 +7,9 @@ Unauthenticated requests return `401`; requests without access return `403`.
 ## Read assignments
 
 All three reads accept optional `page`, `pageSize`, `search` and `letter` query parameters and
-return `200` with `Cache-Control: no-store`. They return only active results.
+return `200` with `Cache-Control: no-store`. The effective read returns only active results.
+The two direct assignment reads accept `deleted=true`; deleted listings require
+`RawDatabase.Manage` and return only deleted assignments.
 An unavailable, hidden or deleted owner produces an empty page, not `404`.
 Current live visibility filters apply.
 
@@ -19,8 +21,8 @@ and paging, including after direct and inherited genres are deduplicated.
 
 | Method and route | Response |
 | --- | --- |
-| `GET /fansub/manage/intellectual-properties/{intellectualPropertyId}/genres` | `{items:{total,page,pageCount,pageSize,items:[{id,version,ownerId,genreId,genreName,isDeleted}]}}` |
-| `GET /fansub/manage/works/{workId}/genres` | `{items:{total,page,pageCount,pageSize,items:[{id,version,ownerId,genreId,genreName,isDeleted}]}}` |
+| `GET /fansub/manage/intellectual-properties/{intellectualPropertyId}/genres` | `{items:{total,page,pageCount,pageSize,items:[{id,version,ownerId,genreId,genreName,isDeleted,lifecycleToken}]}}` |
+| `GET /fansub/manage/works/{workId}/genres` | `{items:{total,page,pageCount,pageSize,items:[{id,version,ownerId,genreId,genreName,isDeleted,lifecycleToken}]}}` |
 | `GET /fansub/manage/works/{workId}/genres/effective` | `{genres:{total,page,pageCount,pageSize,items:[{id,version,name,isDeleted}]}}` |
 
 The first two routes list direct assignments. The effective list combines a
@@ -61,6 +63,25 @@ Neither request has a body. Success returns `200` with `{id,version}`. Rejected
 or duplicate assignments, including references hidden by the current live
 visibility filters, return `409` with `{reason}`. References are checked
 against current live visibility filters.
+
+## Assignment lifecycle
+
+Direct assignments support lifecycle operations observed from the same
+serializable snapshot as assignment rows:
+
+| Method and route | Grant | Result |
+| --- | --- | --- |
+| `POST /fansub/manage/intellectual-property-genres/{id}/delete/observed` | `FanSubCatalogManagement.Delete` | Soft-delete using `{expectedVersion,expectedLifecycleToken}`. |
+| `POST /fansub/manage/work-genres/{id}/delete/observed` | `FanSubCatalogManagement.Delete` | Soft-delete using `{expectedVersion,expectedLifecycleToken}`. |
+| `POST /fansub/manage/intellectual-property-genres/{id}/restore/observed` | `RawDatabase.Manage` | Restore if the owner and genre remain visible and no active duplicate exists. |
+| `POST /fansub/manage/work-genres/{id}/restore/observed` | `RawDatabase.Manage` | Restore if the owner chain and genre remain visible and no active duplicate exists. |
+| `POST /fansub/manage/intellectual-property-genres/{id}/hard/delete/observed` | `RawDatabase.Manage` | Permanently delete a visible deleted assignment. |
+| `POST /fansub/manage/work-genres/{id}/hard/delete/observed` | `RawDatabase.Manage` | Permanently delete a visible deleted assignment. |
+
+Lifecycle mutations enforce the same owner/genre visibility rules and locale
+and age restrictions as assignment reads and creation. Stale or lifecycle-
+token mismatches return `409`; restoring a deleted duplicate of an active
+assignment returns `409` and leaves the deleted row unchanged.
 
 ## Scope and compatibility
 

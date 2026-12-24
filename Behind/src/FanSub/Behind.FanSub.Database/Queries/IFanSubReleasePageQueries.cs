@@ -18,6 +18,11 @@ public interface IFanSubReleasePageQueries
         Guid pageId,
         CancellationToken cancellationToken = default);
 
+    Task<Option<Option<string>>> FindDraftContentLocale(
+        Guid releaseId,
+        long releaseVersion,
+        CancellationToken cancellationToken = default);
+
     Task<Option<PublishedReleasePageSet>> FindPublishedRelease(
         Guid releaseId,
         CancellationToken cancellationToken = default);

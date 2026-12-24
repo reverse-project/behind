@@ -10,7 +10,7 @@ function moduleOf(file, dependencies) {
     let result;
     vm.runInNewContext(fs.readFileSync(path.join(root, file), "utf8"), {
         define: (names, factory) => { result = factory(...names.map(name => dependencies[name])); },
-        Promise, encodeURIComponent
+        Promise, encodeURIComponent, window: { confirm: () => true }
     });
     return result;
 }
@@ -36,26 +36,40 @@ async function main() {
     await api.effective("work", 2, "sci fi", "S");
     await api.assign("property &/id", null, "genre &/id");
     await api.assign("ignored", "work &/id", "genre &/id");
-    assert.deepEqual(calls, [
+    await api.direct("property", null, 1, "", "", true);
+    await api.lifecycle(null, "assignment", "delete", 3, 5);
+    await api.lifecycle("work", "assignment", "restore", 3, 6);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
         ["get", "/fansub/manage/intellectual-properties/property%20%26%2Fid/genres?page=2"],
         ["get", "/fansub/manage/works/work%20%26%2Fid/genres?page=3"],
         ["get", "/fansub/manage/works/work%20%26%2Fid/genres/effective?page=4"],
         ["get", "/fansub/manage/intellectual-properties/property/genres?page=1&search=action%20%26%20drama&letter=%23"],
         ["get", "/fansub/manage/works/work/genres/effective?page=2&search=sci%20fi&letter=S"],
         ["post", "/fansub/manage/intellectual-properties/property%20%26%2Fid/genres/genre%20%26%2Fid"],
-        ["post", "/fansub/manage/works/work%20%26%2Fid/genres/genre%20%26%2Fid"]
+        ["post", "/fansub/manage/works/work%20%26%2Fid/genres/genre%20%26%2Fid"],
+        ["get", "/fansub/manage/intellectual-properties/property/genres?page=1&deleted=true"],
+        ["post", "/fansub/manage/intellectual-property-genres/assignment/delete/observed", { expectedVersion: 3, expectedLifecycleToken: 5 }],
+        ["post", "/fansub/manage/work-genres/assignment/restore/observed", { expectedVersion: 3, expectedLifecycleToken: 6 }]
     ]);
 
     const propertyId = "72659bbf-fadd-4af4-9bcb-55a8ce2bf94b";
     const workId = "30a6dd8c-71b6-4463-8de6-9344e38969d3";
     const genreId = "bfde43d4-3343-4f89-9f32-987c0e0fc788";
     const otherId = "a18d4bdc-67b0-4dd6-94b6-d40cf527a6a8";
-    const assignment = { genreId, genreName: "<img src=x onerror=alert(1)>" };
+    const assignment = { id: otherId, version: 1, lifecycleToken: 2, isDeleted: false, genreId, genreName: "<img src=x onerror=alert(1)>" };
     const choice = { id: otherId, name: "<script>alert(1)</script>" };
     const page = (items, number = 1) => ({ items, page: number, pageCount: 3, total: 5 });
     const session = {
         generation: ko.observable(1), grants: ko.observable(["write"]),
-        hasGrant: grant => grant === "FanSubCatalogManagement.Write" && session.grants().includes("write")
+        hasGrant: grant => ({
+            "FanSubCatalogManagement.Write": "write",
+            "FanSubCatalogManagement.Delete": "delete",
+            "RawDatabase.Manage": "developer"
+        })[grant] && session.grants().includes(({
+            "FanSubCatalogManagement.Write": "write",
+            "FanSubCatalogManagement.Delete": "delete",
+            "RawDatabase.Manage": "developer"
+        })[grant])
     };
     const locale = { current: ko.observable(null) };
     let directPending = null;
@@ -66,11 +80,11 @@ async function main() {
     let searchResult = null;
     let assignResult = { ok: true };
     let assignThrows = false;
-    api.direct = (property, work, number, search, letter) => {
+    api.direct = (property, work, number, search, letter, deleted) => {
         calls.push(["direct", property, work, number]);
         calls.push(["directFilter", search, letter]);
         return directPending ? directPending.promise : Promise.resolve(directResult ||
-            { ok: true, data: { items: page([assignment], number) } });
+            { ok: true, data: { items: page(deleted ? [{ ...assignment, isDeleted: true, lifecycleToken: 3 }] : [assignment], number) } });
     };
     api.effective = (work, number, search, letter) => {
         calls.push(["effective", work, number]);
@@ -82,6 +96,10 @@ async function main() {
         calls.push(["assign", property, work, genre]);
         if (assignThrows) return Promise.reject(new Error("network failure"));
         return assignPending ? assignPending.promise : Promise.resolve(assignResult);
+    };
+    api.lifecycle = (...args) => {
+        calls.push(["lifecycle", ...args]);
+        return Promise.resolve({ ok: true });
     };
     const genres = { list: (number, search) => {
         calls.push(["search", number, search]);
@@ -168,6 +186,21 @@ async function main() {
     assert.deepEqual(last("effectiveFilter"), ["effectiveFilter", "comedy", "C"]);
     assert.equal(manager.ready(), true);
     assert.equal(manager.notice(), "fansub.genreAssignments.added");
+
+    await manager.lifecycle(assignment, "delete");
+    assert.equal(count("lifecycle"), 0);
+    session.grants(["write", "delete", "developer"]);
+    await tick();
+    await manager.lifecycle(assignment, "delete");
+    assert.deepEqual(last("lifecycle"), ["lifecycle", workId, otherId, "delete", 1, 2]);
+    await manager.toggleDeleted();
+    assert.equal(manager.showDeleted(), true);
+    await manager.lifecycle(manager.directItems().items[0], "restore");
+    assert.deepEqual(last("lifecycle"), ["lifecycle", workId, otherId, "restore", 1, 3]);
+    await manager.lifecycle(manager.directItems().items[0], "hard/delete");
+    assert.deepEqual(last("lifecycle"), ["lifecycle", workId, otherId, "hard/delete", 1, 3]);
+    await manager.toggleDeleted();
+    assert.equal(manager.showDeleted(), false);
 
     for (const [reason, key] of [["duplicate", "duplicate"], ["version-conflict", "conflict"]]) {
         assignResult = { ok: false, status: 409, data: { reason } };

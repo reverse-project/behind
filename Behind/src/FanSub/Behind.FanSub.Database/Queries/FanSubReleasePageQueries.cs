@@ -86,6 +86,26 @@ public sealed class FanSubReleasePageQueries(IFanSubContext context)
         return page is null ? None : Some(page);
     }
 
+    public async Task<Option<Option<string>>> FindDraftContentLocale(
+        Guid releaseId,
+        long releaseVersion,
+        CancellationToken cancellationToken = default)
+    {
+        var source = context.Releases;
+        var visible = await context.InDeletionState(source, DeletionState.Active)
+            .LatestOf(source)
+            .Where(row => EF.Property<Guid>(row, VersionedColumns.Key) == releaseId
+                          && EF.Property<long>(row, VersionedColumns.Version) == releaseVersion
+                          && row.Status == ReleaseStatus.Draft)
+            .AnyAsync(cancellationToken);
+        if (!visible || context.Context is not IContentLocaleStore locales)
+        {
+            return None;
+        }
+
+        return await locales.FindEffectiveContentLocale(nameof(Release), releaseId, cancellationToken);
+    }
+
     public async Task<Option<PublishedReleasePageSet>> FindPublishedRelease(
         Guid releaseId,
         CancellationToken cancellationToken = default)

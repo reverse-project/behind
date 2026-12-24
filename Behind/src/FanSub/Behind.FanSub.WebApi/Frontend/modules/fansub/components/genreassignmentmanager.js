@@ -54,12 +54,19 @@ function (ko, i18n, session, contentLocale, api, genres, template) {
         self.effectiveLetter = ko.observable("");
         self.letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".split("");
         self.searched = ko.observable(false);
+        self.showDeleted = ko.observable(false);
         self.busy = ko.observable(false);
         self.ready = ko.observable(false);
         self.error = ko.observable("");
         self.notice = ko.observable("");
         self.canWrite = ko.pureComputed(function () {
             return session.hasGrant("FanSubCatalogManagement.Write");
+        });
+        self.canDelete = ko.pureComputed(function () {
+            return session.hasGrant("FanSubCatalogManagement.Delete");
+        });
+        self.canRestore = ko.pureComputed(function () {
+            return session.hasGrant("RawDatabase.Manage");
         });
 
         function resetState() {
@@ -75,6 +82,7 @@ function (ko, i18n, session, contentLocale, api, genres, template) {
             appliedSearch = "";
             directFilter = { search: "", letter: "" };
             effectiveFilter = { search: "", letter: "" };
+            self.showDeleted(false);
             self.error("");
             self.notice("");
         }
@@ -128,7 +136,7 @@ function (ko, i18n, session, contentLocale, api, genres, template) {
 
         function refreshAll(directPageNumber, effectivePageNumber, ticket, afterMutation) {
             var requests = [api.direct(propertyId, workScoped ? workId : null, directPageNumber,
-                directFilter.search, directFilter.letter)];
+                directFilter.search, directFilter.letter, self.showDeleted())];
             if (workScoped) {
                 requests.push(api.effective(workId, effectivePageNumber, effectiveFilter.search, effectiveFilter.letter));
             }
@@ -154,6 +162,13 @@ function (ko, i18n, session, contentLocale, api, genres, template) {
                         ? "fansub.genreAssignments.refreshFailed"
                         : "fansub.genreAssignments.loadFailed"));
                     return false;
+                }
+                if (direct.items.some(function (item) {
+                    return !item || item.isDeleted !== self.showDeleted()
+                        || !Number.isSafeInteger(item.version) || item.version < 1
+                        || !Number.isSafeInteger(item.lifecycleToken) || item.lifecycleToken < 0;
+                })) {
+                    throw new Error("Invalid genre assignment management list response.");
                 }
                 self.directItems(direct);
                 if (workScoped) {
@@ -215,7 +230,8 @@ function (ko, i18n, session, contentLocale, api, genres, template) {
             self.notice("");
             self.busy(true);
             var filter = applyFilter ? { search: self.directSearch().trim(), letter: self.directLetter() } : directFilter;
-            return api.direct(propertyId, workScoped ? workId : null, page, filter.search, filter.letter).then(function (response) {
+            return api.direct(propertyId, workScoped ? workId : null, page, filter.search, filter.letter,
+                self.showDeleted()).then(function (response) {
                 if (!current(ticket) || handleStale(response, ticket)) {
                     return;
                 }
@@ -225,6 +241,13 @@ function (ko, i18n, session, contentLocale, api, genres, template) {
                         self.error(i18n.t("fansub.genreAssignments.loadFailed"));
                     }
                     return;
+                }
+                if (result.items.some(function (item) {
+                    return !item || item.isDeleted !== self.showDeleted()
+                        || !Number.isSafeInteger(item.version) || item.version < 1
+                        || !Number.isSafeInteger(item.lifecycleToken) || item.lifecycleToken < 0;
+                })) {
+                    throw new Error("Invalid genre assignment management list response.");
                 }
                 directFilter = filter;
                 self.directItems(result);
@@ -237,6 +260,73 @@ function (ko, i18n, session, contentLocale, api, genres, template) {
                     self.busy(false);
                 }
             });
+        };
+
+        self.toggleDeleted = function () {
+            if (self.busy() || !self.canRestore()) {
+                return Promise.resolve();
+            }
+            self.showDeleted(!self.showDeleted());
+            return load(1, self.effectiveItems().page || 1);
+        };
+
+        self.lifecycle = function (item, action) {
+            var isDelete = action === "delete";
+            var isRestore = action === "restore";
+            var isHardDelete = action === "hard/delete";
+            var confirmationKey = isDelete
+                ? "fansub.genreAssignments.confirmDelete"
+                : isRestore
+                    ? "fansub.genreAssignments.confirmRestore"
+                    : isHardDelete
+                        ? "fansub.genreAssignments.confirmHardDelete"
+                        : null;
+            if (!item || !confirmationKey || self.busy() || !self.ready()
+                || !self.canWrite()
+                || (isDelete && (!self.canDelete() || self.showDeleted() || item.isDeleted))
+                || ((isRestore || isHardDelete) && (!self.canRestore() || !self.showDeleted() || !item.isDeleted))
+                || !Number.isSafeInteger(item.version) || item.version < 1
+                || !Number.isSafeInteger(item.lifecycleToken) || item.lifecycleToken < 0
+                || !window.confirm(i18n.t(confirmationKey))) {
+                return Promise.resolve();
+            }
+            var ticket = ++generation;
+            var page = self.directItems().page || 1;
+            self.busy(true);
+            self.error("");
+            self.notice("");
+            return api.lifecycle(workScoped ? workId : null, item.id, action, item.version, item.lifecycleToken)
+                .then(function (response) {
+                    if (!current(ticket) || handleStale(response, ticket)) {
+                        return;
+                    }
+                    if (!response.ok) {
+                        var message = response.status === 409
+                            ? "fansub.genreAssignments.lifecycleConflict"
+                            : response.status === 403
+                                ? "fansub.genreAssignments.denied"
+                                : response.status === 404
+                                    ? "fansub.genreAssignments.lifecycleMissing"
+                                    : response.status === 0 || response.status >= 500
+                                        ? "fansub.genreAssignments.lifecycleUncertain"
+                                        : "fansub.genreAssignments.lifecycleError";
+                        self.error(i18n.t(message));
+                        self.ready(false);
+                        return refreshAll(page, self.effectiveItems().page || 1, ticket, true);
+                    }
+                    self.ready(false);
+                    self.notice(i18n.t("fansub.genreAssignments.lifecycleSaved"));
+                    return refreshAll(page, self.effectiveItems().page || 1, ticket, true);
+                }).catch(function () {
+                    if (current(ticket)) {
+                        self.ready(false);
+                        self.error(i18n.t("fansub.genreAssignments.lifecycleUncertain"));
+                    }
+                }).finally(function () {
+                    if (current(ticket)) {
+                        self.busy(false);
+                    }
+                });
         };
 
         self.goEffective = function (page, applyFilter) {
@@ -427,6 +517,8 @@ function (ko, i18n, session, contentLocale, api, genres, template) {
             grants.dispose();
             locale.dispose();
             self.canWrite.dispose();
+            self.canDelete.dispose();
+            self.canRestore.dispose();
         };
 
         load(1, 1);

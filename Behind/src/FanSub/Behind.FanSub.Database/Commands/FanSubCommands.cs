@@ -370,12 +370,86 @@ public sealed class CatalogAliasCommands(IFanSubContext context)
 public sealed class IntellectualPropertyGenreCommands(IFanSubContext context)
     : FanSubCommands<IntellectualPropertyGenre, IntellectualPropertyGenreDraft>(context)
 {
+    public override Task<VersionedSaveResult> Create(
+        IntellectualPropertyGenreDraft draft, CancellationToken cancellationToken = default) =>
+        CreateWithinSerializableTransaction(draft, cancellationToken);
+
     protected override IntellectualPropertyGenre Build(IntellectualPropertyGenreDraft draft) => new();
 
     protected override void Stamp(IntellectualPropertyGenre entity, IntellectualPropertyGenreDraft draft)
     {
         Database.Entry(entity).Property<Guid>("IntellectualPropertyId").CurrentValue = draft.IntellectualPropertyId;
         Database.Entry(entity).Property<Guid>("GenreId").CurrentValue = draft.GenreId;
+    }
+
+    protected override async Task<bool> CanDelete(Guid key, CancellationToken cancellationToken) =>
+        await HasVisibleAssignment(key, DeletionState.Active, cancellationToken);
+
+    protected override async Task<bool> CanRestore(Guid key, CancellationToken cancellationToken)
+    {
+        if (!await HasVisibleAssignment(key, DeletionState.Deleted, cancellationToken))
+        {
+            return false;
+        }
+
+        using var includeDeleted = FanSub.SoftDelete.IncludeDeleted();
+        var assignment = await FanSub.InDeletionState(FanSub.IntellectualPropertyGenres, DeletionState.Deleted)
+            .LatestOf(FanSub.IntellectualPropertyGenres)
+            .OfKey(key)
+            .Select(row => new
+            {
+                IntellectualPropertyId = EF.Property<Guid>(row, "IntellectualPropertyId"),
+                GenreId = EF.Property<Guid>(row, "GenreId")
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (assignment is null)
+        {
+            return false;
+        }
+
+        return !await ActiveLatest(FanSub.IntellectualPropertyGenres)
+            .AnyAsync(row =>
+                EF.Property<Guid>(row, VersionedColumns.Key) != key
+                && EF.Property<Guid>(row, "IntellectualPropertyId") == assignment.IntellectualPropertyId
+                && EF.Property<Guid>(row, "GenreId") == assignment.GenreId,
+                cancellationToken);
+    }
+
+    public override async Task<HardDeleteResult> HardDelete(
+        Guid key,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(FanSub, cancellationToken);
+        if (!await HasVisibleAssignment(key, DeletionState.Deleted, cancellationToken))
+        {
+            return HardDeleteResult.Rejected;
+        }
+        var result = await base.HardDelete(key, cancellationToken);
+        if (result == HardDeleteResult.Deleted)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        return result;
+    }
+
+    private async Task<bool> HasVisibleAssignment(
+        Guid key,
+        DeletionState state,
+        CancellationToken cancellationToken)
+    {
+        using var includeDeleted = FanSub.SoftDelete.IncludeDeleted();
+        var assignment = await FanSub.InDeletionState(FanSub.IntellectualPropertyGenres, state)
+            .LatestOf(FanSub.IntellectualPropertyGenres)
+            .OfKey(key)
+            .Select(row => new
+            {
+                IntellectualPropertyId = EF.Property<Guid>(row, "IntellectualPropertyId"),
+                GenreId = EF.Property<Guid>(row, "GenreId")
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        return assignment is not null
+            && await IsActive(FanSub.IntellectualProperties, assignment.IntellectualPropertyId, cancellationToken)
+            && await IsActive(FanSub.Genres, assignment.GenreId, cancellationToken);
     }
 
     protected override async Task<Option<string>> Validate(
@@ -403,12 +477,95 @@ public sealed class IntellectualPropertyGenreCommands(IFanSubContext context)
 public sealed class WorkGenreCommands(IFanSubContext context)
     : FanSubCommands<WorkGenre, WorkGenreDraft>(context)
 {
+    public override Task<VersionedSaveResult> Create(
+        WorkGenreDraft draft, CancellationToken cancellationToken = default) =>
+        CreateWithinSerializableTransaction(draft, cancellationToken);
+
     protected override WorkGenre Build(WorkGenreDraft draft) => new();
 
     protected override void Stamp(WorkGenre entity, WorkGenreDraft draft)
     {
         Database.Entry(entity).Property<Guid>("WorkId").CurrentValue = draft.WorkId;
         Database.Entry(entity).Property<Guid>("GenreId").CurrentValue = draft.GenreId;
+    }
+
+    protected override async Task<bool> CanDelete(Guid key, CancellationToken cancellationToken) =>
+        await HasVisibleAssignment(key, DeletionState.Active, cancellationToken);
+
+    protected override async Task<bool> CanRestore(Guid key, CancellationToken cancellationToken)
+    {
+        if (!await HasVisibleAssignment(key, DeletionState.Deleted, cancellationToken))
+        {
+            return false;
+        }
+
+        using var includeDeleted = FanSub.SoftDelete.IncludeDeleted();
+        var assignment = await FanSub.InDeletionState(FanSub.WorkGenres, DeletionState.Deleted)
+            .LatestOf(FanSub.WorkGenres)
+            .OfKey(key)
+            .Select(row => new
+            {
+                WorkId = EF.Property<Guid>(row, "WorkId"),
+                GenreId = EF.Property<Guid>(row, "GenreId")
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (assignment is null)
+        {
+            return false;
+        }
+
+        return !await ActiveLatest(FanSub.WorkGenres)
+            .AnyAsync(row =>
+                EF.Property<Guid>(row, VersionedColumns.Key) != key
+                && EF.Property<Guid>(row, "WorkId") == assignment.WorkId
+                && EF.Property<Guid>(row, "GenreId") == assignment.GenreId,
+                cancellationToken);
+    }
+
+    public override async Task<HardDeleteResult> HardDelete(
+        Guid key,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(FanSub, cancellationToken);
+        if (!await HasVisibleAssignment(key, DeletionState.Deleted, cancellationToken))
+        {
+            return HardDeleteResult.Rejected;
+        }
+        var result = await base.HardDelete(key, cancellationToken);
+        if (result == HardDeleteResult.Deleted)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        return result;
+    }
+
+    private async Task<bool> HasVisibleAssignment(
+        Guid key,
+        DeletionState state,
+        CancellationToken cancellationToken)
+    {
+        using var includeDeleted = FanSub.SoftDelete.IncludeDeleted();
+        var assignment = await FanSub.InDeletionState(FanSub.WorkGenres, state)
+            .LatestOf(FanSub.WorkGenres)
+            .OfKey(key)
+            .Select(row => new
+            {
+                WorkId = EF.Property<Guid>(row, "WorkId"),
+                GenreId = EF.Property<Guid>(row, "GenreId")
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (assignment is null)
+        {
+            return false;
+        }
+
+        var propertyId = await ActiveLatest(FanSub.Works)
+            .OfKey(assignment.WorkId)
+            .Select(work => (Guid?)EF.Property<Guid>(work, "IntellectualPropertyId"))
+            .SingleOrDefaultAsync(cancellationToken);
+        return propertyId is { } ownerId
+            && await IsActive(FanSub.IntellectualProperties, ownerId, cancellationToken)
+            && await IsActive(FanSub.Genres, assignment.GenreId, cancellationToken);
     }
 
     protected override async Task<Option<string>> Validate(

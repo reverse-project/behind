@@ -6,7 +6,7 @@
     "imageUrl": {
       "type": "string",
       "format": "uri-reference",
-      "pattern": "^/(?:[^/?#]+/)*fansub/pages/draft-preview/[A-Za-z0-9_-]+$"
+      "pattern": "^/(?:[^/?#]+/)*fansub/pages/draft-preview/[A-Za-z0-9_-]+(?:\\?contentLocale=[^&#]+)?$"
     },
     "expiresAt": { "type": "string", "format": "date-time" }
   },

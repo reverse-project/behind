@@ -127,6 +127,8 @@ Public content requests select an optional locale through `X-Content-Locale`; co
 
 Media that cannot send headers uses the validated `contentLocale` query parameter. Management visibility is determined by the actual endpoint route, HTTP method and authorized endpoint policies, never an all-locales header supplied by a client. Modules map entity names to existing edit policies through `ModuleDatabase.ContentLocaleEditPolicies`, with `IContentLocalePermission` for ownership checks.
 
+For signed media links, resolve the resource's effective content locale through `IContentLocaleStore.FindEffectiveContentLocale` and bind the link to it. Do not copy the management request's selected locale without verifying the resource's inherited assignment.
+
 ## Scheduled site messages
 
 `GET /messages/manage` requires `Message.Read` and returns `{messages: {total, page, pageCount, pageSize, items}, letters}` with `page`, `pageSize`, `search`, `letter` and `deleted` query parameters. Deleted listing requires `RawDatabase.Manage`. `GET /messages/{id}` requires `Message.Read`; deleted details are available only to developers. `POST /messages` and `POST /messages/{id}` require `Message.Write` and accept `{name, title, content, level, startsAt, endsAt}`. Level is `info`, `success`, `warning` or `danger`; schedule bounds are nullable ISO timestamps and the title is optional. Invalid input returns 400; successful saves return `{id, version}`. `POST /messages/{id}/delete` requires `Message.Delete`; `/restore` and `/hard/delete` require `RawDatabase.Manage`.

@@ -554,6 +554,80 @@ public sealed class FanSubGenreTests : IDisposable
     }
 
     [Fact]
+    public async Task AssignmentLifecycleRequiresVisibleOwnerAndRejectsDuplicateRestore()
+    {
+        var (propertyId, workId) = await _bed.CreateOwnerChainAsync();
+        var genreId = await _bed.CreateAsync(new GenreDraft("Lifecycle genre"));
+        await using var context = _bed.Write();
+        await ExerciseAssignmentLifecycle(context, propertyId, workId, genreId);
+    }
+
+    internal static async Task ExerciseAssignmentLifecycle(
+        IFanSubContext context, Guid propertyId, Guid workId, Guid genreId)
+    {
+        var queries = new FanSubGenreQueries(context);
+        var request = new ListRequest(new Flipper(1, 10), None, None);
+        var propertyCommands = new IntellectualPropertyGenreCommands(context);
+        var workCommands = new WorkGenreCommands(context);
+        var property = Assert.IsType<VersionedSaveResult.Saved>(
+            await propertyCommands.Create(new IntellectualPropertyGenreDraft(propertyId, genreId)));
+        var work = Assert.IsType<VersionedSaveResult.Saved>(
+            await workCommands.Create(new WorkGenreDraft(workId, genreId)));
+        var propertyRow = Assert.Single((await queries.ListIntellectualPropertyAssignments(
+            propertyId, request, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        var workRow = Assert.Single((await queries.ListWorkAssignments(
+            workId, request, includeLifecycleTokens: true)).Results.GetOrElse([]));
+
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await propertyCommands.DeleteObserved(property.Id.Key, propertyRow.Version + 1, propertyRow.LifecycleToken));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await propertyCommands.DeleteObserved(property.Id.Key, propertyRow.Version, propertyRow.LifecycleToken));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await workCommands.DeleteObserved(work.Id.Key, workRow.Version, workRow.LifecycleToken));
+
+        var deletedProperty = Assert.Single((await queries.ListIntellectualPropertyAssignments(
+            propertyId, request, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        var deletedWork = Assert.Single((await queries.ListWorkAssignments(
+            workId, request, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(VersionedLifecycleResult.Conflict,
+            await workCommands.RestoreObserved(work.Id.Key, deletedWork.Version, workRow.LifecycleToken));
+
+        if (context is IContentRestrictionContext restrictions)
+        {
+            restrictions.HiddenContentIds = [propertyId];
+            Assert.Equal(VersionedLifecycleResult.Rejected,
+                await propertyCommands.RestoreObserved(property.Id.Key, deletedProperty.Version, deletedProperty.LifecycleToken));
+            Assert.Equal(VersionedLifecycleResult.Rejected,
+                await workCommands.HardDeleteObserved(work.Id.Key, deletedWork.Version, deletedWork.LifecycleToken));
+            restrictions.HiddenContentIds = [];
+        }
+
+        var duplicateProperty = Assert.IsType<VersionedSaveResult.Saved>(
+            await propertyCommands.Create(new IntellectualPropertyGenreDraft(propertyId, genreId)));
+        var duplicateWork = Assert.IsType<VersionedSaveResult.Saved>(
+            await workCommands.Create(new WorkGenreDraft(workId, genreId)));
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await propertyCommands.RestoreObserved(property.Id.Key, deletedProperty.Version, deletedProperty.LifecycleToken));
+        Assert.Equal(VersionedLifecycleResult.Rejected,
+            await workCommands.RestoreObserved(work.Id.Key, deletedWork.Version, deletedWork.LifecycleToken));
+        Assert.True(await propertyCommands.Delete(duplicateProperty.Id.Key));
+        Assert.True(await workCommands.Delete(duplicateWork.Id.Key));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await propertyCommands.RestoreObserved(property.Id.Key, deletedProperty.Version, deletedProperty.LifecycleToken));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await workCommands.RestoreObserved(work.Id.Key, deletedWork.Version, deletedWork.LifecycleToken));
+        var restoredWork = Assert.Single((await queries.ListWorkAssignments(
+            workId, request, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await workCommands.DeleteObserved(work.Id.Key, restoredWork.Version, restoredWork.LifecycleToken));
+        deletedWork = Assert.Single((await queries.ListWorkAssignments(
+            workId, request, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([])
+            .Where(item => item.Id == work.Id.Key));
+        Assert.Equal(VersionedLifecycleResult.Applied,
+            await workCommands.HardDeleteObserved(work.Id.Key, deletedWork.Version, deletedWork.LifecycleToken));
+    }
+
+    [Fact]
     public async Task EffectiveWorkGenresCombineDirectAndInheritedAssignmentsOnceAndPageResults()
     {
         var (ipId, workId) = await _bed.CreateOwnerChainAsync();
@@ -2641,7 +2715,7 @@ public sealed class FanSubGenreTests : IDisposable
         public WebContextSqlite Read() =>
             new(new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(_connection).Options, WebToolsModules.Catalog);
 
-        private WebContextSqlite Write() =>
+        public WebContextSqlite Write() =>
             new(
                 new DbContextOptionsBuilder<WebContextSqlite>()
                     .UseSqlite(_connection)

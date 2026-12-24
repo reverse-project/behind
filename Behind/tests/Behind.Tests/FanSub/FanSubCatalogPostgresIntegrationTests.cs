@@ -599,5 +599,20 @@ public sealed class FanSubCatalogPostgresIntegrationTests
         Assert.Equal(0, (await hiddenGenres.ListIntellectualPropertyAssignments(propertyKey, genreFilter)).Total);
         Assert.Equal(0, (await hiddenGenres.ListWorkAssignments(workKey, genreFilter)).Total);
         Assert.Equal(0, (await hiddenGenres.ListEffectiveWorkGenres(workKey, genreFilter)).Total);
+        var lifecycleProperty = new IntellectualProperty("Lifecycle property", string.Empty);
+        var lifecyclePropertyId = Guid.NewGuid();
+        properties.Add(lifecycleProperty);
+        context.Entry(lifecycleProperty).StampVersionedKey(lifecyclePropertyId, 1);
+        var lifecycleWork = new Work("Lifecycle work", string.Empty, WorkKind.Manga);
+        var lifecycleWorkId = Guid.NewGuid();
+        works.Add(lifecycleWork);
+        context.Entry(lifecycleWork).StampVersionedKey(lifecycleWorkId, 1);
+        context.Entry(lifecycleWork).Property<Guid>("IntellectualPropertyId").CurrentValue = lifecyclePropertyId;
+        var lifecycleGenre = new Genre("Lifecycle genre");
+        var lifecycleGenreId = Guid.NewGuid();
+        genres.Add(lifecycleGenre);
+        context.Entry(lifecycleGenre).StampVersionedKey(lifecycleGenreId, 1);
+        await context.SaveChangesAsync();
+        await FanSubGenreTests.ExerciseAssignmentLifecycle(context, lifecyclePropertyId, lifecycleWorkId, lifecycleGenreId);
     }
 }

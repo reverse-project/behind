@@ -45,6 +45,8 @@ A content locale is optional visibility metadata. Content without a locale is sh
 
 `ContentLocale` is a versioned assignment to an entity's logical key. A null assignment makes a root unlocalized; an owned child without its own assignment inherits the parent's effective locale. `SiteLayout.Locale` selects the layout's content locale, and `LayoutWidget.ShowLocaleSwitch` enables the optional header control.
 
+Use `IContentLocaleStore.FindEffectiveContentLocale` when an operation needs the effective assignment rather than the direct assignment. It uses the shared inheritance resolver and distinguishes an entity missing from the scope from a present entity with no effective locale.
+
 `ContentRestriction` assigns a numeric minimum age to a content entity, not an option ID. New positive ages are selected from versioned `ContentAgeOption` records with an editable display name; zero means unrestricted. Renaming or removing an option preserves existing numeric restrictions.
 
 ## Layout configuration model

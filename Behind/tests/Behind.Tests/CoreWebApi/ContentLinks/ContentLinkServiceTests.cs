@@ -16,6 +16,61 @@ namespace Behind.Tests.CoreWebApi.ContentLinks;
 public sealed class ContentLinkServiceTests
 {
     [Fact]
+    public async Task Resolve_BatchesOwnersAndTargetsBeyondRequestLimits()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new CoreContextSqlite(
+            new DbContextOptionsBuilder<CoreContextSqlite>().UseSqlite(connection).Options);
+        await context.Database.EnsureCreatedAsync();
+
+        await VerifyBatchingAndReplacement(context);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task PostgresResolveAndReplace_BatchAndPreserveInaccessibleTargets()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"]
+            ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
+        await using var postgres = new PostgreSqlBuilder(image)
+            .WithLabel("behind.test", "content-link-batching")
+            .Build();
+        await postgres.StartAsync();
+        await using var context = new CoreContextPostgres(
+            new DbContextOptionsBuilder<CoreContextPostgres>()
+                .UseNpgsql(postgres.GetConnectionString())
+                .Options);
+        await context.Database.EnsureCreatedAsync();
+
+        await VerifyBatchingAndReplacement(context);
+    }
+
+    [Fact]
+    public async Task Replace_PreservesExistingTargetsFromDisabledProviders()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new CoreContextSqlite(
+            new DbContextOptionsBuilder<CoreContextSqlite>().UseSqlite(connection).Options);
+        await context.Database.EnsureCreatedAsync();
+
+        var owner = new ContentLinkOwner("core", "news-category", Guid.NewGuid());
+        var hidden = new ContentLinkTarget("target", "article", Guid.NewGuid());
+        var (links, _, serviceProvider) = CreateService(context, targetEnabled: false);
+        await using var services = serviceProvider;
+        context.ContentLinks.Add(Link(owner, hidden));
+        await context.SaveChangesAsync();
+
+        Assert.True(await links.Replace(owner, []));
+        Assert.Single(await context.ContentLinks
+            .Where(link => link.OwnerResourceId == owner.ResourceId)
+            .ToListAsync());
+    }
+
+    [Fact]
     public async Task Replace_ValidatesTargetsAndResolveRechecksAvailability()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -272,6 +327,85 @@ public sealed class ContentLinkServiceTests
         return (new ContentLinkService(context, CreateCatalog(provider, services, targetEnabled)), provider, services);
     }
 
+    private static async Task VerifyBatchingAndReplacement(AbstractCoreContext context)
+    {
+        var owner = new ContentLinkOwner("core", "news-category", Guid.NewGuid());
+        var (links, provider, serviceProvider) = CreateService(context);
+        await using var services = serviceProvider;
+        var ownerIds = Enumerable.Range(0, ContentLinkService.MaxOwnerIdsPerRequest + 1)
+            .Select(_ => Guid.NewGuid())
+            .ToArray();
+
+        foreach (var ownerId in ownerIds)
+        {
+            var target = new ContentLinkTarget("target", "article", Guid.NewGuid());
+            provider.AvailableIds.Add(target.ResourceId);
+            context.ContentLinks.Add(Link(owner with { ResourceId = ownerId }, target));
+        }
+        await context.SaveChangesAsync();
+
+        var emptyOwner = Guid.NewGuid();
+        var resolved = await links.Resolve(
+            owner.ModuleKey,
+            owner.ResourceKind,
+            ownerIds.Concat([emptyOwner, ownerIds[0], Guid.Empty]).ToArray());
+
+        Assert.Equal(ownerIds.Length + 1, resolved.Count);
+        Assert.All(ownerIds, ownerId => Assert.Single(resolved[ownerId]));
+        Assert.Empty(resolved[emptyOwner]);
+
+        var hidden = new ContentLinkTarget("target", "article", Guid.NewGuid());
+        var visible = new ContentLinkTarget("target", "article", Guid.NewGuid());
+        var added = new ContentLinkTarget("target", "article", Guid.NewGuid());
+        provider.AvailableIds.UnionWith([visible.ResourceId, added.ResourceId]);
+        context.ContentLinks.AddRange(Link(owner, hidden), Link(owner, visible));
+        await context.SaveChangesAsync();
+
+        Assert.True(await links.Replace(owner, [added]));
+        var stored = await context.ContentLinks.AsNoTracking()
+            .Where(link => link.OwnerResourceId == owner.ResourceId)
+            .Select(link => link.TargetResourceId)
+            .ToListAsync();
+        Assert.Equal(2, stored.Count);
+        Assert.Contains(hidden.ResourceId, stored);
+        Assert.Contains(added.ResourceId, stored);
+        Assert.True(await links.Replace(owner, [added]));
+        var afterRepeat = await context.ContentLinks.AsNoTracking()
+            .Where(link => link.OwnerResourceId == owner.ResourceId)
+            .Select(link => link.TargetResourceId)
+            .ToListAsync();
+        Assert.Equal(stored.Order(), afterRepeat.Order());
+
+        var newsOwner = new ContentLinkOwner("core", "news", Guid.NewGuid());
+        context.ContentLinks.Add(Link(newsOwner, hidden));
+        await context.SaveChangesAsync();
+        Assert.False(await links.Replace(newsOwner, [added]));
+        Assert.False(await links.Add(newsOwner, added));
+        Assert.Equal(hidden.ResourceId, await context.ContentLinks.AsNoTracking()
+            .Where(link => link.OwnerResourceId == newsOwner.ResourceId)
+            .Select(link => link.TargetResourceId)
+            .SingleAsync());
+        Assert.True(await links.Replace(newsOwner, []));
+        Assert.Equal(hidden.ResourceId, await context.ContentLinks.AsNoTracking()
+            .Where(link => link.OwnerResourceId == newsOwner.ResourceId)
+            .Select(link => link.TargetResourceId)
+            .SingleAsync());
+        provider.AvailableIds.Add(hidden.ResourceId);
+        Assert.True(await links.Replace(newsOwner, [added]));
+        Assert.Equal(added.ResourceId, await context.ContentLinks.AsNoTracking()
+            .Where(link => link.OwnerResourceId == newsOwner.ResourceId)
+            .Select(link => link.TargetResourceId)
+            .SingleAsync());
+
+        var fullOwner = new ContentLinkOwner("core", "news-category", Guid.NewGuid());
+        context.ContentLinks.AddRange(Enumerable.Range(0, ContentLinkService.MaxLinksPerOwner)
+            .Select(_ => Link(fullOwner, new ContentLinkTarget("target", "article", Guid.NewGuid()))));
+        await context.SaveChangesAsync();
+        Assert.False(await links.Replace(fullOwner, [added]));
+        Assert.Equal(ContentLinkService.MaxLinksPerOwner, await context.ContentLinks.CountAsync(link =>
+            link.OwnerResourceId == fullOwner.ResourceId));
+    }
+
     private static ContentLinkProviderCatalog CreateCatalog(
         TestContentLinkProvider provider,
         IServiceProvider services,
@@ -332,14 +466,17 @@ public sealed class ContentLinkServiceTests
 
         public Task<IReadOnlyList<ContentLinkTargetInfo>> Resolve(
             IReadOnlyCollection<ContentLinkTarget> targets,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<ContentLinkTargetInfo>>(targets
+            CancellationToken cancellationToken)
+        {
+            Assert.True(targets.Count <= ContentLinkService.MaxLinksPerOwner);
+            return Task.FromResult<IReadOnlyList<ContentLinkTargetInfo>>(targets
                 .Where(target => AvailableIds.Contains(target.ResourceId))
                 .Select(target => new ContentLinkTargetInfo(
                     target,
                     $"Article {target.ResourceId}",
                     $"/articles/{target.ResourceId}"))
                 .ToArray());
+        }
 
         public Task<IReadOnlyList<ContentLinkTargetInfo>> Search(
             string resourceKind,

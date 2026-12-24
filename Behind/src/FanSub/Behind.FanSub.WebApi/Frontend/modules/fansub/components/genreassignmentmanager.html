@@ -9,6 +9,8 @@
     <section class="mt-3" aria-labelledby="direct-genres-heading">
         <h2 id="direct-genres-heading" data-bind="t: 'fansub.genreAssignments.direct'">Direct assignments</h2>
         <button type="button" class="btn btn-outline-secondary" data-bind="click: reload, enable: !busy(), t: 'fansub.editor.reload'">Reload</button>
+        <button type="button" class="btn btn-outline-secondary"
+            data-bind="click: toggleDeleted, enable: !busy() && canRestore(), text: t(showDeleted() ? 'fansub.genreAssignments.showActive' : 'fansub.genreAssignments.showDeleted')">Show deleted</button>
         <form class="fansub-flex gap-2" data-bind="submit: function () { goDirect(1, true); }">
             <label><span data-bind="t: 'fansub.genreAssignments.search'">Search genres</span>
                 <input class="form-control" maxlength="200" data-bind="textInput: directSearch, enable: !busy() && ready() && canWrite()"></label>
@@ -21,7 +23,24 @@
         </form>
         <p data-bind="visible: ready() && !directItems().items.length, t: 'fansub.genreAssignments.emptyDirect'">No direct assignments.</p>
         <ul data-bind="foreach: directItems().items">
-            <li data-bind="text: genreName"></li>
+            <li class="fansub-flex gap-2 align-items-center">
+                <span data-bind="text: genreName"></span>
+                <!-- ko ifnot: $parent.showDeleted -->
+                <!-- ko if: $parent.canDelete -->
+                <button type="button" class="btn btn-outline-danger btn-sm"
+                    data-bind="click: function () { $parent.lifecycle($data, 'delete'); }, enable: !$parent.busy(), t: 'fansub.genreAssignments.delete'">Delete</button>
+                <!-- /ko -->
+                <!-- /ko -->
+                <!-- ko if: $parent.showDeleted -->
+                <span class="badge text-bg-warning" data-bind="t: 'fansub.genreAssignments.deleted'">Deleted</span>
+                <!-- ko if: $parent.canRestore -->
+                <button type="button" class="btn btn-outline-primary btn-sm"
+                    data-bind="click: function () { $parent.lifecycle($data, 'restore'); }, enable: !$parent.busy(), t: 'fansub.genreAssignments.restore'">Restore</button>
+                <button type="button" class="btn btn-outline-danger btn-sm"
+                    data-bind="click: function () { $parent.lifecycle($data, 'hard/delete'); }, enable: !$parent.busy(), t: 'fansub.genreAssignments.hardDelete'">Delete permanently</button>
+                <!-- /ko -->
+                <!-- /ko -->
+            </li>
         </ul>
         <nav class="fansub-flex gap-2" data-bind="visible: directItems().pageCount > 1, attr: { 'aria-label': t('fansub.genreAssignments.directPages') }">
             <button type="button" class="btn btn-outline-secondary"
@@ -59,7 +78,7 @@
     </section>
     <!-- /ko -->
 
-    <section class="mt-3" aria-labelledby="genre-picker-heading">
+    <section class="mt-3" aria-labelledby="genre-picker-heading" data-bind="visible: !showDeleted()">
         <h2 id="genre-picker-heading" data-bind="t: 'fansub.genreAssignments.picker'">Add a genre</h2>
         <label>
             <span data-bind="t: 'fansub.genreAssignments.search'">Search genres</span>

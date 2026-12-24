@@ -45,6 +45,8 @@ A tartalom nyelve opcionális láthatósági metaadat. A nyelv nélküli tartalo
 
 A `ContentLocale` az entitás logikai kulcsához tartozó verziózott hozzárendelés. Null hozzárendeléssel a gyökér nyelv nélkülivé válik; a saját hozzárendelés nélküli gyermek a szülő tényleges nyelvét örökli. A `SiteLayout.Locale` az elrendezés tartalmi nyelvét választja ki, a `LayoutWidget.ShowLocaleSwitch` az opcionális fejlécvezérlőt kapcsolja be.
 
+Az `IContentLocaleStore.FindEffectiveContentLocale` metódust kell használni, ha egy műveletnek a közvetlen helyett az effektív hozzárendelésre van szüksége. A közös öröklési feloldót használja, és megkülönbözteti a hatókörből hiányzó entitást a jelen lévő, effektív nyelv nélküli entitástól.
+
 A `ContentRestriction` egy tartalmi entitáshoz számként tárolt korhatárt rendel, nem egy választható érték azonosítóját. Az új pozitív korhatárok szerkeszthető megjelenített nevű, verziózott `ContentAgeOption` rekordok közül választhatók; a nulla korlátozásmentes hozzáférést jelent. Egy érték átnevezése vagy eltávolítása megőrzi a meglévő számszerű korlátozásokat.
 
 ## Elrendezéskonfiguráció modellje

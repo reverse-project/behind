@@ -54,6 +54,12 @@ public static class FanSubGenreRoutesExtensions
                 .Produces(401).Produces(403).Produces(404)
                 .Produces<VersionedConflictResponse>(409)
                 .RequireAuthorization(FanSubModuleNames.CatalogWriteGrant);
+            MapAssignmentLifecycle<IntellectualPropertyGenreDraft>(
+                genres,
+                "/manage/intellectual-property-genres");
+            MapAssignmentLifecycle<WorkGenreDraft>(
+                genres,
+                "/manage/work-genres");
             genres.MapPost("/manage/genres", FanSubGenreEndpoints.Create)
                 .WithSummary("Create a genre.")
                 .Produces<VersionedSavedResponse>()
@@ -125,5 +131,46 @@ public static class FanSubGenreRoutesExtensions
                 .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
                 .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
         }
+    }
+
+    private static void MapAssignmentLifecycle<TDraft>(RouteGroupBuilder genres, string path)
+            where TDraft : class
+        {
+            genres.MapPost(path + "/{id:guid}/delete/observed", async (
+                    Guid id,
+                    VersionedLifecycleRequest request,
+                    IVersionedCommands<TDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.DeleteObserved(
+                        id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+                .WithSummary("Soft-delete a genre assignment using its observed lifecycle token.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(FanSubModuleNames.CatalogDeleteGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
+            genres.MapPost(path + "/{id:guid}/restore/observed", async (
+                    Guid id,
+                    VersionedLifecycleRequest request,
+                    IVersionedCommands<TDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.RestoreObserved(
+                        id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+                .WithSummary("Restore a genre assignment using its observed lifecycle token.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
+            genres.MapPost(path + "/{id:guid}/hard/delete/observed", async (
+                    Guid id,
+                    VersionedLifecycleRequest request,
+                    IVersionedCommands<TDraft> commands,
+                    CancellationToken cancellationToken) =>
+                    (await commands.HardDeleteObserved(
+                        id, request.ExpectedVersion, request.ExpectedLifecycleToken, cancellationToken)).ToResult())
+                .WithSummary("Permanently delete a genre assignment using its observed lifecycle token.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces<VersionedConflictResponse>(409)
+                .RequireAuthorization(ManagedListExtensions.DeletedRecordsGrant)
+                .AddEndpointFilter<DataAnnotationValidationFilter<VersionedLifecycleRequest>>();
     }
 }

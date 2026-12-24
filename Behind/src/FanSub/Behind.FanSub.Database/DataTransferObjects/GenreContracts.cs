@@ -136,7 +136,8 @@ public sealed record GenreAssignmentListing(
     Guid OwnerId,
     Guid GenreId,
     string GenreName,
-    bool IsDeleted);
+    bool IsDeleted,
+    long LifecycleToken = 0);
 
 public sealed record IntellectualPropertyListing(
     Guid Id,

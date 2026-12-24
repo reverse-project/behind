@@ -110,6 +110,7 @@ public sealed record ReaderReleaseResponse(
 public static class FanSubReleasePageEndpoints
 {
     private const string DraftPreviewPurpose = "Behind.FanSub.DraftPagePreview";
+    private const string ContentLocaleItemKey = "X-Content-Locale";
     private static readonly TimeSpan DraftPreviewLifetime = TimeSpan.FromSeconds(60);
 
     private sealed record DraftPreviewToken(
@@ -117,6 +118,7 @@ public static class FanSubReleasePageEndpoints
         long ReleaseVersion,
         Guid PageId,
         Guid ImageId,
+        Option<string> ContentLocale,
         DateTimeOffset ExpiresAt);
 
     [IgnoreETag]
@@ -440,6 +442,19 @@ public static class FanSubReleasePageEndpoints
         var foundPage = page.Match(
             () => throw new InvalidOperationException("The queried release page disappeared."),
             value => value);
+        var contentLocale = await queries.FindDraftContentLocale(
+            releaseId,
+            releaseVersion,
+            httpContext.RequestAborted);
+        if (contentLocale.IsNone())
+        {
+            return Results.NotFound();
+        }
+
+        var effectiveLocale = contentLocale.Match(
+            () => throw new InvalidOperationException("The queried draft content locale disappeared."),
+            value => value);
+
         var metadata = await files.GetScoped(
             FanSubFileTypes.ReleasePages,
             releaseId,
@@ -456,9 +471,13 @@ public static class FanSubReleasePageEndpoints
             releaseVersion,
             pageId,
             foundPage.ImageId,
+            effectiveLocale,
             expiresAt));
         var protectedToken = protectionProvider.CreateProtector(DraftPreviewPurpose).Protect(token);
-        var imageUrl = $"{httpContext.Request.PathBase}/fansub/pages/draft-preview/{Uri.EscapeDataString(protectedToken)}";
+        var localeQuery = effectiveLocale.Match(
+            () => string.Empty,
+            value => $"?contentLocale={Uri.EscapeDataString(value)}");
+        var imageUrl = $"{httpContext.Request.PathBase}/fansub/pages/draft-preview/{Uri.EscapeDataString(protectedToken)}{localeQuery}";
         return Results.Json(new ReleasePagePreviewUrlResponse(imageUrl, expiresAt));
     }
 
@@ -493,6 +512,15 @@ public static class FanSubReleasePageEndpoints
         var ticket = preview.Match(
             () => throw new InvalidOperationException("The protected draft preview token disappeared."),
             value => value);
+        var contentLocale = httpContext.Items.TryGetValue(ContentLocaleItemKey, out var locale)
+            ? locale as string
+            : null;
+        var ticketLocale = ticket.ContentLocale.Match<string?>(() => null, value => value);
+        if (contentLocale != ticketLocale)
+        {
+            return Results.NotFound();
+        }
+
         var page = await queries.FindDraftPage(
             ticket.ReleaseId,
             ticket.ReleaseVersion,

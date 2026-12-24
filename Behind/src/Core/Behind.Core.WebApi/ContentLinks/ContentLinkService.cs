@@ -22,11 +22,6 @@ public sealed class ContentLinkService(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(ownerResourceIds);
-        if (ownerResourceIds.Count > MaxOwnerIdsPerRequest)
-        {
-            throw new ArgumentOutOfRangeException(nameof(ownerResourceIds), $"At most {MaxOwnerIdsPerRequest} owners can be resolved at once.");
-        }
-
         var ownerIds = ownerResourceIds.Where(id => id != Guid.Empty).Distinct().ToArray();
         var result = ownerIds.ToDictionary(id => id, _ => new List<ContentLinkTargetInfo>());
         if (ownerIds.Length == 0)
@@ -34,36 +29,19 @@ public sealed class ContentLinkService(
             return result.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<ContentLinkTargetInfo>)pair.Value);
         }
 
-        var rows = await context.ContentLinks
-            .Where(link => link.OwnerModuleKey == ownerModuleKey
-                && link.OwnerResourceKind == ownerResourceKind
-                && ownerIds.Contains(link.OwnerResourceId))
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-
-        var resolved = new Dictionary<ContentLinkTarget, ContentLinkTargetInfo>();
-        foreach (var group in rows
-                     .Select(row => (Row: row, Target: ToTarget(row)))
-                     .Where(pair => providers.TryGet(
-                         pair.Target.ModuleKey,
-                         pair.Target.ResourceKind,
-                         out _))
-                     .GroupBy(pair =>
-                     {
-                         providers.TryGet(pair.Target.ModuleKey, pair.Target.ResourceKind, out var provider);
-                         return provider;
-                     }))
+        var rows = new List<ContentLink>();
+        foreach (var ownerChunk in ownerIds.Chunk(MaxOwnerIdsPerRequest))
         {
-            var targets = group.Select(pair => pair.Target).Distinct().ToArray();
-            var details = await group.Key.Resolve(targets, cancellationToken);
-            foreach (var info in details)
-            {
-                if (targets.Contains(info.Target) && IsValidInfo(group.Key, info))
-                {
-                    resolved.TryAdd(info.Target, info);
-                }
-            }
+            var chunk = ownerChunk;
+            rows.AddRange(await context.ContentLinks
+                .Where(link => link.OwnerModuleKey == ownerModuleKey
+                    && link.OwnerResourceKind == ownerResourceKind
+                    && chunk.Contains(link.OwnerResourceId))
+                .AsNoTracking()
+                .ToListAsync(cancellationToken));
         }
+
+        var resolved = await ResolveTargets(rows.Select(ToTarget), cancellationToken);
 
         foreach (var row in rows)
         {
@@ -153,7 +131,7 @@ public sealed class ContentLinkService(
                 && link.OwnerResourceKind == owner.ResourceKind
                 && link.OwnerResourceId == owner.ResourceId,
             cancellationToken);
-        if (count >= MaxLinksPerOwner)
+        if (count >= MaxLinks(owner))
         {
             return false;
         }
@@ -210,51 +188,39 @@ public sealed class ContentLinkService(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(targets);
-        if (!IsValidKey(owner.ModuleKey, owner.ResourceKind, owner.ResourceId)
-            || targets.Count > MaxLinksPerOwner
-            || targets.Any(target => !IsValidTarget(target))
+        if (owner is null
+            || !IsValidKey(owner.ModuleKey, owner.ResourceKind, owner.ResourceId)
+            || targets.Count > MaxLinks(owner)
+            || targets.Any(target => target is null || !IsValidTarget(target))
             || targets.Distinct().Count() != targets.Count)
         {
             return false;
         }
 
-        var groupedTargets = targets
-            .GroupBy(target => providers.TryGet(target.ModuleKey, target.ResourceKind, out var provider)
-                ? provider
-                : null)
-            .ToArray();
-        if (groupedTargets.Any(group => group.Key is null))
-        {
-            return false;
-        }
-
-        var resolved = new HashSet<ContentLinkTarget>();
-        foreach (var group in groupedTargets)
-        {
-            var provider = group.Key!;
-            var requested = group.ToArray();
-            var details = await provider.Resolve(requested, cancellationToken);
-            foreach (var info in details)
-            {
-                if (requested.Contains(info.Target) && IsValidInfo(provider, info))
-                {
-                    resolved.Add(info.Target);
-                }
-            }
-        }
-
-        if (resolved.Count != targets.Count)
-        {
-            return false;
-        }
-
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         var existing = await context.ContentLinks
             .Where(link => link.OwnerModuleKey == owner.ModuleKey
                 && link.OwnerResourceKind == owner.ResourceKind
                 && link.OwnerResourceId == owner.ResourceId)
             .ToListAsync(cancellationToken);
-        context.ContentLinks.RemoveRange(existing);
-        context.ContentLinks.AddRange(targets.Select(target => new ContentLink(
+        var existingTargets = existing.Select(ToTarget).Distinct().ToArray();
+        var resolved = await ResolveTargets(existingTargets.Concat(targets), cancellationToken);
+        if (targets.Any(target => !resolved.ContainsKey(target)))
+        {
+            return false;
+        }
+
+        var finalTargets = targets
+            .Concat(existingTargets.Where(target => !resolved.ContainsKey(target)))
+            .Distinct()
+            .ToArray();
+        if (finalTargets.Length > MaxLinks(owner))
+        {
+            return false;
+        }
+
+        context.ContentLinks.RemoveRange(existing.Where(link => !finalTargets.Contains(ToTarget(link))));
+        context.ContentLinks.AddRange(finalTargets.Where(target => !existingTargets.Contains(target)).Select(target => new ContentLink(
             owner.ModuleKey,
             owner.ResourceKind,
             owner.ResourceId,
@@ -263,7 +229,37 @@ public sealed class ContentLinkService(
             target.ResourceId,
             target.Version ?? 0)));
         await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    private async Task<Dictionary<ContentLinkTarget, ContentLinkTargetInfo>> ResolveTargets(
+        IEnumerable<ContentLinkTarget> targets,
+        CancellationToken cancellationToken)
+    {
+        var resolved = new Dictionary<ContentLinkTarget, ContentLinkTargetInfo>();
+        foreach (var group in targets.Distinct()
+                     .Where(target => providers.TryGet(target.ModuleKey, target.ResourceKind, out _))
+                     .GroupBy(target =>
+                     {
+                         providers.TryGet(target.ModuleKey, target.ResourceKind, out var provider);
+                         return provider;
+                     }))
+        {
+            foreach (var chunk in group.Chunk(MaxLinksPerOwner))
+            {
+                var details = await group.Key.Resolve(chunk, cancellationToken);
+                foreach (var info in details)
+                {
+                    if (chunk.Contains(info.Target) && IsValidInfo(group.Key, info))
+                    {
+                        resolved.TryAdd(info.Target, info);
+                    }
+                }
+            }
+        }
+
+        return resolved;
     }
 
     private static ContentLinkTarget ToTarget(ContentLink link) =>
@@ -272,6 +268,11 @@ public sealed class ContentLinkService(
             link.TargetResourceKind,
             link.TargetResourceId,
             link.TargetVersion == 0 ? null : link.TargetVersion);
+
+    private static int MaxLinks(ContentLinkOwner owner) =>
+        owner.ModuleKey == CoreModule.Descriptor.Key && owner.ResourceKind == CoreContentLinkProvider.NewsKind
+            ? 1
+            : MaxLinksPerOwner;
 
     private static bool IsValidInfo(IContentLinkProvider provider, ContentLinkTargetInfo info) =>
         IsValidTarget(info.Target)

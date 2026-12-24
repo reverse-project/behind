@@ -60,7 +60,8 @@ public sealed class FanSubGenreQueries(IFanSubContext context) : IFanSubGenreQue
         Guid intellectualPropertyId,
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false) =>
         ListAssignments(
             context.IntellectualPropertyGenres,
             "IntellectualPropertyId",
@@ -69,14 +70,19 @@ public sealed class FanSubGenreQueries(IFanSubContext context) : IFanSubGenreQue
                 .Select(property => EF.Property<Guid>(property, VersionedColumns.Key)),
             request,
             state,
-            cancellationToken);
+            cancellationToken,
+            includeLifecycleTokens);
 
     public async Task<PagedResult<GenreAssignmentListing>> ListWorkAssignments(
         Guid workId,
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false)
     {
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
         var page = request.Flipper;
         var work = await InState(context.Works, DeletionState.Active)
             .OfKey(workId)
@@ -95,7 +101,7 @@ public sealed class FanSubGenreQueries(IFanSubContext context) : IFanSubGenreQue
             return page.ToPage<GenreAssignmentListing>(0, []);
         }
 
-        return await ListAssignments(
+        var result = await ListAssignments(
             context.WorkGenres,
             "WorkId",
             workId,
@@ -103,7 +109,13 @@ public sealed class FanSubGenreQueries(IFanSubContext context) : IFanSubGenreQue
                 .Select(row => EF.Property<Guid>(row, VersionedColumns.Key)),
             request,
             state,
-            cancellationToken);
+            cancellationToken,
+            includeLifecycleTokens);
+        if (includeLifecycleTokens)
+        {
+            await transaction!.CommitAsync(cancellationToken);
+        }
+        return result;
     }
 
     public async Task<PagedResult<GenreListing>> ListEffectiveWorkGenres(
@@ -162,9 +174,13 @@ public sealed class FanSubGenreQueries(IFanSubContext context) : IFanSubGenreQue
         IQueryable<Guid> visibleOwnerIds,
         ListRequest request,
         DeletionState state,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool includeLifecycleTokens)
         where TEntity : class
     {
+        await using var transaction = includeLifecycleTokens
+            ? await DatabaseTransactions.BeginSerializable(context, cancellationToken)
+            : null;
         var page = request.Flipper;
         using var scope = context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);
         var ownerExists = await visibleOwnerIds.AnyAsync(id => id == ownerId, cancellationToken);
@@ -194,6 +210,19 @@ public sealed class FanSubGenreQueries(IFanSubContext context) : IFanSubGenreQue
                 row.Genre.Name,
                 state == DeletionState.Deleted))
             .ToListAsync(cancellationToken);
+
+        if (includeLifecycleTokens)
+        {
+            var lifecycleTokens = await context.LifecycleTokensAsync(
+                typeof(TEntity).Name,
+                results.Select(row => LifecycleEntityKey(row.Id, row.Version)).ToArray(),
+                cancellationToken);
+            results = results.Select(row => row with
+            {
+                LifecycleToken = lifecycleTokens[LifecycleEntityKey(row.Id, row.Version)]
+            }).ToList();
+            await transaction!.CommitAsync(cancellationToken);
+        }
 
         return page.ToPage(total, results);
     }

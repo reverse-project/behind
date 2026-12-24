@@ -16,13 +16,15 @@ public interface IFanSubGenreQueries
         Guid intellectualPropertyId,
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false);
 
     Task<PagedResult<GenreAssignmentListing>> ListWorkAssignments(
         Guid workId,
         ListRequest request,
         DeletionState state = DeletionState.Active,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool includeLifecycleTokens = false);
 
     Task<PagedResult<GenreListing>> ListEffectiveWorkGenres(
         Guid workId,

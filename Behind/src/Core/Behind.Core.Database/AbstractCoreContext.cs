@@ -56,6 +56,21 @@ public partial class AbstractCoreContext(DbContextOptions options, ModuleCatalog
     Task<Option<string>> IContentLocaleStore.FindContentLocale(string entityType, Guid entityId, CancellationToken cancellationToken) =>
         this.FindContentLocale(entityType, entityId, cancellationToken);
 
+    async Task<Option<Option<string>>> IContentLocaleStore.FindEffectiveContentLocale(
+        string entityType, Guid entityId, CancellationToken cancellationToken)
+    {
+        var assignments = await ContentLocales.LatestOf(ContentLocales)
+            .Select(item => new ContentLocaleItem(
+                item.EntityType,
+                EF.Property<Guid>(item, ContentLocaleConfiguration.EntityIdProperty),
+                item.Locale))
+            .ToListAsync(cancellationToken);
+        var scope = await this.ResolveContentLocales(assignments, null, cancellationToken);
+        return scope.EffectiveLocales.TryGetValue(entityType + ":" + entityId, out var locale)
+            ? FunctionalExtensions.Some(locale.ToOption())
+            : FunctionalExtensions.None;
+    }
+
     Task IContentLocaleStore.StageContentLocale(
         string entityType, Guid entityId, Option<string> locale, CancellationToken cancellationToken) =>
         this.StageContentLocale(entityType, entityId, locale, cancellationToken);

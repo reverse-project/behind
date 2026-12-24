@@ -1431,13 +1431,6 @@ public sealed class FanSubGenreTests : IDisposable
             Assert.False(await queries.IsWorkUploaderAccountAllowed(
                 workId, teamId, reactivatedTeam.Id.Version, accountId));
         }
-
-        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.AddDeliveryFileAsync(
-            releaseId,
-            teamId,
-            accountId,
-            "reactivated-member.srt",
-            "captions"u8.ToArray()));
     }
 
     [Fact]

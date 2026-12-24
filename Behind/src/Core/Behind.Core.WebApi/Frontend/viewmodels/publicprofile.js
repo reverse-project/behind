@@ -32,6 +32,9 @@ define(["ko", "models/profiles", "models/auth", "models/i18n", "models/modules"]
                     }
                     self.profile(result.data);
                     return profiles.sections(id).then(function (sections) {
+                        if (self.profile() !== result.data) {
+                            return result;
+                        }
                         if (sections.ok) {
                             self.sections(sections.data.sections);
                         } else {

@@ -1556,6 +1556,7 @@
     "rawDatabase.warning": "A sorok a kezelőoldalak ellenőrzései nélkül, pontosan úgy kerülnek az adatbázisba, ahogy megadod őket. Minden módosítás bekerül az auditnaplóba.",
     "rawDatabase.table": "Tábla",
     "rawDatabase.chooseTable": "Válassz egy táblát",
+    "rawDatabase.tables": "Táblák",
     "rawDatabase.tableLabel": "{0} ({1} sor)",
     "rawDatabase.readOnly": "Csak olvasható",
     "rawDatabase.newRow": "Új sor",

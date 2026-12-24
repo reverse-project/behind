@@ -1556,6 +1556,7 @@
     "rawDatabase.warning": "Rows are written to the database as they are, without the checks of the management pages. Every change is recorded in the audit log.",
     "rawDatabase.table": "Table",
     "rawDatabase.chooseTable": "Choose a table",
+    "rawDatabase.tables": "Tables",
     "rawDatabase.tableLabel": "{0} ({1} rows)",
     "rawDatabase.readOnly": "Read-only",
     "rawDatabase.newRow": "New row",

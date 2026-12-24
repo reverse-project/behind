@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Security.Claims;
+using Behind.Common.Modules;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Database;
 using Behind.Core.Domain;
@@ -43,6 +44,22 @@ public class UserSettingEndpointsTests
         string? value,
         IUserSettingCommands commands,
         bool validSession = true,
+        bool fanSubEnabled = true,
+        bool fanSubInstalled = true) =>
+        SetWithModules(
+            key,
+            value,
+            commands,
+            new ModuleCatalog(fanSubInstalled ? [FanSubModule.Descriptor] : []),
+            validSession,
+            fanSubEnabled);
+
+    private static Task<IResult> SetWithModules(
+        string key,
+        string? value,
+        IUserSettingCommands commands,
+        ModuleCatalog modules,
+        bool validSession = true,
         bool fanSubEnabled = true) =>
         UserSettingEndpoints.Set(
             key,
@@ -51,7 +68,7 @@ public class UserSettingEndpointsTests
             SessionQueries(validSession),
             commands,
             TestLocales.Embedded,
-            new ModuleCatalog([FanSubModule.Descriptor]),
+            modules,
             new ModuleAvailability(new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { ["Backend:Modules:fansub"] = fanSubEnabled.ToString() }).Build()));
 
@@ -99,13 +116,62 @@ public class UserSettingEndpointsTests
     {
         var commands = Substitute.For<IUserSettingCommands>();
 
-        var result = await Set(UserSettingKeys.FanSubReaderMode, mode, commands);
+        var result = await Set("fansub.reader.mode", mode, commands);
 
         Assert.IsType<NoContent>(result);
         await commands.Received(1).Set(
             UserId,
-            UserSettingKeys.FanSubReaderMode,
+            "fansub.reader.mode",
             mode,
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Set_FanSubReaderMode_WhenDisabledOrUninstalled_ReturnsNotFound(
+        bool enabled,
+        bool installed)
+    {
+        var commands = Substitute.For<IUserSettingCommands>();
+
+        var result = await Set(
+            "fansub.reader.mode",
+            "spread",
+            commands,
+            fanSubEnabled: enabled,
+            fanSubInstalled: installed);
+
+        Assert.IsType<NotFound>(result);
+        await commands.DidNotReceiveWithAnyArgs().Set(default, default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Set_FanSubReaderMode_UsesDescriptorOptions()
+    {
+        var commands = Substitute.For<IUserSettingCommands>();
+        var descriptor = FanSubModule.Descriptor with
+        {
+            UserSettings =
+            [
+                new(
+                    "fansub.reader.mode",
+                    "fansub.reader.profileMode",
+                    "scroll",
+                    [new("scroll", "fansub.reader.scroll")])
+            ]
+        };
+        var modules = new ModuleCatalog([descriptor]);
+
+        var accepted = await SetWithModules("fansub.reader.mode", "scroll", commands, modules);
+        var rejected = await SetWithModules("fansub.reader.mode", "spread", commands, modules);
+
+        Assert.IsType<NoContent>(accepted);
+        Assert.IsType<BadRequest>(rejected);
+        await commands.Received(1).Set(
+            UserId,
+            "fansub.reader.mode",
+            "scroll",
             Arg.Any<CancellationToken>());
     }
 
@@ -116,7 +182,7 @@ public class UserSettingEndpointsTests
     {
         var commands = Substitute.For<IUserSettingCommands>();
 
-        var result = await Set(UserSettingKeys.FanSubReaderMode, mode, commands);
+        var result = await Set("fansub.reader.mode", mode, commands);
 
         Assert.IsType<BadRequest>(result);
         await commands.DidNotReceiveWithAnyArgs().Set(default, default!, default!, default);

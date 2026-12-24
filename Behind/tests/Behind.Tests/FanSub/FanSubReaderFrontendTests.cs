@@ -162,6 +162,16 @@ public sealed class FanSubReaderFrontendTests
         Assert.True(files.GetFileInfo("modules/fansub/components/catalogindex.html").Exists);
     }
 
+    [Fact]
+    public void HeaderWidgetAndAuthenticatedImageComponentsAreEmbedded()
+    {
+        var files = new ManifestEmbeddedFileProvider(typeof(FanSubModule).Assembly, "Frontend");
+        Assert.True(files.GetFileInfo("modules/fansub/components/headerwidget.js").Exists);
+        Assert.True(files.GetFileInfo("modules/fansub/components/headerwidget.html").Exists);
+        Assert.True(files.GetFileInfo("modules/fansub/components/authenticatedimage.js").Exists);
+        Assert.True(files.GetFileInfo("modules/fansub/components/authenticatedimage.html").Exists);
+    }
+
     [Theory]
     [InlineData("FanSubReaderFrontend.test.js")]
     [InlineData("FanSubProfileSettingsFrontend.test.js")]

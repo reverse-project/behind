@@ -20,7 +20,6 @@ public static class UserSettingExtensions
             return key switch
             {
                 UserSettingKeys.Locale => await locales.ContainsAsync(value, cancellationToken),
-                UserSettingKeys.FanSubReaderMode => value is "single" or "spread",
                 _ => false
             };
         }

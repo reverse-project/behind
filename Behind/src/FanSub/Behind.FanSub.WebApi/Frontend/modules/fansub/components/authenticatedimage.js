@@ -6,6 +6,9 @@ function (ko, i18n, session, contentLocale, io, template) {
         var generation = 0;
         var disposed = false;
         var reader = null;
+        var objectUrl = null;
+        var imageBlob = null;
+        var fallbackAttempted = false;
         self.imageUrl = ko.observable("");
         self.error = ko.observable("");
         self.alt = params.alt || "";
@@ -14,8 +17,17 @@ function (ko, i18n, session, contentLocale, io, template) {
         self.height = ko.unwrap(params.height) || null;
         var deniedKey = ko.unwrap(params.deniedKey) || "fansub.covers.previewDenied";
         var unavailableKey = ko.unwrap(params.unavailableKey) || "fansub.covers.previewUnavailable";
-        self.imageFailed = function () {
-            self.imageUrl("");
+        self.imageFailed = function (model, event) {
+            if (event && event.currentTarget
+                && event.currentTarget.getAttribute("src") !== self.imageUrl()) {
+                return;
+            }
+            if (objectUrl && imageBlob && !fallbackAttempted) {
+                fallback();
+                return;
+            }
+
+            clearImage();
             self.error(i18n.t(unavailableKey));
         };
 
@@ -24,6 +36,50 @@ function (ko, i18n, session, contentLocale, io, template) {
             if (reader) {
                 reader.abort();
                 reader = null;
+            }
+            if (objectUrl) {
+                URL.revokeObjectURL(objectUrl);
+                objectUrl = null;
+            }
+            imageBlob = null;
+            fallbackAttempted = false;
+        }
+
+        function readDataUrl(blob, ticket) {
+            var currentReader = new FileReader();
+            reader = currentReader;
+            currentReader.onload = function () {
+                if (!disposed && ticket === generation) {
+                    reader = null;
+                    imageBlob = null;
+                    if (typeof currentReader.result === "string") {
+                        self.imageUrl(currentReader.result);
+                        self.error("");
+                    } else {
+                        self.error(i18n.t(unavailableKey));
+                    }
+                }
+            };
+            currentReader.onerror = function () {
+                if (!disposed && ticket === generation) {
+                    reader = null;
+                    imageBlob = null;
+                    self.error(i18n.t(unavailableKey));
+                }
+            };
+            currentReader.readAsDataURL(blob);
+        }
+
+        function fallback() {
+            fallbackAttempted = true;
+            URL.revokeObjectURL(objectUrl);
+            objectUrl = null;
+            self.imageUrl("");
+            try {
+                readDataUrl(imageBlob, generation);
+            } catch (error) {
+                clearImage();
+                self.error(i18n.t(unavailableKey));
             }
         }
 
@@ -44,27 +100,12 @@ function (ko, i18n, session, contentLocale, io, template) {
                         ? deniedKey : unavailableKey));
                     return;
                 }
-                var currentReader = new FileReader();
-                reader = currentReader;
-                currentReader.onload = function () {
-                    if (!disposed && ticket === generation) {
-                        reader = null;
-                        if (typeof currentReader.result === "string") {
-                            self.imageUrl(currentReader.result);
-                        } else {
-                            self.error(i18n.t(unavailableKey));
-                        }
-                    }
-                };
-                currentReader.onerror = function () {
-                    if (!disposed && ticket === generation) {
-                        reader = null;
-                        self.error(i18n.t(unavailableKey));
-                    }
-                };
-                currentReader.readAsDataURL(response.data);
+                imageBlob = response.data;
+                objectUrl = URL.createObjectURL(imageBlob);
+                self.imageUrl(objectUrl);
             }).catch(function () {
                 if (!disposed && ticket === generation) {
+                    clearImage();
                     self.error(i18n.t(unavailableKey));
                 }
             });

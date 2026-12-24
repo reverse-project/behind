@@ -303,6 +303,9 @@ async function main() {
 
     const imageRequests = [];
     const readers = [];
+    const createdObjectUrls = [];
+    const revokedObjectUrls = [];
+    let objectUrlId = 0;
     class ImageReader {
         constructor() { readers.push(this); }
         readAsDataURL(blob) { this.blob = blob; }
@@ -323,7 +326,18 @@ async function main() {
             }
         },
         "text!modules/fansub/components/authenticatedimage.html": ""
-    }, { FileReader: ImageReader });
+    }, {
+        FileReader: ImageReader,
+        URL: {
+            createObjectURL: blob => {
+                assert.equal(blob, "protected-image-blob");
+                const url = "blob:image-" + (++objectUrlId);
+                createdObjectUrls.push(url);
+                return url;
+            },
+            revokeObjectURL: url => revokedObjectUrls.push(url)
+        }
+    });
     const protectedCoverPath = "/fansub/manage/intellectual-properties/ip/cover-images/cover";
     const source = ko.observable(protectedCoverPath);
     const alt = ko.observable("First title");
@@ -334,28 +348,59 @@ async function main() {
     assert.equal(ko.unwrap(protectedCover.alt), "Updated title");
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(imageRequests, [protectedCoverPath]);
+    assert.equal(protectedCover.imageUrl(), "blob:image-1");
+    protectedCover.imageFailed();
+    assert.equal(protectedCover.imageUrl(), "");
+    assert.deepEqual(revokedObjectUrls, ["blob:image-1"]);
     assert.equal(readers[0].blob, "protected-image-blob");
     readers[0].succeed("data:image/png;base64,cover");
     assert.equal(protectedCover.imageUrl(), "data:image/png;base64,cover");
-    protectedCover.imageFailed();
-    assert.equal(protectedCover.imageUrl(), "");
-    assert.equal(protectedCover.error(), "fansub.covers.previewUnavailable");
+    assert.equal(protectedCover.error(), "");
     source("/new-cover");
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(protectedCover.imageUrl(), "");
+    assert.equal(protectedCover.imageUrl(), "blob:image-2");
     source("/latest-cover");
-    assert.equal(readers[1].aborted, true);
     await new Promise(resolve => setImmediate(resolve));
-    readers[1].succeed("data:image/png;base64,stale");
-    assert.equal(protectedCover.imageUrl(), "");
-    readers[2].fail();
-    assert.equal(protectedCover.error(), "fansub.covers.previewUnavailable");
+    assert.equal(protectedCover.imageUrl(), "blob:image-3");
+    assert.deepEqual(revokedObjectUrls, ["blob:image-1", "blob:image-2"]);
+    protectedCover.imageFailed();
+    assert.deepEqual(revokedObjectUrls, ["blob:image-1", "blob:image-2", "blob:image-3"]);
+    assert.equal(readers[1].blob, "protected-image-blob");
     source("/final-cover");
     await new Promise(resolve => setImmediate(resolve));
+    assert.equal(readers[1].aborted, true);
+    readers[1].succeed("data:image/png;base64,stale");
+    assert.equal(protectedCover.imageUrl(), "blob:image-4");
     protectedCover.dispose();
-    assert.equal(readers[3].aborted, true);
-    readers[3].succeed("data:image/png;base64,disposed");
     assert.equal(protectedCover.imageUrl(), "");
+    assert.deepEqual(revokedObjectUrls, ["blob:image-1", "blob:image-2", "blob:image-3", "blob:image-4"]);
+    assert.deepEqual(createdObjectUrls, ["blob:image-1", "blob:image-2", "blob:image-3", "blob:image-4"]);
+
+    locale.current(null);
+    const localeImage = new authenticatedImage.viewModel({
+        src: "/fansub/catalog/intellectual-properties/ip/header-images/image"
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    locale.current("hu-HU");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(imageRequests.slice(-2), [
+        "/fansub/catalog/intellectual-properties/ip/header-images/image",
+        "/fansub/catalog/intellectual-properties/ip/header-images/image"
+    ]);
+    assert.equal(localeImage.imageUrl(), "blob:image-6");
+    localeImage.dispose();
+    assert.deepEqual(revokedObjectUrls.slice(-2), ["blob:image-5", "blob:image-6"]);
+
+    const headerWidgetMarkup = fs.readFileSync(path.join(root, "components/headerwidget.html"), "utf8");
+    const headerImageModel = moduleOf("components/headerwidget.js", {
+        ko,
+        "text!modules/fansub/components/headerwidget.html": headerWidgetMarkup
+    });
+    const headerWidget = new headerImageModel.viewModel({ items: [
+        { imageUrl: "/protected-image" }, { title: "No image", href: "#/fansub/catalog/other" }
+    ] });
+    assert.equal(headerWidget.items().length, 2);
+    assert.equal(headerWidget.items()[1].imageUrl, undefined);
 
     const deniedCover = new authenticatedImage.viewModel({
         src: "/denied"
@@ -377,7 +422,38 @@ async function main() {
     const authenticatedImageScript = fs.readFileSync(path.join(root, "components/authenticatedimage.js"), "utf8");
     assert.match(propertyMarkup, /fansub-authenticated-image/);
     assert.match(workMarkup, /fansub-authenticated-image/);
+    assert.match(headerWidgetMarkup, /<!-- ko if: \$data\.imageUrl -->/);
+    assert.match(headerWidgetMarkup, /fansub-authenticated-image params="src: imageUrl/);
     assert.match(catalogLinksMarkup, /<!-- ko if: deleted\(\) && selected\(\) && canRestore\(\) -->[\s\S]*<!-- \/ko -->\s*<!-- \/ko -->\s*<\/fieldset>/);
+
+    const registeredComponents = new Map();
+    const componentRegistry = {
+        isRegistered: name => registeredComponents.has(name),
+        register: (name, component) => registeredComponents.set(name, component)
+    };
+    const headerComponent = { viewModel: function () {}, template: "header" };
+    const imageComponent = { viewModel: function () {}, template: "image" };
+    let widgetPath = "";
+    const widgets = moduleOf("models/widgets.js", {
+        ko: { components: componentRegistry },
+        "models/http": {
+            get: path => {
+                widgetPath = path;
+                return Promise.resolve({ ok: true, data: { items: [
+                    { title: "Featured", href: "#/fansub/catalog/ip", imageUrl: "/fansub/header-image" }
+                ] } });
+            }
+        },
+        "models/i18n": i18n,
+        "modules/fansub/components/headerwidget": headerComponent,
+        "modules/fansub/components/authenticatedimage": imageComponent
+    });
+    const widgetData = await widgets.load();
+    assert.equal(widgetPath, "/fansub/widgets/header");
+    assert.equal(registeredComponents.get("fansub-header-widget"), headerComponent);
+    assert.equal(registeredComponents.get("fansub-authenticated-image"), imageComponent);
+    assert.equal(widgetData.component.name, "fansub-header-widget");
+    assert.equal(widgetData.component.params.items[0].imageUrl, "/fansub/header-image");
 
     const markup = fs.readFileSync(path.join(root, "components/propertymanager.html"), "utf8");
     const script = fs.readFileSync(path.join(root, "components/propertymanager.js"), "utf8");

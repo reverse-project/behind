@@ -1,11 +1,17 @@
 using Behind.Common.WebApi.ContentLinks;
 using Behind.Common.Modules;
 using Behind.FanSub.Common;
+using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Database.Queries;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 
 namespace Behind.FanSub.WebApi.ContentLinks;
 
-public sealed class FanSubContentLinkProvider(IFanSubCatalogQueries catalog) : IContentLinkProvider
+public sealed class FanSubContentLinkProvider(
+    IFanSubCatalogQueries catalog,
+    IHttpContextAccessor http,
+    IAuthorizationService authorization) : IContentLinkProvider
 {
     public const string IntellectualPropertyKind = "ip";
     public const string ReleaseKind = "release";
@@ -30,15 +36,24 @@ public sealed class FanSubContentLinkProvider(IFanSubCatalogQueries catalog) : I
             .Select(target => target.ResourceId)
             .Distinct()
             .ToArray();
-        var properties = await catalog.ResolvePublicIntellectualProperties(ids, cancellationToken);
+        IReadOnlyList<IntellectualPropertyListing> properties = [];
+        if (ids.Length > 0 && await HasReadGrant(FanSubModuleNames.CatalogReadGrant))
+        {
+            properties = await catalog.ResolvePublicIntellectualProperties(ids, cancellationToken);
+        }
+
         var releaseTargets = targets
             .Where(target => target.ModuleKey == ModuleKey
                 && target.ResourceKind == ReleaseKind
                 && target.Version is > 0)
             .ToArray();
-        var releases = await catalog.ResolvePublicReleases(
-            releaseTargets.Select(target => target.ResourceId).Distinct().ToArray(),
-            cancellationToken);
+        IReadOnlyList<ReleaseListing> releases = [];
+        if (releaseTargets.Length > 0 && await HasReadGrant(FanSubModuleNames.TranslationReadGrant))
+        {
+            releases = await catalog.ResolvePublicReleases(
+                releaseTargets.Select(target => target.ResourceId).Distinct().ToArray(),
+                cancellationToken);
+        }
 
         return properties.Select(property => new ContentLinkTargetInfo(
             new ContentLinkTarget(ModuleKey, IntellectualPropertyKind, property.Id),
@@ -62,6 +77,10 @@ public sealed class FanSubContentLinkProvider(IFanSubCatalogQueries catalog) : I
     {
         if (resourceKind == IntellectualPropertyKind)
         {
+            if (!await HasReadGrant(FanSubModuleNames.CatalogReadGrant))
+            {
+                return [];
+            }
             var properties = await catalog.SearchPublicIntellectualProperties(query, limit, cancellationToken);
             return properties.Select(property => new ContentLinkTargetInfo(
                 new ContentLinkTarget(ModuleKey, IntellectualPropertyKind, property.Id),
@@ -71,6 +90,10 @@ public sealed class FanSubContentLinkProvider(IFanSubCatalogQueries catalog) : I
 
         if (resourceKind == ReleaseKind)
         {
+            if (!await HasReadGrant(FanSubModuleNames.TranslationReadGrant))
+            {
+                return [];
+            }
             var releases = await catalog.SearchPublicReleases(query, limit, cancellationToken);
             return releases.Select(release => new ContentLinkTargetInfo(
                 new ContentLinkTarget(ModuleKey, ReleaseKind, release.Id, release.Version),
@@ -79,5 +102,12 @@ public sealed class FanSubContentLinkProvider(IFanSubCatalogQueries catalog) : I
         }
 
         return [];
+    }
+
+    private async Task<bool> HasReadGrant(string grant)
+    {
+        var current = http.HttpContext
+            ?? throw new InvalidOperationException("A content-link request requires an HTTP context.");
+        return (await authorization.AuthorizeAsync(current.User, grant)).Succeeded;
     }
 }

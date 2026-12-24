@@ -100,11 +100,11 @@ public sealed class UserSettingTests : IDisposable
         var ada = await SeedUserAsync("reader-ada@test.com");
         var bob = await SeedUserAsync("reader-bob@test.com");
 
-        await SetAsync(ada, UserSettingKeys.FanSubReaderMode, "spread");
-        await SetAsync(bob, UserSettingKeys.FanSubReaderMode, "single");
+        await SetAsync(ada, "fansub.reader.mode", "spread");
+        await SetAsync(bob, "fansub.reader.mode", "single");
 
-        Assert.Equal("spread", (await AllOf(ada))[UserSettingKeys.FanSubReaderMode]);
-        Assert.Equal("single", (await AllOf(bob))[UserSettingKeys.FanSubReaderMode]);
+        Assert.Equal("spread", (await AllOf(ada))["fansub.reader.mode"]);
+        Assert.Equal("single", (await AllOf(bob))["fansub.reader.mode"]);
     }
 
     [Fact]
@@ -139,6 +139,7 @@ public sealed class UserSettingTests : IDisposable
     public void Known_ListsTheLocaleKey()
     {
         Assert.Contains(UserSettingKeys.Locale, UserSettingKeys.Known);
+        Assert.DoesNotContain("fansub.reader.mode", UserSettingKeys.Known);
         Assert.DoesNotContain("unknown", UserSettingKeys.Known);
     }
 }

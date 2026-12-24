@@ -1,10 +1,16 @@
 using Behind.Common.Modules;
 using Behind.Common.WebApi.ProfileSections;
+using Behind.FanSub.Common;
 using Behind.FanSub.Database.Queries;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 
 namespace Behind.FanSub.WebApi.Profile;
 
-public sealed class FanSubProfileSectionProvider(IFanSubProfileQueries profiles) : IProfileSectionProvider
+public sealed class FanSubProfileSectionProvider(
+    IFanSubProfileQueries profiles,
+    IHttpContextAccessor http,
+    IAuthorizationService authorization) : IProfileSectionProvider
 {
     public sealed class Contribution : IModuleServiceContribution
     {
@@ -15,6 +21,13 @@ public sealed class FanSubProfileSectionProvider(IFanSubProfileQueries profiles)
         Guid userId,
         CancellationToken cancellationToken)
     {
+        var current = http.HttpContext
+            ?? throw new InvalidOperationException("A profile request requires an HTTP context.");
+        if (!(await authorization.AuthorizeAsync(current.User, FanSubModuleNames.CatalogReadGrant)).Succeeded)
+        {
+            return [];
+        }
+
         var profile = await profiles.Find(userId, cancellationToken);
         var sections = new List<ProfileSection>();
         if (profile.Teams.Count > 0)

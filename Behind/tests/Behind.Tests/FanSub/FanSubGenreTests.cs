@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.IO.Compression;
+using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Behind.Common;
@@ -24,6 +25,7 @@ using Behind.FanSub.WebApi.Profile;
 using Behind.Tests.Helpers;
 using Behind.Web.Database.Sqlite;
 using Behind.Web.Tools;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -2554,7 +2556,11 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal(ipId, ipOnly.Id);
         Assert.Empty(ipOnly.Works);
         Assert.Empty((await new FanSubProfileQueries(context).Find(Guid.NewGuid())).Properties);
-        var sections = await new FanSubProfileSectionProvider(new FanSubProfileQueries(context))
+        var http = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+        var authorization = Substitute.For<IAuthorizationService>();
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), Arg.Any<string>())
+            .Returns(AuthorizationResult.Success());
+        var sections = await new FanSubProfileSectionProvider(new FanSubProfileQueries(context), http, authorization)
             .GetSections(creditedAccountId, default);
         var creditsSection = Assert.Single(sections);
         Assert.Equal("fansub.profile.credits", creditsSection.TitleKey);
@@ -2590,7 +2596,7 @@ public sealed class FanSubGenreTests : IDisposable
         var savedFavourites = await favourites.ListForUser(creditedAccountId);
         Assert.Equal(3, savedFavourites.Count);
         Assert.All(savedFavourites, favourite => Assert.Equal(releaseId, favourite.ReleaseId.ToNullable()));
-        var linkProvider = new FanSubContentLinkProvider(new FanSubCatalogQueries(context));
+        var linkProvider = new FanSubContentLinkProvider(new FanSubCatalogQueries(context), http, authorization);
         var releaseTarget = new ContentLinkTarget(FanSubModuleNames.Key, "release", releaseId, published.Id.Version);
         Assert.Equal($"#/fansub/reader/{releaseId}",
             Assert.Single(await linkProvider.Resolve([releaseTarget], default)).Url);

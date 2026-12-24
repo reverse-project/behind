@@ -2,9 +2,11 @@ using System.Security.Claims;
 using Behind.Common;
 using Behind.Common.Database.Modules;
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.ContentLinks;
 using Behind.FanSub.Common;
 using Behind.FanSub.Database.Queries;
 using Behind.FanSub.Domain;
+using Behind.FanSub.WebApi.ContentLinks;
 using Behind.FanSub.WebApi.Endpoints;
 using Behind.FanSub.WebApi.Profile;
 using Microsoft.AspNetCore.Authorization;
@@ -97,5 +99,80 @@ public sealed class FanSubFavouriteEndpointsTests
         Assert.Equal($"#/fansub/catalog/{propertyId}", Assert.Single(sections[0].Items).Url);
         Assert.Equal("IP - Series - Episode", Assert.Single(sections[2].Items).Title);
         Assert.Equal($"#/fansub/reader/{releaseId}", Assert.Single(sections[2].Items).Url);
+    }
+
+    [Fact]
+    public async Task ContentLinkResolutionAndSearchRequireReadGrantForEachTargetKind()
+    {
+        var catalog = Substitute.For<IFanSubCatalogQueries>();
+        var authorization = Substitute.For<IAuthorizationService>();
+        var http = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+        var provider = new FanSubContentLinkProvider(catalog, http, authorization);
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(),
+                FanSubModuleNames.CatalogReadGrant)
+            .Returns(AuthorizationResult.Failed());
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(),
+                FanSubModuleNames.TranslationReadGrant)
+            .Returns(AuthorizationResult.Failed());
+
+        Assert.Empty(await provider.Resolve([
+            new ContentLinkTarget(
+                FanSubModuleNames.Key,
+                FanSubContentLinkProvider.IntellectualPropertyKind,
+                Guid.NewGuid()),
+            new ContentLinkTarget(
+                FanSubModuleNames.Key,
+                FanSubContentLinkProvider.ReleaseKind,
+                Guid.NewGuid(),
+                1)
+        ], default));
+        Assert.Empty(await provider.Search(FanSubContentLinkProvider.IntellectualPropertyKind, "catalog", 20, default));
+        Assert.Empty(await provider.Search(FanSubContentLinkProvider.ReleaseKind, "release", 20, default));
+
+        await authorization.Received(2).AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(),
+            FanSubModuleNames.CatalogReadGrant);
+        await authorization.Received(2).AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(),
+            FanSubModuleNames.TranslationReadGrant);
+        await catalog.DidNotReceive().ResolvePublicIntellectualProperties(
+            Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+        await catalog.DidNotReceive().ResolvePublicReleases(
+            Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+        await catalog.DidNotReceive().SearchPublicIntellectualProperties(
+            Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await catalog.DidNotReceive().SearchPublicReleases(
+            Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(),
+                FanSubModuleNames.CatalogReadGrant)
+            .Returns(AuthorizationResult.Success());
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(),
+                FanSubModuleNames.TranslationReadGrant)
+            .Returns(AuthorizationResult.Success());
+        catalog.SearchPublicIntellectualProperties("catalog", 20, Arg.Any<CancellationToken>())
+            .Returns([]);
+        catalog.SearchPublicReleases("release", 20, Arg.Any<CancellationToken>())
+            .Returns([]);
+        Assert.Empty(await provider.Search(FanSubContentLinkProvider.IntellectualPropertyKind, "catalog", 20, default));
+        Assert.Empty(await provider.Search(FanSubContentLinkProvider.ReleaseKind, "release", 20, default));
+        await catalog.Received(1).SearchPublicIntellectualProperties("catalog", 20, Arg.Any<CancellationToken>());
+        await catalog.Received(1).SearchPublicReleases("release", 20, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ProfileSectionsRequireCatalogReadBeforeLoadingProfile()
+    {
+        var profiles = Substitute.For<IFanSubProfileQueries>();
+        var authorization = Substitute.For<IAuthorizationService>();
+        var http = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(),
+                FanSubModuleNames.CatalogReadGrant)
+            .Returns(AuthorizationResult.Failed());
+
+        var provider = new FanSubProfileSectionProvider(profiles, http, authorization);
+        Assert.Empty(await provider.GetSections(Guid.NewGuid(), default));
+
+        await authorization.Received(1).AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(),
+            FanSubModuleNames.CatalogReadGrant);
+        await profiles.DidNotReceive().Find(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 }

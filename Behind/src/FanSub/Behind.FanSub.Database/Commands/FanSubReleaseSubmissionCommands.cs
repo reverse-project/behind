@@ -1,5 +1,7 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Common.Database.Modules;
+using Behind.FanSub.Common;
 using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +9,8 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.FanSub.Database.Commands;
 
-public sealed class FanSubReleaseSubmissionCommands(IFanSubContext context, TimeProvider timeProvider)
+public sealed class FanSubReleaseSubmissionCommands(
+    IFanSubContext context, TimeProvider timeProvider, IModuleNotifications notifications)
     : FanSubCommands<FanSubReleaseSubmission, FanSubReleaseSubmissionDraft>(context),
         IFanSubReleaseSubmissionCommands
 {
@@ -127,6 +130,29 @@ public sealed class FanSubReleaseSubmissionCommands(IFanSubContext context, Time
 
     protected override FanSubReleaseSubmission Build(FanSubReleaseSubmissionDraft draft) =>
         new(draft.SubmittedBy, draft.Status);
+
+    protected override async Task Saved(
+        VersionedKey<Guid> id, FanSubReleaseSubmissionDraft draft, CancellationToken cancellationToken)
+    {
+        var pending = draft.Status == FanSubReleaseSubmissionStatus.Pending;
+        var title = draft.Status switch
+        {
+            FanSubReleaseSubmissionStatus.Pending => "fansub.notifications.releasePending",
+            FanSubReleaseSubmissionStatus.Approved => "fansub.notifications.releaseApproved",
+            FanSubReleaseSubmissionStatus.ChangesRequested => "fansub.notifications.releaseChangesRequested",
+            FanSubReleaseSubmissionStatus.Rejected => "fansub.notifications.releaseRejected",
+            _ => throw new InvalidOperationException("Unknown release submission status.")
+        };
+        var unitId = await ActiveLatest(FanSub.Releases).OfKey(draft.ReleaseId)
+            .Select(release => EF.Property<Guid>(release, "WorkUnitId"))
+            .SingleAsync(cancellationToken);
+        await notifications.Raise(new ModuleNotification(
+            FanSubModuleNames.Key, $"release-submission:{id.Key}:{id.Version}", title,
+            pending ? "#/manage/fansub/release-submissions" : $"#/manage/fansub/releases/unit/{unitId}",
+            pending ? None : Some(draft.SubmittedBy),
+            pending ? Some(FanSubModuleNames.ReleaseSubmissionModerationGrant)
+                : Some(FanSubModuleNames.TranslationWriteGrant)), cancellationToken);
+    }
 
     protected override void Stamp(
         FanSubReleaseSubmission entity,

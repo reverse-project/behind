@@ -174,6 +174,11 @@ function (ko, i18n, session, contentLocale, api, template) {
             }[status];
             return key ? translate(key) : status;
         };
+        self.isHistoricalApproval = function (link) {
+            var selected = self.selected();
+            return !!selected && link.teamVersion < selected.version
+                && ["Approved", "RemovalPending"].indexOf(link.status) >= 0;
+        };
         self.accountLinkStatuses = ko.pureComputed(function () {
             return [{ value: "", label: i18n.tOr("fansub.registrationReview.all", "All statuses") }]
                 .concat(["Pending", "Approved", "Rejected", "RemovalPending", "Removed"].map(function (status, index) {

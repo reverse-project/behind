@@ -1,6 +1,7 @@
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
+using Behind.FanSub.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace Behind.FanSub.Database.Queries;
@@ -151,11 +152,19 @@ public sealed class FanSubAuditLabelSource(IFanSubContext context) : IAuditLabel
                     EF.Property<Guid>(link, VersionedColumns.Key),
                     $"{team.ShortCode} member account link"))
             .ToListAsync(cancellationToken);
+        var subscriptions = await context.Context.Set<FanSubWorkSubscription>()
+            .LatestOf(context.Context.Set<FanSubWorkSubscription>()).OfKeys(ids)
+            .Join(context.Works.LatestOf(context.Works),
+                subscription => EF.Property<Guid>(subscription, "WorkId"),
+                work => EF.Property<Guid>(work, VersionedColumns.Key),
+                (subscription, work) => new AuditLabel(
+                    EF.Property<Guid>(subscription, VersionedColumns.Key), $"{work.Name} subscription"))
+            .ToListAsync(cancellationToken);
 
         return properties.Concat(works).Concat(units).Concat(groups).Concat(relationships)
             .Concat(genres).Concat(propertyGenres).Concat(workGenres).Concat(teams).Concat(teamRegistrations)
             .Concat(releaseSubmissions).Concat(teamMemberships).Concat(teamAccountLinks).Concat(aliases)
-            .Concat(linkLabels).Concat(wikiPages)
+            .Concat(linkLabels).Concat(wikiPages).Concat(subscriptions)
             .Select(label => label with { Label = label.Label.Shortened(80) })
             .ToList();
     }

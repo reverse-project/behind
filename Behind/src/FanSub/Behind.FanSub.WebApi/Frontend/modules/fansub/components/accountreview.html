@@ -1,0 +1,54 @@
+<section class="container-fluid behind-full">
+    <h2 data-bind="t: 'fansub.accountReview.title'">Account-link moderation</h2>
+    <p class="alert alert-warning" data-bind="visible: !canModerate(), t: 'fansub.accountReview.denied'"></p>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p class="text-success" role="status" data-bind="visible: notice, text: notice"></p>
+    <p data-bind="visible: loading, t: 'content.loading'"></p>
+    <!-- ko if: canModerate -->
+    <form class="d-flex flex-wrap gap-3 align-items-end" data-bind="submit: find">
+        <label><span data-bind="t: 'fansub.registrationReview.status'"></span>
+            <select class="form-select" data-bind="value: status, enable: !busy()">
+                <option value="Pending" data-bind="t: 'fansub.accountReview.pending'"></option>
+                <option value="RemovalPending" data-bind="t: 'fansub.accountReview.removalPending'"></option>
+                <option value="" data-bind="t: 'fansub.registrationReview.all'"></option>
+            </select>
+        </label>
+        <label><span data-bind="t: 'fansub.accountReview.search'"></span>
+            <input class="form-control" type="search" data-bind="textInput: search">
+        </label>
+        <button type="submit" class="btn btn-primary" data-bind="enable: !loading() && !busy(), t: 'fansub.editor.search'"></button>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { load(items().page); }, enable: !loading() && !busy(), t: 'fansub.editor.reload'"></button>
+    </form>
+    <p class="mt-3" data-bind="visible: !loading() && !items().items.length && !error(), t: 'fansub.registrationReview.empty'"></p>
+    <ul class="list-group mt-3" data-bind="foreach: items().items">
+        <li class="list-group-item">
+            <button type="button" class="btn btn-link" data-bind="click: $parent.select, enable: !$parent.loading() && !$parent.busy(), text: memberName + ' — ' + (accountLabel || accountId)"></button>
+            <span data-bind="text: $parent.statusName(status)"></span>
+        </li>
+    </ul>
+    <!-- ko if: items().pageCount > 1 -->
+    <nav class="d-flex gap-2 mt-3" data-bind="attr: { 'aria-label': t('fansub.accountReview.pages') }">
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { load(items().page - 1); }, enable: !loading() && !busy() && items().page > 1, t: 'fansub.reader.previous'"></button>
+        <span data-bind="text: items().page + ' / ' + items().pageCount"></span>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { load(items().page + 1); }, enable: !loading() && !busy() && items().page < items().pageCount, t: 'fansub.reader.next'"></button>
+    </nav>
+    <!-- /ko -->
+    <!-- ko if: selected -->
+    <section class="mt-4">
+        <h2 class="h4" data-bind="text: selected().memberName"></h2>
+        <p><span data-bind="t: 'fansub.accountReview.team'"></span>: <a data-bind="attr: { href: '#/fansub/teams/' + encodeURIComponent(selected().teamId) }, text: selected().teamId"></a></p>
+        <p><span data-bind="t: 'fansub.accountReview.account'"></span>: <a data-bind="attr: { href: '#/user/' + encodeURIComponent(selected().accountId) }, text: selected().accountLabel || selected().accountId"></a></p>
+        <p><span data-bind="t: 'fansub.registrationReview.status'"></span>: <span data-bind="text: statusName(selected().status)"></span></p>
+        <!-- ko if: selected().status === 'Pending' || selected().status === 'RemovalPending' -->
+        <label class="d-block"><span data-bind="t: 'fansub.registrationReview.note'"></span>
+            <textarea class="form-control" maxlength="2000" data-bind="textInput: note, enable: !loading() && !busy()"></textarea>
+        </label>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <button type="button" class="btn btn-success" data-bind="click: function () { review(0); }, enable: !loading() && !busy() && !error(), t: 'fansub.review.approve'"></button>
+            <button type="button" class="btn btn-danger" data-bind="click: function () { review(1); }, enable: !loading() && !busy() && !error(), t: 'fansub.review.reject'"></button>
+        </div>
+        <!-- /ko -->
+    </section>
+    <!-- /ko -->
+    <!-- /ko -->
+</section>

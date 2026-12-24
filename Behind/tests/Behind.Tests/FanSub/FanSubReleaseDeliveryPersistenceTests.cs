@@ -114,8 +114,7 @@ public sealed class FanSubReleaseDeliveryPersistenceTests
         await using var deleting = new WebContextSqlite(options, WebToolsModules.Catalog);
         await using var editTransaction =
             await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-        Assert.IsType<VersionedSaveResult.Saved>(await new ReleaseCommands(
-                editing, Substitute.For<IModuleFiles>())
+        Assert.IsType<VersionedSaveResult.Saved>(await new ReleaseCommands(editing, Substitute.For<IModuleFiles>(), Substitute.For<IModuleNotifications>())
             .Update(ids.ReleaseId, 1, new ReleaseDraft(ids.UnitId, "en-US", "Edited during delete")));
 
         var exception = await Assert.ThrowsAnyAsync<Exception>(
@@ -178,8 +177,7 @@ public sealed class FanSubReleaseDeliveryPersistenceTests
             .DeleteObserved(ids.ReleaseId, 1, ids.ItemId, 1, 0));
         await using var edit =
             await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-        Assert.IsType<VersionedSaveResult.Saved>(await new ReleaseCommands(
-                editing, Substitute.For<IModuleFiles>())
+        Assert.IsType<VersionedSaveResult.Saved>(await new ReleaseCommands(editing, Substitute.For<IModuleFiles>(), Substitute.For<IModuleNotifications>())
             .Update(ids.ReleaseId, 1, new ReleaseDraft(ids.UnitId, "en-US", "Edited during delete")));
         await edit.CommitAsync();
 

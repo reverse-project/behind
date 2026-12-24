@@ -23,6 +23,7 @@ const team = "FanSubTeamManagement.Write";
 const translation = "FanSubTranslationManagement.Write";
 const review = "FanSubReleaseSubmissionModeration.Manage";
 const registration = "FanSubTeamRegistrationModeration.Manage";
+const accountReview = "FanSubTeamMemberAccountModeration.Manage";
 const wiki = "FanSubWikiManagement.Write";
 const cases = [
     [catalog, ["catalog", "genres"]],
@@ -30,6 +31,7 @@ const cases = [
     [translation, ["releases"]],
     [review, ["review"]],
     [registration, ["teams"]],
+    [accountReview, ["accountReview"]],
     [wiki, ["wiki"]]
 ];
 for (const [grant, expected] of cases) {
@@ -94,14 +96,15 @@ const controllerDependencies = {
 for (const name of ["propertymanager", "genremanager", "teammanager", "releaseeditor", "draftpreview",
     "releasereview", "wikieditor", "cataloglinksmanager", "workmanager", "unitmanager",
     "aliasmanager", "relationshipmanager", "authenticatedimage", "genreassignmentmanager", "worknewsgroups",
-    "registrationreview", "deliverylist"]) {
+    "registrationreview", "deliverylist", "accountreview"]) {
     controllerDependencies["modules/fansub/components/" + name] = { template: "", viewModel: function () {} };
 }
 const controller = load(path.join(frontend, "modules/fansub/controllers/admin.js"), controllerDependencies);
 for (const [name, page] of Object.entries({ workmanager: "works", unitmanager: "units",
     aliasmanager: "aliases", relationshipmanager: "relationships", genreassignmentmanager: "assignments",
     propertymanager: "catalog", genremanager: "genres", cataloglinks: "catalog",
-    teammanager: "teams", releaseeditor: "releases", releasereview: "review", wikieditor: "wiki" })) {
+    teammanager: "teams", releaseeditor: "releases", releasereview: "review", wikieditor: "wiki",
+    accountreview: "accountReview" })) {
     const subpageController = load(path.join(frontend, "modules/fansub/controllers", name + ".js"),
         { "modules/fansub/controllers/admin": controller });
     const model = new subpageController.ViewModel({ params });
@@ -115,6 +118,16 @@ assert.equal(ko.components.isRegistered("fansub-unit-manager"), true);
 assert.equal(ko.components.isRegistered("fansub-release-editor"), true);
 assert.equal(ko.components.isRegistered("fansub-authenticated-image"), true);
 assert.equal(ko.components.isRegistered("fansub-registration-review"), true);
+assert.equal(ko.components.isRegistered("fansub-account-review"), true);
+grants([accountReview]);
+const accountController = load(path.join(frontend, "modules/fansub/controllers/accountreview.js"),
+    { "modules/fansub/controllers/admin": controller });
+const accountPage = new accountController.ViewModel({ params: {} });
+assert.equal(accountPage.active(), "accountReview");
+grants([catalog]);
+assert.equal(accountPage.hasSection("accountReview"), false);
+assert.equal(accountPage.active(), "catalog");
+accountPage.dispose();
 
 const teamManagerView = fs.readFileSync(path.join(frontend, "modules/fansub/components/teammanager.html"), "utf8");
 assert.match(teamManagerView, /<!-- ko if: canModerate\(\) -->\s*<fansub-registration-review>/);
@@ -154,8 +167,8 @@ for (const [, ids] of cases) {
 
 const catalogViews = Array.from(view.matchAll(/<!-- ko if: (catalogPage === '[^']+') -->\s*<fansub-([\w-]+)/g),
     match => ({ condition: new Function("catalogPage", "return " + match[1]), component: match[2] }));
-grants([catalog, team, translation, review, wiki]);
-for (const page of ["releases", "teams", "review", "wiki", "genres"]) {
+grants([catalog, team, translation, review, wiki, accountReview]);
+for (const page of ["releases", "teams", "review", "wiki", "genres", "accountReview"]) {
     const subpage = new Admin({ params }, page);
     subpage.choose(subpage.tabs().find(tab => tab.id === "catalog"));
     assert.equal(subpage.active(), "catalog");

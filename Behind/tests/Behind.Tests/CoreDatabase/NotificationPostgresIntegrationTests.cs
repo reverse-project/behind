@@ -14,6 +14,12 @@ using Behind.Forum.Database;
 using Behind.Forum.Database.Commands;
 using Behind.Forum.Domain;
 using Behind.Forum.WebApi;
+using Behind.FanSub.Common;
+using Behind.FanSub.Database.Commands;
+using Behind.FanSub.Database.DataTransferObjects;
+using Behind.FanSub.Database.Queries;
+using Behind.FanSub.Domain;
+using Behind.FanSub.WebApi;
 using Behind.Quotes.WebApi;
 using Behind.Sport.WebApi;
 using Behind.Web.Database.Postgres;
@@ -31,6 +37,151 @@ namespace Behind.Tests.CoreDatabase;
 [Trait("Category", "Integration")]
 public sealed class NotificationPostgresIntegrationTests
 {
+    [Fact]
+    public async Task FanSubRegistrationNotificationsCommitWithRegistration()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
+        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "fansub-notifications").Build();
+        await postgres.StartAsync();
+        var catalog = ModuleCatalog.Create([
+            FanSubModule.Descriptor, ForumModule.Descriptor, ContactModule.Descriptor,
+            QuotesModule.Descriptor, SportModule.Descriptor
+        ]).GetOrElse(ModuleCatalog.Empty);
+        var options = new DbContextOptionsBuilder<WebContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString())
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System)).Options;
+        await using var context = new WebContextPostgres(options, catalog);
+        await context.Database.EnsureCreatedAsync();
+        var store = new NotificationStore(context);
+        var notifications = Substitute.For<IModuleNotifications>();
+        var fail = false;
+        notifications.Raise(Arg.Any<ModuleNotification>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var id = await store.Raise(call.Arg<ModuleNotification>(), call.Arg<CancellationToken>());
+                if (fail)
+                {
+                    throw new InvalidOperationException("Notification failure.");
+                }
+                return id;
+            });
+        var commands = new FanSubTeamRegistrationCommands(
+            context, new FanSubTeamCommands(context, Substitute.For<IModuleFiles>()), TimeProvider.System, notifications);
+        var user = Guid.NewGuid();
+        var draft = new FanSubTeamDraft("Test team", "TEST", ["Member"], None, "A team", None);
+        var submitted = Assert.IsType<FanSubTeamRegistrationSubmissionResult.Submitted>(
+            await commands.Submit(draft, user));
+        Assert.Single(await context.FanSubTeamRegistrationRequests.AsNoTracking().ToListAsync());
+        Assert.Single(await context.Notifications.AsNoTracking().ToListAsync());
+        Assert.True(await new FanSubNotificationAccess(context).CanReadForUser(user,
+            new ModuleNotification(FanSubModuleNames.Key, $"registration:{submitted.Request.Key}:1",
+                "fansub.notifications.registrationPending", "#/manage/fansub/team-registration-requests",
+                None, Some(FanSubModuleNames.TeamRegistrationModerationGrant)), default));
+
+        fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            commands.Submit(draft with { FullName = "Other team", ShortCode = "OTHER" }, user));
+        context.ChangeTracker.Clear();
+        Assert.Single(await context.FanSubTeamRegistrationRequests.AsNoTracking().ToListAsync());
+        Assert.Single(await context.Notifications.AsNoTracking().ToListAsync());
+        Assert.Single(await context.FanSubTeams.AsNoTracking().ToListAsync());
+
+        fail = false;
+        var linkCommands = new FanSubTeamMemberAccountLinkCommands(context, TimeProvider.System, notifications);
+        var pendingLink = Assert.IsType<VersionedSaveResult.Saved>(await linkCommands.RequestLink(
+            submitted.Team.Key, submitted.Team.Version, 0, user, user));
+        var linkNotice = new ModuleNotification(FanSubModuleNames.Key,
+            $"account-link:{pendingLink.Id.Key}:{pendingLink.Id.Version}", "fansub.notifications.accountLinkPending",
+            "#/manage/fansub/team-member-account-links", None,
+            Some(FanSubModuleNames.TeamMemberAccountModerationGrant));
+        Assert.True(await new FanSubNotificationAccess(context).CanReadForUser(user, linkNotice, default));
+        var countBeforeReview = await context.Notifications.AsNoTracking().CountAsync();
+        fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => linkCommands.Review(
+            pendingLink.Id.Key, pendingLink.Id.Version, Guid.NewGuid(), FanSubTeamMemberAccountLinkDecision.Approve, None));
+        context.ChangeTracker.Clear();
+        Assert.Equal(countBeforeReview, await context.Notifications.AsNoTracking().CountAsync());
+        Assert.Equal(FanSubTeamMemberAccountLinkStatus.Pending,
+            (await context.FanSubTeamMemberAccountLinks.AsNoTracking().SingleAsync()).Status);
+        fail = false;
+        Assert.IsType<VersionedSaveResult.Saved>(await linkCommands.Review(
+            pendingLink.Id.Key, pendingLink.Id.Version, Guid.NewGuid(), FanSubTeamMemberAccountLinkDecision.Approve, None));
+
+        var propertyId = Guid.NewGuid();
+        var workId = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        var releaseId = Guid.NewGuid();
+        var property = new IntellectualProperty("Property", "");
+        var work = new Work("Work", "", WorkKind.Manga);
+        var unit = new WorkUnit("Episode", 1);
+        var release = new Release("en-US", ReleaseStatus.Draft, "");
+        var membership = new ReleaseTeamMembership();
+        context.AddRange(property, work, unit, release, membership);
+        context.Entry(property).StampVersionedKey(propertyId, 1);
+        context.Entry(work).StampVersionedKey(workId, 1);
+        context.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
+        context.Entry(unit).StampVersionedKey(unitId, 1);
+        context.Entry(unit).Property<Guid>("WorkId").CurrentValue = workId;
+        context.Entry(release).StampVersionedKey(releaseId, 1);
+        context.Entry(release).Property<Guid>("WorkUnitId").CurrentValue = unitId;
+        context.Entry(membership).StampVersionedKey(Guid.NewGuid(), 1);
+        context.Entry(membership).Property<Guid>("ReleaseId").CurrentValue = releaseId;
+        context.Entry(membership).Property<long>("ReleaseVersion").CurrentValue = 1;
+        context.Entry(membership).Property<Guid>("TeamId").CurrentValue = submitted.Team.Key;
+        context.Entry(membership).Property<long>("TeamVersion").CurrentValue = submitted.Team.Version;
+        await context.SaveChangesAsync();
+        var approvedRegistration = await commands.Review(submitted.Request.Key, submitted.Request.Version,
+            Guid.NewGuid(), FanSubTeamRegistrationStatus.Approved, None);
+        Assert.IsType<VersionedSaveResult.Saved>(approvedRegistration);
+        var submissions = new FanSubReleaseSubmissionCommands(context, TimeProvider.System, notifications);
+        var releaseSubmission = Assert.IsType<VersionedSaveResult.Saved>(
+            await submissions.Submit(releaseId, 1, submitted.Team.Key, user));
+        var notice = new ModuleNotification(FanSubModuleNames.Key,
+            $"release-submission:{releaseSubmission.Id.Key}:1", "fansub.notifications.releasePending",
+            "#/manage/fansub/release-submissions", None, Some(FanSubModuleNames.ReleaseSubmissionModerationGrant));
+        Assert.True(await new FanSubNotificationAccess(context).CanReadForUser(user, notice, default));
+        var notificationCount = await context.Notifications.AsNoTracking().CountAsync();
+        fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => submissions.Review(
+            releaseSubmission.Id.Key, releaseSubmission.Id.Version, Guid.NewGuid(),
+            FanSubReleaseSubmissionStatus.Rejected, None));
+        context.ChangeTracker.Clear();
+        Assert.Equal(notificationCount, await context.Notifications.AsNoTracking().CountAsync());
+        var persisted = await context.FanSubReleaseSubmissions.AsNoTracking().SingleAsync();
+        Assert.Equal(FanSubReleaseSubmissionStatus.Pending, persisted.Status);
+
+        fail = false;
+        Assert.IsType<VersionedSaveResult.Saved>(await submissions.Review(
+            releaseSubmission.Id.Key, releaseSubmission.Id.Version, Guid.NewGuid(),
+            FanSubReleaseSubmissionStatus.Approved, None));
+        var delivery = new ReleaseDeliveryItem(ReleaseDeliveryKind.WebLink, "Subtitles", null,
+            "https://example.org/subtitles.srt");
+        context.Add(delivery);
+        context.Entry(delivery).StampVersionedKey(Guid.NewGuid(), 1);
+        context.Entry(delivery).Property<Guid>("ReleaseId").CurrentValue = releaseId;
+        context.Entry(delivery).Property<long>("ReleaseVersion").CurrentValue = 1;
+        await context.SaveChangesAsync();
+        Assert.True(await new FanSubWorkSubscriptions(context).Set(user, workId, true));
+        var releaseCommands = new ReleaseCommands(context, Substitute.For<IModuleFiles>(), notifications);
+        notificationCount = await context.Notifications.AsNoTracking().CountAsync();
+        fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => releaseCommands.Publish(releaseId, 1, 1024, 1024));
+        context.ChangeTracker.Clear();
+        Assert.Equal(notificationCount, await context.Notifications.AsNoTracking().CountAsync());
+        Assert.False(await context.Releases.AnyAsync(row => row.Status == ReleaseStatus.Published));
+        fail = false;
+        var published = Assert.IsType<VersionedSaveResult.Saved>(
+            await releaseCommands.Publish(releaseId, 1, 1024, 1024));
+        var workNotice = new ModuleNotification(FanSubModuleNames.Key,
+            $"work-release:{releaseId}:{published.Id.Version}", "fansub.notifications.workRelease",
+            $"#/fansub/reader/{releaseId}", Some(user), Some(FanSubModuleNames.TranslationReadGrant));
+        Assert.True(await new FanSubNotificationAccess(context).CanReadForUser(user, workNotice, default));
+        Assert.Contains(await store.Candidates(user), row => row.EventKey == workNotice.EventKey);
+    }
+
     [Fact]
     public async Task ModuleHooksPersistAndCheckSourcesInFlattenedPostgres()
     {

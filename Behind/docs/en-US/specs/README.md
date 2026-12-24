@@ -7,6 +7,7 @@
 | Specification | Version | Status |
 | --- | --- | --- |
 | [Notifications and Web Push](./notifications-1.0.0.md) | 1.0.0 | Current |
+| [FanSub work subscriptions](./fansub-work-subscriptions-1.0.0.md) | 1.0.0 | Current |
 | [FanSub published release archive download](./fansub-release-download-1.0.0.md) | 1.0.0 | Current |
 | [FanSub draft-page preview URL API](./fansub-draft-preview-api-1.0.0.md) | 1.0.0 | Current |
 | [FanSub release editor API](./fansub-release-editor-api-1.0.0.md) | 1.0.0 | Current |

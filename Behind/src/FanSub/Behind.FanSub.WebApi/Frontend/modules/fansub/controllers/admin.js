@@ -8,9 +8,11 @@ define(["ko", "controllers/controller", "text!modules/fansub/views/admin.html",
     "modules/fansub/components/aliasmanager", "modules/fansub/components/relationshipmanager",
     "modules/fansub/components/authenticatedimage",
     "modules/fansub/components/genreassignmentmanager", "modules/fansub/components/worknewsgroups",
-    "modules/fansub/components/registrationreview", "modules/fansub/components/deliverylist"],
+    "modules/fansub/components/registrationreview", "modules/fansub/components/deliverylist",
+    "modules/fansub/components/accountreview"],
 function (ko, createController, view, ViewModel, property, genre, team, release, preview, review, wiki, links,
-    work, unit, alias, relationship, authenticatedImage, assignments, workNewsGroups, registrationReview, deliveryList) {
+    work, unit, alias, relationship, authenticatedImage, assignments, workNewsGroups, registrationReview, deliveryList,
+    accountReview) {
     [
         ["fansub-property-manager", property], ["fansub-genre-manager", genre],
         ["fansub-team-manager", team], ["fansub-release-editor", release],
@@ -20,7 +22,8 @@ function (ko, createController, view, ViewModel, property, genre, team, release,
         ["fansub-alias-manager", alias], ["fansub-relationship-manager", relationship],
         ["fansub-authenticated-image", authenticatedImage], ["fansub-genre-assignment-manager", assignments],
         ["fansub-work-news-groups", workNewsGroups],
-        ["fansub-registration-review", registrationReview], ["fansub-delivery-list", deliveryList]
+        ["fansub-registration-review", registrationReview], ["fansub-delivery-list", deliveryList],
+        ["fansub-account-review", accountReview]
     ].forEach(function (item) {
         if (!ko.components.isRegistered(item[0])) {
             ko.components.register(item[0], item[1]);

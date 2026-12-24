@@ -1,4 +1,4 @@
-define(["ko", "controllers/controller", "text!modules/fansub/views/reader.html", "modules/fansub/viewmodels/reader", "modules/fansub/components/favouritebutton", "modules/fansub/components/cataloglinks", "modules/fansub/components/releasearchive", "modules/fansub/components/authenticatedimage", "modules/fansub/components/deliverylist"], function (ko, createController, view, ViewModel, favourite, links, archive, authenticatedImage, deliveryList) {
+define(["ko", "controllers/controller", "text!modules/fansub/views/reader.html", "modules/fansub/viewmodels/reader", "modules/fansub/components/favouritebutton", "modules/fansub/components/cataloglinks", "modules/fansub/components/releasearchive", "modules/fansub/components/authenticatedimage", "modules/fansub/components/deliverylist", "modules/fansub/components/subscriptionbutton"], function (ko, createController, view, ViewModel, favourite, links, archive, authenticatedImage, deliveryList) {
     if (!ko.components.isRegistered("fansub-authenticated-image")) {
         ko.components.register("fansub-authenticated-image", authenticatedImage);
     }

@@ -7,6 +7,7 @@ using Behind.Common.Storage;
 using Behind.FanSub.Common;
 using Behind.FanSub.Database.Aggregates;
 using Behind.FanSub.Database.DataTransferObjects;
+using Behind.FanSub.Database.Queries;
 using Behind.FanSub.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -1223,7 +1224,7 @@ public sealed class WorkRelationshipCommands(IFanSubContext context)
     }
 }
 
-public sealed class ReleaseCommands(IFanSubContext context, IModuleFiles files)
+public sealed class ReleaseCommands(IFanSubContext context, IModuleFiles files, IModuleNotifications notifications)
     : FanSubCommands<Release, ReleaseDraft>(context), IFanSubReleaseCommands
 {
     private IModuleFiles Files { get; } = files;
@@ -1589,6 +1590,7 @@ public sealed class ReleaseCommands(IFanSubContext context, IModuleFiles files)
                     Database.ChangeTracker.Clear();
                     return new VersionedSaveResult.VersionConflict();
                 }
+                await NotifySubscribers(releaseId, release.WorkUnitId, deliveryVersion, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return new VersionedSaveResult.Saved(new VersionedKey<Guid>(releaseId, deliveryVersion));
             }
@@ -1703,6 +1705,7 @@ public sealed class ReleaseCommands(IFanSubContext context, IModuleFiles files)
                 return new VersionedSaveResult.VersionConflict();
             }
 
+            await NotifySubscribers(releaseId, release.WorkUnitId, targetVersion, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new VersionedSaveResult.Saved(new VersionedKey<Guid>(releaseId, targetVersion));
         }
@@ -1716,6 +1719,21 @@ public sealed class ReleaseCommands(IFanSubContext context, IModuleFiles files)
             {
                 localeContext.IncludeAllContentLocales = previousIncludeAllLocales.Value;
             }
+        }
+    }
+
+    private async Task NotifySubscribers(Guid releaseId, Guid unitId, long version, CancellationToken cancellationToken)
+    {
+        var workId = await ActiveLatestIncludingRestricted(FanSub.WorkUnits).OfKey(unitId)
+            .Select(unit => EF.Property<Guid>(unit, "WorkId"))
+            .SingleAsync(cancellationToken);
+        var recipients = await new FanSubWorkSubscriptions(FanSub).Recipients(workId, cancellationToken);
+        foreach (var recipient in recipients)
+        {
+            await notifications.Raise(new ModuleNotification(
+                FanSubModuleNames.Key, $"work-release:{releaseId}:{version}",
+                "fansub.notifications.workRelease", $"#/fansub/reader/{releaseId}",
+                Some(recipient), Some(FanSubModuleNames.TranslationReadGrant)), cancellationToken);
         }
     }
 

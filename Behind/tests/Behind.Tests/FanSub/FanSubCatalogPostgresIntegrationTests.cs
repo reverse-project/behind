@@ -1,5 +1,7 @@
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
+using Behind.Common.Database.Raw;
+using Behind.Core.Database;
 using Behind.Core.Database.Postgres;
 using Behind.Core.Database.Auditing;
 using Behind.FanSub.Common;
@@ -13,8 +15,10 @@ using Behind.Web.Database.Postgres;
 using Behind.Web.Tools;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
+using Npgsql;
 using Testcontainers.PostgreSql;
 using static Behind.Common.FunctionalExtensions;
 
@@ -23,6 +27,106 @@ namespace Behind.Tests.FanSub;
 [Trait("Category", "Integration")]
 public sealed class FanSubCatalogPostgresIntegrationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WorkSubscriptionMigrationSupportsFreshAndExistingDatabases(bool upgrade)
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"]
+            ?? throw new InvalidOperationException("Postgres:Image is required.");
+        await using var postgres = new PostgreSqlBuilder(image)
+            .WithLabel("behind.test", "fansub-subscriptions").Build();
+        await postgres.StartAsync();
+        var coreOptions = new DbContextOptionsBuilder<CoreContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString()).Options;
+        await using (var core = new CoreContextPostgres(coreOptions))
+        {
+            await core.Database.MigrateAsync();
+        }
+        var migrationOptions = new DbContextOptionsBuilder<FanSubContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString(),
+                provider => provider.MigrationsHistoryTable(FanSubModule.Descriptor.MigrationsHistoryTable)).Options;
+        var propertyId = Guid.NewGuid();
+        await using (var migrations = new FanSubContextPostgres(migrationOptions))
+        {
+            if (upgrade)
+            {
+                await migrations.GetService<IMigrator>().MigrateAsync("20261224124155_AddFanSubTeamMemberStatuses");
+                await migrations.Database.ExecuteSqlAsync($"""
+                    INSERT INTO "FanSubIntellectualProperties" ("Key", "Version", "Name", "Description")
+                    VALUES ({propertyId}, {1L}, {"Existing"}, {""})
+                    """);
+            }
+            await migrations.Database.MigrateAsync();
+            await migrations.Database.MigrateAsync();
+            Assert.Empty(await migrations.Database.GetPendingMigrationsAsync());
+            Assert.False(migrations.Database.HasPendingModelChanges());
+        }
+        var options = new DbContextOptionsBuilder<WebContextPostgres>()
+            .UseNpgsql(postgres.GetConnectionString())
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System)).Options;
+        await using var context = new WebContextPostgres(options, WebToolsModules.Catalog);
+        if (upgrade)
+        {
+            Assert.True(await context.IntellectualProperties.OfKey(propertyId).AnyAsync());
+        }
+        else
+        {
+            var property = new IntellectualProperty("New", "");
+            context.Add(property);
+            context.Entry(property).StampVersionedKey(propertyId, 1);
+        }
+        var workId = Guid.NewGuid();
+        var work = new Work("Work", "", WorkKind.Manga);
+        context.Add(work);
+        context.Entry(work).StampVersionedKey(workId, 1);
+        context.Entry(work).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
+        await context.SaveChangesAsync();
+        var subscriptions = new FanSubWorkSubscriptions(context);
+        var user = Guid.NewGuid();
+        Assert.True(await subscriptions.Set(user, workId, true));
+        Assert.True(await subscriptions.IsSubscribed(user, workId));
+        Assert.Equal([user], await subscriptions.Recipients(workId));
+        Assert.True(await subscriptions.Set(user, workId, false));
+        Assert.False(await subscriptions.IsSubscribed(user, workId));
+        Assert.Empty(await subscriptions.Recipients(workId));
+        Assert.True(await subscriptions.Set(user, workId, true));
+        Assert.Equal(3, await context.Set<FanSubWorkSubscription>().CountAsync());
+        Assert.True(await subscriptions.IsSubscribed(user, workId));
+        var subscriptionId = await context.Set<FanSubWorkSubscription>()
+            .Select(item => EF.Property<Guid>(item, VersionedColumns.Key)).FirstAsync();
+        Assert.Contains(await new FanSubAuditLabelSource(context).LabelsAsync([subscriptionId]),
+            label => label.Id == subscriptionId && label.Label == "Work subscription");
+        var table = context.FindRawTable("FanSubWorkSubscriptions")
+            .Match(() => throw new InvalidOperationException(), found => found);
+        Assert.True(context.IsReadOnly(table));
+        Assert.True(table.FindColumn("UserId").Match(() => false, found => found.IsSensitive));
+        Assert.Equal(["Key", "Version"], table.KeyColumns.Select(column => column.Name));
+
+        await using var first = new WebContextPostgres(options, WebToolsModules.Catalog);
+        await using var second = new WebContextPostgres(options, WebToolsModules.Catalog);
+        await using var firstTransaction = await DatabaseTransactions.BeginSerializable(first, default);
+        await using var secondTransaction = await DatabaseTransactions.BeginSerializable(second, default);
+        Assert.True(await new FanSubWorkSubscriptions(first).IsSubscribed(user, workId));
+        Assert.True(await new FanSubWorkSubscriptions(second).IsSubscribed(user, workId));
+        Assert.True(await new FanSubWorkSubscriptions(first).Set(user, workId, false));
+        var competingChange = new FanSubWorkSubscriptions(second).Set(user, workId, false);
+        await firstTransaction.CommitAsync();
+        var conflict = await Record.ExceptionAsync(async () =>
+        {
+            await competingChange;
+            await secondTransaction.CommitAsync();
+        });
+        var databaseError = conflict is DbUpdateException update ? update.InnerException : conflict;
+        Assert.Equal("40001", Assert.IsType<PostgresException>(databaseError).SqlState);
+        await using var verification = new WebContextPostgres(options, WebToolsModules.Catalog);
+        Assert.False(await new FanSubWorkSubscriptions(verification).IsSubscribed(user, workId));
+        Assert.Equal(4, await verification.Set<FanSubWorkSubscription>().CountAsync());
+    }
+
     [Fact]
     public async Task MigrationCreatesAndPersistsVersionedCatalogEntities()
     {
@@ -93,7 +197,7 @@ public sealed class FanSubCatalogPostgresIntegrationTests
         context.Entry(relatedWork).StampVersionedKey(relatedWorkKey, 1);
         context.Entry(relatedWork).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyKey;
 
-        var unit = new WorkUnit("Episode 1", 1);
+        var unit = new WorkUnit("Átalakulás", 1);
         units.Add(unit);
         var unitKey = Guid.NewGuid();
         context.Entry(unit).StampVersionedKey(unitKey, 1);
@@ -185,6 +289,12 @@ public sealed class FanSubCatalogPostgresIntegrationTests
         context.Entry(submission).Property<string?>("DecisionNote").CurrentValue = "Approved";
 
         await context.SaveChangesAsync();
+        foreach (var term in new[] { "Átalakulás", "átalakulás", "ÁTALAKULÁS" })
+        {
+            var found = await new FanSubCatalogQueries(context).ListTranslationWorkUnits(
+                new ListRequest(new Flipper(1, 10), Some(term), None));
+            Assert.Equal(unitKey, Assert.Single(found.Results.GetOrElse([])).Id);
+        }
 
         var groupCommands = new WorkGroupCommands(context, Substitute.For<IModuleFiles>());
         var groupKey = Assert.IsType<VersionedSaveResult.Saved>(
@@ -365,7 +475,7 @@ public sealed class FanSubCatalogPostgresIntegrationTests
         Assert.False(await accountLinkQueries.IsUploaderAccountAllowed(teamKey, 1, Guid.NewGuid()));
         Assert.True(await accountLinkQueries.IsUploaderAccountAllowed(unlinkedTeamKey, 1, Guid.NewGuid()));
 
-        var linkCommands = new FanSubTeamMemberAccountLinkCommands(context, TimeProvider.System);
+        var linkCommands = new FanSubTeamMemberAccountLinkCommands(context, TimeProvider.System, Substitute.For<IModuleNotifications>());
         var requestedAccountId = Guid.NewGuid();
         var pendingLink = Assert.IsType<VersionedSaveResult.Saved>(
             await linkCommands.RequestLink(

@@ -32,6 +32,9 @@
     <!-- ko if: hasSection('teams') && wasOpened('teams') -->
     <div data-bind="visible: active() === 'teams'"><fansub-team-manager params="fromUnit: fromUnit, fromRelease: fromRelease, fromLocale: fromLocale, returnPropertyId: returnPropertyId, returnWorkId: returnWorkId, returnPropertyName: returnPropertyName, returnWorkName: returnWorkName"></fansub-team-manager></div>
     <!-- /ko -->
+    <!-- ko if: hasSection('accountReview') && wasOpened('accountReview') -->
+    <div data-bind="visible: active() === 'accountReview'"><fansub-account-review></fansub-account-review></div>
+    <!-- /ko -->
     <!-- ko if: hasSection('releases') && wasOpened('releases') -->
     <div data-bind="visible: active() === 'releases'"><fansub-release-editor params="unitId: unitId, unitName: unitName, resumeId: resumeId, resumeLocale: resumeLocale, returnPropertyId: returnPropertyId, returnWorkId: returnWorkId, returnPropertyName: returnPropertyName, returnWorkName: returnWorkName"></fansub-release-editor></div>
     <!-- /ko -->

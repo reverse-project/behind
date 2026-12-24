@@ -13,6 +13,8 @@ Neither stores message bodies or its own creation/update times.
 and registering session; `WebPushDelivery` tracks bounded delivery attempts
 independently of inbox state. Visibility is live, not snapshotted authorization.
 See [notification contract](../specs/notifications-1.0.0.md).
+`FanSubWorkSubscription` records each user's enabled state for a work; its
+versions are append-only and independent of favourites.
 
 ## Service users
 

@@ -1761,18 +1761,7 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                 row => EF.Property<Guid>(row.Work, "IntellectualPropertyId"),
                 property => EF.Property<Guid>(property, VersionedColumns.Key),
                 (row, property) => new { row.Unit, row.Work, Property = property });
-        var term = request.Search.Map(value => value.Trim().ToLowerInvariant());
-        rows = term.Match(
-            () => rows,
-            value => string.IsNullOrEmpty(value)
-                ? rows
-                : rows.Where(row => row.Unit.Name.ToLower().Contains(value)
-                                    || row.Work.Name.ToLower().Contains(value)
-                                    || row.Property.Name.ToLower().Contains(value)));
-
-        var total = await rows.LongCountAsync(cancellationToken);
-        var results = await page.Apply(
-                rows.OrderBy(row => row.Property.Name.ToLower())
+        var ordered = rows.OrderBy(row => row.Property.Name.ToLower())
                     .ThenBy(row => row.Work.Name.ToLower())
                     .ThenBy(row => row.Unit.Position)
                     .ThenBy(row => EF.Property<Guid>(row.Unit, VersionedColumns.Key))
@@ -1784,10 +1773,35 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                         EF.Property<Guid>(row.Property, VersionedColumns.Key),
                         row.Property.Name,
                         row.Unit.Name,
-                        row.Unit.Position)))
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-        return page.ToPage(total, results);
+                        row.Unit.Position))
+            .AsNoTracking();
+        var search = request.Search.GetOrElse(string.Empty).Trim();
+        if (search.Length == 0)
+        {
+            var total = await ordered.LongCountAsync(cancellationToken);
+            var results = await page.Apply(ordered).ToListAsync(cancellationToken);
+            return page.ToPage(total, results);
+        }
+
+        long count = 0;
+        var skip = ((long)Math.Max(1, page.Index) - 1) * page.Size;
+        var matches = new List<TranslationWorkUnitListing>();
+        await foreach (var item in ordered.AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            if (!item.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+                && !item.WorkName.Contains(search, StringComparison.OrdinalIgnoreCase)
+                && !item.IntellectualPropertyName.Contains(search, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (count >= skip && matches.Count < page.Size)
+            {
+                matches.Add(item);
+            }
+            count++;
+        }
+        return page.ToPage(count, matches);
     }
 
     public async Task<PagedResult<WorkRelationshipListing>> ListWorkRelationships(

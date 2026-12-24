@@ -13,6 +13,8 @@ A `WebPushSubscription` a titkosított eszközvégpontot emberi felhasználóhoz
 regisztráló munkamenethez köti; a `WebPushDelivery` a listától független,
 korlátozott küldési próbálkozásokat követi. A láthatóság aktuális, nem mentett
 jogosultság. Lásd az [értesítési szerződést](../specs/notifications-1.0.0.md).
+A `FanSubWorkSubscription` felhasználónként tárolja egy mű feliratkozási
+állapotát; verziói csak bővülnek, és a kedvencektől függetlenek.
 
 ## Szolgáltatásfelhasználók
 

@@ -105,6 +105,7 @@
                 <section class="fansub-team-manager__accounts" data-bind="visible: selected">
                     <h4 class="h6" data-bind="t: 'fansub.teams.accountLinksTitle'">Account membership</h4>
                     <p class="form-text" data-bind="t: 'fansub.teams.accountLinksHelp'">Assignments grant upload access immediately. Removal takes effect immediately and keeps the versioned audit history. Save roster edits before managing accounts.</p>
+                    <p class="form-text" data-bind="t: 'fansub.teams.accountLinkHistoryHelp'">An approval on an older profile does not always grant current access. If the member was inactive or removed, assign the account again.</p>
                     <p class="text-danger" role="alert" data-bind="visible: accountLinksError, text: accountLinksError"></p>
                     <p class="alert alert-success" role="status" data-bind="visible: accountNotice, text: accountNotice"></p>
                     <p role="status" data-bind="visible: accountLinksBusy() || accountMutationBusy(), t: 'fansub.teams.accountLoading'">Loading or changing account links…</p>
@@ -128,6 +129,7 @@
                     <p data-bind="visible: accountLinksReady() && !accountLinks().items.length, t: 'fansub.teams.accountLinksEmpty'">No account links for this team.</p>
                     <ul data-bind="foreach: accountLinks().items">
                         <li><span data-bind="text: memberName + ' (v' + teamVersion + ') | ' + (accountLabel || accountId) + ' | ' + $parent.accountStatusText(status)"></span>
+                            <span data-bind="visible: $parent.isHistoricalApproval($data), t: 'fansub.teams.accountLinkHistorical'">Older profile; check current access</span>
                             <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.removeAccountLink, enable: $parent.canManageAccountLinks() && ['Pending', 'Approved', 'RemovalPending'].indexOf(status) >= 0, t: 'fansub.teams.accountRemove'">Remove access now</button></li>
                     </ul>
                     <!-- ko if: accountLinks().pageCount > 1 -->

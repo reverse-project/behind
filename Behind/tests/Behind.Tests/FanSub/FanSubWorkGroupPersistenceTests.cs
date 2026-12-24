@@ -723,7 +723,7 @@ public sealed class FanSubWorkGroupPersistenceTests
         Assert.True(Assert.Single(Assert.Single(novelCatalog.Works, item => item.Kind == WorkKind.LightNovel)
             .TranslationProgress).TotalUnits.IsNone());
         Assert.IsType<VersionedSaveResult.Saved>(await unitCommands.SetGroup(ungrouped.Key, 1, Some(secondVolume.Key)));
-        var releaseCommands = new ReleaseCommands(module, Substitute.For<IModuleFiles>());
+        var releaseCommands = new ReleaseCommands(module, Substitute.For<IModuleFiles>(), Substitute.For<IModuleNotifications>());
         Assert.True(await releaseCommands.Delete(publishedIds[0]));
         novelCatalog = (await queries.FindPublicIntellectualPropertyCatalog(propertyId)).ToNullable()!;
         Assert.Equal(Some(1), Assert.Single(Assert.Single(novelCatalog.Works, item => item.Kind == WorkKind.LightNovel)

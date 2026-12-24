@@ -51,6 +51,8 @@ public static class FanSubModule
             new ModuleAdministrationPage("fansub.admin.title", "fa-language", "#/manage/fansub/admin",
                 FanSubModuleNames.TeamRegistrationModerationGrant),
             new ModuleAdministrationPage("fansub.admin.title", "fa-language", "#/manage/fansub/admin",
+                FanSubModuleNames.TeamMemberAccountModerationGrant),
+            new ModuleAdministrationPage("fansub.admin.title", "fa-language", "#/manage/fansub/admin",
                 FanSubModuleNames.WikiWriteGrant)
         ],
         Routes =
@@ -72,6 +74,7 @@ public static class FanSubModule
             new ModuleRoute("#/manage/fansub/releases/unit/:unitId", "modules/fansub/controllers/releaseeditor"),
             new ModuleRoute("#/manage/fansub/release-submissions", "modules/fansub/controllers/releasereview"),
             new ModuleRoute("#/manage/fansub/team-registration-requests", "modules/fansub/controllers/registrationreview"),
+            new ModuleRoute("#/manage/fansub/team-member-account-links", "modules/fansub/controllers/accountreview"),
             new ModuleRoute("#/manage/fansub/wiki", "modules/fansub/controllers/wikieditor"),
             new ModuleRoute("#/manage/fansub/intellectual-properties", "modules/fansub/controllers/propertymanager"),
             new ModuleRoute("#/manage/fansub/genres", "modules/fansub/controllers/genremanager"),
@@ -160,6 +163,7 @@ public static class FanSubModule
         ],
         Database = new ModuleDatabase(typeof(IntellectualPropertyConfiguration).Assembly)
         {
+            ReadOnlyEntities = [nameof(FanSubWorkSubscription)],
             SoftDeletedEntities =
             [
                 typeof(IntellectualProperty),

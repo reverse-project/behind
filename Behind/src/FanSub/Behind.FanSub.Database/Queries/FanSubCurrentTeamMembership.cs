@@ -22,9 +22,6 @@ internal static class FanSubCurrentTeamMembership
         }
 
         var teams = ignoreQueryFilters ? context.FanSubTeams.IgnoreQueryFilters() : context.FanSubTeams;
-        var links = ignoreQueryFilters
-            ? context.FanSubTeamMemberAccountLinks.IgnoreQueryFilters()
-            : context.FanSubTeamMemberAccountLinks;
         var currentVersion = await context.InDeletionState(teams, DeletionState.Active)
             .LatestOf(teams)
             .Where(team => EF.Property<Guid>(team, VersionedColumns.Key) == teamId)
@@ -123,7 +120,8 @@ internal static class FanSubCurrentTeamMembership
                 profile.Version >= candidate.TeamVersion && profile.Version <= currentVersion).ToList();
             if (subsequent.Count != currentVersion - candidate.TeamVersion + 1
                 || subsequent.Any(profile => !profile.Members.Contains(member, StringComparer.OrdinalIgnoreCase)
-                    || MemberStatus(profile.MemberStatuses, profile.Members.IndexOf(member)) != FanSubTeamMemberStatus.Active))
+                    || MemberStatus(profile.MemberStatuses, IndexOf(profile.Members, member))
+                    != FanSubTeamMemberStatus.Active))
             {
                 continue;
             }

@@ -23,6 +23,81 @@ namespace Behind.Tests.Sites;
 
 public sealed class BehindDotHuSiteTests
 {
+    private static DirectoryInfo SolutionDirectory()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Directory.Packages.props")))
+        {
+            directory = directory.Parent;
+        }
+
+        Assert.NotNull(directory);
+        return directory;
+    }
+
+    private static string Read(string name)
+    {
+        var path = Path.Combine(SolutionDirectory().FullName, "src", "Sites", "Behind.Sites.BehindDotHu", name);
+        Assert.True(File.Exists(path), name);
+        return File.ReadAllText(path);
+    }
+
+    private static JsonElement ReadJson(string name)
+    {
+        var path = Path.IsPathRooted(name)
+            ? name
+            : name.StartsWith("../", StringComparison.Ordinal)
+                ? Path.Combine(SolutionDirectory().FullName, "src", name[3..])
+                : Path.Combine(SolutionDirectory().FullName, name);
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        return document.RootElement.Clone();
+    }
+
+    [Fact]
+    public void IndexSkipLinkIsLocalizedAndWorksOutsideChromeBindings()
+    {
+        var index = Read("wwwroot/index.html");
+        var skip = index.IndexOf("class=\"bh-skip-link\"");
+        var header = index.IndexOf("<header id=\"header-container\"");
+        var footer = index.IndexOf("<footer id=\"footer-container\"");
+
+        Assert.True(skip >= 0);
+        Assert.True(skip < header);
+        Assert.True(skip < footer);
+        Assert.Contains("<button type=\"button\" class=\"bh-skip-link\"", index);
+        Assert.DoesNotContain("href=\"#main-container\"", index);
+        Assert.Contains("data-bind=\"t: 'app.skipToContent'\"", index);
+        Assert.Contains("class=\"bh-skip-link\" data-bind=\"t: 'app.skipToContent'\"></button>", index);
+        Assert.DoesNotContain("Ugrás a tartalomra</button>", index);
+        Assert.Contains("<main id=\"main-container\"", index);
+        Assert.Contains("tabindex=\"-1\"", index);
+    }
+
+    [Fact]
+    public void SkipToContentHasEnglishAndHungarianLocaleMessages()
+    {
+        var english = ReadJson("../Core/Behind.Core.WebApi/Frontend/locales/en-US.json");
+        var hungarian = ReadJson("../Core/Behind.Core.WebApi/Frontend/locales/hu-HU.json");
+
+        Assert.Equal("Skip to content", english.GetProperty("messages").GetProperty("app.skipToContent").GetString());
+        Assert.Equal("Ugrás a tartalomra", hungarian.GetProperty("messages").GetProperty("app.skipToContent").GetString());
+    }
+
+    [Fact]
+    public void SkinBindsAndFocusesTheStandaloneSkipLink()
+    {
+        var skin = Read("wwwroot/js/skin.js");
+
+        Assert.Contains("window.require([\"config\"]", skin);
+        Assert.Contains("window.require([\"ko\", \"models/i18n\"]", skin);
+        Assert.Contains("ko.applyBindings(i18n, link)", skin);
+        Assert.DoesNotContain("i18n.locale.subscribe", skin);
+        Assert.DoesNotContain("i18n.apply()", skin);
+        Assert.Contains("main.focus()", skin);
+        Assert.Contains("main.scrollIntoView()", skin);
+    }
+
     [Fact]
     public async Task DefaultHomeUsesLiveWidgetsWithoutChangingOtherRoutes()
     {
@@ -77,6 +152,46 @@ public sealed class BehindDotHuSiteTests
         var persisted = await layouts.Read(CancellationToken.None);
         Assert.Empty(persisted.Assignments);
         Assert.Single(persisted.Layouts);
+    }
+
+    [Fact]
+    public async Task ReadAndSaveUseOneLayoutSnapshot()
+    {
+        using var configuration = new TemporarySiteConfiguration("behinddothu");
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = configuration.ConfigDirectory });
+        await using var app = builder.AddBehindDotHu().Build();
+        var layouts = app.Services.GetRequiredService<ILayoutService>();
+        var before = await layouts.Read(CancellationToken.None);
+        var edited = before with
+        {
+            Layouts = before.Layouts.Select(layout => layout.Id == "behind-home"
+                ? layout with { Name = "Snapshot home" }
+                : layout).ToArray()
+        };
+
+        var save = layouts.Save(edited, false, CancellationToken.None);
+        var reads = Enumerable.Range(0, 32)
+            .Select(_ => layouts.Read(CancellationToken.None))
+            .ToArray();
+
+        Assert.True((await save).Error.Match(() => true, _ => false));
+        var snapshots = await Task.WhenAll(reads);
+
+        Assert.All(snapshots, snapshot =>
+        {
+            Assert.Contains(snapshot.Layouts, layout => layout.Id == "behind-home");
+            var home = Assert.Single(snapshot.Layouts, layout => layout.Id == "behind-home");
+            if (snapshot.Revision == 0)
+            {
+                Assert.Equal("Behind home", home.Name);
+                Assert.Contains(snapshot.Assignments, assignment => assignment.Route == "#/");
+            }
+            else
+            {
+                Assert.Equal(1, snapshot.Revision);
+                Assert.Equal("Snapshot home", home.Name);
+            }
+        });
     }
 
     [Theory]

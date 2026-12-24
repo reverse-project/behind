@@ -1338,6 +1338,109 @@ public sealed class FanSubGenreTests : IDisposable
     }
 
     [Fact]
+    public async Task InactiveMembershipBlocksTeamActionsAndDoesNotResurrectAfterReactivation()
+    {
+        var (_, workId) = await _bed.CreateOwnerChainAsync();
+        var unitId = await _bed.CreateAsync(new WorkUnitDraft("Episode 1", 1, workId));
+        var releaseId = await _bed.CreateAsync(new ReleaseDraft(unitId, "en-US", "Draft"));
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft(
+            "Inactive Member Team",
+            "INACTIVEMEMBER",
+            ["Translator"],
+            None,
+            "Translation team",
+            None));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(
+            new ReleaseTeamMembershipDraft(releaseId, 1, teamId, 1)));
+        var accountId = Guid.NewGuid();
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await _bed.WithTeamAccountLinkCommandsAsync(commands =>
+                commands.AssignDirect(teamId, 1, 0, accountId, Guid.NewGuid())));
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await _bed.WithWorkTeamAssignmentCommandsAsync(commands =>
+                commands.Assign(workId, teamId, 1)));
+        var updatedTeam = Assert.IsType<VersionedSaveResult.Saved>(
+            await _bed.WithCommandsAsync<FanSubTeamDraft, VersionedSaveResult>(commands =>
+                commands.Update(teamId, 1, new FanSubTeamDraft(
+                    "Inactive Member Team",
+                    "INACTIVEMEMBER",
+                    ["translator"],
+                    None,
+                    "Translation team",
+                    None,
+                    [FanSubTeamMemberStatus.Inactive]))));
+
+        await using (var context = _bed.Read())
+        {
+            var queries = new FanSubTeamMemberAccountLinkQueries(context);
+            Assert.False(await queries.IsWorkUploaderAccountAllowed(workId, teamId, updatedTeam.Id.Version, accountId));
+        }
+
+        Assert.IsType<VersionedSaveResult.NotFound>(
+            Assert.IsType<ReleasePageUploadResult.Failed>(await _bed.UploadPageAsync(
+                releaseId,
+                1,
+                teamId,
+                accountId,
+                "inactive-member.png",
+                TestImages.Png(16, 16))).Result);
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.AddDeliveryFileAsync(
+            releaseId,
+            teamId,
+            accountId,
+            "inactive-member.srt",
+            "captions"u8.ToArray()));
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.AddDeliveryLinkAsync(
+            releaseId,
+            teamId,
+            accountId,
+            "Inactive member download",
+            "https://example.org/inactive-member"));
+
+        await using (var context = _bed.Write())
+        {
+            var completion = new FanSubReleaseCompletionCommands(
+                context,
+                new FanSubReleaseSubmissionCommands(context, TimeProvider.System),
+                new ReleaseCommands(context, _bed.Files));
+            Assert.False(await completion.CanPublishImmediately(releaseId, 1, accountId, true));
+            var completed = await completion.Complete(
+                releaseId, 1, teamId, accountId, true, 1024, 1024);
+            Assert.False(completed.Published);
+            Assert.IsType<VersionedSaveResult.Saved>(completed.Result);
+            var publication = await completion.PublishSubmitted(
+                releaseId, 1, accountId, true, 1024, 1024);
+            Assert.Equal(
+                FanSubRejections.ReleaseSubmissionNotApproved,
+                Assert.IsType<VersionedSaveResult.Rejected>(publication).Reason);
+        }
+
+        var reactivatedTeam = Assert.IsType<VersionedSaveResult.Saved>(
+            await _bed.WithCommandsAsync<FanSubTeamDraft, VersionedSaveResult>(commands =>
+                commands.Update(teamId, updatedTeam.Id.Version, new FanSubTeamDraft(
+                    "Inactive Member Team",
+                    "INACTIVEMEMBER",
+                    ["TRANSLATOR"],
+                    None,
+                    "Translation team",
+                    None,
+                    [FanSubTeamMemberStatus.Active]))));
+        await using (var context = _bed.Read())
+        {
+            var queries = new FanSubTeamMemberAccountLinkQueries(context);
+            Assert.False(await queries.IsWorkUploaderAccountAllowed(
+                workId, teamId, reactivatedTeam.Id.Version, accountId));
+        }
+
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.AddDeliveryFileAsync(
+            releaseId,
+            teamId,
+            accountId,
+            "reactivated-member.srt",
+            "captions"u8.ToArray()));
+    }
+
+    [Fact]
     public async Task PageZipImportsRequireAnEmptyDraftAndReorderingRequiresACompleteCurrentPermutation()
     {
         var (_, workId) = await _bed.CreateOwnerChainAsync();

@@ -45,15 +45,44 @@ async function main() {
     const saved = [];
     const scrolls = [];
     const values = observable({ "fansub.reader.mode": "spread" });
+    const disposalCallbacks = new WeakMap();
+    function makeReaderRoot() {
+        const stage = {
+            isConnected: true,
+            scrolls: [],
+            scrollIntoView: options => {
+                stage.scrolls.push(options);
+                scrolls.push(options);
+            }
+        };
+        return {
+            isConnected: true,
+            stage,
+            focus: () => {},
+            querySelector: selector => selector === ".fansub-reader__stage" ? stage : null,
+            contains: element => element === stage
+        };
+    }
+    let activeReaderRoot = makeReaderRoot();
+    function disposeNode(node) {
+        (disposalCallbacks.get(node) || []).forEach(callback => callback());
+    }
     const dependencies = {
         document: {
-            querySelector: selector => selector === ".fansub-reader__stage"
-                ? { scrollIntoView: options => scrolls.push(options) }
-                : { focus: () => {} }
+            querySelector: selector => selector === ".fansub-reader" ? activeReaderRoot : null
         },
         ko: {
             observable,
-            pureComputed: getter => getter
+            pureComputed: getter => getter,
+            utils: {
+                domNodeDisposal: {
+                    addDisposeCallback: (node, callback) => {
+                        const callbacks = disposalCallbacks.get(node) || [];
+                        callbacks.push(callback);
+                        disposalCallbacks.set(node, callbacks);
+                    }
+                }
+            }
         },
         "models/i18n": { t: (key, args) => key + (args ? args.join(",") : "") },
         "models/session": { isSignedIn: observable(true), generation: observable(1), grants: observable(["read"]) },
@@ -226,6 +255,66 @@ async function main() {
     dependencies["modules/fansub/models/editorio"].image = image;
     await stale.next();
     assert.equal(stale.pageStartIndex(), 1);
+
+    const ownedRoot = makeReaderRoot();
+    activeReaderRoot = ownedRoot;
+    const owned = new ReaderViewModel({ params: { releaseId: "owned-stage" } });
+    await owned.activate();
+    const ownerPendingImages = [];
+    dependencies["modules/fansub/models/editorio"].image = url => new Promise(resolve => {
+        ownerPendingImages.push(() => resolve({ ok: true, data: url }));
+    });
+    const ownedNavigation = owned.next();
+    await new Promise(resolve => setImmediate(resolve));
+    activeReaderRoot = makeReaderRoot();
+    ownerPendingImages.forEach(resolve => resolve());
+    await ownedNavigation;
+    assert.equal(owned.pageStartIndex(), 1, "a completed pending layout applies its frame");
+    assert.equal(ownedRoot.stage.scrolls.length, 1, "navigation scrolls only its own stage");
+    assert.equal(activeReaderRoot.stage.scrolls.length, 0, "navigation does not scroll another reader's stage");
+
+    const scrollCancelledRoot = makeReaderRoot();
+    activeReaderRoot = scrollCancelledRoot;
+    const scrollCancelled = new ReaderViewModel({ params: { releaseId: "scroll-cancelled" } });
+    await scrollCancelled.activate();
+    const scrollCancelPendingImages = [];
+    dependencies["modules/fansub/models/editorio"].image = url => new Promise(resolve => {
+        scrollCancelPendingImages.push(() => resolve({ ok: true, data: url }));
+    });
+    const scrollCancelledNavigation = scrollCancelled.next();
+    await new Promise(resolve => setImmediate(resolve));
+    scrollCancelled.cancelPendingScroll();
+    scrollCancelPendingImages.forEach(resolve => resolve());
+    await scrollCancelledNavigation;
+    assert.equal(scrollCancelled.pageStartIndex(), 1, "cancelling scroll does not cancel the page layout");
+    assert.equal(scrollCancelledRoot.stage.scrolls.length, 0, "a cancelled scroll does not move the stage");
+    scrollCancelled.onPageImageLoad("/page/2");
+    assert.equal(scrollCancelledRoot.stage.scrolls.length, 0, "cancelled navigation does not arm image-load scrolling");
+
+    const removedRoot = makeReaderRoot();
+    activeReaderRoot = removedRoot;
+    const removedStage = new ReaderViewModel({ params: { releaseId: "removed-stage" } });
+    await removedStage.activate();
+    const removalPendingImages = [];
+    dependencies["modules/fansub/models/editorio"].image = url => new Promise(resolve => {
+        removalPendingImages.push(() => resolve({ ok: true, data: url }));
+    });
+    const removedNavigation = removedStage.next();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(removalPendingImages.length, 2);
+    removedRoot.stage.isConnected = false;
+    disposeNode(removedRoot.stage);
+    await removedNavigation;
+    assert.equal(removedStage.pageStartIndex(), 0, "removing the stage cancels pending layout");
+    assert.equal(removedStage.layoutBusy(), false, "cancellation settles the layout state");
+    removalPendingImages.forEach(resolve => resolve());
+    dependencies["modules/fansub/models/editorio"].image = image;
+
+    activeReaderRoot = null;
+    const noStage = new ReaderViewModel({ params: { releaseId: "no-stage" } });
+    await noStage.activate();
+    assert.doesNotThrow(() => noStage.onPageImageLoad("/page/1"));
+    activeReaderRoot = makeReaderRoot();
 
     dependencies["models/session"].isSignedIn(false);
     const guest = new ReaderViewModel({ params: { releaseId: "guest" } });

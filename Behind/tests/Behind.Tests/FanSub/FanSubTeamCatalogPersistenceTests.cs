@@ -409,6 +409,19 @@ public sealed class FanSubTeamCatalogPersistenceTests
             await db.SaveChangesAsync();
         }
 
+        async Task ProfileWithStatus(
+            Guid teamId,
+            long version,
+            string member,
+            FanSubTeamMemberStatus status)
+        {
+            var profile = new FanSubTeam(
+                "Updated team", teamId.ToString("N")[..16], [member], "", [status]);
+            db.Add(profile);
+            db.Entry(profile).StampVersionedKey(teamId, version);
+            await db.SaveChangesAsync();
+        }
+
         async Task AssignWork(Guid teamId)
         {
             var assignment = new WorkTeamAssignment();
@@ -452,6 +465,21 @@ public sealed class FanSubTeamCatalogPersistenceTests
             formerMember.ReleaseId, 1, formerMember.TeamId, accountId, true, 1024, 1024);
         Assert.False(result.Published);
         Assert.IsType<VersionedSaveResult.Saved>(result.Result);
+
+        var caseRenamedInactiveMember = await Draft(1, 1);
+        await AssignWork(caseRenamedInactiveMember.TeamId);
+        await ProfileWithStatus(
+            caseRenamedInactiveMember.TeamId, 2, "member", FanSubTeamMemberStatus.Inactive);
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(
+            workId, caseRenamedInactiveMember.TeamId, 1, accountId));
+        Assert.False(await completion.CanPublishImmediately(
+            caseRenamedInactiveMember.ReleaseId, 1, accountId, true));
+        await ProfileWithStatus(
+            caseRenamedInactiveMember.TeamId, 3, "MEMBER", FanSubTeamMemberStatus.Active);
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(
+            workId, caseRenamedInactiveMember.TeamId, 1, accountId));
+        Assert.False(await completion.CanPublishImmediately(
+            caseRenamedInactiveMember.ReleaseId, 1, accountId, true));
 
         var reassignedMember = await Draft(1, 1);
         await Profile(reassignedMember.TeamId, 2, "Member");

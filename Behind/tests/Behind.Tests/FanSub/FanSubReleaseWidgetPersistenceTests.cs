@@ -136,12 +136,16 @@ public sealed class FanSubReleaseWidgetPersistenceTests
 
         var restrictions = Assert.IsAssignableFrom<IContentRestrictionContext>(db);
         restrictions.HiddenContentIds = [hiddenId];
-        Assert.Equal(publishedWithNewerDraftId, Assert.Single(await queries.ListLatestPublicReleases(ordering, 1)).Id);
+        Assert.Equal(
+            [publishedWithNewerDraftId, currentId, olderId],
+            (await queries.ListLatestPublicReleases(ordering, 10)).Select(release => release.Id));
 
         var locales = Assert.IsAssignableFrom<IContentLocaleContext>(db);
         locales.IncludeAllContentLocales = false;
         locales.HiddenLocaleContentKeys = [$"{nameof(Release)}:{currentId:D}"];
-        Assert.Equal(publishedWithNewerDraftId, Assert.Single(await queries.ListLatestPublicReleases(ordering, 1)).Id);
+        Assert.Equal(
+            [publishedWithNewerDraftId, olderId],
+            (await queries.ListLatestPublicReleases(ordering, 10)).Select(release => release.Id));
 
         restrictions.HiddenContentIds = [workId];
         locales.HiddenLocaleContentKeys = [];

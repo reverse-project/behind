@@ -10,28 +10,53 @@ public sealed class BehindDotHuLayoutService(
     ModuleCatalog modules) : ILayoutService, IDisposable
 {
     private readonly LayoutService inner = new(backend, modules);
+    private readonly SemaphoreSlim gate = new(1, 1);
 
     public async Task<LayoutConfiguration> Read(CancellationToken cancellationToken)
     {
-        var directory = backend.Value.DataDirectory;
-        if (string.IsNullOrWhiteSpace(directory))
-        {
-            throw new InvalidOperationException("Backend:DataDirectory must be configured.");
-        }
+        await gate.WaitAsync(cancellationToken);
 
-        var configuration = await inner.Read(cancellationToken);
-        return File.Exists(Path.Combine(directory, "layouts.json"))
-            ? configuration
-            : HomeLayout();
+        try
+        {
+            var directory = backend.Value.DataDirectory;
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                throw new InvalidOperationException("Backend:DataDirectory must be configured.");
+            }
+
+            var configuration = await inner.Read(cancellationToken);
+            return File.Exists(Path.Combine(directory, "layouts.json"))
+                ? configuration
+                : HomeLayout();
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
-    public Task<LayoutSaveResult> Save(
+    public async Task<LayoutSaveResult> Save(
         LayoutConfiguration configuration,
         bool manageDeleted,
-        CancellationToken cancellationToken) =>
-        inner.Save(configuration, manageDeleted, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken);
 
-    public void Dispose() => inner.Dispose();
+        try
+        {
+            return await inner.Save(configuration, manageDeleted, cancellationToken);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        gate.Dispose();
+        inner.Dispose();
+    }
 
     private static LayoutConfiguration HomeLayout()
     {

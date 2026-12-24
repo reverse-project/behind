@@ -13,8 +13,8 @@ nyilvános profilját és megjelent kiadásainak statisztikáit adja vissza:
   "shortCode": "ET",
   "description": "A team description.",
   "members": [
-    { "name": "Alice", "profileUrl": "#/user/00000000-0000-0000-0000-000000000002" },
-    { "name": "Bob", "profileUrl": null }
+    { "name": "Alice", "status": "Active", "profileUrl": "#/user/00000000-0000-0000-0000-000000000002" },
+    { "name": "Bob", "status": "Inactive", "profileUrl": null }
   ],
   "websiteUrl": null,
   "logoImageUrl": null,
@@ -26,7 +26,8 @@ nyilvános profilját és megjelent kiadásainak statisztikáit adja vissza:
 
 A csapatnak az aktuális, jóváhagyott profilverziója alapján nyilvánosan
 láthatónak kell lennie. A hiányzó, inaktív, törölt vagy nem jóváhagyott profil
-`404` választ ad. A tag `profileUrl` mezője csak akkor tartalmazza az
+`404` választ ad. A tag kötelező `status` mezőjének értéke `Active` vagy
+`Inactive`. A tag `profileUrl` mezője csak akkor tartalmazza az
 alkalmazáson belüli nyilvános profilhivatkozást, ha az adott névsorbejegyzéshez
 az aktuális csapatprofil-verzióban jóváhagyott fiók-hozzárendelés tartozik (az
 eltávolításra váró hozzárendelés az eltávolítás jóváhagyásáig aktív marad).

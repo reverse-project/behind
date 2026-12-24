@@ -10,14 +10,23 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.FanSub.WebApi.Endpoints;
 
-public sealed record FanSubReleaseWidgetItem(
-    Guid Id,
-    string IntellectualPropertyName,
-    string WorkName,
-    string WorkUnitName,
-    string Locale,
-    DateTimeOffset? CreatedAt,
-    string Href);
+public sealed class FanSubReleaseWidgetItem(
+    Guid id,
+    string intellectualPropertyName,
+    string workName,
+    string workUnitName,
+    string locale,
+    DateTimeOffset? createdAt,
+    string href)
+{
+    public Guid Id { get; } = id;
+    public string IntellectualPropertyName { get; } = intellectualPropertyName;
+    public string WorkName { get; } = workName;
+    public string WorkUnitName { get; } = workUnitName;
+    public string Locale { get; } = locale;
+    public DateTimeOffset? CreatedAt { get; } = createdAt;
+    public string Href { get; } = href;
+}
 
 public sealed record FanSubReleaseWidgetResponse(IReadOnlyList<FanSubReleaseWidgetItem> Items);
 

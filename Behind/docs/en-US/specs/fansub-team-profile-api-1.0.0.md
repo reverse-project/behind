@@ -13,8 +13,8 @@ visible team:
   "shortCode": "ET",
   "description": "A team description.",
   "members": [
-    { "name": "Alice", "profileUrl": "#/user/00000000-0000-0000-0000-000000000002" },
-    { "name": "Bob", "profileUrl": null }
+    { "name": "Alice", "status": "Active", "profileUrl": "#/user/00000000-0000-0000-0000-000000000002" },
+    { "name": "Bob", "status": "Inactive", "profileUrl": null }
   ],
   "websiteUrl": null,
   "logoImageUrl": null,
@@ -26,6 +26,7 @@ visible team:
 
 The team must be publicly visible under its current approved profile version.
 Missing, inactive, deleted or unapproved profiles return `404`. Each member's
+required `status` is `Active` or `Inactive`. Each member's
 `profileUrl` is the in-app public profile link only when that roster entry has
 an approved account link for the current team profile version (a link pending
 removal remains active until removal is approved). A link from an earlier

@@ -42,12 +42,12 @@ A BehindDotHu helyi futtatásához hozza létre a konfigurációt, migrálja az 
 
 ```bash
 cd Behind/src/Sites/Behind.Sites.BehindDotHu
-dotnet run --project ../Behind.Sites.BehindDotHu.Tools -- startup create --skip-existing
+dotnet run --project ../Behind.Sites.BehindDotHu.Tools -- startup create --skip-existing --frontend-url http://localhost:5003/
 dotnet run --project ../Behind.Sites.BehindDotHu.Database.Migrator
 dotnet run --project .
 ```
 
-A webhely címe és alapértelmezett nyelve a `frontend.json` fájlban vagy a Beállítások között módosítható. A régi minták csak a megjelenés alapjául szolgálnak: a tartalmat, menüket, elrendezéseket és hozzáférési jogosultságokat az alkalmazásban lehet kezelni, importálás nem történik. A FanSub-katalógus és a kiadásokat megjelenítő widgetek használatához bejelentkezés és a megfelelő olvasási jogosultság szükséges.
+A `--skip-existing` megtartja a meglévő `Frontend:Url` értéket; annak módosításához szerkessze a `frontend.json` fájlt. A webhely címe és alapértelmezett nyelve a `frontend.json` fájlban vagy a Beállítások között módosítható. A régi minták csak a megjelenés alapjául szolgálnak: a tartalmat, menüket, elrendezéseket és hozzáférési jogosultságokat az alkalmazásban lehet kezelni, importálás nem történik. A FanSub-katalógus és a kiadásokat megjelenítő widgetek használatához bejelentkezés és a megfelelő olvasási jogosultság szükséges.
 
 Mentett elrendezés hiányában a BehindDotHu kezdőlapja FanSub-katalógusfejlécet, friss katalóguskiadásokat, híreket, navigációt és csevegést jelenít meg. Az elrendezés a kezelőfelületen szerkeszthető és menthető; a meglévő mentett elrendezések nem íródnak felül.
 

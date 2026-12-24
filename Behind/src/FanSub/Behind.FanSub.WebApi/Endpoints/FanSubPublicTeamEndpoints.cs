@@ -42,17 +42,29 @@ public sealed record PublicTeamMemberResponse(
     string Status,
     string? ProfileUrl);
 
-public sealed record PublicTeamProfileResponse(
-    Guid Id,
-    string Name,
-    string ShortCode,
-    string Description,
-    IReadOnlyList<PublicTeamMemberResponse> Members,
-    string? WebsiteUrl,
-    string? LogoImageUrl,
-    int ReleaseCount,
-    int WorkCount,
-    IReadOnlyList<string> Languages);
+public sealed class PublicTeamProfileResponse(
+    Guid id,
+    string name,
+    string shortCode,
+    string description,
+    IReadOnlyList<PublicTeamMemberResponse> members,
+    string? websiteUrl,
+    string? logoImageUrl,
+    int releaseCount,
+    int workCount,
+    IReadOnlyList<string> languages)
+{
+    public Guid Id { get; } = id;
+    public string Name { get; } = name;
+    public string ShortCode { get; } = shortCode;
+    public string Description { get; } = description;
+    public IReadOnlyList<PublicTeamMemberResponse> Members { get; } = members;
+    public string? WebsiteUrl { get; } = websiteUrl;
+    public string? LogoImageUrl { get; } = logoImageUrl;
+    public int ReleaseCount { get; } = releaseCount;
+    public int WorkCount { get; } = workCount;
+    public IReadOnlyList<string> Languages { get; } = languages;
+}
 
 public sealed record PublicCatalogFilterChoicesResponse(
     IReadOnlyList<string> Teams,

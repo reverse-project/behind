@@ -110,85 +110,60 @@ public static class FanSubTeamEndpoints
     public static async Task<IResult> Create(
         FanSubTeamRequest request,
         HttpContext httpContext,
-        IVersionedCommands<FanSubTeamDraft> commands) =>
-        (await commands.Create(ToDraft(request), httpContext.RequestAborted)).ToResult();
+        IVersionedCommands<FanSubTeamDraft> commands)
+    {
+        if (!FanSubTeamMemberParser.TryParse(request.Members, out var members, out var statuses))
+        {
+            return FanSubTeamMemberParser.ValidationProblem();
+        }
+
+        return (await commands.Create(ToDraft(request, members, statuses), httpContext.RequestAborted)).ToResult();
+    }
 
     [IgnoreETag]
     public static async Task<IResult> Update(
         Guid id,
         UpdateFanSubTeamRequest request,
         HttpContext httpContext,
-        IVersionedCommands<FanSubTeamDraft> commands) =>
-        (await commands.Update(
+        IVersionedCommands<FanSubTeamDraft> commands)
+    {
+        if (!FanSubTeamMemberParser.TryParse(request.Members, out var members, out var statuses))
+        {
+            return FanSubTeamMemberParser.ValidationProblem();
+        }
+
+        return (await commands.Update(
             id,
             request.ExpectedVersion,
-            ToDraft(request),
+            ToDraft(request, members, statuses),
             httpContext.RequestAborted)).ToResult();
+    }
 
-    private static FanSubTeamDraft ToDraft(FanSubTeamRequest request) =>
+    private static FanSubTeamDraft ToDraft(
+        FanSubTeamRequest request,
+        ImmutableArray<string> members,
+        ImmutableArray<FanSubTeamMemberStatus> statuses) =>
         new(
             request.FullName,
             request.ShortCode,
-            NormalizeMemberNames(request.Members),
+            members,
             request.WebsiteUrl.ToOption(),
             request.Description,
             request.LogoId.ToOption(),
-            NormalizeMemberStatuses(request.Members));
+            statuses);
 
-    private static FanSubTeamDraft ToDraft(UpdateFanSubTeamRequest request) =>
+    private static FanSubTeamDraft ToDraft(
+        UpdateFanSubTeamRequest request,
+        ImmutableArray<string> members,
+        ImmutableArray<FanSubTeamMemberStatus> statuses) =>
         new(
             request.FullName,
             request.ShortCode,
-            NormalizeMemberNames(request.Members),
+            members,
             request.WebsiteUrl.ToOption(),
             request.Description,
             request.LogoId.ToOption(),
-            NormalizeMemberStatuses(request.Members));
-
-    private static ImmutableArray<string> NormalizeMemberNames(object members)
-    {
-        using var document = JsonDocument.Parse(JsonSerializer.Serialize(members));
-        var result = ImmutableArray.CreateBuilder<string>(document.RootElement.GetArrayLength());
-        foreach (var element in document.RootElement.EnumerateArray())
-        {
-            if (element.ValueKind == JsonValueKind.String)
-            {
-                result.Add(element.GetString() ?? "");
-                continue;
-            }
-            var name = element.TryGetProperty("name", out var nameElement)
-                ? nameElement.GetString()
-                : element.TryGetProperty("Name", out nameElement) ? nameElement.GetString() : null;
-            result.Add(name ?? "");
-        }
-        return result.MoveToImmutable();
-    }
-
-    private static ImmutableArray<FanSubTeamMemberStatus> NormalizeMemberStatuses(object members)
-    {
-        using var document = JsonDocument.Parse(JsonSerializer.Serialize(members));
-        var result = ImmutableArray.CreateBuilder<FanSubTeamMemberStatus>(document.RootElement.GetArrayLength());
-        foreach (var element in document.RootElement.EnumerateArray())
-        {
-            if (element.ValueKind == JsonValueKind.String)
-            {
-                result.Add(FanSubTeamMemberStatus.Active);
-                continue;
-            }
-            var status = element.TryGetProperty("status", out var statusElement)
-                ? statusElement
-                : element.TryGetProperty("Status", out statusElement) ? statusElement : default;
-            var isInactive = status.ValueKind == JsonValueKind.String
-                && string.Equals(status.GetString(), nameof(FanSubTeamMemberStatus.Inactive), StringComparison.OrdinalIgnoreCase);
-            if (!isInactive && status.ValueKind == JsonValueKind.Number
-                && status.TryGetInt32(out var numeric))
-            {
-                isInactive = numeric == (int)FanSubTeamMemberStatus.Inactive;
-            }
-            result.Add(isInactive ? FanSubTeamMemberStatus.Inactive : FanSubTeamMemberStatus.Active);
-        }
-        return result.MoveToImmutable();
-    }
+            statuses);
 
     private static ListRequest CreateListRequest(
         int? page,
@@ -216,4 +191,80 @@ public static class FanSubTeamEndpoints
             item.IsDeleted,
             item.LifecycleToken,
             item.MemberStatuses);
+}
+
+internal static class FanSubTeamMemberParser
+{
+    internal static bool TryParse(
+        object? value,
+        out ImmutableArray<string> names,
+        out ImmutableArray<FanSubTeamMemberStatus> statuses)
+    {
+        var members = JsonSerializer.SerializeToElement(value);
+        if (members.ValueKind != JsonValueKind.Array)
+        {
+            names = [];
+            statuses = [];
+            return false;
+        }
+
+        var parsedNames = ImmutableArray.CreateBuilder<string>(members.GetArrayLength());
+        var parsedStatuses = ImmutableArray.CreateBuilder<FanSubTeamMemberStatus>(members.GetArrayLength());
+        foreach (var member in members.EnumerateArray())
+        {
+            if (member.ValueKind == JsonValueKind.String)
+            {
+                parsedNames.Add(member.GetString() ?? "");
+                parsedStatuses.Add(FanSubTeamMemberStatus.Active);
+                continue;
+            }
+
+            if (member.ValueKind != JsonValueKind.Object
+                || !TryGetStringProperty(member, "name", "Name", out var name))
+            {
+                names = [];
+                statuses = [];
+                return false;
+            }
+
+            parsedNames.Add(name);
+            var status = GetProperty(member, "status", "Status");
+            var isInactive = status.ValueKind == JsonValueKind.String
+                && string.Equals(status.GetString(), nameof(FanSubTeamMemberStatus.Inactive), StringComparison.OrdinalIgnoreCase);
+            if (!isInactive && status.ValueKind == JsonValueKind.Number && status.TryGetInt32(out var numeric))
+            {
+                isInactive = numeric == (int)FanSubTeamMemberStatus.Inactive;
+            }
+
+            parsedStatuses.Add(isInactive ? FanSubTeamMemberStatus.Inactive : FanSubTeamMemberStatus.Active);
+        }
+
+        names = parsedNames.MoveToImmutable();
+        statuses = parsedStatuses.MoveToImmutable();
+        return true;
+    }
+
+    internal static IResult ValidationProblem() =>
+        Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["members"] = ["Members must be an array of strings or objects with a string name."]
+        });
+
+    private static bool TryGetStringProperty(JsonElement element, string propertyName, string alternateName, out string value)
+    {
+        var property = GetProperty(element, propertyName, alternateName);
+        if (property.ValueKind == JsonValueKind.String)
+        {
+            value = property.GetString() ?? "";
+            return true;
+        }
+
+        value = "";
+        return false;
+    }
+
+    private static JsonElement GetProperty(JsonElement element, string propertyName, string alternateName) =>
+        element.TryGetProperty(propertyName, out var property)
+            ? property
+            : element.TryGetProperty(alternateName, out property) ? property : default;
 }

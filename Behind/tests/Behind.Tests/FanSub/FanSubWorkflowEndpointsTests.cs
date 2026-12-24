@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.Json;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
@@ -196,6 +197,39 @@ public sealed class FanSubWorkflowEndpointsTests
             CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status401Unauthorized, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+        await commands.DidNotReceive().Submit(
+            Arg.Any<FanSubTeamDraft>(),
+            Arg.Any<Guid>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("[false]")]
+    [InlineData("[{\"Name\":null}]")]
+    [InlineData("[{\"name\":[]}]")]
+    public async Task SubmitTeamRegistrationRejectsInvalidMemberShapes(string membersJson)
+    {
+        var identity = Substitute.For<IModuleIdentity>();
+        identity.UserId(Arg.Any<HttpContext>()).Returns(Some(Guid.NewGuid()));
+        var commands = Substitute.For<IFanSubTeamRegistrationCommands>();
+        var request = new SubmitTeamRegistrationRequest(
+            "Team",
+            "TEAM",
+            JsonSerializer.Deserialize<JsonElement>(membersJson),
+            null,
+            "Description");
+
+        var result = Assert.IsType<ProblemHttpResult>(
+            await FanSubTeamRegistrationEndpoints.Submit(
+                request,
+                new DefaultHttpContext(),
+                identity,
+                commands,
+                CancellationToken.None));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, result.StatusCode);
+        Assert.Contains("members", Assert.IsType<HttpValidationProblemDetails>(result.ProblemDetails).Errors.Keys);
         await commands.DidNotReceive().Submit(
             Arg.Any<FanSubTeamDraft>(),
             Arg.Any<Guid>(),

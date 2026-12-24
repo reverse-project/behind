@@ -358,6 +358,7 @@
     "app.account": "Fiók",
     "app.impersonating": "Jelenleg {0} nevében jár el. Minden tevékenységét az ő nevében rögzítjük a naplóban.",
     "app.stopImpersonating": "Megszemélyesítés befejezése",
+    "app.skipToContent": "Ugrás a tartalomra",
     "app.changelog": "Változásnapló",
     "app.licenses": "Licencek",
     "app.backToTop": "Vissza a lap tetejére",

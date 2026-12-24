@@ -1,6 +1,4 @@
-using System.Collections.Immutable;
 using System.ComponentModel.DataAnnotations;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using Behind.Common;
 using Behind.Common.Database;
@@ -94,14 +92,19 @@ public static class FanSubTeamRegistrationEndpoints
             return Results.Unauthorized();
         }
 
+        if (!FanSubTeamMemberParser.TryParse(request.Members, out var members, out var statuses))
+        {
+            return FanSubTeamMemberParser.ValidationProblem();
+        }
+
         var team = new FanSubTeamDraft(
             request.FullName,
             request.ShortCode,
-            NormalizeTeamMemberNames(request.Members),
+            members,
             request.WebsiteUrl.ToOption(),
             request.Description,
             None,
-            NormalizeTeamMemberStatuses(request.Members));
+            statuses);
         return (await commands.Submit(team, submitterId.Value, cancellationToken)) switch
         {
             FanSubTeamRegistrationSubmissionResult.Submitted submitted =>
@@ -192,50 +195,6 @@ public static class FanSubTeamRegistrationEndpoints
 
         return (await commands.RequestCurrentProfileReview(
             id, request.ExpectedVersion, submitterId.Value, httpContext.RequestAborted)).ToResult();
-    }
-
-    private static ImmutableArray<string> NormalizeTeamMemberNames(object members)
-    {
-        using var document = JsonDocument.Parse(JsonSerializer.Serialize(members));
-        var result = ImmutableArray.CreateBuilder<string>(document.RootElement.GetArrayLength());
-        foreach (var element in document.RootElement.EnumerateArray())
-        {
-            if (element.ValueKind == JsonValueKind.String)
-            {
-                result.Add(element.GetString() ?? "");
-                continue;
-            }
-            var name = element.TryGetProperty("name", out var nameElement)
-                ? nameElement.GetString()
-                : element.TryGetProperty("Name", out nameElement) ? nameElement.GetString() : null;
-            result.Add(name ?? "");
-        }
-        return result.MoveToImmutable();
-    }
-
-    private static ImmutableArray<FanSubTeamMemberStatus> NormalizeTeamMemberStatuses(object members)
-    {
-        using var document = JsonDocument.Parse(JsonSerializer.Serialize(members));
-        var result = ImmutableArray.CreateBuilder<FanSubTeamMemberStatus>(document.RootElement.GetArrayLength());
-        foreach (var element in document.RootElement.EnumerateArray())
-        {
-            if (element.ValueKind == JsonValueKind.String)
-            {
-                result.Add(FanSubTeamMemberStatus.Active);
-                continue;
-            }
-            var status = element.TryGetProperty("status", out var statusElement)
-                ? statusElement
-                : element.TryGetProperty("Status", out statusElement) ? statusElement : default;
-            var inactive = status.ValueKind == JsonValueKind.String
-                && string.Equals(status.GetString(), nameof(FanSubTeamMemberStatus.Inactive), StringComparison.OrdinalIgnoreCase);
-            if (!inactive && status.ValueKind == JsonValueKind.Number && status.TryGetInt32(out var numeric))
-            {
-                inactive = numeric == (int)FanSubTeamMemberStatus.Inactive;
-            }
-            result.Add(inactive ? FanSubTeamMemberStatus.Inactive : FanSubTeamMemberStatus.Active);
-        }
-        return result.MoveToImmutable();
     }
 
     private static ListRequest CreateListRequest(int? page, int? pageSize, string? search) =>

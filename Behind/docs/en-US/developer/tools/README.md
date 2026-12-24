@@ -42,12 +42,12 @@ To run BehindDotHu locally, generate its configuration, migrate its database and
 
 ```bash
 cd Behind/src/Sites/Behind.Sites.BehindDotHu
-dotnet run --project ../Behind.Sites.BehindDotHu.Tools -- startup create --skip-existing
+dotnet run --project ../Behind.Sites.BehindDotHu.Tools -- startup create --skip-existing --frontend-url http://localhost:5003/
 dotnet run --project ../Behind.Sites.BehindDotHu.Database.Migrator
 dotnet run --project .
 ```
 
-Set the site title and default locale in `frontend.json` or Settings. The legacy mockups are design references: content, menus, layouts and access permissions are managed in the application and are not imported. FanSub catalog and release widgets require a signed-in user with the corresponding read grants.
+`--skip-existing` retains an existing `Frontend:Url`; update `frontend.json` to change it. Set the site title and default locale in `frontend.json` or Settings. The legacy mockups are design references: content, menus, layouts and access permissions are managed in the application and are not imported. FanSub catalog and release widgets require a signed-in user with the corresponding read grants.
 
 When no saved layout exists, BehindDotHu provides a home layout with a FanSub catalog header, recent catalog releases, news, navigation and chat. Edit and save it in the layout manager; existing saved layouts are never replaced.
 

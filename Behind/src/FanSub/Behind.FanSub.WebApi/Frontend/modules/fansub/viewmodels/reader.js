@@ -12,8 +12,13 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
         var measured = new Map();
         var measuredScope = "";
         var back = [], forward = [], layoutGeneration = 0;
+        var activeLayout = null;
         var activationGeneration = 0;
         var pendingScrollPages = new Set();
+        var scrollGeneration = 0;
+        var readerElement = null;
+        var stageElement = null;
+        var disposed = false;
 
         self.loading = ko.observable(true);
         self.error = ko.observable("");
@@ -28,6 +33,64 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
         self.layoutBusy = ko.observable(false);
         self.preferenceReady = ko.observable(false);
         self.savingPreference = ko.observable(false);
+
+        function invalidateLayout() {
+            var layout = activeLayout;
+            activeLayout = null;
+            layoutGeneration++;
+            self.cancelPendingScroll();
+            self.layoutBusy(false);
+            if (layout) {
+                layout.cancel();
+            }
+        }
+        function ownedStage() {
+            if (disposed || !readerElement || readerElement.isConnected === false) {
+                return null;
+            }
+            var stage = readerElement.querySelector(".fansub-reader__stage");
+            if (!stage || stage.isConnected === false || !readerElement.contains(stage)) {
+                return null;
+            }
+            if (stageElement !== stage) {
+                stageElement = stage;
+                ko.utils.domNodeDisposal.addDisposeCallback(stage, function () {
+                    var ownsStage = stageElement === stage || activeLayout && activeLayout.stage === stage;
+                    if (stageElement === stage) {
+                        stageElement = null;
+                    }
+                    if (ownsStage) {
+                        invalidateLayout();
+                    }
+                });
+            }
+            return stage;
+        }
+        function stageIsCurrent(stage) {
+            if (disposed || !stage) {
+                return false;
+            }
+            if (!readerElement) {
+                return false;
+            }
+            return stageElement === stage && stage.isConnected !== false
+                && readerElement.isConnected !== false && readerElement.contains(stage);
+        }
+        function beginLayout(stage) {
+            var cancel;
+            var cancelled = new Promise(function (resolve) { cancel = resolve; });
+            var layout = { ticket: ++layoutGeneration, stage: stage, cancelled: cancelled, cancel: cancel };
+            activeLayout = layout;
+            return layout;
+        }
+        function waitForLayout(layout, result) {
+            return Promise.race([Promise.resolve(result), layout.cancelled]).then(function (frame) {
+                if (layout.ticket !== layoutGeneration || !stageIsCurrent(layout.stage)) {
+                    return null;
+                }
+                return frame;
+            });
+        }
 
         var pages = ko.pureComputed(function () {
             var value = self.release();
@@ -118,21 +181,20 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
         }
         function currentFrame() { return { start: self.pageStartIndex(), count: self.pageCount() }; }
         function applyFrame(frame) { self.pageStartIndex(frame.start); self.pageCount(frame.count); }
-        function scrollToStage() {
-            if (typeof document !== "undefined") {
-                var stage = document.querySelector(".fansub-reader__stage");
-                if (stage) {
-                    stage.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" });
-                }
+        function scrollToStage(stage) {
+            if (stageIsCurrent(stage)) {
+                stage.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" });
             }
         }
         self.cancelPendingScroll = function () {
+            scrollGeneration++;
             pendingScrollPages.clear();
             return true;
         };
         self.onPageImageLoad = function (imageUrl) {
-            if (pendingScrollPages.delete(imageUrl)) {
-                scrollToStage();
+            var stage = ownedStage();
+            if (stage && pendingScrollPages.delete(imageUrl)) {
+                scrollToStage(stage);
             }
         };
         function navigate(next) {
@@ -141,23 +203,43 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
             }
             var old = currentFrame();
             var source = next ? forward : back;
-            var target = source.length ? Promise.resolve(source[source.length - 1])
-                : next ? pageLayout.at(pages(), old.start + old.count, self.mode(), landscape)
-                    : pageLayout.before(pages(), old.start, self.mode(), landscape);
-            var ticket = ++layoutGeneration;
+            var stage = ownedStage();
+            var scrollTicket = scrollGeneration;
+            var layout = beginLayout(stage);
             self.layoutBusy(true); self.notice("");
-            return target.then(function (frame) {
-                if (ticket !== layoutGeneration) { return; }
-                if (source.length) { source.pop(); }
+            var target = Promise.resolve().then(function () {
+                if (layout.ticket !== layoutGeneration) {
+                    return null;
+                }
+                return source.length ? Promise.resolve(source[source.length - 1])
+                    : next ? pageLayout.at(pages(), old.start + old.count, self.mode(), landscape)
+                        : pageLayout.before(pages(), old.start, self.mode(), landscape);
+            });
+            return waitForLayout(layout, target).then(function (frame) {
+                if (!frame || layout.ticket !== layoutGeneration) {
+                    return;
+                }
+                if (source.length) {
+                    source.pop();
+                }
                 (next ? back : forward).push(old);
-                pendingScrollPages = new Set(pages().slice(frame.start, frame.start + frame.count)
-                    .map(function (page) { return page.imageUrl; }));
-                scrollToStage();
+                if (scrollTicket === scrollGeneration) {
+                    pendingScrollPages = new Set(pages().slice(frame.start, frame.start + frame.count)
+                        .map(function (page) { return page.imageUrl; }));
+                    scrollToStage(stage);
+                }
                 applyFrame(frame);
             }).catch(function () {
-                if (ticket === layoutGeneration) { self.notice(i18n.t("fansub.reader.layoutError")); }
+                if (layout.ticket === layoutGeneration) {
+                    self.notice(i18n.t("fansub.reader.layoutError"));
+                }
             }).finally(function () {
-                if (ticket === layoutGeneration) { self.layoutBusy(false); }
+                if (activeLayout === layout) {
+                    activeLayout = null;
+                }
+                if (layout.ticket === layoutGeneration) {
+                    self.layoutBusy(false);
+                }
             });
         }
 
@@ -188,13 +270,21 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
                 return Promise.resolve();
             }
             self.cancelPendingScroll();
-            var ticket = ++layoutGeneration;
+            var stage = ownedStage();
+            var layout = beginLayout(stage);
             self.layoutBusy(true); self.notice("");
-            var frame = pages().length
-                ? pageLayout.at(pages(), self.pageStartIndex(), mode, landscape)
-                : Promise.resolve({ start: 0, count: 1 });
-            return frame.then(function (result) {
-                if (ticket !== layoutGeneration) { return; }
+            var frame = Promise.resolve().then(function () {
+                if (layout.ticket !== layoutGeneration) {
+                    return null;
+                }
+                return pages().length
+                    ? pageLayout.at(pages(), self.pageStartIndex(), mode, landscape)
+                    : { start: 0, count: 1 };
+            });
+            return waitForLayout(layout, frame).then(function (result) {
+                if (!result || layout.ticket !== layoutGeneration) {
+                    return;
+                }
                 self.mode(mode); applyFrame(result); back = []; forward = [];
                 if (!session.isSignedIn()) {
                     self.notice(i18n.t("fansub.reader.preferenceSignIn"));
@@ -202,14 +292,23 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
                 }
                 self.savingPreference(true);
                 return userSettings.save(preferenceKey, mode).then(function (saved) {
-                    if (!saved.ok) { self.notice(saved.message); }
+                    if (!saved.ok) {
+                        self.notice(saved.message);
+                    }
                 }).catch(function () {
                     self.notice(i18n.t("fansub.reader.preferenceSaveFailed"));
                 }).finally(function () { self.savingPreference(false); });
             }).catch(function () {
-                if (ticket === layoutGeneration) { self.notice(i18n.t("fansub.reader.layoutError")); }
+                if (layout.ticket === layoutGeneration) {
+                    self.notice(i18n.t("fansub.reader.layoutError"));
+                }
             }).finally(function () {
-                if (ticket === layoutGeneration) { self.layoutBusy(false); }
+                if (activeLayout === layout) {
+                    activeLayout = null;
+                }
+                if (layout.ticket === layoutGeneration) {
+                    self.layoutBusy(false);
+                }
             });
         };
 
@@ -229,7 +328,9 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
 
             self.savingPreference(true);
             return userSettings.save(fitPreferenceKey, fit ? "screen" : "width").then(function (saved) {
-                if (!saved.ok) { self.notice(saved.message || i18n.t("fansub.reader.preferenceSaveFailed")); }
+                if (!saved.ok) {
+                    self.notice(saved.message || i18n.t("fansub.reader.preferenceSaveFailed"));
+                }
             }).catch(function () {
                 self.notice(i18n.t("fansub.reader.preferenceSaveFailed"));
             }).finally(function () { self.savingPreference(false); });
@@ -291,9 +392,16 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
             self.groupLinksError("");
 
             if (typeof document !== "undefined") {
-                var readerElement = document.querySelector(".fansub-reader");
+                readerElement = document.querySelector(".fansub-reader");
                 if (readerElement) {
                     readerElement.focus({ preventScroll: true });
+                    ko.utils.domNodeDisposal.addDisposeCallback(readerElement, function () {
+                        disposed = true;
+                        activationGeneration++;
+                        invalidateLayout();
+                        stageElement = null;
+                        readerElement = null;
+                    });
                 }
             }
 

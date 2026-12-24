@@ -250,6 +250,9 @@ async function main() {
     };
     await m.select(team);
     assert.equal(m.accountLinksReady(), true);
+    assert.equal(m.isHistoricalApproval(m.accountLinks().items[0]), true);
+    assert.equal(m.isHistoricalApproval({ teamVersion: team.version, status: "Approved" }), false);
+    assert.equal(m.isHistoricalApproval({ teamVersion: 6, status: "Removed" }), false);
     m.accountLinkSearch("  Alice  ");
     m.accountLinkStatus("1");
     await m.findAccountLinks();

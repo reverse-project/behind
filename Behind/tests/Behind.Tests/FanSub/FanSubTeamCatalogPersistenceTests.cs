@@ -163,7 +163,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
         await using (var seed = new WebContextSqlite(options, WebToolsModules.Catalog))
         {
             releaseId = Assert.IsType<VersionedSaveResult.Saved>(
-                await new ReleaseCommands(seed, files).Create(draft)).Id.Key;
+                await new ReleaseCommands(seed, files, Substitute.For<IModuleNotifications>()).Create(draft)).Id.Key;
         }
 
         await using var editing = new WebContextSqlite(options, WebToolsModules.Catalog);
@@ -171,11 +171,11 @@ public sealed class FanSubTeamCatalogPersistenceTests
         await using var editTransaction =
             await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         Assert.IsType<VersionedSaveResult.Saved>(
-            await new ReleaseCommands(editing, files).Update(
+            await new ReleaseCommands(editing, files, Substitute.For<IModuleNotifications>()).Update(
                 releaseId, 1, draft with { Description = "Edited during delete" }));
 
         var exception = await Assert.ThrowsAnyAsync<Exception>(
-            () => new ReleaseCommands(deleting, files).DeleteObserved(releaseId, 1, 0));
+            () => new ReleaseCommands(deleting, files, Substitute.For<IModuleNotifications>()).DeleteObserved(releaseId, 1, 0));
         var sqliteException = exception as SqliteException ?? exception.InnerException as SqliteException;
         Assert.NotNull(sqliteException);
         Assert.Contains(sqliteException.SqliteErrorCode, new[] { 5, 6 });
@@ -188,7 +188,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
         Assert.Equal("Edited during delete", visible.Description);
         Assert.Equal(
             VersionedLifecycleResult.Conflict,
-            await new ReleaseCommands(verify, files).DeleteObserved(releaseId, 1, 0));
+            await new ReleaseCommands(verify, files, Substitute.For<IModuleNotifications>()).DeleteObserved(releaseId, 1, 0));
     }
 
     [Fact]
@@ -321,8 +321,8 @@ public sealed class FanSubTeamCatalogPersistenceTests
         }
 
         var completion = new FanSubReleaseCompletionCommands(module,
-            new FanSubReleaseSubmissionCommands(module, TimeProvider.System),
-            new ReleaseCommands(module, Substitute.For<IModuleFiles>()));
+            new FanSubReleaseSubmissionCommands(module, TimeProvider.System, Substitute.For<IModuleNotifications>()),
+            new ReleaseCommands(module, Substitute.For<IModuleFiles>(), Substitute.For<IModuleNotifications>()));
         var eligible = await Draft(2, 1);
         Assert.True(await completion.CanPublishImmediately(
             eligible.ReleaseId, 1, accountId, true));
@@ -355,7 +355,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
             && row.Status == FanSubReleaseSubmissionStatus.Approved
             && EF.Property<Guid?>(row, "ReviewedBy") == accountId));
 
-        var submissions = new FanSubReleaseSubmissionCommands(module, TimeProvider.System);
+        var submissions = new FanSubReleaseSubmissionCommands(module, TimeProvider.System, Substitute.For<IModuleNotifications>());
         var previouslyApproved = await Draft(1, 0);
         var approvedSubmission = Assert.IsType<VersionedSaveResult.Saved>(await submissions.Submit(
             previouslyApproved.ReleaseId, 1, previouslyApproved.TeamId, accountId));
@@ -663,7 +663,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
             .Update(manga.Unit, 1, new WorkUnitDraft("Part", 2, anime.Work));
         Assert.Equal(FanSubRejections.WorkHasReleasePages,
             Assert.IsType<VersionedSaveResult.Rejected>(unitResult).Reason);
-        var releaseResult = await new ReleaseCommands(module, files)
+        var releaseResult = await new ReleaseCommands(module, files, Substitute.For<IModuleNotifications>())
             .Update(manga.Release, 1, new ReleaseDraft(anime.Unit, "hu-HU", ""));
         Assert.Equal(FanSubRejections.WorkHasReleasePages,
             Assert.IsType<VersionedSaveResult.Rejected>(releaseResult).Reason);
@@ -702,7 +702,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
             manga.Release, 1, teamId, accountId, "retained-member.png",
             TestImages.Png(2, 2), 100_000, 100));
         Assert.IsType<VersionedSaveResult.Saved>(
-            await new FanSubTeamMemberAccountLinkCommands(module, TimeProvider.System)
+            await new FanSubTeamMemberAccountLinkCommands(module, TimeProvider.System, Substitute.For<IModuleNotifications>())
                 .RemoveDirect(teamId, 2, linkId, 1, accountId));
         Assert.IsType<VersionedSaveResult.NotFound>(
             Assert.IsType<ReleasePageUploadResult.Failed>(await authenticatedPages.Upload(
@@ -779,12 +779,12 @@ public sealed class FanSubTeamCatalogPersistenceTests
         db.Entry(emptyMembership).Property<Guid>("TeamId").CurrentValue = teamId;
         db.Entry(emptyMembership).Property<long>("TeamVersion").CurrentValue = 1;
         await db.SaveChangesAsync();
-        var emptySubmissionCommands = new FanSubReleaseSubmissionCommands(module, TimeProvider.System);
+        var emptySubmissionCommands = new FanSubReleaseSubmissionCommands(module, TimeProvider.System, Substitute.For<IModuleNotifications>());
         var emptySubmission = Assert.IsType<VersionedSaveResult.Saved>(await emptySubmissionCommands.Submit(
             emptyReleaseId, 1, teamId, Guid.NewGuid()));
         Assert.IsType<VersionedSaveResult.Saved>(await emptySubmissionCommands.Review(
             emptySubmission.Id.Key, 1, Guid.NewGuid(), FanSubReleaseSubmissionStatus.Approved, None));
-        var emptyPublish = await new ReleaseCommands(module, Substitute.For<IModuleFiles>())
+        var emptyPublish = await new ReleaseCommands(module, Substitute.For<IModuleFiles>(), Substitute.For<IModuleNotifications>())
             .Publish(emptyReleaseId, 1, 1024, 1024);
         Assert.Equal(FanSubRejections.ReleaseDeliveryRequired,
             Assert.IsType<VersionedSaveResult.Rejected>(emptyPublish).Reason);
@@ -884,7 +884,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
         Assert.IsType<VersionedSaveResult.NotFound>(await delivery.AddLink(
             releaseId, 1, teamId, Guid.NewGuid(), "Denied", "https://example.org"));
 
-        var commands = new ReleaseCommands(module, files);
+        var commands = new ReleaseCommands(module, files, Substitute.For<IModuleNotifications>());
         Assert.IsType<VersionedSaveResult.Saved>(await commands.Update(
             releaseId, 1, new ReleaseDraft(unitId, "en-US", "Revised")));
         Assert.IsType<VersionedSaveResult.VersionConflict>(await delivery.AddLink(
@@ -961,7 +961,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
         Assert.IsType<VersionedSaveResult.Saved>(await delivery.Delete(releaseId, 2, retained.Id.Key, 1));
         Assert.Equal(2, (await deliveryQueries.ListDraft(releaseId, 2)).Match(() => 0, found => found.Count));
 
-        var submissionCommands = new FanSubReleaseSubmissionCommands(module, TimeProvider.System);
+        var submissionCommands = new FanSubReleaseSubmissionCommands(module, TimeProvider.System, Substitute.For<IModuleNotifications>());
         var submitted = Assert.IsType<VersionedSaveResult.Saved>(
             await submissionCommands.Submit(releaseId, 2, teamId, accountId));
         Assert.Equal(HardDeleteResult.Rejected, await delivery.HardDeleteItem(releaseId, retained.Id.Key));
@@ -1058,7 +1058,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
         Assert.True(await teamCommands.Delete(teamId));
         db.ChangeTracker.Clear();
         Assert.Equal(HardDeleteResult.Deleted, await teamCommands.HardDelete(teamId));
-        var releaseCommands = new ReleaseCommands(module, files);
+        var releaseCommands = new ReleaseCommands(module, files, Substitute.For<IModuleNotifications>());
         Assert.True(await releaseCommands.Delete(releaseId));
         db.ChangeTracker.Clear();
         Assert.Equal(HardDeleteResult.Deleted, await releaseCommands.HardDelete(releaseId));
@@ -1136,7 +1136,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
             seed.Entry(unit).Property<Guid>("WorkId").CurrentValue = workId;
             await seed.SaveChangesAsync();
             releaseId = Assert.IsType<VersionedSaveResult.Saved>(
-                await new ReleaseCommands(seed, files).Create(draft)).Id.Key;
+                await new ReleaseCommands(seed, files, Substitute.For<IModuleNotifications>()).Create(draft)).Id.Key;
         }
 
         await using var deleting = new WebContextPostgres(options, WebToolsModules.Catalog);
@@ -1145,11 +1145,11 @@ public sealed class FanSubTeamCatalogPersistenceTests
             await deleting.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         Assert.Equal(
             VersionedLifecycleResult.Applied,
-            await new ReleaseCommands(deleting, files).DeleteObserved(releaseId, 1, 0));
+            await new ReleaseCommands(deleting, files, Substitute.For<IModuleNotifications>()).DeleteObserved(releaseId, 1, 0));
         await using var edit =
             await editing.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         Assert.IsType<VersionedSaveResult.Saved>(
-            await new ReleaseCommands(editing, files).Update(
+            await new ReleaseCommands(editing, files, Substitute.For<IModuleNotifications>()).Update(
                 releaseId, 1, draft with { Description = "Edited during delete" }));
         await edit.CommitAsync();
 
@@ -1163,7 +1163,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
         Assert.Equal("Edited during delete", visible.Description);
         Assert.Equal(
             VersionedLifecycleResult.Conflict,
-            await new ReleaseCommands(verify, files).DeleteObserved(releaseId, 1, 0));
+            await new ReleaseCommands(verify, files, Substitute.For<IModuleNotifications>()).DeleteObserved(releaseId, 1, 0));
     }
 
     private static async Task ExerciseTeamLifecycle(IFanSubContext module)
@@ -1221,7 +1221,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
         await db.SaveChangesAsync();
 
         var files = Substitute.For<IModuleFiles>();
-        var commands = new ReleaseCommands(module, files);
+        var commands = new ReleaseCommands(module, files, Substitute.For<IModuleNotifications>());
         var created = Assert.IsType<VersionedSaveResult.Saved>(
             await commands.Create(new ReleaseDraft(unitId, "en-US", "Lifecycle")));
         var pageId = Guid.NewGuid();
@@ -1518,7 +1518,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
         var pendingDraftId = AddRelease(unitId, "en-US", ReleaseStatus.Draft);
         Membership(pendingDraftId, 1, pendingTeamId);
         await db.SaveChangesAsync();
-        var submissionCommands = new FanSubReleaseSubmissionCommands(module, TimeProvider.System);
+        var submissionCommands = new FanSubReleaseSubmissionCommands(module, TimeProvider.System, Substitute.For<IModuleNotifications>());
         var blockedSubmission = await submissionCommands.Submit(pendingDraftId, 1, pendingTeamId, Guid.NewGuid());
         Assert.Equal(FanSubRejections.TeamNotEligibleForSubmission,
             Assert.IsType<VersionedSaveResult.Rejected>(blockedSubmission).Reason);
@@ -1548,7 +1548,8 @@ public sealed class FanSubTeamCatalogPersistenceTests
         await db.SaveChangesAsync();
         Assert.True((await queries.FindPublicTeam(pendingTeamId)).IsNone());
         var registrationCommands = new FanSubTeamRegistrationCommands(
-            module, Substitute.For<IVersionedCommands<FanSubTeamDraft>>(), TimeProvider.System);
+            module, Substitute.For<IVersionedCommands<FanSubTeamDraft>>(), TimeProvider.System,
+            Substitute.For<IModuleNotifications>());
         var moderator = Guid.NewGuid();
         Assert.IsType<VersionedSaveResult.VersionConflict>(
             await registrationCommands.RequestCurrentProfileReview(pendingRequestId, 1, moderator));
@@ -1576,7 +1577,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
         db.Entry(previouslyApproved).Property<long>("ReleaseVersion").CurrentValue = 1;
         db.Entry(previouslyApproved).Property<Guid>("SubmitterTeamId").CurrentValue = pendingTeamId;
         await db.SaveChangesAsync();
-        var releaseCommands = new ReleaseCommands(module, Substitute.For<IModuleFiles>());
+        var releaseCommands = new ReleaseCommands(module, Substitute.For<IModuleFiles>(), Substitute.For<IModuleNotifications>());
         var blockedPublication = await releaseCommands.Publish(pendingDraftId, 1, 1000, 1000);
         Assert.Equal(FanSubRejections.TeamNotEligibleForSubmission,
             Assert.IsType<VersionedSaveResult.Rejected>(blockedPublication).Reason);

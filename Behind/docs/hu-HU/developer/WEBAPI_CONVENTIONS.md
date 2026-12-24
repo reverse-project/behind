@@ -29,7 +29,9 @@ A `/notifications` hitelesített, no-store listát és megfigyelt verziós
 olvasás/archiválás/visszaállítás műveleteket biztosít. A `/notifications/push`
 emberi tulajdonú eszközöket kezel, csak a VAPID nyilvános kulcsát adja vissza.
 Az `IModuleNotificationAccess` forrásellenőrzése, az aktuális jogok és
-modulkapcsolók megelőzik a számolást és módosítást. A `CanReadForUser` külön,
+modulkapcsolók megelőzik a számolást és módosítást. A modulok az
+`IModuleNotifications.RaiseMany` metódust használják a címzettenkénti értesítési
+kötegekhez. A `CanReadForUser` külön,
 alapból tiltó háttérellenőrzés; a küldő nem hoz létre hamis hitelesített HTTP-kérést.
 A Core érvényes frissítési munkamenetenként kor-/nyelvszűrést alkalmaz.
 A push általános titkosított szöveg, engedélyezett nyilvános HTTPS szolgáltató,

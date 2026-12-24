@@ -51,6 +51,7 @@ public static class FanSubDatabaseExtensions
                 .AddScoped<IFanSubWorkContributorQueries, FanSubWorkContributorQueries>()
                 .AddScoped<IFanSubCatalogLinkQueries, FanSubCatalogLinkQueries>()
                 .AddScoped<IFanSubFavourites, FanSubFavourites>()
+                .AddScoped<FanSubWorkSubscriptions>()
                 .AddScoped<IFanSubProfileQueries, FanSubProfileQueries>()
                 .AddScoped<IFanSubTeamRegistrationQueries, FanSubTeamRegistrationQueries>()
                 .AddScoped<IFanSubReleaseSubmissionQueries, FanSubReleaseSubmissionQueries>()

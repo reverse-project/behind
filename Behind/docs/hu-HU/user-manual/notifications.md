@@ -7,7 +7,13 @@ olvasottnak jelölhető vagy archiválható. Az **Archivált** mappából vissza
 Ezek csak a saját értesítési listát módosítják, az eredeti üzenetet vagy feladatot nem.
 
 Privát üzenetek/válaszok, jelentések, regisztráció jóváhagyása, fórummoderáció
-és döntés, kapcsolatkérelmek és befejezett ütemezett futások adnak értesítést.
+és döntés, FanSub csapat-, fiókkapcsolási és kiadáskérelmek elbírálása és döntései,
+kapcsolatkérelmek és befejezett ütemezett futások adnak értesítést. A FanSub
+mű vagy olvasó oldalán feliratkozva a kiadások közzétételéről és azok
+új változatairól érkezik értesítés. A wiki módosításai nem küldenek ilyen
+értesítést; leiratkozás után újabb jelzés nem érkezik.
+A fiókkapcsolások moderátorai a **Csapattagsági fiókok elbírálása**
+fülén bírálhatják el az összekapcsolási és eltávolítási kérelmeket a FanSub adminisztrációban.
 Csak az aktuálisan elérhető tartalomról láthat jelzést. A meglévő e-mail-értesítések
 függetlenül működnek. A frissítés előtti események nem kerülnek át.
 

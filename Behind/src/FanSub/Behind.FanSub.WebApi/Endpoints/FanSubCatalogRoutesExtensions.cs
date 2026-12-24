@@ -114,6 +114,18 @@ public static class FanSubCatalogRoutesExtensions
                 .WithSummary("Remove a catalog entry from the current user's favourites.")
                 .Produces(204).Produces(401).Produces(403).Produces(404)
                 .RequireAuthorization(FanSubModuleNames.CatalogReadGrant);
+            catalog.MapGet("/work-subscriptions/{workId:guid}", FanSubWorkSubscriptionEndpoints.Get)
+                .WithSummary("Read the current user's work subscription.")
+                .Produces<FanSubWorkSubscriptionResponse>().Produces(401).Produces(403).Produces(404)
+                .RequireAuthorization(FanSubModuleNames.CatalogReadGrant);
+            catalog.MapPut("/work-subscriptions/{workId:guid}", FanSubWorkSubscriptionEndpoints.Add)
+                .WithSummary("Subscribe to publications for a visible work.")
+                .Produces(204).Produces(401).Produces(403).Produces(404).Produces(409)
+                .RequireAuthorization(FanSubModuleNames.CatalogReadGrant);
+            catalog.MapDelete("/work-subscriptions/{workId:guid}", FanSubWorkSubscriptionEndpoints.Remove)
+                .WithSummary("Unsubscribe from work publications.")
+                .Produces(204).Produces(401).Produces(403).Produces(409)
+                .RequireAuthorization(FanSubModuleNames.CatalogReadGrant);
 
             catalog.MapGet("/manage/intellectual-properties", FanSubCatalogEndpoints.ManageIntellectualProperties)
                 .WithSummary("List intellectual properties for management.")

@@ -1,5 +1,7 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Common.Database.Modules;
+using Behind.FanSub.Common;
 using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +11,8 @@ namespace Behind.FanSub.Database.Commands;
 
 public sealed class FanSubTeamMemberAccountLinkCommands(
     IFanSubContext context,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IModuleNotifications notifications)
     : FanSubCommands<FanSubTeamMemberAccountLink, FanSubTeamMemberAccountLinkDraft>(context),
         IFanSubTeamMemberAccountLinkCommands
 {
@@ -369,6 +372,51 @@ public sealed class FanSubTeamMemberAccountLinkCommands(
 
     protected override FanSubTeamMemberAccountLink Build(FanSubTeamMemberAccountLinkDraft draft) =>
         new(draft.RequestedBy, draft.Status);
+
+    protected override async Task Saved(
+        VersionedKey<Guid> id, FanSubTeamMemberAccountLinkDraft draft, CancellationToken cancellationToken)
+    {
+        var pending = draft.Status is FanSubTeamMemberAccountLinkStatus.Pending
+            or FanSubTeamMemberAccountLinkStatus.RemovalPending;
+        var previous = id.Version > 1
+            ? await FanSub.FanSubTeamMemberAccountLinks.OfKey(id.Key)
+                .Where(link => EF.Property<long>(link, VersionedColumns.Version) == id.Version - 1)
+                .Select(link => new
+                {
+                    link.Status,
+                    link.RequestedBy,
+                    RemovalRequestedBy = EF.Property<Guid?>(link, "RemovalRequestedBy")
+                }).SingleOrDefaultAsync(cancellationToken)
+            : null;
+        if (!pending && previous?.Status is not (FanSubTeamMemberAccountLinkStatus.Pending
+                or FanSubTeamMemberAccountLinkStatus.RemovalPending))
+        {
+            return;
+        }
+
+        var removal = pending
+            ? draft.Status == FanSubTeamMemberAccountLinkStatus.RemovalPending
+            : previous!.Status == FanSubTeamMemberAccountLinkStatus.RemovalPending;
+        var title = pending
+            ? removal ? "fansub.notifications.accountRemovalPending" : "fansub.notifications.accountLinkPending"
+            : removal
+                ? draft.Status == FanSubTeamMemberAccountLinkStatus.Removed
+                    ? "fansub.notifications.accountRemovalApproved" : "fansub.notifications.accountRemovalRejected"
+                : draft.Status == FanSubTeamMemberAccountLinkStatus.Approved
+                    ? "fansub.notifications.accountLinkApproved" : "fansub.notifications.accountLinkRejected";
+        var recipient = pending ? None : removal
+            ? previous!.RemovalRequestedBy.ToOption() : Some(previous!.RequestedBy);
+        if (!pending && recipient.IsNone())
+        {
+            throw new InvalidOperationException("The account-link request has no requester.");
+        }
+
+        await notifications.Raise(new ModuleNotification(
+            FanSubModuleNames.Key, $"account-link:{id.Key}:{id.Version}", title,
+            pending ? "#/manage/fansub/team-member-account-links" : "#/manage/fansub/teams",
+            recipient, Some(pending ? FanSubModuleNames.TeamMemberAccountModerationGrant
+                : FanSubModuleNames.TeamWriteGrant)), cancellationToken);
+    }
 
     protected override void Stamp(
         FanSubTeamMemberAccountLink entity,

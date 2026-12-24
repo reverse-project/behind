@@ -177,6 +177,9 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
 
         function failure(response) {
             var status = response && response.status;
+            if (response && response.uploadUnavailable && status === 404) {
+                return i18n.t("fansub.editor.uploadUnavailable");
+            }
             var reasons = {
                 "An approved submission for this exact release version is required.": "fansub.editor.needsApproval",
                 "This release version has already been submitted for review.": "fansub.editor.alreadySubmitted",
@@ -972,6 +975,9 @@ function (ko, i18n, session, contentLocale, editor, languages, template) {
                         return editor.complete(release.id, release.version, teamId);
                     }
                     return editor.uploadDelivery(teamId, release.id, release.version, file).then(function (response) {
+                        if (!response.ok && response.status === 404) {
+                            response.uploadUnavailable = true;
+                        }
                         if (!response.ok) { return response; }
                         if (disposed || generation !== ticket) {
                             return { ok: false, stale: true };

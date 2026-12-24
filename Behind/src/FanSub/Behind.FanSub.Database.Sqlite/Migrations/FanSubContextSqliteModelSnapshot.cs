@@ -15,7 +15,7 @@ partial class FanSubContextSqliteModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224124156_AddFanSubTeamMemberStatuses";
+    public override string LastMigrationId => "20261224162042_AddFanSubWorkSubscriptions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -285,6 +285,30 @@ partial class FanSubContextSqliteModelSnapshot : ModelSnapshot
                 b.HasIndex("TeamId", "TeamVersion");
 
                 b.ToTable("FanSubTeamRegistrationRequests");
+            });
+
+        modelBuilder.Entity("Behind.FanSub.Domain.FanSubWorkSubscription", b =>
+            {
+                b.Property<Guid>("Key")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("WorkId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Key", "Version");
+
+                b.HasIndex("WorkId", "UserId");
+
+                b.ToTable("FanSubWorkSubscriptions");
             });
 
         modelBuilder.Entity("Behind.FanSub.Domain.Genre", b =>

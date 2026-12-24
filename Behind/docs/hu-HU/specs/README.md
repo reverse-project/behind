@@ -7,6 +7,7 @@
 | Specifikáció | Verzió | Állapot |
 | --- | --- | --- |
 | [Értesítések és Web Push](./notifications-1.0.0.md) | 1.0.0 | Aktuális |
+| [FanSub műfeliratkozások](./fansub-work-subscriptions-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub közzétett kiadásarchívumának letöltése](./fansub-release-download-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub piszkozatoldal-előnézeti URL API](./fansub-draft-preview-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub kiadás-szerkesztő API](./fansub-release-editor-api-1.0.0.md) | 1.0.0 | Aktuális |

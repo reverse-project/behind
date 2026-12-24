@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub work subscription state 1.0.0",
+  "type": "object",
+  "properties": {
+    "isSubscribed": { "type": "boolean" }
+  },
+  "required": ["isSubscribed"],
+  "additionalProperties": false
+}

@@ -8,6 +8,20 @@ namespace Behind.Tests.FanSub;
 public sealed class FanSubReaderFrontendTests
 {
     [Fact]
+    public void AccountLinkModerationUsesFanSubAdministrationAndKeepsItsDirectRoute()
+    {
+        var page = Assert.Single(FanSubModule.Descriptor.AdministrationPages,
+            item => item.Grant == FanSubModuleNames.TeamMemberAccountModerationGrant);
+        Assert.Equal("#/manage/fansub/admin", page.Href);
+        Assert.Contains(FanSubModule.Descriptor.Routes,
+            route => route.Path == "#/manage/fansub/team-member-account-links" && !route.Open
+                     && route.Controller == "modules/fansub/controllers/accountreview");
+        var files = new ManifestEmbeddedFileProvider(typeof(FanSubModule).Assembly, "Frontend");
+        Assert.True(files.GetFileInfo("modules/fansub/controllers/accountreview.js").Exists);
+        Assert.True(files.GetFileInfo("modules/fansub/components/accountreview.html").Exists);
+    }
+
+    [Fact]
     public void RegistrationModerationIsAvailableUnderTeamsInFanSubAdministration()
     {
         var page = Assert.Single(FanSubModule.Descriptor.AdministrationPages,

@@ -1,5 +1,6 @@
 using Behind.Common.Configuration;
 using Behind.Common.Modules;
+using Behind.Common.WebApi;
 using Behind.Common.WebApi.Middleware;
 using Behind.FanSub.Database;
 using Behind.FanSub.WebApi.Configuration;
@@ -47,6 +48,7 @@ public static class FanSubWebApiExtensions
             builder.Services
                 .AddModule(FanSubModule.Descriptor)
                 .AddFanSubDatabase();
+            builder.Services.AddScoped<IModuleNotificationAccess, FanSubNotificationAccess>();
 
             return builder;
         }

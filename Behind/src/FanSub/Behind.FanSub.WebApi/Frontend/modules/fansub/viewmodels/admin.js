@@ -9,6 +9,8 @@ define(["ko", "models/session"], function (ko, session) {
         { id: "genres", title: "fansub.genres.manage", grant: "FanSubCatalogManagement.Write" },
         { id: "teams", title: "fansub.teamManager.title",
             grants: ["FanSubTeamManagement.Write", "FanSubTeamRegistrationModeration.Manage"] },
+        { id: "accountReview", title: "fansub.accountReview.title",
+            grant: "FanSubTeamMemberAccountModeration.Manage" },
         { id: "releases", title: "fansub.editor.title", grant: "FanSubTranslationManagement.Write" },
         { id: "review", title: "fansub.review.title", grant: "FanSubReleaseSubmissionModeration.Manage" },
         { id: "wiki", title: "fansub.wiki.manage", grant: "FanSubWikiManagement.Write" }
@@ -18,6 +20,7 @@ define(["ko", "models/session"], function (ko, session) {
         var params = context && context.params || {};
         var defaults = { works: "catalog", units: "catalog", aliases: "catalog", relationships: "catalog",
             assignments: "catalog", releases: "releases", teams: "teams", review: "review", wiki: "wiki",
+            accountReview: "accountReview",
             genres: "genres", links: "catalog", catalog: "catalog" };
         self.page = page || "";
         self.catalogPage = ["works", "units", "aliases", "relationships", "assignments"].indexOf(page) >= 0

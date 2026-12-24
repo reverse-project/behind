@@ -13,4 +13,7 @@ public sealed record ModuleNotification(
 public interface IModuleNotifications
 {
     Task<Guid> Raise(ModuleNotification notification, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Guid>> RaiseMany(
+        IEnumerable<ModuleNotification> notifications,
+        CancellationToken cancellationToken = default);
 }

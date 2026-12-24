@@ -1,5 +1,7 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Common.Database.Modules;
+using Behind.FanSub.Common;
 using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +12,8 @@ namespace Behind.FanSub.Database.Commands;
 public sealed class FanSubTeamRegistrationCommands(
     IFanSubContext context,
     IVersionedCommands<FanSubTeamDraft> teams,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IModuleNotifications notifications)
     : FanSubCommands<FanSubTeamRegistrationRequest, FanSubTeamRegistrationRequestDraft>(context),
         IFanSubTeamRegistrationCommands
 {
@@ -211,6 +214,28 @@ public sealed class FanSubTeamRegistrationCommands(
 
     protected override FanSubTeamRegistrationRequest Build(FanSubTeamRegistrationRequestDraft draft) =>
         new(draft.SubmittedBy, draft.Status);
+
+    protected override async Task Saved(
+        VersionedKey<Guid> id,
+        FanSubTeamRegistrationRequestDraft draft,
+        CancellationToken cancellationToken)
+    {
+        var pending = draft.Status == FanSubTeamRegistrationStatus.Pending;
+        var title = draft.Status switch
+        {
+            FanSubTeamRegistrationStatus.Pending => "fansub.notifications.registrationPending",
+            FanSubTeamRegistrationStatus.Approved => "fansub.notifications.registrationApproved",
+            FanSubTeamRegistrationStatus.Rejected => "fansub.notifications.registrationRejected",
+            _ => throw new InvalidOperationException("Unknown team registration status.")
+        };
+        await notifications.Raise(new ModuleNotification(
+            FanSubModuleNames.Key,
+            $"registration:{id.Key}:{id.Version}",
+            title,
+            pending ? "#/manage/fansub/team-registration-requests" : "#/fansub/register-team",
+            pending ? None : Some(draft.SubmittedBy),
+            pending ? Some(FanSubModuleNames.TeamRegistrationModerationGrant) : None), cancellationToken);
+    }
 
     protected override void Stamp(
         FanSubTeamRegistrationRequest entity,

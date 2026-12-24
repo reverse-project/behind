@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Text;
+using System.Text.RegularExpressions;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
@@ -12,6 +14,31 @@ namespace Behind.FanSub.Database.Queries;
 
 public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalogQueries
 {
+    private static readonly Lazy<ImmutableDictionary<Rune, ImmutableArray<Rune>>> CaseVariants = new(() =>
+    {
+        var groups = new Dictionary<Rune, List<Rune>>();
+        for (var value = 0; value <= 0x10ffff; value++)
+        {
+            if (!Rune.IsValid(value))
+            {
+                continue;
+            }
+            var rune = new Rune(value);
+            var upper = Rune.ToUpperInvariant(rune);
+            if (rune == upper)
+            {
+                continue;
+            }
+            if (!groups.TryGetValue(upper, out var variants))
+            {
+                variants = [upper];
+                groups.Add(upper, variants);
+            }
+            variants.Add(rune);
+        }
+        return groups.ToImmutableDictionary(group => group.Key, group => group.Value.ToImmutableArray());
+    });
+
     public async Task<Option<IntellectualPropertyListing>> FindIntellectualProperty(
         Guid id,
         CancellationToken cancellationToken = default)
@@ -1761,18 +1788,23 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                 row => EF.Property<Guid>(row.Work, "IntellectualPropertyId"),
                 property => EF.Property<Guid>(property, VersionedColumns.Key),
                 (row, property) => new { row.Unit, row.Work, Property = property });
-        var term = request.Search.Map(value => value.Trim().ToLowerInvariant());
-        rows = term.Match(
-            () => rows,
-            value => string.IsNullOrEmpty(value)
-                ? rows
-                : rows.Where(row => row.Unit.Name.ToLower().Contains(value)
-                                    || row.Work.Name.ToLower().Contains(value)
-                                    || row.Property.Name.ToLower().Contains(value)));
-
+        var search = request.Search.GetOrElse(string.Empty).Trim();
+        if (search.Length > 0)
+        {
+            if (search.Contains('\0') && context.Context.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL")
+            {
+                rows = rows.Where(row => false);
+            }
+            else
+            {
+                var pattern = TranslationWorkUnitSearchPattern(search);
+                rows = rows.Where(row => Regex.IsMatch(row.Unit.Name, pattern)
+                    || Regex.IsMatch(row.Work.Name, pattern)
+                    || Regex.IsMatch(row.Property.Name, pattern));
+            }
+        }
         var total = await rows.LongCountAsync(cancellationToken);
-        var results = await page.Apply(
-                rows.OrderBy(row => row.Property.Name.ToLower())
+        var ordered = rows.OrderBy(row => row.Property.Name.ToLower())
                     .ThenBy(row => row.Work.Name.ToLower())
                     .ThenBy(row => row.Unit.Position)
                     .ThenBy(row => EF.Property<Guid>(row.Unit, VersionedColumns.Key))
@@ -1784,10 +1816,33 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                         EF.Property<Guid>(row.Property, VersionedColumns.Key),
                         row.Property.Name,
                         row.Unit.Name,
-                        row.Unit.Position)))
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
+                        row.Unit.Position))
+            .AsNoTracking();
+        var results = await page.Apply(ordered).ToListAsync(cancellationToken);
         return page.ToPage(total, results);
+    }
+
+    private static string TranslationWorkUnitSearchPattern(string search)
+    {
+        var pattern = new StringBuilder();
+        foreach (var rune in search.EnumerateRunes())
+        {
+            var variants = CaseVariants.Value.TryGetValue(Rune.ToUpperInvariant(rune), out var group)
+                ? group.Where(variant => string.Equals(
+                    rune.ToString(), variant.ToString(), StringComparison.OrdinalIgnoreCase)).ToArray()
+                : [rune];
+            if (variants.Length == 1)
+            {
+                pattern.Append(Regex.Escape(rune.ToString()));
+            }
+            else
+            {
+                pattern.Append("(?:");
+                pattern.AppendJoin('|', variants.Select(variant => Regex.Escape(variant.ToString())));
+                pattern.Append(')');
+            }
+        }
+        return pattern.ToString();
     }
 
     public async Task<PagedResult<WorkRelationshipListing>> ListWorkRelationships(

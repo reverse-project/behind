@@ -74,6 +74,7 @@ public class InvalidationFrontendTests
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
         await NodeFrontendProcess.WaitForExitAsync(process);
-        Assert.True(process.ExitCode == 0, (await output) + (await error));
+        var stdout = await output;
+        Assert.True(process.ExitCode == 0 && stdout.Contains("Invalidation frontend tests completed", StringComparison.Ordinal), stdout + (await error));
     }
 }

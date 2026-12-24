@@ -341,14 +341,20 @@ async function main() {
     const protectedCoverPath = "/fansub/manage/intellectual-properties/ip/cover-images/cover";
     const source = ko.observable(protectedCoverPath);
     const alt = ko.observable("First title");
+    const loadedImages = [];
     const protectedCover = new authenticatedImage.viewModel({
-        src: source, alt, className: "img-thumbnail", width: 48, height: 64
+        src: source, alt, className: "img-thumbnail", width: 48, height: 64,
+        onLoad: url => loadedImages.push(url)
     });
     alt("Updated title");
     assert.equal(ko.unwrap(protectedCover.alt), "Updated title");
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(imageRequests, [protectedCoverPath]);
     assert.equal(protectedCover.imageUrl(), "blob:image-1");
+    protectedCover.imageLoaded(null, { currentTarget: { getAttribute: () => "blob:old" } });
+    assert.deepEqual(loadedImages, []);
+    protectedCover.imageLoaded(null, { currentTarget: { getAttribute: () => "blob:image-1" } });
+    assert.deepEqual(loadedImages, [protectedCoverPath]);
     protectedCover.imageFailed();
     assert.equal(protectedCover.imageUrl(), "");
     assert.deepEqual(revokedObjectUrls, ["blob:image-1"]);
@@ -373,6 +379,8 @@ async function main() {
     assert.equal(protectedCover.imageUrl(), "blob:image-4");
     protectedCover.dispose();
     assert.equal(protectedCover.imageUrl(), "");
+    protectedCover.imageLoaded(null, { currentTarget: { getAttribute: () => "" } });
+    assert.deepEqual(loadedImages, [protectedCoverPath]);
     assert.deepEqual(revokedObjectUrls, ["blob:image-1", "blob:image-2", "blob:image-3", "blob:image-4"]);
     assert.deepEqual(createdObjectUrls, ["blob:image-1", "blob:image-2", "blob:image-3", "blob:image-4"]);
 
@@ -394,6 +402,7 @@ async function main() {
     const headerWidgetMarkup = fs.readFileSync(path.join(root, "components/headerwidget.html"), "utf8");
     const headerImageModel = moduleOf("components/headerwidget.js", {
         ko,
+        "models/i18n": { t: key => key },
         "text!modules/fansub/components/headerwidget.html": headerWidgetMarkup
     });
     const headerWidget = new headerImageModel.viewModel({ items: [

@@ -7,6 +7,9 @@ define(["models/http"], function (http) {
                 url += "&language=" + encodeURIComponent(language);
             }
             return http.get(url);
+        },
+        get: function (id) {
+            return http.get("/fansub/catalog/teams/" + encodeURIComponent(id));
         }
     };
 });

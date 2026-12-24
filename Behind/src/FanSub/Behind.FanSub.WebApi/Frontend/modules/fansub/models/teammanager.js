@@ -57,7 +57,12 @@ define(["models/http", "modules/fansub/models/editorio"], function (http, io) {
                             return !item || typeof item.id !== "string" || !Number.isSafeInteger(item.version)
                                 || item.version < 1 || typeof item.fullName !== "string"
                                 || typeof item.shortCode !== "string" || !Array.isArray(item.members)
-                                || item.members.some(function (member) { return typeof member !== "string"; })
+                                || item.members.some(function (member) {
+                                    return typeof member === "string"
+                                        ? false
+                                        : !member || typeof member.name !== "string"
+                                            || !["Active", "Inactive", 0, 1].includes(member.status);
+                                })
                                 || typeof item.description !== "string"
                                 || !(item.websiteUrl === null || typeof item.websiteUrl === "string")
                                 || !(item.logoId === null || typeof item.logoId === "string")

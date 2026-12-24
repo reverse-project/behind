@@ -188,7 +188,7 @@ public static class FanSubTeamLogoEndpoints
         $"/fansub/manage/teams/{id}/logos/{logoId}";
 
     private static FanSubTeamDraft ToDraft(FanSubTeamListing team, Option<Guid> logoId) =>
-        new(team.FullName, team.ShortCode, team.Members, team.WebsiteUrl, team.Description, logoId);
+        new(team.FullName, team.ShortCode, team.Members, team.WebsiteUrl, team.Description, logoId, team.MemberStatuses);
 
     private static async Task RemoveUncommittedLogo(
         IModuleFiles files,

@@ -423,11 +423,17 @@ public sealed class FanSubTeamMemberAccountLinkCommands(
         var teamProfile = await FanSub.FanSubTeams
             .Where(team => EF.Property<Guid>(team, VersionedColumns.Key) == draft.TeamId
                            && EF.Property<long>(team, VersionedColumns.Version) == draft.TeamVersion)
-            .Select(team => new { team.Members })
+            .Select(team => new { team.Members, team.MemberStatuses })
             .SingleOrDefaultAsync(cancellationToken);
         if (teamProfile is null || teamProfile.Members.Length <= draft.MemberIndex)
         {
             return Some(FanSubRejections.UnknownTeamMember);
+        }
+        if (teamProfile.MemberStatuses is not null
+            && draft.MemberIndex < teamProfile.MemberStatuses.Value.Length
+            && teamProfile.MemberStatuses.Value[draft.MemberIndex] != FanSubTeamMemberStatus.Active)
+        {
+            return Some(FanSubRejections.InvalidTeamMemberAccountLink);
         }
 
         var duplicate = await ActiveLatest(FanSub.FanSubTeamMemberAccountLinks)

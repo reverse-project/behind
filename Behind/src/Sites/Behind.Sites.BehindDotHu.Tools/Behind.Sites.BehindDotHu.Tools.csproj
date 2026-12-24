@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>behind-behinddothu</ToolCommandName>
+    <ContainerRepository>reverse-project/behind/sites/behinddothu-tools</ContainerRepository>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <ContainerBaseImage>mcr.microsoft.com/dotnet/runtime-deps:11.0-resolute</ContainerBaseImage>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Core/Behind.Core.Tools/Behind.Core.Tools.csproj" />
+    <ProjectReference Include="../../Core/Behind.Core.WebApi/Behind.Core.WebApi.csproj" />
+    <ProjectReference Include="../../DatabaseMigrator/Behind.DatabaseMigrator.WebApi/Behind.DatabaseMigrator.WebApi.csproj" />
+    <ProjectReference Include="../../Contact/Behind.Contact.WebApi/Behind.Contact.WebApi.csproj" />
+    <ProjectReference Include="../../Forum/Behind.Forum.WebApi/Behind.Forum.WebApi.csproj" />
+    <ProjectReference Include="../../MarkdownViewer/Behind.MarkdownViewer.WebApi/Behind.MarkdownViewer.WebApi.csproj" />
+    <ProjectReference Include="../../FanSub/Behind.FanSub.WebApi/Behind.FanSub.WebApi.csproj" />
+  </ItemGroup>
+</Project>

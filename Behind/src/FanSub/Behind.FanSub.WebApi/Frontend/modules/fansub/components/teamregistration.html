@@ -28,7 +28,14 @@
             <section class="mb-3">
                 <h2 class="h5" data-bind="t: 'fansub.teamRegistration.members'">Roster names (optional)</h2>
                 <ul data-bind="foreach: members">
-                    <li><span data-bind="text: $data"></span>
+                    <li>
+                        <span data-bind="text: typeof $data === 'string' ? $data : $data.name"></span>
+                        <!-- ko ifnot: typeof $data === 'string' -->
+                        <label class="d-inline-flex align-items-center gap-1 ms-2">
+                            <span data-bind="t: 'fansub.teams.memberStatus'">Status</span>
+                            <select class="form-select form-select-sm" data-bind="options: $parent.memberStatusOptions, optionsText: 'label', optionsValue: 'value', value: status"></select>
+                        </label>
+                        <!-- /ko -->
                         <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.removeMember, t: 'fansub.editor.remove'">Remove</button></li>
                 </ul>
                 <label class="d-block"><span data-bind="t: 'fansub.teamRegistration.memberName'">Member name</span>

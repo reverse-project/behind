@@ -43,7 +43,12 @@
         <h3 class="h5" data-bind="t: 'fansub.registrationReview.description'">Description</h3>
         <p class="text-break" style="white-space: pre-wrap" data-bind="text: selected().teamDescription"></p>
         <h3 class="h5" data-bind="t: 'fansub.registrationReview.members'">Members</h3>
-        <ul data-bind="foreach: selected().teamMembers"><li data-bind="text: $data"></li></ul>
+        <ul data-bind="foreach: selected().teamMembers">
+            <li>
+                <span data-bind="text: typeof $data === 'string' ? $data : $data.name"></span>
+                <span class="badge ms-1" data-bind="css: { 'text-bg-success': $parent.memberStatusAt($parent.selected(), $index()) === 'Active', 'text-bg-secondary': $parent.memberStatusAt($parent.selected(), $index()) === 'Inactive' }, text: $parent.memberStatusText($parent.memberStatusAt($parent.selected(), $index()))"></span>
+            </li>
+        </ul>
         <!-- ko if: website(selected().teamWebsiteUrl) -->
         <p><a target="_blank" rel="noopener noreferrer" data-bind="attr: { href: website(selected().teamWebsiteUrl) }, text: selected().teamWebsiteUrl"></a></p>
         <!-- /ko -->

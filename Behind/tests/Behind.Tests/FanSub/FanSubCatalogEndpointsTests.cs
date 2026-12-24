@@ -606,6 +606,70 @@ public sealed class FanSubCatalogEndpointsTests
             Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("\"Alice\"")]
+    [InlineData("[1]")]
+    [InlineData("[{}]")]
+    [InlineData("[{\"name\":1}]")]
+    public async Task UpdateTeamRejectsInvalidMemberShapes(string membersJson)
+    {
+        var commands = Substitute.For<IVersionedCommands<FanSubTeamDraft>>();
+        var request = new UpdateFanSubTeamRequest(
+            "Example",
+            "EXAMPLE",
+            JsonSerializer.Deserialize<JsonElement>(membersJson),
+            null,
+            "A translation team.",
+            null,
+            3);
+
+        var result = Assert.IsType<ProblemHttpResult>(
+            await FanSubTeamEndpoints.Update(Guid.NewGuid(), request, new DefaultHttpContext(), commands));
+
+        Assert.Equal(400, result.StatusCode);
+        Assert.Contains("members", Assert.IsType<HttpValidationProblemDetails>(result.ProblemDetails).Errors.Keys);
+        await commands.DidNotReceive().Update(
+            Arg.Any<Guid>(),
+            Arg.Any<long>(),
+            Arg.Any<FanSubTeamDraft>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UpdateTeamAcceptsStringAndNamedObjectMembers()
+    {
+        var commands = Substitute.For<IVersionedCommands<FanSubTeamDraft>>();
+        var expectedNames = new[] { "Alice", "Bob", "Carol" };
+        var expectedStatuses = new[]
+        {
+            FanSubTeamMemberStatus.Active,
+            FanSubTeamMemberStatus.Inactive,
+            FanSubTeamMemberStatus.Active
+        };
+        var request = new UpdateFanSubTeamRequest(
+            "Example",
+            "EXAMPLE",
+            JsonSerializer.Deserialize<JsonElement>(
+                """["Alice",{"name":"Bob","status":"Inactive"},{"Name":"Carol","Status":"Active"}]"""),
+            null,
+            "A translation team.",
+            null,
+            3);
+        commands.Update(Arg.Any<Guid>(), 3, Arg.Any<FanSubTeamDraft>(), Arg.Any<CancellationToken>())
+            .Returns(new VersionedSaveResult.VersionConflict());
+
+        await FanSubTeamEndpoints.Update(Guid.NewGuid(), request, new DefaultHttpContext(), commands);
+
+        await commands.Received(1).Update(
+            Arg.Any<Guid>(),
+            3,
+            Arg.Is<FanSubTeamDraft>(draft =>
+                draft.Members.SequenceEqual(expectedNames)
+                && draft.MemberStatuses.HasValue
+                && draft.MemberStatuses.Value.SequenceEqual(expectedStatuses)),
+            Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task UpdateWork_ReturnsNotFoundWhenTheWorkBelongsToAnotherIntellectualProperty()
     {

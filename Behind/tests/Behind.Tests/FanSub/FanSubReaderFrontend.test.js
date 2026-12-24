@@ -23,7 +23,7 @@ function loadViewModel(dependencies) {
     };
     vm.runInNewContext(
         fs.readFileSync(path.join(frontend, "modules/fansub/viewmodels/reader.js"), "utf8"),
-        { define, Promise, createImageBitmap: dependencies.createImageBitmap },
+        { define, Promise, createImageBitmap: dependencies.createImageBitmap, document: dependencies.document },
         { filename: "modules/fansub/viewmodels/reader.js" });
     return exported;
 }
@@ -43,11 +43,46 @@ async function main() {
         imageUrl: "/page/" + (index + 1)
     }));
     const saved = [];
+    const scrolls = [];
     const values = observable({ "fansub.reader.mode": "spread" });
+    const disposalCallbacks = new WeakMap();
+    function makeReaderRoot() {
+        const stage = {
+            isConnected: true,
+            scrolls: [],
+            scrollIntoView: options => {
+                stage.scrolls.push(options);
+                scrolls.push(options);
+            }
+        };
+        return {
+            isConnected: true,
+            stage,
+            focus: () => {},
+            querySelector: selector => selector === ".fansub-reader__stage" ? stage : null,
+            contains: element => element === stage
+        };
+    }
+    let activeReaderRoot = makeReaderRoot();
+    function disposeNode(node) {
+        (disposalCallbacks.get(node) || []).forEach(callback => callback());
+    }
     const dependencies = {
+        document: {
+            querySelector: selector => selector === ".fansub-reader" ? activeReaderRoot : null
+        },
         ko: {
             observable,
-            pureComputed: getter => getter
+            pureComputed: getter => getter,
+            utils: {
+                domNodeDisposal: {
+                    addDisposeCallback: (node, callback) => {
+                        const callbacks = disposalCallbacks.get(node) || [];
+                        callbacks.push(callback);
+                        disposalCallbacks.set(node, callbacks);
+                    }
+                }
+            }
         },
         "models/i18n": { t: (key, args) => key + (args ? args.join(",") : "") },
         "models/session": { isSignedIn: observable(true), generation: observable(1), grants: observable(["read"]) },
@@ -89,10 +124,20 @@ async function main() {
     assert.equal(viewModel.showBlankLeft(), false);
     assert.equal(viewModel.rightPage().position, 1);
     assert.equal(viewModel.leftPage(), null);
+    await viewModel.previous();
+    assert.equal(scrolls.length, 0);
 
     await viewModel.next();
+    assert.equal(scrolls.length, 1);
+    assert.equal(scrolls[0].block, "start");
+    assert.equal(scrolls[0].behavior, "instant");
     assert.equal(viewModel.leftPage().position, 2);
     assert.equal(viewModel.rightPage().position, 3);
+    viewModel.onPageImageLoad("/page/2");
+    assert.equal(scrolls.length, 2);
+    viewModel.cancelPendingScroll();
+    viewModel.onPageImageLoad("/page/3");
+    assert.equal(scrolls.length, 2);
     assert.deepEqual(imageRequests.slice(0, 2), ["/page/2", "/page/3"]);
     assert.equal(closed, 2);
     await viewModel.toggleFitScreen();
@@ -105,7 +150,11 @@ async function main() {
     await viewModel.previous();
     assert.equal(viewModel.pageStartIndex(), 1);
 
+    const beforeModeChange = scrolls.length;
     await viewModel.setMode("single");
+    assert.equal(scrolls.length, beforeModeChange);
+    viewModel.onPageImageLoad("/page/2");
+    assert.equal(scrolls.length, beforeModeChange);
     assert.equal(viewModel.rightPage().position, 2);
     assert.deepEqual(saved, [["fansub.reader.fit", "screen"], ["fansub.reader.mode", "single"]]);
     assert.equal(viewModel.fitScreen(), true);
@@ -120,13 +169,19 @@ async function main() {
     values({ "fansub.reader.mode": "spread" });
 
     let prevented = 0;
+    const beforeKeyboard = scrolls.length;
     viewModel.onKeyDown(null, { key: "ArrowRight", preventDefault: () => prevented++ });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(viewModel.pageStartIndex(), 2);
+    assert.equal(scrolls.length, beforeKeyboard + 1);
     viewModel.onTouchStart(null, { changedTouches: [{ clientX: 120, clientY: 40 }] });
     viewModel.onTouchEnd(null, { changedTouches: [{ clientX: 30, clientY: 42 }] });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(viewModel.pageStartIndex(), 3);
+    assert.equal(scrolls.length, beforeKeyboard + 2);
+    viewModel.onTouchStart(null, { changedTouches: [{ clientX: 20, clientY: 20 }] });
+    viewModel.onPageImageLoad("/page/4");
+    assert.equal(scrolls.length, beforeKeyboard + 2);
     viewModel.onKeyDown(null, { key: "ArrowLeft", preventDefault: () => prevented++ });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(viewModel.pageStartIndex(), 2);
@@ -154,9 +209,11 @@ async function main() {
     const failing = new ReaderViewModel({ params: { releaseId: "failed" } });
     await failing.activate();
     failed.add("/page/2");
+    const beforeFailure = scrolls.length;
     await failing.next();
     assert.equal(failing.pageStartIndex(), 0);
     assert.equal(failing.notice(), "fansub.reader.layoutError");
+    assert.equal(scrolls.length, beforeFailure);
     failed.delete("/page/2");
     await failing.next();
     assert.equal(failing.pageStartIndex(), 1);
@@ -190,6 +247,8 @@ async function main() {
         pendingImages.push(() => resolve({ ok: true, data: url }));
     });
     const navigation = stale.next();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(pendingImages.length, 2);
     dependencies["models/contentlocale"].current("hu-HU");
     pendingImages.forEach(resolve => resolve());
     await navigation;
@@ -198,6 +257,66 @@ async function main() {
     dependencies["modules/fansub/models/editorio"].image = image;
     await stale.next();
     assert.equal(stale.pageStartIndex(), 1);
+
+    const ownedRoot = makeReaderRoot();
+    activeReaderRoot = ownedRoot;
+    const owned = new ReaderViewModel({ params: { releaseId: "owned-stage" } });
+    await owned.activate();
+    const ownerPendingImages = [];
+    dependencies["modules/fansub/models/editorio"].image = url => new Promise(resolve => {
+        ownerPendingImages.push(() => resolve({ ok: true, data: url }));
+    });
+    const ownedNavigation = owned.next();
+    await new Promise(resolve => setImmediate(resolve));
+    activeReaderRoot = makeReaderRoot();
+    ownerPendingImages.forEach(resolve => resolve());
+    await ownedNavigation;
+    assert.equal(owned.pageStartIndex(), 1, "a completed pending layout applies its frame");
+    assert.equal(ownedRoot.stage.scrolls.length, 1, "navigation scrolls only its own stage");
+    assert.equal(activeReaderRoot.stage.scrolls.length, 0, "navigation does not scroll another reader's stage");
+
+    const scrollCancelledRoot = makeReaderRoot();
+    activeReaderRoot = scrollCancelledRoot;
+    const scrollCancelled = new ReaderViewModel({ params: { releaseId: "scroll-cancelled" } });
+    await scrollCancelled.activate();
+    const scrollCancelPendingImages = [];
+    dependencies["modules/fansub/models/editorio"].image = url => new Promise(resolve => {
+        scrollCancelPendingImages.push(() => resolve({ ok: true, data: url }));
+    });
+    const scrollCancelledNavigation = scrollCancelled.next();
+    await new Promise(resolve => setImmediate(resolve));
+    scrollCancelled.cancelPendingScroll();
+    scrollCancelPendingImages.forEach(resolve => resolve());
+    await scrollCancelledNavigation;
+    assert.equal(scrollCancelled.pageStartIndex(), 1, "cancelling scroll does not cancel the page layout");
+    assert.equal(scrollCancelledRoot.stage.scrolls.length, 0, "a cancelled scroll does not move the stage");
+    scrollCancelled.onPageImageLoad("/page/2");
+    assert.equal(scrollCancelledRoot.stage.scrolls.length, 0, "cancelled navigation does not arm image-load scrolling");
+
+    const removedRoot = makeReaderRoot();
+    activeReaderRoot = removedRoot;
+    const removedStage = new ReaderViewModel({ params: { releaseId: "removed-stage" } });
+    await removedStage.activate();
+    const removalPendingImages = [];
+    dependencies["modules/fansub/models/editorio"].image = url => new Promise(resolve => {
+        removalPendingImages.push(() => resolve({ ok: true, data: url }));
+    });
+    const removedNavigation = removedStage.next();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(removalPendingImages.length, 2);
+    removedRoot.stage.isConnected = false;
+    disposeNode(removedRoot.stage);
+    await removedNavigation;
+    assert.equal(removedStage.pageStartIndex(), 0, "removing the stage cancels pending layout");
+    assert.equal(removedStage.layoutBusy(), false, "cancellation settles the layout state");
+    removalPendingImages.forEach(resolve => resolve());
+    dependencies["modules/fansub/models/editorio"].image = image;
+
+    activeReaderRoot = null;
+    const noStage = new ReaderViewModel({ params: { releaseId: "no-stage" } });
+    await noStage.activate();
+    assert.doesNotThrow(() => noStage.onPageImageLoad("/page/1"));
+    activeReaderRoot = makeReaderRoot();
 
     dependencies["models/session"].isSignedIn(false);
     const guest = new ReaderViewModel({ params: { releaseId: "guest" } });
@@ -311,6 +430,8 @@ async function main() {
     assert.match(controller, /ko\.components\.register\("fansub-authenticated-image", authenticatedImage\)/);
     assert.match(markup, /'aria-pressed': fitScreen/);
     assert.match(markup, /fansub-reader__stage--fit/);
+    assert.equal([...markup.matchAll(/onLoad: \$parent\.onPageImageLoad/g)].length, 2);
+    assert.match(markup, /wheel: cancelPendingScroll, pointerdown: cancelPendingScroll/);
     assert.match(markup, /ownerKind: 'group', ownerId: groupId\(\)/);
     for (const locale of ["en-US", "hu-HU"]) {
         const messages = JSON.parse(fs.readFileSync(path.join(frontend, "modules/fansub/locales", locale + ".json"), "utf8")).messages;

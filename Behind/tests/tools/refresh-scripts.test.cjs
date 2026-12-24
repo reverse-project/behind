@@ -18,6 +18,10 @@ const deployments = {
     "refresh-site-rpdothu.sh": [
         ["sites/rpdothu-tools", "sites/rpdothu-database-migrator", "sites/rpdothu"],
         ["site-rpdothu-tools", "site-rpdothu-database-migrator", "site-rpdothu"]
+    ],
+    "refresh-site-behinddothu.sh": [
+        ["sites/behinddothu-tools", "sites/behinddothu-database-migrator", "sites/behinddothu"],
+        ["site-behinddothu-tools", "site-behinddothu-database-migrator", "site-behinddothu"]
     ]
 };
 const defaultRepository = "ghcr.io/reverse-project/behind";
@@ -112,8 +116,8 @@ test("refresh-all logs in once and refreshes all deployments in order", () => {
         "podman login registry.example:5000",
         ...Object.values(deployments).flatMap(([images, services]) => deploymentCommands(images, services, customRepository))
     ]);
-    assert.match(result.stdout, /\[3\/3\] Running refresh-site-rpdothu.sh/);
-    assert.match(result.stdout, /Refreshed all 3 deployments/);
+    assert.match(result.stdout, /\[4\/4\] Running refresh-site-behinddothu.sh/);
+    assert.match(result.stdout, /Refreshed all 4 deployments/);
 });
 
 test("errors stop refresh before subsequent operations", () => {

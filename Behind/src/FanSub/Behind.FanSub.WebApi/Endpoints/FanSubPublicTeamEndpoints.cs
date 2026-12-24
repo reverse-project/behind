@@ -37,6 +37,35 @@ public sealed class PublicTeamResponse(
 
 public sealed record PublicTeamsResponse(PageResponse<PublicTeamResponse> Items);
 
+public sealed record PublicTeamMemberResponse(
+    string Name,
+    string Status,
+    string? ProfileUrl);
+
+public sealed class PublicTeamProfileResponse(
+    Guid id,
+    string name,
+    string shortCode,
+    string description,
+    IReadOnlyList<PublicTeamMemberResponse> members,
+    string? websiteUrl,
+    string? logoImageUrl,
+    int releaseCount,
+    int workCount,
+    IReadOnlyList<string> languages)
+{
+    public Guid Id { get; } = id;
+    public string Name { get; } = name;
+    public string ShortCode { get; } = shortCode;
+    public string Description { get; } = description;
+    public IReadOnlyList<PublicTeamMemberResponse> Members { get; } = members;
+    public string? WebsiteUrl { get; } = websiteUrl;
+    public string? LogoImageUrl { get; } = logoImageUrl;
+    public int ReleaseCount { get; } = releaseCount;
+    public int WorkCount { get; } = workCount;
+    public IReadOnlyList<string> Languages { get; } = languages;
+}
+
 public sealed record PublicCatalogFilterChoicesResponse(
     IReadOnlyList<string> Teams,
     IReadOnlyList<string> Genres,
@@ -94,6 +123,42 @@ public static class FanSubPublicTeamEndpoints
     }
 
     [IgnoreETag]
+    public static async Task<IResult> Find(
+        Guid id,
+        HttpContext httpContext,
+        IFanSubCatalogQueries queries,
+        IFanSubTeamMemberAccountLinkQueries memberAccountLinks)
+    {
+        httpContext.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
+        var team = (await queries.FindPublicTeam(id, httpContext.RequestAborted)).ToNullable();
+        if (team is null)
+        {
+            return Results.NotFound();
+        }
+        var accountIds = (await memberAccountLinks.ListCurrentTeamMemberAccountLinks(
+                id, team.Version, httpContext.RequestAborted))
+            .ToDictionary(link => link.MemberIndex, link => link.AccountId);
+        var members = team.Members.Select((name, index) => new PublicTeamMemberResponse(
+            name,
+            team.MemberStatuses is not null && index < team.MemberStatuses.Value.Length
+                ? team.MemberStatuses.Value[index].ToString()
+                : nameof(FanSubTeamMemberStatus.Active),
+            accountIds.TryGetValue(index, out var accountId) ? UserProfileUrl(accountId) : null)).ToArray();
+        var statistics = (await queries.ListPublicTeamStatistics([id], httpContext.RequestAborted)).Single();
+        return Results.Json(new PublicTeamProfileResponse(
+            team.Id,
+            team.FullName,
+            team.ShortCode,
+            team.Description,
+            members,
+            team.WebsiteUrl.ToNullable(),
+            team.LogoId.Match<string?>(() => null, logoId => LogoUrl(team.Id, logoId)),
+            statistics.ReleaseCount,
+            statistics.WorkCount,
+            statistics.Languages));
+    }
+
+    [IgnoreETag]
     public static async Task<IResult> Logo(
         Guid id,
         Guid logoId,
@@ -119,4 +184,6 @@ public static class FanSubPublicTeamEndpoints
     }
 
     internal static string LogoUrl(Guid id, Guid logoId) => $"/fansub/catalog/teams/{id}/logos/{logoId}";
+
+    private static string UserProfileUrl(Guid id) => $"#/user/{id}";
 }

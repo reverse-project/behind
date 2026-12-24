@@ -160,6 +160,7 @@ public class FseSiteTests
     [InlineData("--bs-list-group-bg: #ffffff")]
     [InlineData("--bs-card-bg: #ffffff")]
     [InlineData("--bs-table-bg: #ffffff")]
+    [InlineData("--bs-table-color: var(--fse-text)")]
     [InlineData(".btn-outline-secondary")]
     [InlineData(".form-switch .form-check-input:not(:checked)")]
     public void Skin_KeepsTextReadable(string marker)

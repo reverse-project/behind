@@ -89,6 +89,14 @@ async function main() {
         "text!modules/fansub/components/registrationreview.html": ""
     }).viewModel;
     const view = new Component();
+    const memberMarkup = fs.readFileSync(path.join(root, "components/registrationreview.html"), "utf8");
+    const statusBinding = memberMarkup.match(/data-bind="([^"]*memberStatusAt[^"]*)"/)[1];
+    const evaluateBinding = new Function("$context", "$data",
+        "with($context){with($data || {}){return ({" + statusBinding + "});}}");
+    const selected = { teamMemberStatuses: [1] };
+    const parent = { selected: () => selected, memberStatusAt: view.memberStatusAt,
+        memberStatusText: value => value };
+    assert.equal(evaluateBinding({ $root: {}, $parent: parent, $index: () => 0 }, "Alice").text, "Inactive");
     assert.equal(listCalls.length, 0);
     assert.equal(view.loading(), false);
     allowed = true;

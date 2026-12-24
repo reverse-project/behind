@@ -64,9 +64,11 @@ a közzétett kreditek megmaradnak. A válasz a kiválasztott hivatkozás
 `{id,version}` értéke. Elavult verzió esetén `409`, nem elérhető hivatkozás
 esetén `404` a válasz.
 
-A `Approved`, `RemovalPending` vagy `Removed` hivatkozás az adott
-csapatprofil-verziót kezelt hozzáférési módba helyezi: csak jóváhagyott vagy
-eltávolításra váró hivatkozással rendelkező fiókok tölthetnek fel. Így az
+A `Approved`, `RemovalPending` vagy `Removed` hivatkozás a csapatot a
+profilverziókon át kezelt hozzáférési módba helyezi: csak aktuális,
+jóváhagyott vagy eltávolításra váró tagsággal rendelkező fiókok tölthetnek fel.
+A tagság profilfrissítés után is megmarad, amíg a tag folyamatosan szerepel a
+névsorban, és a hivatkozást nem vonják vissza vagy nem váltják fel. Így az
 utolsó közvetlen eltávolítás után sem válik ismét minden fiók számára
 elérhetővé a korábbi, nyitott névsoros működés. Az ilyen hivatkozáselőzmény
 nélküli csapatoknál megmarad a nem üres névsorhoz tartozó korábbi működés. A

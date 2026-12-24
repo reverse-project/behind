@@ -1,4 +1,4 @@
-<main class="fansub-reader container-fluid behind-full" dir="ltr" tabindex="0" data-bind="tAttr: { 'aria-label': 'fansub.reader.title' }, event: { keydown: onKeyDown }">
+<main class="fansub-reader container-fluid behind-full" dir="ltr" tabindex="0" data-bind="tAttr: { 'aria-label': 'fansub.reader.title' }, event: { keydown: onKeyDown, wheel: cancelPendingScroll, pointerdown: cancelPendingScroll }">
     <p class="text-body-secondary" data-bind="visible: loading, t: 'content.loading'">Loading...</p>
     <div class="alert alert-warning" role="alert" data-bind="visible: error, text: error"></div>
     <div class="alert alert-info" role="status" data-bind="visible: notice, text: notice"></div>
@@ -36,12 +36,12 @@
             <!-- /ko -->
             <!-- ko if: leftPage -->
             <figure class="fansub-reader__page" data-bind="with: leftPage">
-                <fansub-authenticated-image params="src: imageUrl, alt: fileName, deniedKey: 'fansub.reader.imageDenied', unavailableKey: 'fansub.reader.imageError'"></fansub-authenticated-image>
+                <fansub-authenticated-image params="src: imageUrl, alt: fileName, deniedKey: 'fansub.reader.imageDenied', unavailableKey: 'fansub.reader.imageError', onLoad: $parent.onPageImageLoad"></fansub-authenticated-image>
             </figure>
             <!-- /ko -->
             <!-- ko if: rightPage -->
             <figure class="fansub-reader__page" data-bind="with: rightPage">
-                <fansub-authenticated-image params="src: imageUrl, alt: fileName, deniedKey: 'fansub.reader.imageDenied', unavailableKey: 'fansub.reader.imageError'"></fansub-authenticated-image>
+                <fansub-authenticated-image params="src: imageUrl, alt: fileName, deniedKey: 'fansub.reader.imageDenied', unavailableKey: 'fansub.reader.imageError', onLoad: $parent.onPageImageLoad"></fansub-authenticated-image>
             </figure>
             <!-- /ko -->
         </div>

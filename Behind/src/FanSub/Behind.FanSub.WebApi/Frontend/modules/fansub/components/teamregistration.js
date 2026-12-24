@@ -25,6 +25,10 @@ function (ko, i18n, session, api, template) {
         self.members = ko.observableArray([]);
         self.newMember = ko.observable("");
         self.description = ko.observable("");
+        self.memberStatusOptions = [
+            { value: "Active", label: i18n.tOr("fansub.teams.memberActive", "Active") },
+            { value: "Inactive", label: i18n.tOr("fansub.teams.memberInactive", "Inactive") }
+        ];
         self.websiteUrl = ko.observable("");
         self.busy = ko.observable(false);
         self.errorKey = ko.observable("");
@@ -42,7 +46,10 @@ function (ko, i18n, session, api, template) {
         function validMember(name, members) {
             return !!name && name.length <= 120 && !/[\r\n]/.test(name)
                 && members.length < 100
-                && !members.some(function (member) { return member.trim().toUpperCase() === name.toUpperCase(); });
+                && !members.some(function (member) {
+                    var memberName = typeof member === "string" ? member : member.name;
+                    return memberName.trim().toUpperCase() === name.toUpperCase();
+                });
         }
 
         function validWebsite(value) {
@@ -65,8 +72,14 @@ function (ko, i18n, session, api, template) {
                 && /^[a-z0-9_-]{1,32}$/i.test(shortCode)
                 && !!description && description.length <= 2000
                 && members.length <= 100
-                && members.every(function (member) { return validMember(member.trim(), []); })
-                && new Set(members.map(function (member) { return member.trim().toUpperCase(); })).size === members.length
+                && members.every(function (member) {
+                    var memberName = typeof member === "string" ? member : member.name;
+                    return validMember(memberName.trim(), []);
+                })
+                && new Set(members.map(function (member) {
+                    var memberName = typeof member === "string" ? member : member.name;
+                    return memberName.trim().toUpperCase();
+                })).size === members.length
                 && websiteUrl.length <= 2048 && validWebsite(websiteUrl);
         }
 
@@ -77,7 +90,7 @@ function (ko, i18n, session, api, template) {
                 self.errorKey("addMemberInvalid");
                 return;
             }
-            self.members.push(name);
+            self.members.push({ name: name, status: "Active" });
             self.newMember("");
             self.errorKey("");
         };
@@ -97,7 +110,12 @@ function (ko, i18n, session, api, template) {
             var profile = {
                 fullName: self.fullName().trim(),
                 shortCode: self.shortCode().trim(),
-                members: self.members().map(function (member) { return member.trim(); }),
+                members: self.members().map(function (member) {
+                    return typeof member === "string"
+                        ? { name: member.trim(), status: "Active" }
+                        : { name: member.name.trim(),
+                            status: member.status === "Inactive" || member.status === 1 ? "Inactive" : "Active" };
+                }),
                 websiteUrl: websiteUrl || null,
                 description: self.description().trim()
             };

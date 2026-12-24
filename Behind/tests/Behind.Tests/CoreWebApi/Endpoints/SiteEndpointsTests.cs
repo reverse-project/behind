@@ -657,4 +657,32 @@ public class SiteEndpointsTests
 
         Assert.IsType<NotFound>(result);
     }
+
+    [Theory]
+    [InlineData(" #/news ", "#/news")]
+    [InlineData("#/fansub/catalog", "#/fansub/catalog")]
+    [InlineData("#/", "")]
+    [InlineData("#/?page=1", "")]
+    [InlineData("home", "")]
+    [InlineData(null, "")]
+    public void GetIndexRoute_ReturnsOnlyNonRootApplicationRoutes(string? configured, string expected)
+    {
+        var context = new DefaultHttpContext();
+        var result = SiteEndpoints.GetIndexRoute(context, FixedOptionsSnapshot.Of(new SitesConfiguration { IndexSlug = configured }));
+
+        Assert.Equal("no-store", context.Response.Headers.CacheControl);
+        Assert.Equal(expected, Assert.IsType<ContentHttpResult>(result).ResponseContent);
+    }
+
+    [Fact]
+    public async Task GetIndex_ApplicationRouteDoesNotResolveAsASiteSlug()
+    {
+        var queries = Substitute.For<ISiteQueries>();
+        var configuration = FixedOptionsSnapshot.Of(new SitesConfiguration { IndexSlug = "#/news" });
+
+        Assert.IsType<NotFound>(await SiteEndpoints.GetIndex(new DefaultHttpContext(), queries, configuration));
+        await queries.DidNotReceiveWithAnyArgs().FindActiveBySlug(default!);
+        var settings = Assert.IsType<JsonHttpResult<SiteSettingsResponse>>(SiteEndpoints.GetSettings(new DefaultHttpContext(), configuration));
+        Assert.Null(settings.Value!.IndexSlug);
+    }
 }

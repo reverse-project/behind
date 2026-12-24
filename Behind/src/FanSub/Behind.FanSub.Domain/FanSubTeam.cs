@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Linq;
 
 namespace Behind.FanSub.Domain;
 
@@ -6,7 +7,8 @@ public sealed record FanSubTeam(
     string FullName,
     string ShortCode,
     ImmutableArray<string> Members,
-    string Description)
+    string Description,
+    ImmutableArray<FanSubTeamMemberStatus>? MemberStatuses = null)
 {
     public const string EntityType = nameof(FanSubTeam);
     public const int MaxFullNameLength = 200;
@@ -16,3 +18,13 @@ public sealed record FanSubTeam(
     public const int MaxWebsiteUrlLength = 2_048;
     public const int MaxDescriptionLength = 2_000;
 }
+
+public enum FanSubTeamMemberStatus
+{
+    Active,
+    Inactive
+}
+
+public sealed record FanSubTeamMember(
+    string Name,
+    FanSubTeamMemberStatus Status);

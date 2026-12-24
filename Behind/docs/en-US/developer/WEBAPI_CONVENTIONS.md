@@ -311,7 +311,7 @@ The `Frontend:Sites` section (`SitesConfiguration`, for example in `frontend.jso
 { "Frontend": { "Sites": { "IndexSlug": "home", "MaxImageBytes": 5242880 } } }
 ```
 
-- `IndexSlug`: when a site with this slug (normalized like any slug) is live, `GET /sites/index` serves it and the frontend shows it at `#/` instead of the built-in welcome page. Empty or missing means no custom index.
+- `IndexSlug`: when a site with this slug (normalized like any slug) is live, `GET /sites/index` serves it and the frontend shows it at `#/` instead of the built-in welcome page. Alternatively, an application route such as `#/news` is returned by `GET /sites/index-route` and rendered at `#/` through the normal guarded router. Empty or missing means no custom index. See [configuration 1.3.0](../specs/configuration-json-1.3.0.md).
 - `MaxImageBytes`: the largest accepted site image upload (default 5 MB, zero or negative falls back to the default). Larger uploads answer `413` with `{ "maxBytes": ... }`. The Kestrel request body limit (30 MB by default) still applies on top of it.
 
 `GET /sites/settings` (`Site.Read`) returns both values and the largest number of sections of a site (`maxSections`) to the editor.

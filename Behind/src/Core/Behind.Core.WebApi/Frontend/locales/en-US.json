@@ -358,6 +358,7 @@
     "app.account": "Account",
     "app.impersonating": "You are impersonating {0}. Everything you do is recorded in the audit log on their behalf.",
     "app.stopImpersonating": "Stop impersonating",
+    "app.skipToContent": "Skip to content",
     "app.changelog": "Changelog",
     "app.licenses": "Licenses",
     "app.backToTop": "Back to top",

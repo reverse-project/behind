@@ -2188,6 +2188,19 @@ public sealed class ReleaseCreditCommands(IFanSubContext context)
 public sealed class FanSubTeamCommands(IFanSubContext context, IModuleFiles files)
     : FanSubCommands<FanSubTeam, FanSubTeamDraft>(context)
 {
+    private static ImmutableArray<FanSubTeamMemberStatus>? NormalizeMemberStatuses(
+        ImmutableArray<string> members,
+        ImmutableArray<FanSubTeamMemberStatus>? statuses)
+    {
+        if (statuses is null || statuses.Value.IsDefaultOrEmpty || statuses.Value.Length != members.Length)
+        {
+            return members.IsDefaultOrEmpty
+                ? null
+                : ImmutableArray.CreateRange(members, _ => FanSubTeamMemberStatus.Active);
+        }
+        return statuses.Value;
+    }
+
     public override Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default) =>
         HardDeleteWithinSerializableTransaction(key, cancellationToken, files, FanSubFileTypes.TeamLogos);
 
@@ -2196,7 +2209,8 @@ public sealed class FanSubTeamCommands(IFanSubContext context, IModuleFiles file
             draft.FullName.Trim(),
             draft.ShortCode.Trim(),
             draft.Members.Select(member => member.Trim()).ToImmutableArray(),
-            draft.Description.Trim());
+            draft.Description.Trim(),
+            NormalizeMemberStatuses(draft.Members, draft.MemberStatuses));
 
     protected override void Stamp(FanSubTeam entity, FanSubTeamDraft draft)
     {
@@ -2224,6 +2238,8 @@ public sealed class FanSubTeamCommands(IFanSubContext context, IModuleFiles file
             || description.Length > FanSubTeam.MaxDescriptionLength
             || members.IsDefault
             || members.Length > FanSubTeam.MaxMembers
+            || (draft.MemberStatuses is not null
+                && draft.MemberStatuses.Value.Length != members.Length)
             || members.Any(member =>
                 string.IsNullOrWhiteSpace(member)
                 || member.Trim().Length > FanSubTeam.MaxMemberNameLength)

@@ -236,6 +236,13 @@ public sealed partial class SiteEndpoints
         IOptionsSnapshot<SitesConfiguration> configuration) =>
         ServePublic(configuration.Value.IndexSlugOption, httpContext, queries);
 
+    [IgnoreETag]
+    public static IResult GetIndexRoute(HttpContext httpContext, IOptionsSnapshot<SitesConfiguration> configuration)
+    {
+        httpContext.Response.Headers.CacheControl = NoStore;
+        return Results.Text(configuration.Value.IndexRouteOption.GetOrElse(string.Empty), "text/plain");
+    }
+
     private static async Task<IResult> ServePublic(Option<string> slug, HttpContext httpContext, ISiteQueries queries)
     {
         httpContext.Response.Headers.CacheControl = NoCache;

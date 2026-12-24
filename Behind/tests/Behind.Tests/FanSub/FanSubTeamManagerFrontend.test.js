@@ -29,7 +29,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 async function main() {
     const calls = [];
     const team = { id: "team-1", version: 7, fullName: "<Team>", shortCode: "Team_1",
-        members: ["Alice", "Bob\nJr"], description: "About", websiteUrl: "https://example.org",
+        members: ["Alice", "Bob\nJr"], memberStatuses: [0, 0], description: "About", websiteUrl: "https://example.org",
         logoId: "12345678-1234-1234-1234-123456789abc", isDeleted: false, lifecycleToken: 3 };
     const deletedTeam = { ...team, version: 8, isDeleted: true, lifecycleToken: 5 };
     const page = { items: [team], page: 1, pageCount: 3, total: 45 };
@@ -192,6 +192,13 @@ async function main() {
     }).viewModel;
     const m = new Manager();
     await tick();
+    const memberMarkup = fs.readFileSync(path.join(root, "components/teammanager.html"), "utf8");
+    const memberBinding = memberMarkup.match(/data-bind="([^"]*memberStatusOptions[^"]*)"/)[1];
+    const evaluateBinding = new Function("$context", "$data",
+        "with($context){with($data || {}){return ({" + memberBinding + "});}}");
+    const binding = evaluateBinding({ $root: {}, $parent: m }, { name: "Alice", status: "Active" });
+    assert.equal(binding.options, m.memberStatusOptions);
+    assert.equal(binding.event.change, m.memberStatusChanged);
     assert.equal(m.ready(), true);
     assert.equal(m.canRestore(), false);
     assert.equal(m.canDelete(), false);
@@ -288,10 +295,31 @@ async function main() {
     assert.ok(m.accountLinks().items.every(link => link.status === "Removed"));
     assert.ok(m.accountLinks().items.every(link => link.version === 2));
     await m.select(team);
-    assert.deepEqual(Array.from(m.members()), team.members);
-    m.removeMember("Bob\nJr");
-    assert.deepEqual(Array.from(m.members()), ["Alice"]);
-    m.members(team.members.slice());
+    assert.deepEqual(JSON.parse(JSON.stringify(Array.from(m.members()))), [
+        { name: "Alice", status: "Active" },
+        { name: "Bob\nJr", status: "Active" }
+    ]);
+    assert.equal(m.profileDirty(), false);
+    assert.equal(m.accountMemberOptions().length, 2);
+    m.members()[1].status = "Inactive";
+    m.memberStatusChanged();
+    assert.equal(m.profileDirty(), true);
+    assert.equal(m.accountMemberOptions().length, 1);
+    m.members()[1].status = "Active";
+    m.memberStatusChanged();
+    assert.equal(m.profileDirty(), false);
+    const inactiveTeam = { ...team, memberStatuses: [0, 1] };
+    await m.select(inactiveTeam);
+    assert.equal(m.profileDirty(), false);
+    assert.equal(m.accountMemberOptions().length, 1);
+    await m.select(team);
+    m.removeMember(m.members()[1]);
+    assert.deepEqual(JSON.parse(JSON.stringify(Array.from(m.members()))),
+        [{ name: "Alice", status: "Active" }]);
+    m.members([
+        { name: "Alice", status: "Active" },
+        { name: "Bob\nJr", status: "Inactive" }
+    ]);
     m.description("Updated");
     confirm = false;
     assert.equal(m.canLeave(), false);
@@ -310,7 +338,12 @@ async function main() {
     let update = calls.filter(c => c[0] === "update").at(-1);
     assert.equal(update[1], team.id);
     assert.deepEqual(JSON.parse(JSON.stringify(update[2])), {
-        fullName: team.fullName, shortCode: team.shortCode, members: team.members, description: "Updated",
+        fullName: team.fullName, shortCode: team.shortCode,
+        members: [
+            { name: "Alice", status: "Active" },
+            { name: "Bob\nJr", status: "Inactive" }
+        ],
+        description: "Updated",
         websiteUrl: team.websiteUrl, logoId: team.logoId, expectedVersion: 7
     }, "untouched multiline roster and optional fields are preserved");
     assert.equal(m.selected(), null);
@@ -323,7 +356,10 @@ async function main() {
     await m.save();
     const create = calls.filter(c => c[0] === "create").at(-1)[1];
     assert.deepEqual(JSON.parse(JSON.stringify(create)), {
-        fullName: "New", shortCode: "NEW", members: ["A", "B"], description: "Description",
+        fullName: "New", shortCode: "NEW", members: [
+            { name: "A", status: "Active" },
+            { name: "B", status: "Active" }
+        ], description: "Description",
         websiteUrl: null, logoId: null
     });
     m.fullName("Another"); m.shortCode("OTHER"); m.members(["A"]); m.description("Description");

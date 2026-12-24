@@ -22,6 +22,11 @@ public sealed class FanSubTeamConfiguration : IEntityTypeConfiguration<FanSubTea
                 members => JsonSerializer.Serialize(members),
                 json => JsonSerializer.Deserialize<ImmutableArray<string>>(json))
             .IsRequired();
+        builder.Property(entity => entity.MemberStatuses)
+            .HasConversion(
+                statuses => JsonSerializer.Serialize(statuses),
+                json => JsonSerializer.Deserialize<ImmutableArray<FanSubTeamMemberStatus>>(json))
+            .IsRequired(false);
         builder.Property<string?>("WebsiteUrl").HasMaxLength(FanSubTeam.MaxWebsiteUrlLength);
         builder.Property(entity => entity.Description).HasMaxLength(FanSubTeam.MaxDescriptionLength).IsRequired();
         builder.Property<Guid?>("LogoId").IsRequired(false);

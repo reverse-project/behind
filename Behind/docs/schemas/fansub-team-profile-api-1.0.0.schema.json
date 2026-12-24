@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub team profile HTTP API 1.0.0",
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "name": { "type": "string" },
+    "shortCode": { "type": "string" },
+    "description": { "type": "string" },
+    "members": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "status": { "type": "string", "enum": ["Active", "Inactive"] },
+          "profileUrl": { "type": ["string", "null"] }
+        },
+        "required": ["name", "status", "profileUrl"],
+        "additionalProperties": false
+      }
+    },
+    "websiteUrl": { "type": ["string", "null"] },
+    "logoImageUrl": { "type": ["string", "null"] },
+    "releaseCount": { "type": "integer", "minimum": 0 },
+    "workCount": { "type": "integer", "minimum": 0 },
+    "languages": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }
+  },
+  "required": [
+    "id",
+    "name",
+    "shortCode",
+    "description",
+    "members",
+    "websiteUrl",
+    "logoImageUrl",
+    "releaseCount",
+    "workCount",
+    "languages"
+  ],
+  "additionalProperties": false
+}

@@ -91,7 +91,12 @@
                 <p class="form-text" data-bind="t: 'fansub.teams.membersHelp'">Roster names do not grant account access. Assign accounts explicitly below.</p>
                 <p data-bind="visible: members().length === 0, t: 'fansub.teams.noMembers'">No roster names yet. You can add them later.</p>
                 <ul data-bind="foreach: members">
-                    <li><span data-bind="text: $data"></span>
+                    <li>
+                        <span data-bind="text: name"></span>
+                        <label class="d-inline-flex align-items-center gap-1 ms-2">
+                            <span data-bind="t: 'fansub.teams.memberStatus'">Status</span>
+                            <select class="form-select form-select-sm" data-bind="options: $parent.memberStatusOptions, optionsText: 'label', optionsValue: 'value', value: status, event: { change: $parent.memberStatusChanged }, enable: $parent.ready() && !$parent.busy() && $parent.canWrite()"></select>
+                        </label>
                         <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.removeMember, enable: $parent.ready() && !$parent.busy(), t: 'fansub.editor.remove'">Remove</button></li>
                 </ul>
                 <label class="d-block"><span data-bind="t: 'fansub.teams.memberName'">Member name</span>

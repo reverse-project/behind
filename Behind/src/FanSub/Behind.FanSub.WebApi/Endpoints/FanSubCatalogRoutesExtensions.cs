@@ -25,6 +25,10 @@ public static class FanSubCatalogRoutesExtensions
                 .WithDescription("Searches team names and short codes and optionally filters by an exact published language before counting and paging. Statistics respect content locale, age, deletion and public release visibility.")
                 .Produces<PublicTeamsResponse>().ProducesValidationProblem().Produces(403)
                 .RequireAuthorization(FanSubModuleNames.CatalogReadGrant);
+            catalog.MapGet("/catalog/teams/{id:guid}", FanSubPublicTeamEndpoints.Find)
+                .WithSummary("Get a public translation team profile and published-release statistics.")
+                .Produces<PublicTeamProfileResponse>().Produces(403).Produces(404)
+                .RequireAuthorization(FanSubModuleNames.CatalogReadGrant);
             catalog.MapGet("/catalog/teams/{id:guid}/logos/{logoId:guid}", FanSubPublicTeamEndpoints.Logo)
                 .WithSummary("Serve the current logo of an active public translation team.")
                 .Produces(200).Produces(403).Produces(404)
@@ -89,6 +93,11 @@ public static class FanSubCatalogRoutesExtensions
                 .Produces<FanSubHeaderWidgetResponse>()
                 .Produces(403)
                 .RequireAuthorization(FanSubModuleNames.CatalogReadGrant);
+            catalog.MapGet("/widgets/releases", FanSubReleaseWidgetEndpoints.Latest)
+                .WithSummary("List the latest publicly visible published catalog releases for the site widget.")
+                .Produces<FanSubReleaseWidgetResponse>()
+                .Produces(401).Produces(403)
+                .RequireAuthorization(FanSubModuleNames.TranslationReadGrant);
             catalog.MapGet("/catalog/intellectual-properties/{id:guid}/likers", FanSubFavouriteEndpoints.ListPropertyUsers)
                 .WithSummary("List users who like a visible intellectual property.")
                 .Produces<FanSubLikersResponse>().Produces(403).Produces(404)

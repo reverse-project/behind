@@ -791,6 +791,10 @@ public static class WebApiExtensions
                 .Produces(404)
                 .Produces(500);
 
+            application.MapGet("/sites/index-route", SiteEndpoints.GetIndexRoute)
+                .Produces<string>(200, "text/plain")
+                .Produces(500);
+
             application.MapGet("/sites/slug/{slug}", SiteEndpoints.GetPublic)
                 .Produces<PublicSiteResponse>()
                 .Produces(404)

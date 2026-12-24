@@ -58,19 +58,20 @@ async function main() {
     registration.websiteUrl(" ");
     registration.newMember(" Alice ");
     registration.addMember();
-    assert.deepEqual(Array.from(registration.members()), ["Alice"]);
+    assert.deepEqual(JSON.parse(JSON.stringify(registration.members())), [{ name: "Alice", status: "Active" }]);
     registration.newMember("alice");
     registration.addMember();
     assert.match(registration.error(), /fansub\.teamRegistration\.memberInvalid/);
     registration.newMember("Bob");
     registration.addMember();
+    registration.members()[1].status = "Inactive";
 
     response = { ok: true, data: { teamId, teamVersion: 3, requestId, requestVersion: 1 } };
     await registration.submit();
     assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1)[1])), {
         fullName: "Team",
         shortCode: "TEAM_1",
-        members: ["Alice", "Bob"],
+        members: [{ name: "Alice", status: "Active" }, { name: "Bob", status: "Inactive" }],
         websiteUrl: null,
         description: "Description"
     });
@@ -102,6 +103,11 @@ async function main() {
     const markup = fs.readFileSync(path.join(root, "components/teamregistration.html"), "utf8");
     assert.match(markup, /fansub\.teamRegistration\.teamVersion/);
     assert.match(markup, /fansub\.teamRegistration\.requestVersion/);
+    const statusBinding = markup.match(/data-bind="([^"]*memberStatusOptions[^"]*)"/)[1];
+    const evaluateBinding = new Function("$context", "$data",
+        "with($context){with($data || {}){return ({" + statusBinding + "});}}");
+    assert.equal(evaluateBinding({ $root: {}, $parent: registration }, { status: "Active" }).options,
+        registration.memberStatusOptions);
     for (const match of markup.matchAll(/data-bind="([^"]+)"/g)) {
         assert.doesNotThrow(() => new Function("$context", "$data", "with($context){with($data || {}){return ({" + match[1] + "});}}"));
     }

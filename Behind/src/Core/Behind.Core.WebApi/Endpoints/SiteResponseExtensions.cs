@@ -30,7 +30,17 @@ public static class SiteResponseExtensions
 
     extension(SitesConfiguration configuration)
     {
-        public Option<string> IndexSlugOption => configuration.IndexSlug.ToOption().ToSlug(Site.MaxSlugLength);
+        public Option<string> IndexRouteOption =>
+            configuration.IndexSlug.ToOption().Map(value => value.Trim())
+                .Where(value => value.StartsWith("#/", StringComparison.Ordinal)
+                    && value.Length > 2
+                    && value[2] != '?'
+                    && value[2] != '#');
+
+        public Option<string> IndexSlugOption =>
+            configuration.IndexSlug.ToOption()
+                .Where(value => !value.Trim().StartsWith("#/", StringComparison.Ordinal))
+                .ToSlug(Site.MaxSlugLength);
 
         public SiteSettingsResponse ToResponse() =>
             new(configuration.IndexSlugOption.Match<string?>(() => null, slug => slug), configuration.ImageLimit, Site.MaxSections);

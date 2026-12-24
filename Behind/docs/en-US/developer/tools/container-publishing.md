@@ -48,6 +48,9 @@ Each script logs its progress, publishes Linux x64 and ARM64 images, then pushes
 | [`publish-sites-rpdothu-container.sh`](../../../../tools/publish-sites-rpdothu-container.sh) | RP.hu site |
 | [`publish-sites-rpdothu-database-migrator-container.sh`](../../../../tools/publish-sites-rpdothu-database-migrator-container.sh) | RP.hu database migrator |
 | [`publish-sites-rpdothu-tools-container.sh`](../../../../tools/publish-sites-rpdothu-tools-container.sh) | RP.hu Tools CLI |
+| [`publish-sites-behinddothu-container.sh`](../../../../tools/publish-sites-behinddothu-container.sh) | Behind.hu site |
+| [`publish-sites-behinddothu-database-migrator-container.sh`](../../../../tools/publish-sites-behinddothu-database-migrator-container.sh) | Behind.hu database migrator |
+| [`publish-sites-behinddothu-tools-container.sh`](../../../../tools/publish-sites-behinddothu-tools-container.sh) | Behind.hu Tools CLI |
 | [`publish-all.sh`](../../../../tools/publish-all.sh) | Runs all publishing scripts |
 
 ## Refreshing deployments
@@ -58,16 +61,17 @@ Run a refresh script from the directory containing the deployment's Compose file
 bash /path/to/Behind/tools/refresh-web.sh
 bash /path/to/Behind/tools/refresh-site-fse.sh
 bash /path/to/Behind/tools/refresh-site-rpdothu.sh
+bash /path/to/Behind/tools/refresh-site-behinddothu.sh
 ```
 
-The web script uses `core-tools`, `web-database-migrator`, and `web`; the site scripts use `site-fse-tools`, `site-fse-database-migrator`, `site-fse` and the corresponding `site-rpdothu-*` services. Separate Compose examples are provided for [web](../../../../examples/container-compose), [FSE](../../../../examples/container-compose-site-fse), and [RP.hu](../../../../examples/container-compose-site-rpdothu). For example:
+The web script uses `core-tools`, `web-database-migrator`, and `web`; each site script uses its corresponding `site-<name>-tools`, `site-<name>-database-migrator`, and `site-<name>` services. Separate Compose examples are provided for [web](../../../../examples/container-compose), [FSE](../../../../examples/container-compose-site-fse), [RP.hu](../../../../examples/container-compose-site-rpdothu), and [Behind.hu](../../../../examples/container-compose-site-behinddothu). For example:
 
 ```bash
 cd Behind/examples/container-compose-site-fse
 bash ../../tools/refresh-site-fse.sh
 ```
 
-Site examples keep configuration and data in their own `config` and `data` directories. FSE defaults to port 8081 and RP.hu to 8082. Set `BEHIND_PORT` and `BEHIND_FRONTEND_URL` together when changing the port or public URL. Startup generation preserves existing settings; if the frontend URL changes later, update the existing `frontend.json` as well. Run the tools and migrator before starting a site: missing configuration file bind mounts fail instead of creating directories.
+Site examples keep configuration and data in their own `config` and `data` directories. FSE defaults to port 8081, RP.hu to 8082, and Behind.hu to 8083. Set `BEHIND_PORT` and `BEHIND_FRONTEND_URL` together when changing the port or public URL. Startup generation preserves existing settings; if the frontend URL changes later, update the existing `frontend.json` as well. Run the tools and migrator before starting a site: missing configuration file bind mounts fail instead of creating directories.
 
 The optional arguments are the registry and repository prefix, respectively. The prefix defaults to `<registry>/reverse-project/behind` and must belong to that registry:
 
@@ -77,4 +81,4 @@ bash /path/to/Behind/tools/refresh-web.sh registry.example.com:5000 registry.exa
 
 The scripts export `BEHIND_REPOSITORY` to Compose. Use `${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}` in each service's image name for custom prefixes, as in the bundled example. The scripts reject image mismatches before pulling or running containers.
 
-`refresh-all.sh` logs in once and refreshes web, FSE and RP.hu sequentially using the same Compose project; all their services must be defined there. Errors stop the run, but completed migrations and refreshed deployments are not rolled back. Back up the database before running migrations and plan for any application downtime.
+`refresh-all.sh` logs in once and refreshes web, FSE, RP.hu, and Behind.hu sequentially using the same Compose project; all their services must be defined there. Errors stop the run, but completed migrations and refreshed deployments are not rolled back. Back up the database before running migrations and plan for any application downtime.

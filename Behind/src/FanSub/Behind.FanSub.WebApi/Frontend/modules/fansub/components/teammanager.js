@@ -93,6 +93,12 @@ function (ko, i18n, session, contentLocale, api, template) {
         function translate(which) { var text = texts[which]; return i18n.tOr(text[0], text[1]); }
         function emptyPage() { return { items: [], page: 1, pageCount: 0, total: 0 }; }
         self.t = i18n.t;
+        self.memberStatusOptions = ko.pureComputed(function () {
+            return [
+                { value: "Active", label: i18n.tOr("fansub.teams.memberActive", "Active") },
+                { value: "Inactive", label: i18n.tOr("fansub.teams.memberInactive", "Inactive") }
+            ];
+        });
         self.search = ko.observable("");
         self.items = ko.observable(emptyPage());
         self.showDeleted = ko.observable(false);
@@ -141,7 +147,12 @@ function (ko, i18n, session, contentLocale, api, template) {
             return session.hasGrant("FanSubTeamRegistrationModeration.Manage");
         });
         self.accountMemberOptions = ko.pureComputed(function () {
-            return self.members().map(function (name, index) { return { name: name, index: index }; });
+            return self.members().filter(function (member) {
+                return member.status === "Active" || member.status === 0;
+            }).map(function (member, index) {
+                var originalIndex = self.members().indexOf(member);
+                return { name: member.name, index: originalIndex };
+            });
         });
         self.canManageAccountLinks = ko.pureComputed(function () {
             return !!self.selected() && self.ready() && self.canWrite() && !self.busy()
@@ -194,11 +205,31 @@ function (ko, i18n, session, contentLocale, api, template) {
             self.fullName(""); self.shortCode(""); self.members([]); self.newMember(""); self.description("");
             self.websiteUrl(""); self.logoId(""); self.logoFile(null);
         }
+        function normalizeMember(member) {
+            if (typeof member === "string") {
+                return { name: member, status: "Active" };
+            }
+            var status = member.status === "Inactive" || member.status === 1 ? "Inactive" : "Active";
+            return { name: member.name, status: status };
+        }
+        function memberSignature(members) {
+            return JSON.stringify(members.map(normalizeMember).map(function (member) {
+                return { name: member.name, status: member.status };
+            }));
+        }
+        function listedMembers(item) {
+            return item.members.map(function (member, index) {
+                return normalizeMember(typeof member === "string"
+                    ? { name: member, status: item.memberStatuses && item.memberStatuses[index] !== undefined
+                        ? item.memberStatuses[index] : "Active" }
+                    : member);
+            });
+        }
         function profileDirty() {
             var item = self.selected();
             return item ? self.fullName() !== item.fullName || self.shortCode() !== item.shortCode
                 || self.newMember().trim() || self.members().length !== item.members.length
-                || self.members().some(function (member, index) { return member !== item.members[index]; })
+                || memberSignature(self.members()) !== memberSignature(listedMembers(item))
                 || self.description() !== item.description
                 || self.websiteUrl() !== (item.websiteUrl || "")
                 : !!(self.fullName() || self.shortCode() || self.members().length || self.newMember().trim()
@@ -381,7 +412,8 @@ function (ko, i18n, session, contentLocale, api, template) {
             if (self.busy() || !self.ready() || self.showDeleted() || !self.canWrite() || !mayDiscard()) { return; }
             clearAccountState();
             self.selected(item); self.fullName(item.fullName); self.shortCode(item.shortCode);
-            self.members(item.members.slice()); self.newMember(""); self.description(item.description);
+            self.members(listedMembers(item));
+            self.newMember(""); self.description(item.description);
             self.websiteUrl(item.websiteUrl || ""); self.logoId(item.logoId || "");
             self.logoFile(null);
             self.errorKey(""); self.noticeKey("");
@@ -479,7 +511,10 @@ function (ko, i18n, session, contentLocale, api, template) {
         function validMember(name, members) {
             return !!name && name.length <= 120 && !/[\r\n]/.test(name)
                 && members.length < 100
-                && !members.some(function (member) { return member.trim().toUpperCase() === name.toUpperCase(); });
+                && !members.some(function (member) {
+                    var normalized = normalizeMember(member);
+                    return normalized.name.trim().toUpperCase() === name.toUpperCase();
+                });
         }
         self.addMember = function () {
             if (self.busy() || !self.ready() || !self.canWrite()) { return; }
@@ -487,11 +522,15 @@ function (ko, i18n, session, contentLocale, api, template) {
             if (!validMember(name, self.members())) {
                 self.errorKey("memberInvalid"); return;
             }
-            self.members.push(name); self.newMember(""); self.errorKey("");
+            self.members.push({ name: name, status: "Active" }); self.newMember(""); self.errorKey("");
         };
         self.removeMember = function (member) {
             if (self.busy() || !self.ready() || !self.canWrite()) { return; }
             self.members.remove(member); self.errorKey("");
+        };
+        self.memberStatusChanged = function () {
+            self.members.valueHasMutated();
+            return true;
         };
         self.logoUrl = function (item) {
             return item && item.logoId ? api.logoUrl(item.id, item.logoId) : "";
@@ -593,11 +632,14 @@ function (ko, i18n, session, contentLocale, api, template) {
                 if (!validMember(pendingMember, members)) {
                     self.errorKey("memberInvalid"); return Promise.resolve();
                 }
-                members.push(pendingMember);
+                members.push({ name: pendingMember, status: "Active" });
             }
             var name = self.fullName(), code = self.shortCode(), description = self.description();
             var website = self.websiteUrl().trim(), logo = self.logoId().trim();
-            var trimmedMembers = members.map(function (member) { return member.trim(); });
+            members = members.map(normalizeMember).map(function (member) {
+                return { name: member.name.trim(), status: member.status };
+            });
+            var trimmedMembers = members.map(function (member) { return member.name; });
             var unique = new Set(trimmedMembers.map(function (member) {
                 return member.replace(/[a-z]/g, function (letter) { return letter.toUpperCase(); });
             }));

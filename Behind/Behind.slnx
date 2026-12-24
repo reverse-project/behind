@@ -78,6 +78,11 @@
     <Project Path="tests/Behind.Tests/Behind.Tests.csproj" />
   </Folder>
   <Folder Name="/src/Sites/">
+    <Project Path="src/Sites/Behind.Sites.BehindDotHu/Behind.Sites.BehindDotHu.csproj" />
+    <Project Path="src/Sites/Behind.Sites.BehindDotHu.Database.Migrator/Behind.Sites.BehindDotHu.Database.Migrator.csproj" />
+    <Project Path="src/Sites/Behind.Sites.BehindDotHu.Database.Postgres/Behind.Sites.BehindDotHu.Database.Postgres.csproj" />
+    <Project Path="src/Sites/Behind.Sites.BehindDotHu.Database.Sqlite/Behind.Sites.BehindDotHu.Database.Sqlite.csproj" />
+    <Project Path="src/Sites/Behind.Sites.BehindDotHu.Tools/Behind.Sites.BehindDotHu.Tools.csproj" />
     <Project Path="src/Sites/Behind.Sites.FSE.Tools/Behind.Sites.FSE.Tools.csproj" />
     <Project Path="src/Sites/Behind.Sites.FSE.Database.Migrator/Behind.Sites.FSE.Database.Migrator.csproj" />
     <Project Path="src/Sites/Behind.Sites.FSE.Database.Postgres/Behind.Sites.FSE.Database.Postgres.csproj" />

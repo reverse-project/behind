@@ -14,21 +14,56 @@ using Behind.FanSub.Database.Postgres;
 using Behind.FanSub.Database.Queries;
 using Behind.FanSub.Domain;
 using Behind.FanSub.WebApi;
+using Behind.FanSub.WebApi.Endpoints;
 using Behind.Tests.Helpers;
 using Behind.Web.Database.Postgres;
 using Behind.Web.Database.Sqlite;
 using Behind.Web.Tools;
 using Microsoft.Data.Sqlite;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using Testcontainers.PostgreSql;
+using System.Text.Json;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.FanSub;
 
 public sealed class FanSubTeamCatalogPersistenceTests
 {
+    [Fact]
+    public async Task TeamQueriesPreserveMemberStatusesAcrossVersions()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(connection)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System)).Options;
+        await using var context = new WebContextSqlite(options, WebToolsModules.Catalog);
+        TestDbContextFactory.InitializeSchema(context);
+        var commands = new FanSubTeamCommands(context, Substitute.For<IModuleFiles>());
+        var initial = new FanSubTeamDraft("Status team", "STAT", ["Alice", "Bob"], None, "Description", None);
+        var id = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(initial)).Id.Key;
+        var queries = new FanSubCatalogQueries(context);
+        Assert.Equal(new[] { FanSubTeamMemberStatus.Active, FanSubTeamMemberStatus.Active },
+            (await queries.FindPublicTeam(id)).ToNullable()!.MemberStatuses!.Value);
+
+        const string json = """
+            {"fullName":"Status team","shortCode":"STAT",
+             "members":[{"name":"Alice","status":"Active"},{"name":"Bob","status":"Inactive"}],
+             "websiteUrl":null,"description":"Description","logoId":null,"expectedVersion":1}
+            """;
+        var update = JsonSerializer.Deserialize<UpdateFanSubTeamRequest>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        await FanSubTeamEndpoints.Update(id, update, new DefaultHttpContext(), commands);
+        var request = new ListRequest(new Flipper(1, 10), None, None);
+        var expected = new[] { FanSubTeamMemberStatus.Active, FanSubTeamMemberStatus.Inactive };
+        Assert.Equal(expected, (await queries.FindTeam(id)).ToNullable()!.MemberStatuses!.Value);
+        Assert.Equal(expected, (await queries.FindPublicTeam(id)).ToNullable()!.MemberStatuses!.Value);
+        Assert.Equal(expected, Assert.Single((await queries.ListTeams(request)).Results.GetOrElse([])).MemberStatuses!.Value);
+        Assert.Equal(expected, Assert.Single((await queries.ListPublicTeams(request)).Results.GetOrElse([])).MemberStatuses!.Value);
+    }
+
     [Fact]
     public async Task SqliteTeamObservedDeleteRacingVersionedEditRejectsStaleDelete()
     {
@@ -374,9 +409,38 @@ public sealed class FanSubTeamCatalogPersistenceTests
             await db.SaveChangesAsync();
         }
 
+        async Task ProfileWithStatus(
+            Guid teamId,
+            long version,
+            string member,
+            FanSubTeamMemberStatus status)
+        {
+            var profile = new FanSubTeam(
+                "Updated team", teamId.ToString("N")[..16], [member], "", [status]);
+            db.Add(profile);
+            db.Entry(profile).StampVersionedKey(teamId, version);
+            await db.SaveChangesAsync();
+        }
+
+        async Task AssignWork(Guid teamId)
+        {
+            var assignment = new WorkTeamAssignment();
+            db.Add(assignment);
+            db.Entry(assignment).StampVersionedKey(Guid.NewGuid(), 1);
+            db.Entry(assignment).Property<Guid>("WorkId").CurrentValue = workId;
+            db.Entry(assignment).Property<Guid>("TeamId").CurrentValue = teamId;
+            await db.SaveChangesAsync();
+        }
+
+        var accountLinks = new FanSubTeamMemberAccountLinkQueries(module);
         var updatedTeam = await Draft(1, 1);
         await Profile(updatedTeam.TeamId, 2, "Another member", "Member");
         await Profile(updatedTeam.TeamId, 3, "Member", "Another member");
+        Assert.True(await accountLinks.IsWorkUploaderAccountAllowed(workId, updatedTeam.TeamId, 1, accountId));
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(workId, updatedTeam.TeamId, 1, Guid.NewGuid()));
+        await AssignWork(updatedTeam.TeamId);
+        Assert.True(await accountLinks.IsWorkUploaderAccountAllowed(workId, updatedTeam.TeamId, 1, accountId));
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(workId, updatedTeam.TeamId, 1, Guid.NewGuid()));
         Assert.True(await completion.CanPublishImmediately(updatedTeam.ReleaseId, 1, accountId, true));
         Assert.False(await completion.CanPublishImmediately(updatedTeam.ReleaseId, 1, accountId, false));
         result = await completion.Complete(
@@ -395,10 +459,27 @@ public sealed class FanSubTeamCatalogPersistenceTests
         var formerMember = await Draft(1, 1);
         await Profile(formerMember.TeamId, 2, "Another member");
         await Profile(formerMember.TeamId, 3, "Member");
+        await AssignWork(formerMember.TeamId);
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(workId, formerMember.TeamId, 1, accountId));
         result = await completion.Complete(
             formerMember.ReleaseId, 1, formerMember.TeamId, accountId, true, 1024, 1024);
         Assert.False(result.Published);
         Assert.IsType<VersionedSaveResult.Saved>(result.Result);
+
+        var caseRenamedInactiveMember = await Draft(1, 1);
+        await AssignWork(caseRenamedInactiveMember.TeamId);
+        await ProfileWithStatus(
+            caseRenamedInactiveMember.TeamId, 2, "member", FanSubTeamMemberStatus.Inactive);
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(
+            workId, caseRenamedInactiveMember.TeamId, 1, accountId));
+        Assert.False(await completion.CanPublishImmediately(
+            caseRenamedInactiveMember.ReleaseId, 1, accountId, true));
+        await ProfileWithStatus(
+            caseRenamedInactiveMember.TeamId, 3, "MEMBER", FanSubTeamMemberStatus.Active);
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(
+            workId, caseRenamedInactiveMember.TeamId, 1, accountId));
+        Assert.False(await completion.CanPublishImmediately(
+            caseRenamedInactiveMember.ReleaseId, 1, accountId, true));
 
         var reassignedMember = await Draft(1, 1);
         await Profile(reassignedMember.TeamId, 2, "Member");
@@ -413,6 +494,9 @@ public sealed class FanSubTeamCatalogPersistenceTests
         db.Entry(replacementLink).Property<int>("MemberIndex").CurrentValue = 0;
         db.Entry(replacementLink).Property<Guid>("AccountId").CurrentValue = replacementAccount;
         await db.SaveChangesAsync();
+        await AssignWork(reassignedMember.TeamId);
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(workId, reassignedMember.TeamId, 1, accountId));
+        Assert.True(await accountLinks.IsWorkUploaderAccountAllowed(workId, reassignedMember.TeamId, 1, replacementAccount));
         Assert.False(await completion.CanPublishImmediately(reassignedMember.ReleaseId, 1, accountId, true));
         var removedReplacement = new FanSubTeamMemberAccountLink(
             replacementAccount, FanSubTeamMemberAccountLinkStatus.Removed);
@@ -423,6 +507,8 @@ public sealed class FanSubTeamCatalogPersistenceTests
         db.Entry(removedReplacement).Property<int>("MemberIndex").CurrentValue = 0;
         db.Entry(removedReplacement).Property<Guid>("AccountId").CurrentValue = replacementAccount;
         await db.SaveChangesAsync();
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(workId, reassignedMember.TeamId, 1, accountId));
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(workId, reassignedMember.TeamId, 1, replacementAccount));
         Assert.False(await completion.CanPublishImmediately(reassignedMember.ReleaseId, 1, accountId, true));
 
         var revokedNewerLink = await Draft(1, 1);
@@ -434,7 +520,16 @@ public sealed class FanSubTeamCatalogPersistenceTests
         db.Entry(revoked).Property<long>("TeamVersion").CurrentValue = 2;
         db.Entry(revoked).Property<int>("MemberIndex").CurrentValue = 0;
         db.Entry(revoked).Property<Guid>("AccountId").CurrentValue = accountId;
+        var unassignedWorkId = Guid.NewGuid();
+        var unassignedWork = new Work("Unassigned", "", WorkKind.AnimeSeries);
+        db.Add(unassignedWork);
+        db.Entry(unassignedWork).StampVersionedKey(unassignedWorkId, 1);
+        db.Entry(unassignedWork).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
         await db.SaveChangesAsync();
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(
+            unassignedWorkId, revokedNewerLink.TeamId, 1, accountId));
+        await AssignWork(revokedNewerLink.TeamId);
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(workId, revokedNewerLink.TeamId, 1, accountId));
         Assert.False(await completion.CanPublishImmediately(revokedNewerLink.ReleaseId, 1, accountId, true));
 
         var removedMember = await Draft(1, 1);
@@ -449,6 +544,8 @@ public sealed class FanSubTeamCatalogPersistenceTests
         db.Entry(removedLink).Property<int>("MemberIndex").CurrentValue = 0;
         db.Entry(removedLink).Property<Guid>("AccountId").CurrentValue = accountId;
         await db.SaveChangesAsync();
+        await AssignWork(removedMember.TeamId);
+        Assert.False(await accountLinks.IsWorkUploaderAccountAllowed(workId, removedMember.TeamId, 1, accountId));
         result = await completion.Complete(
             removedMember.ReleaseId, 1, removedMember.TeamId, accountId, true, 1024, 1024);
         Assert.False(result.Published);
@@ -506,9 +603,12 @@ public sealed class FanSubTeamCatalogPersistenceTests
         }
         var manga = cases[WorkKind.Manga];
         var teamId = Guid.NewGuid();
-        var team = new FanSubTeam("Page upload team", "PAGEUPLOAD", [], "");
+        var team = new FanSubTeam("Page upload team", "PAGEUPLOAD", ["Page member"], "");
         db.Add(team);
         db.Entry(team).StampVersionedKey(teamId, 1);
+        var updatedTeam = new FanSubTeam("Updated page upload team", "PAGEUPLOAD", ["Page member"], "");
+        db.Add(updatedTeam);
+        db.Entry(updatedTeam).StampVersionedKey(teamId, 2);
         var membership = new ReleaseTeamMembership();
         db.Add(membership);
         db.Entry(membership).StampVersionedKey(Guid.NewGuid(), 1);
@@ -517,6 +617,19 @@ public sealed class FanSubTeamCatalogPersistenceTests
         db.Entry(membership).Property<Guid>("TeamId").CurrentValue = teamId;
         db.Entry(membership).Property<long>("TeamVersion").CurrentValue = 1;
         var accountId = Guid.NewGuid();
+        var linkId = Guid.NewGuid();
+        var link = new FanSubTeamMemberAccountLink(accountId, FanSubTeamMemberAccountLinkStatus.Approved);
+        db.Add(link);
+        db.Entry(link).StampVersionedKey(linkId, 1);
+        db.Entry(link).Property<Guid>("TeamId").CurrentValue = teamId;
+        db.Entry(link).Property<long>("TeamVersion").CurrentValue = 1;
+        db.Entry(link).Property<int>("MemberIndex").CurrentValue = 0;
+        db.Entry(link).Property<Guid>("AccountId").CurrentValue = accountId;
+        var assignment = new WorkTeamAssignment();
+        db.Add(assignment);
+        db.Entry(assignment).StampVersionedKey(Guid.NewGuid(), 1);
+        db.Entry(assignment).Property<Guid>("WorkId").CurrentValue = manga.Work;
+        db.Entry(assignment).Property<Guid>("TeamId").CurrentValue = teamId;
         accountLinks.IsWorkUploaderAccountAllowed(
                 manga.Work, teamId, 1, accountId, Arg.Any<CancellationToken>())
             .Returns(true);
@@ -582,6 +695,19 @@ public sealed class FanSubTeamCatalogPersistenceTests
         Assert.Equal(3, deletedAgain.LifecycleToken);
         Assert.IsType<VersionedSaveResult.VersionConflict>(await pageCommands.RestoreDraftPageObserved(
                 manga.Release, 1, deletedAgain.Id, deletedAgain.Version, deletedPage.LifecycleToken));
+
+        var authenticatedPages = new ReleasePageCommands(
+            module, files, new FanSubTeamMemberAccountLinkQueries(module));
+        Assert.IsType<ReleasePageUploadResult.Saved>(await authenticatedPages.Upload(
+            manga.Release, 1, teamId, accountId, "retained-member.png",
+            TestImages.Png(2, 2), 100_000, 100));
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await new FanSubTeamMemberAccountLinkCommands(module, TimeProvider.System)
+                .RemoveDirect(teamId, 2, linkId, 1, accountId));
+        Assert.IsType<VersionedSaveResult.NotFound>(
+            Assert.IsType<ReleasePageUploadResult.Failed>(await authenticatedPages.Upload(
+                manga.Release, 1, teamId, accountId, "revoked-member.png",
+                TestImages.Png(2, 2), 100_000, 100)).Result);
 
         files.Attach(
                 FanSubFileTypes.ReleasePages,

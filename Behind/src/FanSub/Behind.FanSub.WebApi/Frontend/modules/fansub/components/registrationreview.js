@@ -24,6 +24,17 @@ function (ko, i18n, session, contentLocale, api, template) {
         self.statusName = function (status) {
             return i18n.t("fansub.registrationReview.status" + status);
         };
+        self.memberStatusAt = function (item, index) {
+            if (!item) { return "Active"; }
+            var statuses = item.teamMemberStatuses;
+            if (!statuses || statuses[index] === undefined) { return "Active"; }
+            return statuses[index] === 1 || statuses[index] === "Inactive" ? "Inactive" : "Active";
+        };
+        self.memberStatusText = function (status) {
+            return i18n.tOr(
+                status === "Inactive" ? "fansub.teams.memberInactive" : "fansub.teams.memberActive",
+                status === "Inactive" ? "Inactive" : "Active");
+        };
         self.website = function (value) {
             try {
                 var url = new URL(value);

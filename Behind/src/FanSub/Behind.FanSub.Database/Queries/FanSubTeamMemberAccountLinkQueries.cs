@@ -35,6 +35,14 @@ public sealed class FanSubTeamMemberAccountLinkQueries(IFanSubContext context)
         return await ToPage(matching, request, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<CurrentTeamMemberAccountLink>> ListCurrentTeamMemberAccountLinks(
+        Guid teamId,
+        long teamVersion,
+        CancellationToken cancellationToken = default) =>
+        (await FanSubCurrentTeamMembership.List(
+            context, teamId, teamVersion, false, cancellationToken))
+        .GetOrElse([]);
+
     public async Task<PagedResult<FanSubTeamMemberAccountLinkListing>> ListForTeamManagement(
         Guid teamId,
         ListRequest request,
@@ -152,12 +160,7 @@ public sealed class FanSubTeamMemberAccountLinkQueries(IFanSubContext context)
                 cancellationToken);
         }
 
-        if (!hasAssignmentHistory)
-        {
-            return await IsUploaderAccountAllowed(teamId, releaseTeamVersion, accountId, cancellationToken);
-        }
-
-        var isCurrentlyAssigned = await context.InDeletionState(
+        var isCurrentlyAssigned = !hasAssignmentHistory || await context.InDeletionState(
                 context.WorkTeamAssignments,
                 DeletionState.Active)
             .LatestOf(context.WorkTeamAssignments)
@@ -170,25 +173,13 @@ public sealed class FanSubTeamMemberAccountLinkQueries(IFanSubContext context)
             return false;
         }
 
-        var currentTeamVersion = await context.InDeletionState(
-                context.FanSubTeams,
-                DeletionState.Active)
-            .LatestOf(context.FanSubTeams)
-            .Where(team => EF.Property<Guid>(team, VersionedColumns.Key) == teamId)
-            .Select(team => EF.Property<long>(team, VersionedColumns.Version))
-            .SingleOrDefaultAsync(cancellationToken);
-        if (currentTeamVersion < 1)
-        {
-            return false;
-        }
-
-        return await ActiveLinks().AnyAsync(
-            link => EF.Property<Guid>(link, "TeamId") == teamId
-                    && EF.Property<long>(link, "TeamVersion") == currentTeamVersion
-                    && EF.Property<Guid>(link, "AccountId") == accountId
-                    && (link.Status == FanSubTeamMemberAccountLinkStatus.Approved
-                        || link.Status == FanSubTeamMemberAccountLinkStatus.RemovalPending),
-            cancellationToken);
+        var membership = await FanSubCurrentTeamMembership.Find(
+            context, teamId, accountId, false, cancellationToken);
+        return await membership.Match(
+            () => hasAssignmentHistory
+                ? Task.FromResult(false)
+                : IsUploaderAccountAllowed(teamId, releaseTeamVersion, accountId, cancellationToken),
+            allowed => Task.FromResult(allowed));
     }
 
     private IQueryable<FanSubTeamMemberAccountLinkListingRow> Matching(

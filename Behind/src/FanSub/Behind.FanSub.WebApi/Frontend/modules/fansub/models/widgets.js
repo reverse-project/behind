@@ -12,7 +12,9 @@ function (ko, http, i18n, headerWidget, authenticatedImage) {
         load: function () {
             return http.get("/fansub/widgets/header").then(function (response) {
                 if (!response.ok) {
-                    throw new Error(i18n.t("common.error.generic"));
+                    var message = response.status === 401 ? "widgets.fansubSignInRequired"
+                        : response.status === 403 ? "widgets.fansubAccessDenied" : "common.error.generic";
+                    throw new Error(i18n.t(message));
                 }
 
                 return {

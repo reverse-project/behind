@@ -39,15 +39,16 @@ Removal preserves the assignment record as history.
 
 Page uploads and picture-ZIP imports require the team to participate in the
 exact release version. If the work has assignment history, the participating
-team must also have an active assignment to the work, and the uploader must
-have an `Approved` or `RemovalPending` account link to that team's current
-active profile version. Removing an account link or the last work assignment
-therefore blocks subsequent uploads to existing drafts and does not restore
-the legacy fallback.
+team must also have an active assignment to the work. An `Approved` or
+`RemovalPending` account link remains valid across profile updates while its
+roster member remains present in every subsequent profile and the link is not
+revoked or superseded. Removing the member, account link, or last work assignment
+blocks subsequent uploads to existing drafts and does not restore the legacy fallback.
 
-For compatibility, a work with no assignment history retains the existing
-release-team/profile-version authorization behavior. Existing releases and
-their release-level team snapshots are not changed by work assignments.
+For a work with no assignment history, teams without managed account-link
+history retain the legacy nonempty-roster fallback. Managed links are checked
+across profile versions even for those works. Existing releases and their
+release-level team snapshots are not changed by work assignments.
 
 The matching JSON Schema is
 `docs/schemas/fansub-work-team-assignments-api-1.0.0.schema.json`.

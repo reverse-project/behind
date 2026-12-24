@@ -163,13 +163,36 @@ public sealed class FanSubReaderFrontendTests
     }
 
     [Fact]
+    public void PublicTeamProfilesAreLinkedAndEmbedded()
+    {
+        Assert.Contains(FanSubModule.Descriptor.MenuItems, item => item.Url == "#/fansub/teams");
+        Assert.Contains(FanSubModule.Descriptor.Routes,
+            route => route.Path == "#/fansub/teams/:teamId" && route.Open
+                     && route.Controller == "modules/fansub/controllers/teamprofile");
+        var files = new ManifestEmbeddedFileProvider(typeof(FanSubModule).Assembly, "Frontend");
+        Assert.True(files.GetFileInfo("modules/fansub/controllers/teamprofile.js").Exists);
+        Assert.True(files.GetFileInfo("modules/fansub/components/teamprofile.js").Exists);
+        Assert.True(files.GetFileInfo("modules/fansub/components/teamprofile.html").Exists);
+        Assert.True(files.GetFileInfo("modules/fansub/models/teamprofile.js").Exists);
+        Assert.True(files.GetFileInfo("modules/fansub/views/teamprofile.html").Exists);
+        Assert.True(FanSubModule.Descriptor.Frontend.Match(
+            () => false, frontend => frontend.Styles.Contains("modules/fansub/css/teamcatalog.css")));
+    }
+
+    [Fact]
     public void HeaderWidgetAndAuthenticatedImageComponentsAreEmbedded()
     {
         var files = new ManifestEmbeddedFileProvider(typeof(FanSubModule).Assembly, "Frontend");
+        var widget = Assert.Single(FanSubModule.Descriptor.Widgets, item => item.Key == "fansub.releases");
+        Assert.Equal("modules/fansub/models/releaseswidget", widget.Model);
+        Assert.Contains(FanSubModule.Descriptor.Widgets, item => item.Key == "fansub.header");
         Assert.True(files.GetFileInfo("modules/fansub/components/headerwidget.js").Exists);
         Assert.True(files.GetFileInfo("modules/fansub/components/headerwidget.html").Exists);
         Assert.True(files.GetFileInfo("modules/fansub/components/authenticatedimage.js").Exists);
         Assert.True(files.GetFileInfo("modules/fansub/components/authenticatedimage.html").Exists);
+        Assert.True(files.GetFileInfo("modules/fansub/models/releaseswidget.js").Exists);
+        Assert.True(files.GetFileInfo("modules/fansub/components/releasewidget.js").Exists);
+        Assert.True(files.GetFileInfo("modules/fansub/components/releasewidget.html").Exists);
     }
 
     [Theory]
@@ -185,6 +208,7 @@ public sealed class FanSubReaderFrontendTests
     [InlineData("FanSubWikiFrontend.test.js")]
     [InlineData("FanSubCatalogLinksFrontend.test.js")]
     [InlineData("FanSubCatalogIndexFrontend.test.js")]
+    [InlineData("FanSubWidgetsFrontend.test.js")]
     [InlineData("FanSubReleaseArchiveFrontend.test.js")]
     [InlineData("FanSubPropertyManagerFrontend.test.js")]
     [InlineData("FanSubHeaderImageManagerFrontend.test.js")]

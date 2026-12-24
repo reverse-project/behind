@@ -17,6 +17,13 @@ function (ko, i18n, session, contentLocale, io, template) {
         self.height = ko.unwrap(params.height) || null;
         var deniedKey = ko.unwrap(params.deniedKey) || "fansub.covers.previewDenied";
         var unavailableKey = ko.unwrap(params.unavailableKey) || "fansub.covers.previewUnavailable";
+        self.imageLoaded = function (model, event) {
+            if (!disposed && event && event.currentTarget
+                && event.currentTarget.getAttribute("src") === self.imageUrl()
+                && typeof params.onLoad === "function") {
+                params.onLoad(ko.unwrap(params.src));
+            }
+        };
         self.imageFailed = function (model, event) {
             if (event && event.currentTarget
                 && event.currentTarget.getAttribute("src") !== self.imageUrl()) {

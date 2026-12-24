@@ -27,6 +27,7 @@ For a site installation, use its own tools host so the generated module switches
 ```bash
 dotnet run --project Behind/src/Sites/Behind.Sites.FSE.Tools -- startup create
 dotnet run --project Behind/src/Sites/Behind.Sites.RPDotHu.Tools -- startup create
+dotnet run --project Behind/src/Sites/Behind.Sites.BehindDotHu.Tools -- startup create
 ```
 
 Defaults are `data` for the data directory and `.` for the configuration directory. The bundled host supplies its installed module descriptors to startup generation. Optional `Backend:Modules:<key>` switches and module configuration files are generated from those descriptors and their fields. A module field's regular default remains the Settings default; an optional startup-default factory can use the data-directory path to choose generated paths (Markdown Viewer supplies its `docs` and `docs-site` paths). These startup-specific defaults do not change existing module configuration values. Standalone Core Tools has an empty module catalog and therefore generates no optional module switches or module configuration files:
@@ -36,6 +37,19 @@ dotnet run --project Behind/src/Core/Behind.Core.Tools -- startup create
 ```
 
 Use `--help` to see options for the data and configuration directories, JWT issuer and audience, public site URL (`--frontend-url`, default `http://localhost:8080/`), email confirmation, certificate password prompting, overwriting files, and preserving existing files with `--skip-existing`.
+
+To run BehindDotHu locally, generate its configuration, migrate its database and start the site from its project directory:
+
+```bash
+cd Behind/src/Sites/Behind.Sites.BehindDotHu
+dotnet run --project ../Behind.Sites.BehindDotHu.Tools -- startup create --skip-existing
+dotnet run --project ../Behind.Sites.BehindDotHu.Database.Migrator
+dotnet run --project .
+```
+
+Set the site title and default locale in `frontend.json` or Settings. The legacy mockups are design references: content, menus, layouts and access permissions are managed in the application and are not imported. FanSub catalog and release widgets require a signed-in user with the corresponding read grants.
+
+When no saved layout exists, BehindDotHu provides a home layout with a FanSub catalog header, recent catalog releases, news, navigation and chat. Edit and save it in the layout manager; existing saved layouts are never replaced.
 
 Configuration and certificate files are written directly, including when `--force` overwrites existing files, so file bind mounts remain intact. Writes are not atomic; stop readers during forced regeneration and rerun if a write fails. A directory at an expected file path must be moved aside after inspecting its contents.
 

@@ -21,6 +21,7 @@ public sealed record FanSubTeamRegistrationListing(
     string TeamFullName,
     string TeamShortCode,
     ImmutableArray<string> TeamMembers,
+    ImmutableArray<FanSubTeamMemberStatus>? TeamMemberStatuses,
     Option<string> TeamWebsiteUrl,
     string TeamDescription,
     Option<Guid> TeamLogoId,

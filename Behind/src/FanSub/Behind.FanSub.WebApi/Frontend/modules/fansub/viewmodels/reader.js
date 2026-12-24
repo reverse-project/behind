@@ -13,6 +13,7 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
         var measuredScope = "";
         var back = [], forward = [], layoutGeneration = 0;
         var activationGeneration = 0;
+        var pendingScrollPages = new Set();
 
         self.loading = ko.observable(true);
         self.error = ko.observable("");
@@ -117,6 +118,23 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
         }
         function currentFrame() { return { start: self.pageStartIndex(), count: self.pageCount() }; }
         function applyFrame(frame) { self.pageStartIndex(frame.start); self.pageCount(frame.count); }
+        function scrollToStage() {
+            if (typeof document !== "undefined") {
+                var stage = document.querySelector(".fansub-reader__stage");
+                if (stage) {
+                    stage.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" });
+                }
+            }
+        }
+        self.cancelPendingScroll = function () {
+            pendingScrollPages.clear();
+            return true;
+        };
+        self.onPageImageLoad = function (imageUrl) {
+            if (pendingScrollPages.delete(imageUrl)) {
+                scrollToStage();
+            }
+        };
         function navigate(next) {
             if (self.layoutBusy() || !(next ? self.hasNext() : self.hasPrevious())) {
                 return Promise.resolve();
@@ -132,6 +150,9 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
                 if (ticket !== layoutGeneration) { return; }
                 if (source.length) { source.pop(); }
                 (next ? back : forward).push(old);
+                pendingScrollPages = new Set(pages().slice(frame.start, frame.start + frame.count)
+                    .map(function (page) { return page.imageUrl; }));
+                scrollToStage();
                 applyFrame(frame);
             }).catch(function () {
                 if (ticket === layoutGeneration) { self.notice(i18n.t("fansub.reader.layoutError")); }
@@ -166,6 +187,7 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
             if (!self.preferenceReady() || self.savingPreference() || self.layoutBusy() || mode !== "single" && mode !== "spread" || self.mode() === mode) {
                 return Promise.resolve();
             }
+            self.cancelPendingScroll();
             var ticket = ++layoutGeneration;
             self.layoutBusy(true); self.notice("");
             var frame = pages().length
@@ -196,6 +218,7 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
                 return Promise.resolve();
             }
 
+            self.cancelPendingScroll();
             var fit = !self.fitScreen();
             self.fitScreen(fit);
             self.notice("");
@@ -219,6 +242,7 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
             return navigate(true);
         };
         self.onKeyDown = function (_, event) {
+            self.cancelPendingScroll();
             if (event.key === "ArrowLeft") {
                 self.previous();
                 event.preventDefault();
@@ -230,6 +254,7 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
             return true;
         };
         self.onTouchStart = function (_, event) {
+            self.cancelPendingScroll();
             var touch = event.changedTouches && event.changedTouches[0];
             touchStart = touch ? { x: touch.clientX, y: touch.clientY } : null;
             return true;
@@ -257,6 +282,7 @@ function (ko, i18n, session, contentLocale, userSettings, reader, pageLayout, io
         };
 
         self.activate = function () {
+            self.cancelPendingScroll();
             var ticket = ++activationGeneration;
             self.loading(true);
             self.error("");

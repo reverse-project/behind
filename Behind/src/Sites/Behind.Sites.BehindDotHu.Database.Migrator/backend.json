@@ -1,0 +1,83 @@
+{
+  "Backend": {
+    "DataDirectory": "/workspaces/behind/Data/behinddothu/data",
+    "ContentRestrictions": {
+      "Enabled": false
+    },
+    "Downloads": {
+      "MaxFileBytes": 104857600
+    },
+    "Comments": {
+      "News": true
+    },
+    "Accounts": {
+      "SignIn": true,
+      "SignUp": true,
+      "Password": true,
+      "MagicLink": true,
+      "Oidc": true,
+      "TwoFactor": true,
+      "Passkey": true,
+      "EmailTwoFactor": true,
+      "SubaccountSwitch": true,
+      "ServiceUser": false
+    },
+    "Scheduler": {
+      "Enabled": true,
+      "TickSeconds": 60,
+      "MaxConcurrentRuns": 4,
+      "RunTimeoutMinutes": 120,
+      "MaxCatchUpMinutes": 5,
+      "PreviewCount": 5,
+      "MaxPreviewCount": 50,
+      "ParticipantSearchLimit": 20,
+      "MaxSessionCleanupAgeDays": 3650
+    },
+    "Modules": {
+      "database-migrator": true,
+      "contact": true,
+      "forum": true,
+      "markdownviewer": true,
+      "fansub": true
+    },
+    "ForwardedHeaders": {
+      "Enabled": false,
+      "KnownForwarders": [],
+      "ForwardLimit": 1
+    },
+    "Mcp": {
+      "Enabled": false,
+      "MaxRequestBytes": 1048576,
+      "MaxResponseBytes": 1048576,
+      "AllowedOrigins": []
+    },
+    "Notifications": {
+      "Enabled": true,
+      "PollIntervalSeconds": 60,
+      "PageSize": 20,
+      "MaxPageSize": 100,
+      "WebPush": {
+        "Enabled": false,
+        "Subject": "",
+        "PublicKey": "",
+        "PrivateKey": "",
+        "AllowedHosts": [
+          "fcm.googleapis.com",
+          "updates.push.services.mozilla.com",
+          "*.push.apple.com",
+          "web.push.apple.com",
+          "wns.windows.com",
+          "*.notify.windows.com"
+        ],
+        "EndpointMaxLength": 2048,
+        "DeliveryTimeoutSeconds": 15,
+        "BatchSize": 100,
+        "SubscriptionBatchSize": 100,
+        "MaxAttempts": 3,
+        "RetryDelaySeconds": 60
+      }
+    },
+    "AuditSearchMaxEntries": 10000,
+    "AuditSearchMaxCandidates": 10000
+  }
+}

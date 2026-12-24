@@ -164,6 +164,11 @@ async function main() {
     assert.equal(rawRequests[2].data, exactJson);
     assert.equal(rawRequests[2].headers.Authorization, "Bearer new");
     assert.equal((await rawHttp.getJsonText("/documents/one")).data, exactJson);
+    for (const url of ["/fansub/catalog/teams?page=1", "/fansub/catalog/filter-choices",
+        "/fansub/catalog/intellectual-properties"]) {
+        await rawHttp.get(url);
+        assert.equal(rawRequests.at(-1).headers.Authorization, "Bearer new");
+    }
 
     const calls = [];
     let router;

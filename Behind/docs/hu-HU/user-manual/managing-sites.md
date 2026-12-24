@@ -120,7 +120,7 @@ Az élő oldal a `#/<slug>` címen érhető el. Ha az URL-szegmens megegyezik eg
 
 ### Egyéni kezdőlap
 
-Az oldal adminisztrátora egy URL-szegmenst **egyéni kezdőlapként** nevezhet meg a `frontend.json` fájlban (`Frontend:Sites:IndexSlug`). Amíg az ilyen URL-szegmensű oldal élő, a `#/` kezdőoldal a beépített üdvözlőoldal helyett ezt az oldalt mutatja. Az oldal a saját címén is kiszolgálásra kerül. A szerkesztő **Egyéni kezdőlap** jelvényt mutat az élő verzión és az Oldalak listán, és jelzi, ha a beírt URL-szegmens az egyéni kezdőlap. A beállítás nélkül, vagy amíg nincs élő oldal ezzel az URL-szegmenssel, a `#/` az üdvözlőoldalt mutatja.
+Az oldal adminisztrátora egy URL-szegmenst **egyéni kezdőlapként** nevezhet meg a `frontend.json` fájlban (`Frontend:Sites:IndexSlug`). Amíg az ilyen URL-szegmensű oldal élő, a `#/` kezdőoldal a beépített üdvözlőoldal helyett ezt az oldalt mutatja. Az oldal a saját címén is kiszolgálásra kerül. A szerkesztő **Egyéni kezdőlap** jelvényt mutat az élő verzión és az Oldalak listán, és jelzi, ha a beírt URL-szegmens az egyéni kezdőlap. Alkalmazásbeli útvonal, például `#/news` is megadható: az oldal a cím megváltoztatása nélkül jelenik meg a `#/` címen. A szokásos hozzáférési és nyelvi szabályok érvényesek. A beállítás nélkül, vagy amíg nincs élő oldal ezzel az URL-szegmenssel, a `#/` az üdvözlőoldalt mutatja.
 
 Az élő oldal nélküli cím az „Ez az oldal nem létezik." üzenetet mutatja.
 

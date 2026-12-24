@@ -120,7 +120,7 @@ A live site is served at `#/<slug>`. If the slug is the same as a built-in page 
 
 ### Custom index
 
-The site administrator can name one slug as the **custom index** in `frontend.json` (`Frontend:Sites:IndexSlug`). While a site with that slug is live, the start page `#/` shows that site instead of the built-in welcome page. The site is still served at its own address too. The editor shows a **Custom index** badge on the live version and on the Sites list, and tells you when the slug you typed is the custom index. Without the setting, or while no site with that slug is live, `#/` shows the welcome page.
+The site administrator can name one slug as the **custom index** in `frontend.json` (`Frontend:Sites:IndexSlug`). While a site with that slug is live, the start page `#/` shows that site instead of the built-in welcome page. The site is still served at its own address too. The editor shows a **Custom index** badge on the live version and on the Sites list, and tells you when the slug you typed is the custom index. Alternatively, set an application route such as `#/news` to show that page at `#/` without changing the address. Normal access and language rules apply. Without the setting, or while no site with that slug is live, `#/` shows the welcome page.
 
 An address with no live site shows "This page does not exist."
 

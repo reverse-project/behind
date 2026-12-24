@@ -137,7 +137,7 @@
             <ul class="list-group" data-bind="foreach: teamAssignments().items">
                 <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
                     <strong data-bind="text: teamFullName"></strong>
-                    <span class="text-muted" data-bind="text: shortCode"></span>
+                    <span class="text-muted" data-bind="text: teamShortCode"></span>
                     <span class="badge text-bg-secondary" data-bind="text: 'v' + teamVersion"></span>
                     <!-- ko if: teamIsDeleted -->
                     <span class="badge text-bg-warning" data-bind="t: 'fansub.workTeams.deleted'">Inactive team</span>

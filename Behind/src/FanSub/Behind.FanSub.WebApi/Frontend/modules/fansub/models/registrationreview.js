@@ -7,6 +7,12 @@ define(["models/http"], function (http) {
             || typeof item.teamId !== "string" || !Number.isSafeInteger(item.teamVersion) || item.teamVersion < 1
             || typeof item.teamFullName !== "string" || typeof item.teamShortCode !== "string"
             || !Array.isArray(item.teamMembers) || item.teamMembers.some(function (member) { return typeof member !== "string"; })
+            || !(item.teamMemberStatuses === undefined || item.teamMemberStatuses === null
+                || (Array.isArray(item.teamMemberStatuses)
+                    && item.teamMemberStatuses.length === item.teamMembers.length
+                    && item.teamMemberStatuses.every(function (status) {
+                        return status === "Active" || status === "Inactive" || status === 0 || status === 1;
+                    })))
             || typeof item.teamDescription !== "string" || typeof item.submittedBy !== "string"
             || !(item.teamWebsiteUrl === null || typeof item.teamWebsiteUrl === "string")) {
             return false;

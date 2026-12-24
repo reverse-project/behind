@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.WebApi;
@@ -14,22 +16,49 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.FanSub.WebApi.Endpoints;
 
+[method: JsonConstructor]
 public sealed record FanSubTeamRequest(
     [property: Required, MaxLength(FanSubTeam.MaxFullNameLength)] string FullName,
     [property: Required, MaxLength(FanSubTeam.MaxShortCodeLength)] string ShortCode,
-    [property: Required, MaxLength(FanSubTeam.MaxMembers)] IReadOnlyList<string> Members,
+    [property: Required] object Members,
     [property: MaxLength(FanSubTeam.MaxWebsiteUrlLength)] string? WebsiteUrl,
     [property: Required, MinLength(1), MaxLength(FanSubTeam.MaxDescriptionLength)] string Description,
-    Guid? LogoId);
+    Guid? LogoId)
+{
+    public FanSubTeamRequest(
+        string fullName,
+        string shortCode,
+        IReadOnlyList<string> members,
+        string? websiteUrl,
+        string description,
+        Guid? logoId)
+        : this(fullName, shortCode, (object)members, websiteUrl, description, logoId)
+    {
+    }
+}
 
+[method: JsonConstructor]
 public sealed record UpdateFanSubTeamRequest(
     [property: Required, MaxLength(FanSubTeam.MaxFullNameLength)] string FullName,
     [property: Required, MaxLength(FanSubTeam.MaxShortCodeLength)] string ShortCode,
-    [property: Required, MaxLength(FanSubTeam.MaxMembers)] IReadOnlyList<string> Members,
+    [property: Required] object Members,
     [property: MaxLength(FanSubTeam.MaxWebsiteUrlLength)] string? WebsiteUrl,
     [property: Required, MinLength(1), MaxLength(FanSubTeam.MaxDescriptionLength)] string Description,
     Guid? LogoId,
-    [property: Range(1, long.MaxValue)] long ExpectedVersion);
+    [property: Range(1, long.MaxValue)] long ExpectedVersion)
+{
+    public UpdateFanSubTeamRequest(
+        string fullName,
+        string shortCode,
+        IReadOnlyList<string> members,
+        string? websiteUrl,
+        string description,
+        Guid? logoId,
+        long expectedVersion)
+        : this(fullName, shortCode, (object)members, websiteUrl, description, logoId, expectedVersion)
+    {
+    }
+}
 
 public sealed record FanSubTeamResponse(
     Guid Id,
@@ -41,9 +70,14 @@ public sealed record FanSubTeamResponse(
     string Description,
     Guid? LogoId,
     bool IsDeleted,
-    long LifecycleToken);
+    long LifecycleToken,
+    ImmutableArray<FanSubTeamMemberStatus>? MemberStatuses);
 
 public sealed record FanSubTeamsResponse(PageResponse<FanSubTeamResponse> Items);
+
+public sealed record FanSubTeamMemberRequest(
+    [property: Required, MaxLength(FanSubTeam.MaxMemberNameLength)] string Name,
+    string Status);
 
 public static class FanSubTeamEndpoints
 {
@@ -95,19 +129,66 @@ public static class FanSubTeamEndpoints
         new(
             request.FullName,
             request.ShortCode,
-            request.Members.ToImmutableArray(),
+            NormalizeMemberNames(request.Members),
             request.WebsiteUrl.ToOption(),
             request.Description,
-            request.LogoId.ToOption());
+            request.LogoId.ToOption(),
+            NormalizeMemberStatuses(request.Members));
 
     private static FanSubTeamDraft ToDraft(UpdateFanSubTeamRequest request) =>
         new(
             request.FullName,
             request.ShortCode,
-            request.Members.ToImmutableArray(),
+            NormalizeMemberNames(request.Members),
             request.WebsiteUrl.ToOption(),
             request.Description,
-            request.LogoId.ToOption());
+            request.LogoId.ToOption(),
+            NormalizeMemberStatuses(request.Members));
+
+    private static ImmutableArray<string> NormalizeMemberNames(object members)
+    {
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(members));
+        var result = ImmutableArray.CreateBuilder<string>(document.RootElement.GetArrayLength());
+        foreach (var element in document.RootElement.EnumerateArray())
+        {
+            if (element.ValueKind == JsonValueKind.String)
+            {
+                result.Add(element.GetString() ?? "");
+                continue;
+            }
+            var name = element.TryGetProperty("name", out var nameElement)
+                ? nameElement.GetString()
+                : element.TryGetProperty("Name", out nameElement) ? nameElement.GetString() : null;
+            result.Add(name ?? "");
+        }
+        return result.MoveToImmutable();
+    }
+
+    private static ImmutableArray<FanSubTeamMemberStatus> NormalizeMemberStatuses(object members)
+    {
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(members));
+        var result = ImmutableArray.CreateBuilder<FanSubTeamMemberStatus>(document.RootElement.GetArrayLength());
+        foreach (var element in document.RootElement.EnumerateArray())
+        {
+            if (element.ValueKind == JsonValueKind.String)
+            {
+                result.Add(FanSubTeamMemberStatus.Active);
+                continue;
+            }
+            var status = element.TryGetProperty("status", out var statusElement)
+                ? statusElement
+                : element.TryGetProperty("Status", out statusElement) ? statusElement : default;
+            var isInactive = status.ValueKind == JsonValueKind.String
+                && string.Equals(status.GetString(), nameof(FanSubTeamMemberStatus.Inactive), StringComparison.OrdinalIgnoreCase);
+            if (!isInactive && status.ValueKind == JsonValueKind.Number
+                && status.TryGetInt32(out var numeric))
+            {
+                isInactive = numeric == (int)FanSubTeamMemberStatus.Inactive;
+            }
+            result.Add(isInactive ? FanSubTeamMemberStatus.Inactive : FanSubTeamMemberStatus.Active);
+        }
+        return result.MoveToImmutable();
+    }
 
     private static ListRequest CreateListRequest(
         int? page,
@@ -133,5 +214,6 @@ public static class FanSubTeamEndpoints
             item.Description,
             item.LogoId.ToNullable(),
             item.IsDeleted,
-            item.LifecycleToken);
+            item.LifecycleToken,
+            item.MemberStatuses);
 }

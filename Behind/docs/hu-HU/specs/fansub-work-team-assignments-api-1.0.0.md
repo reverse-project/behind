@@ -43,16 +43,17 @@ esetén `404` érkezik. Az eltávolítás megőrzi a hozzárendelési előzmény
 
 Az oldal- és képeket tartalmazó ZIP-feltöltéshez a csapatnak részt kell vennie
 a pontos kiadásverzióban. Ha a műhöz már tartozik hozzárendelési előzmény, a
-részt vevő csapatnak aktívan hozzá kell lennie rendelve a műhöz, a feltöltőnek
-pedig `Approved` vagy `RemovalPending` fiókhivatkozással kell rendelkeznie a
-csapat aktuális, aktív profilverziójában. A fiókhivatkozás vagy az utolsó
-mű-hozzárendelés eltávolítása ezért a régebbi piszkozatok további feltöltéseit
-is letiltja, és nem engedélyezi újra a korábbi tartalék jogosultságot.
+részt vevő csapatnak aktívan hozzá kell lennie rendelve a műhöz. Az `Approved`
+vagy `RemovalPending` fiókhivatkozás profilfrissítés után is érvényes, amíg a
+névsorban szereplő tag minden következő profilban megmarad, és a hivatkozást
+nem vonták vissza vagy váltották fel. A tag, a fiókhivatkozás vagy az utolsó
+mű-hozzárendelés eltávolítása a régebbi piszkozatok további feltöltéseit is
+letiltja, és nem engedélyezi újra a korábbi tartalék jogosultságot.
 
-Kompatibilitás miatt a hozzárendelési előzmény nélküli műveknél megmarad a
-kiadásban részt vevő csapat profilverziójára épülő korábbi jogosultsági
-viselkedés. A mű-hozzárendelések nem módosítják a meglévő kiadások
-csapat-pillanatképeit.
+A hozzárendelési előzmény nélküli műveknél a kezelt fiókhivatkozás-előzmény
+nélküli csapatoknál megmarad a korábbi, nem üres névsorhoz kötött jogosultság.
+A kezelt hivatkozásokat ezeknél a műveknél is a profilverziókon át ellenőrizzük.
+A mű-hozzárendelések nem módosítják a meglévő kiadások csapat-pillanatképeit.
 
 A kapcsolódó JSON Schema:
 `docs/schemas/fansub-work-team-assignments-api-1.0.0.schema.json`.

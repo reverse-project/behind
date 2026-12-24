@@ -45,6 +45,78 @@ public sealed class FanSubPublicCatalogEndpointsTests
     }
 
     [Fact]
+    public async Task PublicTeamProfileReturnsMembersAndPublishedStatistics()
+    {
+        var id = Guid.NewGuid();
+        var logoId = Guid.NewGuid();
+        var team = new FanSubTeamListing(
+            id, 3, "Example Team", "ET", ["Alice", "Bob"], Some("https://example.org"),
+            "A team description.", Some(logoId), false,
+            MemberStatuses: [FanSubTeamMemberStatus.Active, FanSubTeamMemberStatus.Inactive]);
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindPublicTeam(id, Arg.Any<CancellationToken>()).Returns(Some(team));
+        var accountId = Guid.NewGuid();
+        var memberLinks = Substitute.For<IFanSubTeamMemberAccountLinkQueries>();
+        memberLinks.ListCurrentTeamMemberAccountLinks(id, team.Version, Arg.Any<CancellationToken>())
+            .Returns([new CurrentTeamMemberAccountLink(accountId, 0)]);
+        queries.ListPublicTeamStatistics(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns([new PublicTeamStatistics(id, 4, 2, ["en-US", "hu-HU"])]);
+        var context = new DefaultHttpContext();
+
+        var response = Assert.IsType<JsonHttpResult<PublicTeamProfileResponse>>(
+            await FanSubPublicTeamEndpoints.Find(id, context, queries, memberLinks));
+
+        Assert.Equal("no-store", context.Response.Headers.CacheControl);
+        Assert.Equal(id, response.Value!.Id);
+        Assert.Equal(team.Members[0], response.Value.Members[0].Name);
+        Assert.Equal("Active", response.Value.Members[0].Status);
+        Assert.Equal($"#/user/{accountId}", response.Value.Members[0].ProfileUrl);
+        Assert.Equal(team.Members[1], response.Value.Members[1].Name);
+        Assert.Equal("Inactive", response.Value.Members[1].Status);
+        Assert.Null(response.Value.Members[1].ProfileUrl);
+        Assert.Equal(team.Description, response.Value.Description);
+        Assert.Equal($"/fansub/catalog/teams/{id}/logos/{logoId}", response.Value.LogoImageUrl);
+        Assert.Equal(4, response.Value.ReleaseCount);
+        Assert.Equal(2, response.Value.WorkCount);
+        Assert.True(JsonSchemas.IsValid("fansub-team-profile-api-1.0.0",
+            JsonSerializer.SerializeToNode(response.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+        await memberLinks.Received(1).ListCurrentTeamMemberAccountLinks(id, team.Version, context.RequestAborted);
+        await queries.Received(1).ListPublicTeamStatistics(
+            Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { id })), context.RequestAborted);
+    }
+
+    [Fact]
+    public void TeamStatusRequestsDeserializeFromJson()
+    {
+        const string json = """
+            {"fullName":"Team","shortCode":"T","members":[{"name":"Alice","status":"Inactive"}],
+             "websiteUrl":null,"description":"Description","logoId":null,"expectedVersion":1}
+            """;
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Assert.Equal(JsonValueKind.Array, Assert.IsType<JsonElement>(
+            JsonSerializer.Deserialize<FanSubTeamRequest>(json, options)!.Members).ValueKind);
+        Assert.Equal(JsonValueKind.Array, Assert.IsType<JsonElement>(
+            JsonSerializer.Deserialize<UpdateFanSubTeamRequest>(json, options)!.Members).ValueKind);
+        Assert.Equal(JsonValueKind.Array, Assert.IsType<JsonElement>(
+            JsonSerializer.Deserialize<SubmitTeamRegistrationRequest>(json, options)!.Members).ValueKind);
+    }
+
+    [Fact]
+    public async Task PublicTeamProfileIsNotFoundWhenTheTeamIsNotPublic()
+    {
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        var memberLinks = Substitute.For<IFanSubTeamMemberAccountLinkQueries>();
+        var context = new DefaultHttpContext();
+
+        Assert.IsType<NotFound>(await FanSubPublicTeamEndpoints.Find(Guid.NewGuid(), context, queries, memberLinks));
+        Assert.Equal("no-store", context.Response.Headers.CacheControl);
+        await memberLinks.DidNotReceive().ListCurrentTeamMemberAccountLinks(
+            Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
+        await queries.DidNotReceive().ListPublicTeamStatistics(
+            Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task PublicReleasesRequireVisiblePropertyAndExposePublishedFields()
     {
         var id = Guid.NewGuid();

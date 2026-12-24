@@ -568,6 +568,8 @@ async function main() {
     });
     await teamApi.list(2, "A & B", "en-US");
     assert.equal(teamUrls[0], "/fansub/catalog/teams?page=2&search=A%20%26%20B&language=en-US");
+    await teamApi.get("team/id");
+    assert.equal(teamUrls[1], "/fansub/catalog/teams/team%2Fid");
     const teamRequests = [];
     const teamComponent = moduleOf("components/teamcatalog.js", {
         ko, "models/i18n": { t: key => key }, "models/session": session,
@@ -611,6 +613,70 @@ async function main() {
         for (const translations of locales) {
             assert.ok(translations[match[1]], "missing translation " + match[1]);
         }
+    }
+    assert.match(teamMarkup, /fansub\.teamCatalog\.viewProfile/);
+    assert.match(teamMarkup, /#\/fansub\/teams\/'\s*\+\s*encodeURIComponent\(id\)/);
+
+    const teamProfileRequests = [];
+    const teamWorkRequests = [];
+    const teamProfileComponent = moduleOf("components/teamprofile.js", {
+        ko, "models/i18n": { t: key => key }, "models/session": session,
+        "models/contentlocale": locale,
+        "modules/fansub/models/teamcatalog": {
+            get: id => new Promise(resolve => teamProfileRequests.push({ id, resolve }))
+        },
+        "modules/fansub/models/teamprofile": {
+            listWorks: (page, id) => new Promise(resolve => teamWorkRequests.push({ page, id, resolve }))
+        },
+        "modules/fansub/models/languages": { label: code => code },
+        "modules/fansub/models/cataloglinks": { href: url => url },
+        "text!modules/fansub/components/teamprofile.html": ""
+    });
+    const teamProfile = new teamProfileComponent.viewModel({ teamId: "team/id" });
+    assert.equal(teamProfileRequests[0].id, "team/id");
+    assert.deepEqual(teamWorkRequests[0], { page: 1, id: "team/id", resolve: teamWorkRequests[0].resolve });
+    teamProfileRequests[0].resolve({
+        ok: true, data: { id: "team/id", members: [{ name: "Alice", profileUrl: "#/user/account" }], workCount: 1 }
+    });
+    teamWorkRequests[0].resolve(result(1, [{ id: "property", name: "Story" }]));
+    await settled();
+    assert.equal(teamProfile.team().members[0].name, "Alice");
+    assert.equal(teamProfile.team().members[0].profileUrl, "#/user/account");
+    assert.equal(teamProfile.pages().items[0].name, "Story");
+    assert.equal(teamProfile.workHref("property/id"), "#/fansub/catalog/property%2Fid?teamId=team%2Fid");
+    const staleTeamWorkNext = teamProfile.next();
+    const teamWorkNext = teamProfile.next();
+    assert.equal(teamWorkRequests[1].page, 2);
+    assert.equal(teamWorkRequests[2].page, 2);
+    teamWorkRequests[2].resolve(result(2, [{ id: "latest", name: "Latest" }]));
+    await teamWorkNext;
+    teamWorkRequests[1].resolve(result(2, [{ id: "stale", name: "Stale" }]));
+    await staleTeamWorkNext;
+    assert.equal(teamProfile.pages().items[0].name, "Latest");
+    teamProfile.dispose();
+
+    const profileMarkup = fs.readFileSync(path.join(root, "components/teamprofile.html"), "utf8");
+    assert.match(profileMarkup, /foreach: team\(\)\.members/);
+    assert.match(profileMarkup, /attr: \{ href: profileUrl \}/);
+    assert.match(profileMarkup, /ifnot: profileUrl/);
+    const statusBinding = profileMarkup.match(/data-bind="([^"]*memberStatusText\(status\)[^"]*)"/)[1];
+    const evaluateBinding = new Function("$context", "$data",
+        "with($context){with($data || {}){return ({" + statusBinding + "});}}");
+    const boundStatus = evaluateBinding({
+        $root: {},
+        $parent: { memberStatusText: value => value === "Inactive" ? "Inactive" : "Active" }
+    }, { status: "Inactive" });
+    assert.equal(boundStatus.text, "Inactive");
+    assert.equal(boundStatus.css["text-bg-secondary"], true);
+    assert.match(profileMarkup, /foreach: pages\(\)\.items/);
+    assert.match(profileMarkup, /workHref\(id\)/);
+    for (const match of profileMarkup.matchAll(/['"](fansub\.teamProfile\.[^'"]+)['"]/g)) {
+        for (const translations of locales) {
+            assert.ok(translations[match[1]], "missing translation " + match[1]);
+        }
+    }
+    for (const match of profileMarkup.matchAll(/data-bind="([^"]+)"/g)) {
+        assert.doesNotThrow(() => new Function("$context", "$data", "with($context){with($data || {}){return ({" + match[1] + "});}}"));
     }
 }
 

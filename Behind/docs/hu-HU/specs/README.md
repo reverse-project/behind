@@ -14,15 +14,18 @@
 | [FanSub csapattagság-kezelési API](./fansub-team-account-management-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub mű-csapat hozzárendelési API](./fansub-work-team-assignments-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub csapatlogók HTTP API](./fansub-team-logos-api-1.0.0.md) | 1.0.0 | Aktuális |
+| [FanSub nyilvános csapatprofil API](./fansub-team-profile-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub wiki HTTP API](./fansub-wiki-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub katalógushivatkozások HTTP API](./fansub-catalog-links-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub katalógusborítók HTTP API](./fansub-catalog-covers-api-1.0.0.md) | 1.0.0 | Aktuális |
+| [FanSub legújabb katalóguskiadás-widget API](./fansub-release-widget-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub katalóguslista és nyilvános böngészési HTTP API](./fansub-catalog-index-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub katalógushierarchia HTTP API](./fansub-catalog-hierarchy-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub műfaj-hozzárendelés kezelési HTTP API](./fansub-genre-assignments-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub katalóguskiadások HTTP API](./fansub-catalog-releases-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub olvasó archívum HTTP API](./fansub-reader-archive-api-1.0.0.md) | 1.0.0 | Aktuális |
-| [Konfigurációs JSON és beállítások](./configuration-json-1.2.0.md) | 1.2.0 | Aktuális |
+| [Konfigurációs JSON és beállítások](./configuration-json-1.3.0.md) | 1.3.0 | Aktuális |
+| [Konfigurációs JSON és beállítások](./configuration-json-1.2.0.md) | 1.2.0 | Korábbi |
 | [Markdown dokumentumlista-válasz](./markdown-documents-response-1.0.0.md) | 1.0.0 | Aktuális |
 | [MCP és szolgáltatásfelhasználók](./mcp-service-users-1.0.0.md) | 1.0.0 | Aktuális |
 | [Modulfelderítés](./module-discovery-1.1.0.md) | 1.1.0 | Aktuális |

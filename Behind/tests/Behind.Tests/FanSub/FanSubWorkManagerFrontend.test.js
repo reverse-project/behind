@@ -455,6 +455,10 @@ async function main() {
     const script = fs.readFileSync(path.join(root, "components/workmanager.js"), "utf8");
     const newsMarkup = fs.readFileSync(path.join(root, "components/worknewsgroups.html"), "utf8");
     const newsScript = fs.readFileSync(path.join(root, "components/worknewsgroups.js"), "utf8");
+    const assignedTeamMarkup = markup.split('data-bind="foreach: teamAssignments().items"')[1].split("</ul>")[0];
+    const shortCodeBinding = assignedTeamMarkup.match(/<span class="text-muted" data-bind="([^"]+)"/)[1];
+    const bindings = ko.bindingProvider.instance.parseBindingsString(shortCodeBinding, { $data: assignment }, {});
+    assert.equal(bindings.text, "ASSIGNED");
     assert.match(markup, /<!-- ko with: selected -->\s*<div class="mt-3">\s*<content-age params="entityType: 'Work', id: id, allowed: \$parent\.canWrite">/);
     assert.match(markup, /<!-- ko ifnot: selected -->\s*<p[^>]+fansub\.covers\.saveWorkFirst/);
     assert.match(markup, /<!-- ko if: selected -->\s*<section[^>]+visible: workTab\(\) === 'details' \|\| workTab\(\) === 'cover'/);

@@ -57,9 +57,11 @@ older snapshots. Historical link versions, release participation, and
 published credits are retained. The response is `{id,version}` for the
 selected link. A stale version returns `409`; unavailable links return `404`.
 
-An approved, removal-pending, or removed link puts that exact team-profile
-version into managed access mode: only accounts with an approved or
-removal-pending link can upload. This prevents a final direct removal from
+An approved, removal-pending, or removed link puts the team into managed access
+mode across its profiles: only accounts with a current approved or
+removal-pending membership can upload. Membership survives profile updates
+only while its roster member remains continuously present and the link is
+not revoked or superseded. This prevents a final direct removal from
 re-enabling the legacy open-roster fallback. Teams with no such link history
 retain the existing nonempty-roster fallback. Self-service requests and
 moderator review remain available through their existing routes; a

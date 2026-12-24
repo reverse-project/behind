@@ -915,6 +915,50 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
         return page.ToPage(total, results);
     }
 
+    public async Task<IReadOnlyList<LatestPublicReleaseListing>> ListLatestPublicReleases(
+        IModuleCreationOrder ordering,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var publicRows = PublicReleaseRows();
+        var publishedReleases = context.Releases
+            .Where(release => release.Status == ReleaseStatus.Published);
+        var visibleReleases = InState(publishedReleases, DeletionState.Active)
+            .Where(release => publicRows.Any(row =>
+                row.Id == EF.Property<Guid>(release, VersionedColumns.Key)
+                && row.Version == EF.Property<long>(release, VersionedColumns.Version)));
+        var releaseIds = await ordering.NewestFirst(visibleReleases)
+            .AsNoTracking()
+            .Take(limit)
+            .Select(release => EF.Property<Guid>(release, VersionedColumns.Key))
+            .ToListAsync(cancellationToken);
+        if (releaseIds.Count == 0)
+        {
+            return [];
+        }
+
+        var createdAt = await ordering.CreatedAtAsync<Release>(releaseIds, cancellationToken);
+        var rows = await ToReleaseListings(publicRows.Where(row => releaseIds.Contains(row.Id)))
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        var rowsById = rows.ToDictionary(row => row.Id);
+        return releaseIds
+            .Where(rowsById.ContainsKey)
+            .Select(id =>
+            {
+                var row = rowsById[id];
+                var creationTime = createdAt.TryGetValue(id, out var time) ? time : None;
+                return new LatestPublicReleaseListing(
+                    row.Id,
+                    row.IntellectualPropertyName,
+                    row.WorkName,
+                    row.WorkUnitName,
+                    row.Locale,
+                    creationTime);
+            })
+            .ToArray();
+    }
+
     public async Task<Option<PublishedReleaseArchiveListing>> FindPublishedReleaseArchive(
         Guid fileId,
         CancellationToken cancellationToken = default)
@@ -1009,7 +1053,9 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                 EF.Property<string?>(team, "WebsiteUrl").ToOption(),
                 team.Description,
                 EF.Property<Guid?>(team, "LogoId").ToOption(),
-                false))
+                false,
+                0,
+                team.MemberStatuses))
             .AsNoTracking()
             .SingleOrDefaultAsync(cancellationToken);
         return row is null ? None : Some(row);
@@ -1080,7 +1126,9 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                         EF.Property<string?>(team, "WebsiteUrl").ToOption(),
                         team.Description,
                         EF.Property<Guid?>(team, "LogoId").ToOption(),
-                        false)))
+                        false,
+                        0,
+                        team.MemberStatuses)))
             .AsNoTracking().ToListAsync(cancellationToken);
         return page.ToPage(total, results);
     }
@@ -1204,7 +1252,8 @@ public sealed class FanSubCatalogQueries(IFanSubContext context) : IFanSubCatalo
                         team.Description,
                         EF.Property<Guid?>(team, "LogoId").ToOption(),
                         state == DeletionState.Deleted,
-                        LifecycleToken: 0)))
+                        0,
+                        team.MemberStatuses)))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
         if (includeLifecycleTokens)

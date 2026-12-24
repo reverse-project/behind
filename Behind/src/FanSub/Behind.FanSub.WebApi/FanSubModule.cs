@@ -59,6 +59,7 @@ public static class FanSubModule
             new ModuleRoute("#/fansub/catalog", "modules/fansub/controllers/catalogindex", true),
             new ModuleRoute("#/fansub/teams/:teamId/catalog", "modules/fansub/controllers/catalogindex", true),
             new ModuleRoute("#/fansub/teams", "modules/fansub/controllers/teamcatalog", true),
+            new ModuleRoute("#/fansub/teams/:teamId", "modules/fansub/controllers/teamprofile", true),
             new ModuleRoute("#/fansub/catalog/:id/works/:workId/volumes/:groupId", "modules/fansub/controllers/catalog", true),
             new ModuleRoute("#/fansub/catalog/:id/works/:workId/:view", "modules/fansub/controllers/catalog", true),
             new ModuleRoute("#/fansub/catalog/:id/works/:workId", "modules/fansub/controllers/catalog", true),
@@ -86,7 +87,8 @@ public static class FanSubModule
         ],
         Widgets =
         [
-            new ModuleWidget("fansub.header", "widgets.fansubHeader", "modules/fansub/models/widgets")
+            new ModuleWidget("fansub.header", "widgets.fansubHeader", "modules/fansub/models/widgets"),
+            new ModuleWidget("fansub.releases", "widgets.fansubReleases", "modules/fansub/models/releaseswidget")
         ],
         UserSettings =
         [

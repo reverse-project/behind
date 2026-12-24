@@ -17,6 +17,11 @@ public interface IFanSubTeamMemberAccountLinkQueries
         ListRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<CurrentTeamMemberAccountLink>> ListCurrentTeamMemberAccountLinks(
+        Guid teamId,
+        long teamVersion,
+        CancellationToken cancellationToken = default);
+
     Task<PagedResult<FanSubTeamMemberAccountLinkListing>> ListForTeamManagement(
         Guid teamId,
         ListRequest request,

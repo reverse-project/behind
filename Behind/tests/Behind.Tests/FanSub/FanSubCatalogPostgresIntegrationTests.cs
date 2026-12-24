@@ -599,6 +599,51 @@ public sealed class FanSubCatalogPostgresIntegrationTests
         Assert.Equal(0, (await hiddenGenres.ListIntellectualPropertyAssignments(propertyKey, genreFilter)).Total);
         Assert.Equal(0, (await hiddenGenres.ListWorkAssignments(workKey, genreFilter)).Total);
         Assert.Equal(0, (await hiddenGenres.ListEffectiveWorkGenres(workKey, genreFilter)).Total);
+
+        var historicalTeamId = Guid.NewGuid();
+        var historicalTeamV1 = new FanSubTeam(
+            "Historical Link Team", "HISTLINK", ["Alice", "Bob"], "Profile link history test");
+        teams.Add(historicalTeamV1);
+        context.Entry(historicalTeamV1).StampVersionedKey(historicalTeamId, 1);
+        await context.SaveChangesAsync();
+        var historicalAccountId = Guid.NewGuid();
+        var historicalLinkId = Guid.NewGuid();
+        var historicalLink = new FanSubTeamMemberAccountLink(
+            Guid.NewGuid(), FanSubTeamMemberAccountLinkStatus.Approved);
+        context.FanSubTeamMemberAccountLinks.Add(historicalLink);
+        var historicalLinkEntry = context.Entry(historicalLink);
+        historicalLinkEntry.StampVersionedKey(historicalLinkId, 1);
+        historicalLinkEntry.Property<Guid>("TeamId").CurrentValue = historicalTeamId;
+        historicalLinkEntry.Property<long>("TeamVersion").CurrentValue = 1;
+        historicalLinkEntry.Property<int>("MemberIndex").CurrentValue = 0;
+        historicalLinkEntry.Property<Guid>("AccountId").CurrentValue = historicalAccountId;
+        historicalLinkEntry.Property<Guid?>("ReviewedBy").CurrentValue = Guid.NewGuid();
+        historicalLinkEntry.Property<DateTimeOffset?>("ReviewedAt").CurrentValue = DateTimeOffset.UtcNow;
+        await context.SaveChangesAsync();
+        var historicalTeamV2 = new FanSubTeam(
+            "Historical Link Team", "HISTLINK", ["Bob", "Alice"], "Profile link history test");
+        teams.Add(historicalTeamV2);
+        context.Entry(historicalTeamV2).StampVersionedKey(historicalTeamId, 2);
+        await context.SaveChangesAsync();
+        var currentMemberLink = Assert.Single(
+            await new FanSubTeamMemberAccountLinkQueries(context)
+                .ListCurrentTeamMemberAccountLinks(historicalTeamId, 2));
+        Assert.Equal(historicalAccountId, currentMemberLink.AccountId);
+        Assert.Equal(1, currentMemberLink.MemberIndex);
+
+        var historicalTeamV3 = new FanSubTeam(
+            "Historical Link Team", "HISTLINK", ["Bob"], "Profile link history test");
+        teams.Add(historicalTeamV3);
+        context.Entry(historicalTeamV3).StampVersionedKey(historicalTeamId, 3);
+        await context.SaveChangesAsync();
+        var historicalTeamV4 = new FanSubTeam(
+            "Historical Link Team", "HISTLINK", ["Bob", "Alice"], "Profile link history test");
+        teams.Add(historicalTeamV4);
+        context.Entry(historicalTeamV4).StampVersionedKey(historicalTeamId, 4);
+        await context.SaveChangesAsync();
+        Assert.Empty(await new FanSubTeamMemberAccountLinkQueries(context)
+            .ListCurrentTeamMemberAccountLinks(historicalTeamId, 4));
+
         var lifecycleProperty = new IntellectualProperty("Lifecycle property", string.Empty);
         var lifecyclePropertyId = Guid.NewGuid();
         properties.Add(lifecycleProperty);

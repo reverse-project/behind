@@ -1,4 +1,4 @@
 <!-- ko if: imageUrl -->
-<img loading="lazy" decoding="async" data-bind="attr: { src: imageUrl, alt: alt, width: width, height: height }, css: className, event: { error: imageFailed }">
+<img loading="lazy" decoding="async" data-bind="attr: { src: imageUrl, alt: alt, width: width, height: height }, css: className, event: { error: imageFailed, load: imageLoaded }">
 <!-- /ko -->
 <span class="text-danger small" role="status" data-bind="visible: error, text: error"></span>

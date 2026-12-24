@@ -27,6 +27,7 @@ Webhely telepítéséhez használja a saját eszközprojektjét, hogy a generál
 ```bash
 dotnet run --project Behind/src/Sites/Behind.Sites.FSE.Tools -- startup create
 dotnet run --project Behind/src/Sites/Behind.Sites.RPDotHu.Tools -- startup create
+dotnet run --project Behind/src/Sites/Behind.Sites.BehindDotHu.Tools -- startup create
 ```
 
 Az alapértelmezett adatkönyvtár a `data`, a konfigurációs könyvtár pedig a `.`. A gazdagép az indítási konfiguráció létrehozásához átadja a telepített modulok leíróit. Az opcionális `Backend:Modules:<kulcs>` kapcsolók és a modulkonfigurációs fájlok ezekből a leírókból és mezőikből készülnek. A modulmező szokásos alapértéke továbbra is a Beállítások alapértéke; egy opcionális indítási alapérték-előállító a generáláskor megkapja az adatkönyvtár útvonalát (a Markdown Viewer így adja meg a `docs` és `docs-site` útvonalakat). Ezek a generálási alapértékek nem változtatják meg a meglévő modulkonfigurációs értékeket. Az önálló Core Tools üres modulkatalógust használ, ezért nem generál opcionális modulkapcsolókat vagy modulkonfigurációs fájlokat:
@@ -36,6 +37,19 @@ dotnet run --project Behind/src/Core/Behind.Core.Tools -- startup create
 ```
 
 A `--help` megmutatja az adat- és konfigurációs könyvtár, a JWT-kibocsátó és -közönség, a webhely nyilvános címe (`--frontend-url`, alapértelmezés: `http://localhost:8080/`), az e-mail-megerősítés, a tanúsítványjelszó bekérése, a meglévő fájlok felülírása és a meglévő konfigurációk `--skip-existing` kapcsolóval történő megtartásának lehetőségeit.
+
+A BehindDotHu helyi futtatásához hozza létre a konfigurációt, migrálja az adatbázist, majd indítsa el a webhelyet a projekt könyvtárából:
+
+```bash
+cd Behind/src/Sites/Behind.Sites.BehindDotHu
+dotnet run --project ../Behind.Sites.BehindDotHu.Tools -- startup create --skip-existing
+dotnet run --project ../Behind.Sites.BehindDotHu.Database.Migrator
+dotnet run --project .
+```
+
+A webhely címe és alapértelmezett nyelve a `frontend.json` fájlban vagy a Beállítások között módosítható. A régi minták csak a megjelenés alapjául szolgálnak: a tartalmat, menüket, elrendezéseket és hozzáférési jogosultságokat az alkalmazásban lehet kezelni, importálás nem történik. A FanSub-katalógus és a kiadásokat megjelenítő widgetek használatához bejelentkezés és a megfelelő olvasási jogosultság szükséges.
+
+Mentett elrendezés hiányában a BehindDotHu kezdőlapja FanSub-katalógusfejlécet, friss katalóguskiadásokat, híreket, navigációt és csevegést jelenít meg. Az elrendezés a kezelőfelületen szerkeszthető és menthető; a meglévő mentett elrendezések nem íródnak felül.
 
 A konfigurációs fájlokat és a tanúsítványt az eszköz közvetlenül írja, a meglévő fájlokat felülíró `--force` esetén is, így a fájlok bind csatolásai megmaradnak. Az írás nem atomi; kényszerített újrageneráláskor állítsa le az olvasókat, írási hiba után pedig futtassa újra a parancsot. Ha egy elvárt fájl helyén könyvtár található, tartalmának ellenőrzése után helyezze azt át.
 

@@ -314,7 +314,7 @@ A `Frontend:Sites` szakasz (`SitesConfiguration`, például a `frontend.json` f�
 { "Frontend": { "Sites": { "IndexSlug": "home", "MaxImageBytes": 5242880 } } }
 ```
 
-- `IndexSlug`: ha egy ilyen slug-gal rendelkező oldal (bármely slug-hoz hasonlóan normalizálva) élő, a `GET /sites/index` azt szolgálja ki, és a frontend a beépített üdvözlőoldal helyett azt mutatja a `#/` címen. Az üres vagy hiányzó érték azt jelenti, hogy nincs egyéni kezdőlap.
+- `IndexSlug`: ha egy ilyen slug-gal rendelkező oldal (bármely slug-hoz hasonlóan normalizálva) élő, a `GET /sites/index` azt szolgálja ki, és a frontend a beépített üdvözlőoldal helyett azt mutatja a `#/` címen. Alkalmazásbeli útvonal, például `#/news` is megadható: ezt a `GET /sites/index-route` adja vissza, és a szokásos, védett útválasztó jeleníti meg a `#/` címen. Az üres vagy hiányzó érték azt jelenti, hogy nincs egyéni kezdőlap. Lásd a [konfiguráció 1.3.0](../specs/configuration-json-1.3.0.md) leírását.
 - `MaxImageBytes`: a legnagyobb elfogadott oldalkép-feltöltés (alapértelmezés 5 MB, a nulla vagy negatív érték az alapértelmezésre esik vissza). A nagyobb feltöltések `413` választ adnak `{ "maxBytes": ... }` törzzsel. A Kestrel kérés törzsére vonatkozó korlátja (alapértelmezés szerint 30 MB) továbbra is érvényes ezen felül.
 
 A `GET /sites/settings` (`Site.Read`) mindkét értéket és egy oldal szakaszainak legnagyobb számát (`maxSections`) adja vissza a szerkesztőnek.

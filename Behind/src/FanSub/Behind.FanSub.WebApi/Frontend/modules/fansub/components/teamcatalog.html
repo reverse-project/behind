@@ -54,7 +54,8 @@
                 </ul>
                 <p class="small text-body-secondary" data-bind="visible: !languages.length, t: 'fansub.teamCatalog.noReleases'">No published translations visible yet.</p>
                 <div class="fansub-team-card__actions">
-                    <a class="btn btn-primary" data-bind="attr: { href: '#/fansub/teams/' + encodeURIComponent(id) + '/catalog' }, t: 'fansub.teamCatalog.viewTranslations'">Browse translations</a>
+                    <a class="btn btn-primary" data-bind="attr: { href: '#/fansub/teams/' + encodeURIComponent(id) }, t: 'fansub.teamCatalog.viewProfile'">View team profile</a>
+                    <a class="btn btn-outline-primary" data-bind="attr: { href: '#/fansub/teams/' + encodeURIComponent(id) + '/catalog' }, t: 'fansub.teamCatalog.viewTranslations'">Browse translations</a>
                     <a class="btn btn-outline-primary fansub-team-card__website" target="_blank" rel="noopener noreferrer" data-bind="visible: $parent.websiteHref(websiteUrl), attr: { href: $parent.websiteHref(websiteUrl) }, t: 'fansub.teamCatalog.website'">Visit team website</a>
                 </div>
             </div>

@@ -113,7 +113,8 @@ public sealed record FanSubTeamDraft(
     ImmutableArray<string> Members,
     Option<string> WebsiteUrl,
     string Description,
-    Option<Guid> LogoId);
+    Option<Guid> LogoId,
+    ImmutableArray<FanSubTeamMemberStatus>? MemberStatuses = null);
 
 public sealed record IntellectualPropertyGenreDraft(Guid IntellectualPropertyId, Guid GenreId);
 
@@ -248,6 +249,14 @@ public sealed record PublicCatalogWorkUnitListing(
 
 public sealed record PublicCatalogReleaseListing(Guid WorkUnitId, Guid Id, string Locale);
 
+public sealed record LatestPublicReleaseListing(
+    Guid Id,
+    string IntellectualPropertyName,
+    string WorkName,
+    string WorkUnitName,
+    string Locale,
+    Option<DateTimeOffset> CreatedAt);
+
 public sealed record TranslationWorkUnitListing(
     Guid Id,
     long Version,
@@ -327,7 +336,8 @@ public sealed record FanSubTeamListing(
     string Description,
     Option<Guid> LogoId,
     bool IsDeleted,
-    long LifecycleToken = 0);
+    long LifecycleToken = 0,
+    ImmutableArray<FanSubTeamMemberStatus>? MemberStatuses = null);
 
 public sealed record FanSubTeamMemberAccountLinkDraft(
     Guid TeamId,
@@ -357,6 +367,8 @@ public sealed record FanSubTeamMemberAccountLinkListing(
     Option<string> DecisionNote,
     Option<Guid> RemovalRequestedBy,
     Option<DateTimeOffset> RemovalRequestedAt);
+
+public sealed record CurrentTeamMemberAccountLink(Guid AccountId, int MemberIndex);
 
 public sealed record ReleaseTeamMembershipListing(
     Guid Id,

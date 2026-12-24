@@ -1,5 +1,6 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Common.Database.Modules;
 using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Domain;
 
@@ -92,6 +93,11 @@ public interface IFanSubCatalogQueries
         Flipper page,
         CancellationToken cancellationToken = default,
         Option<Guid> teamId = default);
+
+    Task<IReadOnlyList<LatestPublicReleaseListing>> ListLatestPublicReleases(
+        IModuleCreationOrder ordering,
+        int limit,
+        CancellationToken cancellationToken = default);
 
     Task<Option<PublishedReleaseArchiveListing>> FindPublishedReleaseArchive(
         Guid fileId,

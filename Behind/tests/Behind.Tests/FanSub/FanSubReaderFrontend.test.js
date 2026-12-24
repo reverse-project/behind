@@ -23,7 +23,7 @@ function loadViewModel(dependencies) {
     };
     vm.runInNewContext(
         fs.readFileSync(path.join(frontend, "modules/fansub/viewmodels/reader.js"), "utf8"),
-        { define, Promise, createImageBitmap: dependencies.createImageBitmap },
+        { define, Promise, createImageBitmap: dependencies.createImageBitmap, document: dependencies.document },
         { filename: "modules/fansub/viewmodels/reader.js" });
     return exported;
 }
@@ -43,8 +43,14 @@ async function main() {
         imageUrl: "/page/" + (index + 1)
     }));
     const saved = [];
+    const scrolls = [];
     const values = observable({ "fansub.reader.mode": "spread" });
     const dependencies = {
+        document: {
+            querySelector: selector => selector === ".fansub-reader__stage"
+                ? { scrollIntoView: options => scrolls.push(options) }
+                : { focus: () => {} }
+        },
         ko: {
             observable,
             pureComputed: getter => getter
@@ -89,10 +95,20 @@ async function main() {
     assert.equal(viewModel.showBlankLeft(), false);
     assert.equal(viewModel.rightPage().position, 1);
     assert.equal(viewModel.leftPage(), null);
+    await viewModel.previous();
+    assert.equal(scrolls.length, 0);
 
     await viewModel.next();
+    assert.equal(scrolls.length, 1);
+    assert.equal(scrolls[0].block, "start");
+    assert.equal(scrolls[0].behavior, "instant");
     assert.equal(viewModel.leftPage().position, 2);
     assert.equal(viewModel.rightPage().position, 3);
+    viewModel.onPageImageLoad("/page/2");
+    assert.equal(scrolls.length, 2);
+    viewModel.cancelPendingScroll();
+    viewModel.onPageImageLoad("/page/3");
+    assert.equal(scrolls.length, 2);
     assert.deepEqual(imageRequests.slice(0, 2), ["/page/2", "/page/3"]);
     assert.equal(closed, 2);
     await viewModel.toggleFitScreen();
@@ -105,7 +121,11 @@ async function main() {
     await viewModel.previous();
     assert.equal(viewModel.pageStartIndex(), 1);
 
+    const beforeModeChange = scrolls.length;
     await viewModel.setMode("single");
+    assert.equal(scrolls.length, beforeModeChange);
+    viewModel.onPageImageLoad("/page/2");
+    assert.equal(scrolls.length, beforeModeChange);
     assert.equal(viewModel.rightPage().position, 2);
     assert.deepEqual(saved, [["fansub.reader.fit", "screen"], ["fansub.reader.mode", "single"]]);
     assert.equal(viewModel.fitScreen(), true);
@@ -120,13 +140,19 @@ async function main() {
     values({ "fansub.reader.mode": "spread" });
 
     let prevented = 0;
+    const beforeKeyboard = scrolls.length;
     viewModel.onKeyDown(null, { key: "ArrowRight", preventDefault: () => prevented++ });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(viewModel.pageStartIndex(), 2);
+    assert.equal(scrolls.length, beforeKeyboard + 1);
     viewModel.onTouchStart(null, { changedTouches: [{ clientX: 120, clientY: 40 }] });
     viewModel.onTouchEnd(null, { changedTouches: [{ clientX: 30, clientY: 42 }] });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(viewModel.pageStartIndex(), 3);
+    assert.equal(scrolls.length, beforeKeyboard + 2);
+    viewModel.onTouchStart(null, { changedTouches: [{ clientX: 20, clientY: 20 }] });
+    viewModel.onPageImageLoad("/page/4");
+    assert.equal(scrolls.length, beforeKeyboard + 2);
     viewModel.onKeyDown(null, { key: "ArrowLeft", preventDefault: () => prevented++ });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(viewModel.pageStartIndex(), 2);
@@ -154,9 +180,11 @@ async function main() {
     const failing = new ReaderViewModel({ params: { releaseId: "failed" } });
     await failing.activate();
     failed.add("/page/2");
+    const beforeFailure = scrolls.length;
     await failing.next();
     assert.equal(failing.pageStartIndex(), 0);
     assert.equal(failing.notice(), "fansub.reader.layoutError");
+    assert.equal(scrolls.length, beforeFailure);
     failed.delete("/page/2");
     await failing.next();
     assert.equal(failing.pageStartIndex(), 1);
@@ -311,6 +339,8 @@ async function main() {
     assert.match(controller, /ko\.components\.register\("fansub-authenticated-image", authenticatedImage\)/);
     assert.match(markup, /'aria-pressed': fitScreen/);
     assert.match(markup, /fansub-reader__stage--fit/);
+    assert.equal([...markup.matchAll(/onLoad: \$parent\.onPageImageLoad/g)].length, 2);
+    assert.match(markup, /wheel: cancelPendingScroll, pointerdown: cancelPendingScroll/);
     assert.match(markup, /ownerKind: 'group', ownerId: groupId\(\)/);
     for (const locale of ["en-US", "hu-HU"]) {
         const messages = JSON.parse(fs.readFileSync(path.join(frontend, "modules/fansub/locales", locale + ".json"), "utf8")).messages;

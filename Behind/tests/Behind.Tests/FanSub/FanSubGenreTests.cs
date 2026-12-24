@@ -1044,6 +1044,15 @@ public sealed class FanSubGenreTests : IDisposable
             await _bed.WithTeamAccountLinkCommandsAsync(commands =>
                 commands.AssignDirect(teamId, 1, 1, secondAccountId, managerId)));
 
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithCommandsAsync<FanSubTeamDraft, VersionedSaveResult>(
+            commands => commands.Update(teamId, 1, new FanSubTeamDraft(
+                "Updated Work Team",
+                "ASSIGNEDWORK",
+                ImmutableArray.Create("Translator B", "Translator A"),
+                None,
+                "Updated translation team",
+                None))));
+
         Assert.IsType<ReleasePageUploadResult.Saved>(await _bed.UploadPageAsync(
             firstRelease,
             1,
@@ -1094,7 +1103,7 @@ public sealed class FanSubGenreTests : IDisposable
             await _bed.WithTeamAccountLinkCommandsAsync(commands =>
                 commands.RemoveDirect(
                     teamId,
-                    1,
+                    2,
                     firstAccountLink.Id.Key,
                     firstAccountLink.Id.Version,
                     managerId)));

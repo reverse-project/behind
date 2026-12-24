@@ -194,6 +194,7 @@ public class RpDotHuSiteTests
     [InlineData(".btn-secondary")]
     [InlineData(".form-select option")]
     [InlineData("--bs-table-bg: #ffffff")]
+    [InlineData("--bs-table-color: var(--rp-text)")]
     [InlineData(".form-switch .form-check-input:not(:checked)")]
     public void Skin_KeepsTextReadable(string marker)
     {

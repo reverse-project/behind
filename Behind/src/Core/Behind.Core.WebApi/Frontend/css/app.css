@@ -2,6 +2,17 @@
     --behind-wide-gutter: clamp(.75rem, 1.5vw, 1.5rem);
 }
 
+.table {
+    --bs-table-color: var(--bs-body-color);
+    --bs-table-hover-color: var(--bs-body-color);
+    --bs-table-active-color: var(--bs-body-color);
+    --bs-table-striped-color: var(--bs-body-color);
+}
+
+.table > :not(caption) > * > :is(th, td) {
+    color: var(--bs-table-color-state, var(--bs-table-color));
+}
+
 .behind-main {
     max-width: 40rem;
 }
@@ -13,6 +24,24 @@
 .behind-main:has(.behind-full) {
     max-width: none;
     padding-inline: var(--behind-wide-gutter);
+}
+
+.behind-public-profile .table {
+    --bs-table-color: var(--bs-body-color);
+    --bs-table-bg: var(--bs-body-bg);
+}
+
+.behind-public-profile .table > :not(caption) > * > * {
+    color: var(--bs-body-color);
+    background-color: var(--bs-body-bg);
+}
+
+.behind-public-profile-moderation-table {
+    table-layout: fixed;
+}
+
+.behind-public-profile-moderation-table th {
+    width: 35%;
 }
 
 .behind-layout {

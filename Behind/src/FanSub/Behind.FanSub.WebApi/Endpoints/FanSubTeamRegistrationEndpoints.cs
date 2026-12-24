@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.WebApi;
@@ -17,12 +19,24 @@ using static Behind.Common.FunctionalExtensions;
 namespace Behind.FanSub.WebApi.Endpoints;
 
 /// <summary>Profile fields submitted by an authenticated user to register a translation team.</summary>
+[method: JsonConstructor]
 public sealed record SubmitTeamRegistrationRequest(
     [property: Required, MaxLength(FanSubTeam.MaxFullNameLength)] string FullName,
     [property: Required, MaxLength(FanSubTeam.MaxShortCodeLength)] string ShortCode,
-    [property: Required, MaxLength(FanSubTeam.MaxMembers)] IReadOnlyList<string> Members,
+    [property: Required] object Members,
     [property: MaxLength(FanSubTeam.MaxWebsiteUrlLength)] string? WebsiteUrl,
-    [property: Required, MinLength(1), MaxLength(FanSubTeam.MaxDescriptionLength)] string Description);
+    [property: Required, MinLength(1), MaxLength(FanSubTeam.MaxDescriptionLength)] string Description)
+{
+    public SubmitTeamRegistrationRequest(
+        string fullName,
+        string shortCode,
+        IReadOnlyList<string> members,
+        string? websiteUrl,
+        string description)
+        : this(fullName, shortCode, (object)members, websiteUrl, description)
+    {
+    }
+}
 
 /// <summary>Identifies the exact team-profile version attached to a submitted registration request.</summary>
 public sealed record TeamRegistrationSubmissionResponse(
@@ -50,6 +64,7 @@ public sealed record TeamRegistrationResponse(
     string TeamFullName,
     string TeamShortCode,
     IReadOnlyList<string> TeamMembers,
+    IReadOnlyList<FanSubTeamMemberStatus>? TeamMemberStatuses,
     string? TeamWebsiteUrl,
     string TeamDescription,
     Guid? TeamLogoId,
@@ -82,10 +97,11 @@ public static class FanSubTeamRegistrationEndpoints
         var team = new FanSubTeamDraft(
             request.FullName,
             request.ShortCode,
-            request.Members.ToImmutableArray(),
+            NormalizeTeamMemberNames(request.Members),
             request.WebsiteUrl.ToOption(),
             request.Description,
-            None);
+            None,
+            NormalizeTeamMemberStatuses(request.Members));
         return (await commands.Submit(team, submitterId.Value, cancellationToken)) switch
         {
             FanSubTeamRegistrationSubmissionResult.Submitted submitted =>
@@ -178,6 +194,50 @@ public static class FanSubTeamRegistrationEndpoints
             id, request.ExpectedVersion, submitterId.Value, httpContext.RequestAborted)).ToResult();
     }
 
+    private static ImmutableArray<string> NormalizeTeamMemberNames(object members)
+    {
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(members));
+        var result = ImmutableArray.CreateBuilder<string>(document.RootElement.GetArrayLength());
+        foreach (var element in document.RootElement.EnumerateArray())
+        {
+            if (element.ValueKind == JsonValueKind.String)
+            {
+                result.Add(element.GetString() ?? "");
+                continue;
+            }
+            var name = element.TryGetProperty("name", out var nameElement)
+                ? nameElement.GetString()
+                : element.TryGetProperty("Name", out nameElement) ? nameElement.GetString() : null;
+            result.Add(name ?? "");
+        }
+        return result.MoveToImmutable();
+    }
+
+    private static ImmutableArray<FanSubTeamMemberStatus> NormalizeTeamMemberStatuses(object members)
+    {
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(members));
+        var result = ImmutableArray.CreateBuilder<FanSubTeamMemberStatus>(document.RootElement.GetArrayLength());
+        foreach (var element in document.RootElement.EnumerateArray())
+        {
+            if (element.ValueKind == JsonValueKind.String)
+            {
+                result.Add(FanSubTeamMemberStatus.Active);
+                continue;
+            }
+            var status = element.TryGetProperty("status", out var statusElement)
+                ? statusElement
+                : element.TryGetProperty("Status", out statusElement) ? statusElement : default;
+            var inactive = status.ValueKind == JsonValueKind.String
+                && string.Equals(status.GetString(), nameof(FanSubTeamMemberStatus.Inactive), StringComparison.OrdinalIgnoreCase);
+            if (!inactive && status.ValueKind == JsonValueKind.Number && status.TryGetInt32(out var numeric))
+            {
+                inactive = numeric == (int)FanSubTeamMemberStatus.Inactive;
+            }
+            result.Add(inactive ? FanSubTeamMemberStatus.Inactive : FanSubTeamMemberStatus.Active);
+        }
+        return result.MoveToImmutable();
+    }
+
     private static ListRequest CreateListRequest(int? page, int? pageSize, string? search) =>
         new(
             Flipper.Create(
@@ -197,6 +257,7 @@ public static class FanSubTeamRegistrationEndpoints
             request.TeamFullName,
             request.TeamShortCode,
             request.TeamMembers,
+            request.TeamMemberStatuses,
             request.TeamWebsiteUrl.ToNullable(),
             request.TeamDescription,
             request.TeamLogoId.ToNullable(),

@@ -8,8 +8,17 @@
     <div class="alert alert-info" role="alert" data-bind="visible: hasMessage, text: message"></div>
     <div data-bind="visible: canManage">
         <div class="alert alert-danger" role="alert" data-bind="t: 'rawDatabase.warning'">Rows are written to the database as they are, without the checks of the management pages. Every change is recorded in the audit log.</div>
+        <div class="d-md-none mb-3">
+            <label class="form-label" for="raw-database-mobile-table" data-bind="t: 'rawDatabase.table'">Table</label>
+            <select id="raw-database-mobile-table" class="form-select" data-bind="value: selectedName, enable: !busy()">
+                <option value="" data-bind="t: 'rawDatabase.chooseTable'">Choose a table</option>
+                <!-- ko foreach: tables -->
+                <option data-bind="value: name, text: name"></option>
+                <!-- /ko -->
+            </select>
+        </div>
         <div class="row g-4">
-            <div class="col-md-4 col-lg-3">
+            <div class="d-none d-md-block col-md-4 col-lg-3">
                 <div class="card">
                     <h2 class="card-header h5 mb-0" data-bind="t: 'rawDatabase.tables'">Tables</h2>
                     <p class="text-body-secondary p-3 mb-0" data-bind="visible: !hasTables(), t: 'rawDatabase.noTables'">No tables found.</p>

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Diagnostics;
 using Behind.Core.WebApi;
 using Microsoft.Extensions.FileProviders;
 
@@ -95,18 +96,37 @@ public class RawDatabaseFrontendTests
     public void View_OffersATableSidebarAndSelectedTableEditor()
     {
         var view = Read("views/rawdatabase.html");
-        var viewModel = Read("viewmodels/rawdatabase.js");
 
-        Assert.Contains("class=\"row g-4\"", view);
-        Assert.Contains("class=\"list-group list-group-flush\" data-bind=\"foreach: tables\"", view);
-        Assert.Contains("css: { active: name === $root.selectedName() }", view);
-        Assert.Contains("click: $root.open", view);
+        Assert.Contains("raw-database-mobile-table", view);
+        Assert.Contains("value: selectedName", view);
+        Assert.Contains("foreach: tables", view);
         Assert.Contains("if: selected", view);
-        Assert.Contains("click: close", view);
-        Assert.Contains("self.open = function (table)", viewModel);
-        Assert.Contains("self.close = function ()", viewModel);
-        Assert.Contains("rows: table.rows", viewModel);
-        Assert.DoesNotContain("raw-database-table", view);
+    }
+
+    [Fact]
+    public async Task TableSelectionLoadsRowsAndRespectsReadOnly()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Behind.Tests.csproj")))
+        {
+            directory = directory.Parent;
+        }
+
+        Assert.NotNull(directory);
+        var start = new ProcessStartInfo("node")
+        {
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            UseShellExecute = false
+        };
+        start.ArgumentList.Add(Path.Combine(directory.FullName, "CoreWebApi", "RawDatabaseFrontend.test.js"));
+        start.ArgumentList.Add(Path.GetFullPath(Path.Combine(directory.FullName, "../../src/Core/Behind.Core.WebApi/Frontend")));
+        using var process = Process.Start(start);
+        Assert.NotNull(process);
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        Assert.True(process.ExitCode == 0, (await output) + (await error));
     }
 
     [Fact]

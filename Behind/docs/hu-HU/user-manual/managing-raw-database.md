@@ -6,7 +6,7 @@ Az **Adminisztráció > Nyers adatbázis** alatt találja (`#/manage/raw-databas
 
 ## Táblák
 
-Az oldal az összes tábla áttekintésével nyílik meg: nevük, entitásuk, sorainak és oszlopainak száma. Kattintson egy táblára (vagy a **Megnyitás** gombra) a sorainak megtekintéséhez, az **Összes tábla** gombbal pedig visszaléphet. A táblát a **Tábla** listában is kiválaszthatja. A lista az adatbázis minden tábláját a sorainak számával mutatja: az összes entitás tábláit (felhasználók, szerepkörök, oldalak, hírek, cikkek, galériák, letöltések, menük, fájlok, munkamenetek, ...), a kapcsolótábláikat (például egy felhasználó szerepkörei) és a verziótáblákat. Egy új entitás automatikusan megjelenik itt.
+Nagyobb képernyőn a táblák listája a kiválasztott tábla sorai mellett jelenik meg, a táblák nevével, entitásával, sor- és oszlopszámával, valamint csak olvasható állapotával. Kisebb képernyőn a tömör **Tábla** választóval választhat táblát. Az **Összes tábla** gomb törli a kiválasztást. A lista tartalmazza az összes entitás tábláit (felhasználók, szerepkörök, oldalak, hírek, cikkek, galériák, letöltések, menük, fájlok, munkamenetek, ...), a kapcsolótábláikat (például egy felhasználó szerepkörei) és a verziótáblákat. Egy új entitás automatikusan megjelenik itt.
 
 Az **AuditLogEntries** tábla csak olvasható: megnézheti, de nem módosíthatja.
 

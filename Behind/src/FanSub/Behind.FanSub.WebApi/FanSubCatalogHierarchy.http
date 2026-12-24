@@ -1,0 +1,37 @@
+@baseUrl = http://localhost:5000
+@workId = 00000000-0000-0000-0000-000000000001
+@groupId = 00000000-0000-0000-0000-000000000002
+@unitId = 00000000-0000-0000-0000-000000000003
+@token = replace-me
+
+### List volumes or seasons
+GET {{baseUrl}}/fansub/manage/works/{{workId}}/groups?page=1
+Authorization: Bearer {{token}}
+
+### Create a group
+POST {{baseUrl}}/fansub/manage/works/{{workId}}/groups
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"name":"Volume 1","position":1}
+
+### Save a group
+POST {{baseUrl}}/fansub/manage/works/{{workId}}/groups/{{groupId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"name":"Volume 1","position":1,"expectedVersion":1}
+
+### Assign a unit
+POST {{baseUrl}}/fansub/manage/works/{{workId}}/units/{{unitId}}/group
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"expectedVersion":1,"groupId":"{{groupId}}"}
+
+### Remove a unit assignment
+POST {{baseUrl}}/fansub/manage/works/{{workId}}/units/{{unitId}}/group
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"expectedVersion":2,"groupId":null}

@@ -1,8 +1,12 @@
 using Behind.Common.WebApi.Filters;
 using Behind.Common.WebApi.Handlers;
 using Behind.Common.WebApi.Middleware;
+using Behind.Core.WebApi.Middleware;
 using Behind.Tests.Helpers;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Behind.Tests.CommonWebApi.Middleware;
 
@@ -121,12 +125,64 @@ public class MiddlewareLoggingTests
     public async Task UnhandledExceptionHandler_AnyException_AnswersInternalServerError()
     {
         var context = new DefaultHttpContext { Response = { Body = new MemoryStream() } };
+        var logger = new CapturingLogger<UnhandledExceptionHandler>();
 
-        var handled = await new UnhandledExceptionHandler()
+        var handled = await new UnhandledExceptionHandler(logger)
             .TryHandleAsync(context, new UnauthorizedAccessException(), CancellationToken.None);
 
         Assert.True(handled);
         Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+        Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Error);
+    }
+
+    [Theory]
+    [InlineData("40001", false)]
+    [InlineData("40P01", false)]
+    [InlineData("40001", true)]
+    [InlineData("40P01", true)]
+    public async Task UnhandledExceptionHandler_DatabaseConcurrencyFailure_AnswersConflict(
+        string sqlState, bool wrapped)
+    {
+        var context = new DefaultHttpContext { Response = { Body = new MemoryStream() } };
+        var logger = new CapturingLogger<UnhandledExceptionHandler>();
+        Exception exception = new PostgresException("Serialization failure", "ERROR", "ERROR", sqlState);
+        if (wrapped)
+        {
+            exception = new DbUpdateException(
+                "The database operation conflicted with a concurrent transaction.", exception);
+        }
+
+        var handled = await new UnhandledExceptionHandler(logger)
+            .TryHandleAsync(context, exception, CancellationToken.None);
+
+        Assert.True(handled);
+        Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+        Assert.Same(exception, logger.Single(LogLevel.Warning).Exception);
+    }
+
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(6, false)]
+    [InlineData(5, true)]
+    [InlineData(6, true)]
+    public async Task SqliteConcurrencyExceptionHandler_LockFailure_AnswersConflict(
+        int sqliteErrorCode, bool wrapped)
+    {
+        var context = new DefaultHttpContext { Response = { Body = new MemoryStream() } };
+        var logger = new CapturingLogger<SqliteConcurrencyExceptionHandler>();
+        Exception exception = new SqliteException("database is locked", sqliteErrorCode, sqliteErrorCode);
+        if (wrapped)
+        {
+            exception = new DbUpdateException(
+                "The database operation conflicted with a concurrent transaction.", exception);
+        }
+
+        var handled = await new SqliteConcurrencyExceptionHandler(logger)
+            .TryHandleAsync(context, exception, CancellationToken.None);
+
+        Assert.True(handled);
+        Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+        Assert.Same(exception, logger.Single(LogLevel.Warning).Exception);
     }
 
     private static EndpointFilterInvocationContext FilterContext(params object?[] arguments) =>

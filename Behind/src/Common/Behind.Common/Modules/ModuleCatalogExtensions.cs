@@ -29,6 +29,11 @@ public static class ModuleCatalogExtensions
         RegexOptions.CultureInvariant | RegexOptions.Compiled,
         TimeSpan.FromSeconds(1));
 
+    private static readonly Regex UserSettingKeyPattern = new(
+        "^[a-z][a-z0-9.-]*$",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled,
+        TimeSpan.FromSeconds(1));
+
     extension(ModuleCatalog)
     {
         public static Validation<ModuleCatalog> Create(IEnumerable<ModuleDescriptor> modules)
@@ -94,6 +99,7 @@ public static class ModuleCatalogExtensions
             ..module.AdministrationPages.SelectMany(page => page.ProblemsIn(module)),
             ..module.Routes.SelectMany(route => route.ProblemsIn(module)),
             ..module.Widgets.SelectMany(widget => widget.ProblemsIn(module)),
+            ..module.UserSettings.SelectMany(setting => setting.ProblemsIn(module)),
             ..module.ConfigurationFiles.SelectMany(file => Require(
                 ConfigurationFilePattern.IsMatch(file),
                 $"Configuration file '{file}' of module '{module.Key}' must be a lowercase json file name")),
@@ -105,6 +111,26 @@ public static class ModuleCatalogExtensions
                 && !contribution.ServiceType.ContainsGenericParameters,
                 $"Service contribution of module '{module.Key}' must be a concrete closed class")),
             ..module.Frontend.AsEnumerable().SelectMany(frontend => frontend.ProblemsIn(module))
+        ];
+    }
+
+    extension(ModuleUserSetting setting)
+    {
+        private IEnumerable<string> ProblemsIn(ModuleDescriptor module) =>
+        [
+            ..Require(setting.Key.Length <= 64
+                && setting.Key.StartsWith($"{module.Key}.", StringComparison.Ordinal)
+                && UserSettingKeyPattern.IsMatch(setting.Key),
+                $"User setting '{setting.Key}' must have a module-prefixed key of at most 64 characters"),
+            ..Require(!string.IsNullOrWhiteSpace(setting.Name)
+                && setting.Options.Count > 0
+                && setting.Options.All(option => !string.IsNullOrWhiteSpace(option.Value)
+                    && option.Value == option.Value.Trim()
+                    && option.Value.Length <= 256
+                    && !string.IsNullOrWhiteSpace(option.Name))
+                && setting.Options.Any(option => option.Value == setting.DefaultValue),
+                $"User setting '{setting.Key}' must have named options and a valid default"),
+            ..setting.Options.Duplicates(option => option.Value, "User setting option")
         ];
     }
 
@@ -196,6 +222,7 @@ public static class ModuleCatalogExtensions
             ..modules.SelectMany(module => module.MenuItems).Duplicates(item => item.Id, "Menu item id"),
             ..modules.SelectMany(module => module.Routes).Duplicates(route => route.Path, "Route"),
             ..modules.SelectMany(module => module.Widgets).Duplicates(widget => widget.Key, "Widget key"),
+            ..modules.SelectMany(module => module.UserSettings).Duplicates(setting => setting.Key, "User setting key"),
             ..modules.SelectMany(module => module.ServiceContributions).Duplicates(contribution => contribution.ServiceType, "Service contribution"),
             ..modules.SelectMany(module => module.ConfigurationFiles).Duplicates(file => file, "Configuration file")
         ];

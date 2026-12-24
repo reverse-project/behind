@@ -1,10 +1,13 @@
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Common.Modules;
 using Behind.Common.WebApi.Middleware;
+using Behind.Common.WebApi.ProfileSections;
 using Behind.Core.Database;
 using Behind.Core.Domain;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
@@ -32,6 +35,39 @@ public sealed class PublicProfileEndpoints
         Guid Id, string DisplayName, Guid? PictureId, string? Email, DateTimeOffset? RegisteredAt,
         DateTimeOffset? LastLoginAt, IReadOnlyList<string> Roles, BanInfo? Ban, ProfilePermissions Permissions,
         ModerationDetails? Moderation);
+
+    /// <summary>Sections contributed to a public profile by enabled modules.</summary>
+    public sealed record ProfileSectionsResponse(IReadOnlyList<ProfileSection> Sections);
+
+    [IgnoreETag]
+    public static async Task<IResult> GetSections(
+        Guid id,
+        HttpContext http,
+        UserProfiles profiles,
+        ModuleCatalog modules,
+        ModuleAvailability availability,
+        IServiceProvider services,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if ((await profiles.GetPublic(id, cancellationToken)).IsNone())
+        {
+            return Results.NotFound();
+        }
+
+        var sections = new List<ProfileSection>();
+        foreach (var module in availability.Active(modules).Modules)
+        {
+            foreach (var contribution in module.ServiceContributions
+                         .Where(item => typeof(IProfileSectionProvider).IsAssignableFrom(item.ServiceType)))
+            {
+                var provider = services.GetRequiredService(contribution.ServiceType) as IProfileSectionProvider
+                    ?? throw new InvalidOperationException("The profile section provider has an invalid type.");
+                sections.AddRange(await provider.GetSections(id, cancellationToken));
+            }
+        }
+        return Results.Json(new ProfileSectionsResponse(sections));
+    }
 
     [IgnoreETag]
     public static async Task<IResult> Get(

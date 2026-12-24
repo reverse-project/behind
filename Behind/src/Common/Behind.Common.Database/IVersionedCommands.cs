@@ -18,5 +18,27 @@ public interface IVersionedCommands<TDraft>
 
     Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default);
 
+    Task<VersionedLifecycleResult> DeleteObserved(
+        Guid key,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default);
+
+    Task<VersionedLifecycleResult> RestoreObserved(
+        Guid key,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default);
+
+    Task<VersionedLifecycleResult> HardDeleteObserved(
+        Guid key,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default);
+
+    Task<VersionedLifecycleSnapshot?> ObserveLifecycle(
+        Guid key,
+        CancellationToken cancellationToken = default);
+
     Task<bool> Ensure(Guid key, TDraft draft, CancellationToken cancellationToken = default);
 }

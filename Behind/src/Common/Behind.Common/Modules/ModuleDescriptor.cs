@@ -14,6 +14,8 @@ public sealed record ModuleDescriptor(string Key, string Name)
 
     public IReadOnlyList<ModuleWidget> Widgets { get; init; } = [];
 
+    public IReadOnlyList<ModuleUserSetting> UserSettings { get; init; } = [];
+
     public IReadOnlyList<string> ConfigurationFiles { get; init; } = [];
 
     public IReadOnlyList<ModuleConfigurationField> ConfigurationFields { get; init; } = [];

@@ -1,5 +1,9 @@
 # WebApi Conventions
 
+Cross-module associations use `IContentLinks`; callers authorize the owner,
+providers resolve current target visibility, and single-target Add/Remove
+preserve unrelated associations.
+
 ## Module services and background authorization
 
 `AddCertificateProtectedDataProtection` registers a marker for trusted modules
@@ -122,6 +126,8 @@ Public content requests select an optional locale through `X-Content-Locale`; co
 `GET /content-locales` returns `{locales:[codes]}`. `GET /content-locales/{entityType}/{id}` returns `{locale,effectiveLocale}`; `POST /content-locales` accepts `{entityType,entityId,locale}` under the content type's existing editing permission and returns 204. Null clears the assignment: roots become neutral and children inherit. `POST /content-locales/query` accepts `{items:[{entityType,entityId}]}` (at most 100) and returns `{items:[{entityType,entityId,status,locale,effectiveLocale}]}` for existing editor metadata. The editors use these endpoints in place, without a separate management page. Site, route-alias, download-folder and Sport-discipline saves accept optional `contentLocale` for atomic assignment; omission preserves the stored assignment.
 
 Media that cannot send headers uses the validated `contentLocale` query parameter. Management visibility is determined by the actual endpoint route, HTTP method and authorized endpoint policies, never an all-locales header supplied by a client. Modules map entity names to existing edit policies through `ModuleDatabase.ContentLocaleEditPolicies`, with `IContentLocalePermission` for ownership checks.
+
+For signed media links, resolve the resource's effective content locale through `IContentLocaleStore.FindEffectiveContentLocale` and bind the link to it. Do not copy the management request's selected locale without verifying the resource's inherited assignment.
 
 ## Scheduled site messages
 
@@ -280,7 +286,7 @@ The frontend texts come from JSON files in `Frontend/locales/<code>.json` (`en-U
 
 Per-user key/value pairs live in the `UserSettings` table (`UserId`, `Key`, `Value`; composite key `UserId` + `Key`, cascade delete with the user), mapped as a shared-type join table like `UserGrants` (`UserConfiguration.ApplyUserSettings`, `UserSettingStore`) and read and written through `IUserSettingQueries` and `IUserSettingCommands` (an empty value removes the pair). It is not an audited entity, so it has no audit label.
 
-- `GET /profile/settings` returns the settings of the signed in user as `{ key: value }`; `PUT /profile/settings/{key}` takes `{ value }` (`204`; `401` without a valid session; `404` for a key that is not in `UserSettingKeys.Known`; `400` when `UserSettingExtensions.AcceptsAsync` refuses the value, for `locale` a locale without a file). Both use `IgnoreETag`.
+- `GET /profile/settings` returns the settings of the signed in user as `{ key: value }`; `PUT /profile/settings/{key}` takes `{ value }` (`204`; `401` without a valid session; `404` for an unknown key; `400` for an invalid value). Keys are Core `UserSettingKeys.Known` or enabled module `UserSettings` choices; an empty value clears the stored setting. Both use `IgnoreETag`. See [module discovery 1.1.0](../specs/module-discovery-1.1.0.md).
 - A new setting is one constant plus its entry in `UserSettingKeys.Known` and, when its value needs checking, a case in `AcceptsAsync`. The frontend reads them through `models/usersettings.js` (`load`, `clear`, `save`, `locale`), which `app.js` reloads when the session signs in, signs out or impersonates.
 
 ### Sites Settings

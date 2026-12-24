@@ -33,10 +33,13 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
     protected virtual Task<bool> CanDelete(Guid key, CancellationToken cancellationToken) =>
         Task.FromResult(true);
 
+    protected virtual Task<bool> CanRestore(Guid key, CancellationToken cancellationToken) =>
+        Task.FromResult(true);
+
     protected virtual Task Saved(VersionedKey<Guid> id, TDraft draft, CancellationToken cancellationToken) =>
         Task.CompletedTask;
 
-    public Task<VersionedSaveResult> Create(TDraft draft, CancellationToken cancellationToken = default) =>
+    public virtual Task<VersionedSaveResult> Create(TDraft draft, CancellationToken cancellationToken = default) =>
         AddVersion(Guid.CreateVersion7(), 0, draft, cancellationToken);
 
     public async Task<VersionedSaveResult> Update(
@@ -44,18 +47,13 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
         TDraft draft,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction = Database.Database.CurrentTransaction is null
-            ? await Database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken)
-            : null;
+        await using var transaction = await DatabaseTransactions.BeginSerializable(Module, cancellationToken);
         var latest = await Rows.LatestVersionAsync(key, cancellationToken);
 
         var result = latest == 0
             ? new VersionedSaveResult.NotFound()
             : await AddVersion(key, latest, draft, cancellationToken);
-        if (transaction is not null)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
+        await transaction.CommitAsync(cancellationToken);
         return result;
     }
 
@@ -65,9 +63,7 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
         TDraft draft,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction = Database.Database.CurrentTransaction is null
-            ? await Database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken)
-            : null;
+        await using var transaction = await DatabaseTransactions.BeginSerializable(Module, cancellationToken);
         var latest = await Rows.LatestVersionAsync(key, cancellationToken);
 
         var result = latest switch
@@ -76,18 +72,13 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
             _ when latest != expectedVersion => new VersionedSaveResult.VersionConflict(),
             _ => await AddVersion(key, expectedVersion, draft, cancellationToken)
         };
-        if (transaction is not null)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
+        await transaction.CommitAsync(cancellationToken);
         return result;
     }
 
     public async Task<bool> Delete(Guid key, CancellationToken cancellationToken = default)
     {
-        await using var transaction = Database.Database.CurrentTransaction is null
-            ? await Database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken)
-            : null;
+        await using var transaction = await DatabaseTransactions.BeginSerializable(Module, cancellationToken);
         if (!await CanDelete(key, cancellationToken))
         {
             return false;
@@ -97,24 +88,29 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
 
         await Database.SaveChangesAsync(cancellationToken);
 
-        if (transaction is not null)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
+        await transaction.CommitAsync(cancellationToken);
         return deleted > 0;
     }
 
-    public async Task<bool> Restore(Guid key, CancellationToken cancellationToken = default)
+    public virtual async Task<bool> Restore(Guid key, CancellationToken cancellationToken = default)
     {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(Module, cancellationToken);
+        if (!await CanRestore(key, cancellationToken))
+        {
+            return false;
+        }
+
         var restored = await Database.MarkRestoredAsync(Rows.OfKey(key), cancellationToken);
 
         await Database.SaveChangesAsync(cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
         return restored > 0;
     }
 
-    public async Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default)
+    public virtual async Task<HardDeleteResult> HardDelete(Guid key, CancellationToken cancellationToken = default)
     {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(Module, cancellationToken);
         if (!await Database.HasDeletedRowsAsync(Rows.OfKey(key), cancellationToken))
         {
             return HardDeleteResult.NotFound;
@@ -131,6 +127,7 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
         {
             await Database.SaveChangesAsync(cancellationToken);
 
+            await transaction.CommitAsync(cancellationToken);
             return HardDeleteResult.Deleted;
         }
         catch (DbUpdateException)
@@ -139,6 +136,151 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
 
             return HardDeleteResult.Rejected;
         }
+    }
+
+    public async Task<VersionedLifecycleResult> DeleteObserved(
+        Guid key,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default) =>
+        await MutateObservedLifecycle(
+            key,
+            expectedVersion,
+            expectedLifecycleToken,
+            DeletionState.Active,
+            async () =>
+            {
+                if (!await CanDelete(key, cancellationToken))
+                {
+                    return VersionedLifecycleResult.Rejected;
+                }
+
+                return await Delete(key, cancellationToken)
+                    ? VersionedLifecycleResult.Applied
+                    : VersionedLifecycleResult.NotFound;
+            },
+            cancellationToken,
+            saveAfterMutation: false);
+
+    public virtual async Task<VersionedLifecycleResult> RestoreObserved(
+        Guid key,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default) =>
+        await MutateObservedLifecycle(
+            key,
+            expectedVersion,
+            expectedLifecycleToken,
+            DeletionState.Deleted,
+            async () =>
+            {
+                if (!await CanRestore(key, cancellationToken))
+                {
+                    return VersionedLifecycleResult.Rejected;
+                }
+
+                return await Restore(key, cancellationToken)
+                    ? VersionedLifecycleResult.Applied
+                    : VersionedLifecycleResult.NotFound;
+            },
+            cancellationToken,
+            saveAfterMutation: false);
+
+    public virtual async Task<VersionedLifecycleResult> HardDeleteObserved(
+        Guid key,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        CancellationToken cancellationToken = default) =>
+        await MutateObservedLifecycle(
+            key,
+            expectedVersion,
+            expectedLifecycleToken,
+            DeletionState.Deleted,
+            async () =>
+            {
+                var result = await HardDelete(key, cancellationToken);
+                return result switch
+                {
+                    HardDeleteResult.Deleted => VersionedLifecycleResult.Applied,
+                    HardDeleteResult.NotFound => VersionedLifecycleResult.NotFound,
+                    _ => VersionedLifecycleResult.Rejected
+                };
+            },
+            cancellationToken,
+            saveAfterMutation: false);
+
+    public async Task<VersionedLifecycleSnapshot?> ObserveLifecycle(
+        Guid key,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(Module, cancellationToken);
+        using var includeDeleted = Module.SoftDelete.IncludeDeleted();
+        var latestVersion = await Rows.OfKey(key)
+            .MaxAsync(row => (long?)EF.Property<long>(row, VersionedColumns.Version), cancellationToken);
+        if (latestVersion is null)
+        {
+            return null;
+        }
+
+        var isDeleted = await Module.InDeletionState(Rows, DeletionState.Deleted)
+            .OfKey(key)
+            .AnyAsync(row => EF.Property<long>(row, VersionedColumns.Version) == latestVersion, cancellationToken);
+        var entityName = Database.Model.FindEntityType(typeof(TEntity))?.GetRootType().ClrType.Name
+                         ?? typeof(TEntity).Name;
+        var lifecycleToken = await Module.LifecycleTokenAsync(
+            entityName, $"{key}:{latestVersion}", cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new VersionedLifecycleSnapshot(latestVersion.Value, isDeleted, lifecycleToken);
+    }
+
+    private async Task<VersionedLifecycleResult> MutateObservedLifecycle(
+        Guid key,
+        long expectedVersion,
+        long expectedLifecycleToken,
+        DeletionState expectedState,
+        Func<Task<VersionedLifecycleResult>> mutation,
+        CancellationToken cancellationToken,
+        bool saveAfterMutation = true)
+    {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(Module, cancellationToken);
+        using var includeDeleted = Module.SoftDelete.IncludeDeleted();
+        var latestVersion = await Rows.OfKey(key)
+            .MaxAsync(row => (long?)EF.Property<long>(row, VersionedColumns.Version), cancellationToken) ?? 0;
+        if (latestVersion == 0)
+        {
+            return VersionedLifecycleResult.NotFound;
+        }
+        if (latestVersion != expectedVersion)
+        {
+            return VersionedLifecycleResult.Conflict;
+        }
+
+        var entityName = Database.Model.FindEntityType(typeof(TEntity))?.GetRootType().ClrType.Name
+                         ?? typeof(TEntity).Name;
+        if (await Module.LifecycleTokenAsync(
+                entityName, $"{key}:{latestVersion}", cancellationToken) != expectedLifecycleToken)
+        {
+            return VersionedLifecycleResult.Conflict;
+        }
+        if (!await Module.InDeletionState(Rows, expectedState)
+                .OfKey(key)
+                .AnyAsync(row => EF.Property<long>(row, VersionedColumns.Version) == latestVersion, cancellationToken))
+        {
+            return VersionedLifecycleResult.NotFound;
+        }
+
+        var result = await mutation();
+        if (result != VersionedLifecycleResult.Applied)
+        {
+            return result;
+        }
+
+        if (saveAfterMutation)
+        {
+            await Database.SaveChangesAsync(cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return VersionedLifecycleResult.Applied;
     }
 
     public async Task<bool> Ensure(Guid key, TDraft draft, CancellationToken cancellationToken = default) =>
@@ -167,9 +309,7 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
         TDraft draft,
         CancellationToken cancellationToken)
     {
-        await using var transaction = Database.Database.CurrentTransaction is null
-            ? await Database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken)
-            : null;
+        await using var transaction = await DatabaseTransactions.BeginSerializable(Module, cancellationToken);
         var id = new VersionedKey<Guid>(key, previousVersion + 1);
         var entity = Build(draft);
 
@@ -196,10 +336,7 @@ public abstract class VersionedCommands<TEntity, TDraft>(IModuleContext context)
         }
 
         await Saved(id, draft, cancellationToken);
-        if (transaction is not null)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
+        await transaction.CommitAsync(cancellationToken);
 
         return new VersionedSaveResult.Saved(id);
     }

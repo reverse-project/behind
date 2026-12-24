@@ -1,0 +1,114 @@
+<main class="container-fluid behind-full">
+    <h1 data-bind="t: 'fansub.wiki.manage'">Manage wiki pages</h1>
+    <a href="#/fansub/wiki" data-bind="t: 'fansub.wiki.viewPages'">View published pages</a>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p class="alert alert-success" role="status" data-bind="visible: notice, text: notice"></p>
+    <section class="mt-3">
+        <h2 class="h4" data-bind="t: 'fansub.wiki.pages'">Pages</h2>
+        <label><span data-bind="t: 'fansub.wiki.search'">Search pages</span>
+            <input class="form-control" data-bind="textInput: search, enable: !busy()"></label>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { load(1); }, enable: !busy(), t: 'fansub.editor.search'">Search</button>
+        <!-- ko if: canRestore -->
+        <label><input type="checkbox" data-bind="checked: deleted, enable: !busy(), event: { change: changeDeleted }">
+            <span data-bind="t: 'fansub.wiki.showDeleted'">Show deleted</span></label>
+        <!-- /ko -->
+        <ul data-bind="foreach: pages().items">
+            <li><button type="button" class="btn btn-link" data-bind="click: $parent.select, enable: !$parent.busy(), text: title"></button></li>
+        </ul>
+        <nav class="fansub-flex gap-2" data-bind="visible: pages().pageCount > 1">
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { load(pages().page - 1); }, enable: !busy() && pages().page > 1, t: 'fansub.reader.previous'">Previous</button>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { load(pages().page + 1); }, enable: !busy() && pages().page < pages().pageCount, t: 'fansub.reader.next'">Next</button>
+        </nav>
+    </section>
+    <button type="button" class="btn btn-outline-primary mt-3" data-bind="click: newPage, enable: !busy(), t: 'fansub.wiki.newPage'">New page</button>
+    <!-- ko ifnot: selected() && selected().isDeleted -->
+    <section class="mt-3">
+        <h2 class="h4" data-bind="text: selected() ? selected().title : t('fansub.wiki.newPage')"></h2>
+        <label class="d-block"><span data-bind="t: 'fansub.wiki.pageTitle'">Title</span>
+            <input class="form-control" maxlength="200" data-bind="textInput: title, enable: !busy() && !blocked()"></label>
+        <div class="mt-2">
+            <span id="fansub-wiki-body-label" data-bind="t: 'fansub.wiki.body'">Text</span>
+            <div class="fansub-wiki-body" data-wiki-body data-bind="fansubWikiBody: { value: body, invalid: invalidBody, enabled: !busy() && !blocked() }"></div>
+            <p class="text-danger" role="alert" data-bind="visible: bodyTooLong, t: 'fansub.wiki.bodyTooLong'">Text is too long.</p>
+            <p class="text-danger" role="alert" data-bind="visible: invalidBody, t: 'fansub.wiki.invalidBody'">This wiki page contains invalid formatted text.</p>
+        </div>
+        <fieldset class="mt-3" data-bind="disable: busy() || blocked() || invalidBody()">
+            <legend class="h5" data-bind="t: 'fansub.wiki.insertLink'">Insert a link to a published page</legend>
+            <label><span data-bind="t: 'fansub.wiki.search'">Search pages</span>
+                <input class="form-control" data-bind="textInput: linkSearch"></label>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findLinks(1); }, t: 'fansub.editor.search'">Search</button>
+            <ul data-bind="foreach: choices().items"><li>
+                <button type="button" class="btn btn-link" data-bind="click: $parent.insertLink, text: title"></button>
+            </li></ul>
+            <nav class="fansub-flex gap-2" data-bind="visible: choices().pageCount > 1">
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findLinks(choices().page - 1); }, enable: choices().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findLinks(choices().page + 1); }, enable: choices().page < choices().pageCount, t: 'fansub.reader.next'">Next</button>
+            </nav>
+        </fieldset>
+        <section class="card card-body mt-3">
+            <h3 class="h5" data-bind="t: 'fansub.wiki.relatedProperty'">Related series or franchise</h3>
+            <!-- ko if: propertyId -->
+            <p><strong data-bind="text: propertyChoice() ? propertyChoice().name : t('fansub.wiki.unknownReference')"></strong>
+                <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: removeProperty, enable: !busy() && !blocked(), t: 'fansub.editor.remove'">Remove</button></p>
+            <!-- /ko -->
+            <label class="form-label" for="wiki-property-search" data-bind="t: 'fansub.wiki.searchProperties'">Find a series or franchise</label>
+            <div class="input-group">
+                <input id="wiki-property-search" type="search" class="form-control" maxlength="200" data-bind="textInput: propertySearch, enable: !busy() && !blocked()">
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { findProperties(1, true); }, enable: !busy() && !blocked(), t: 'fansub.editor.search'">Search</button>
+            </div>
+            <p class="form-text" data-bind="visible: propertySearched() && !propertyChoices().items.length, t: 'fansub.wiki.noChoices'">No results found.</p>
+            <ul class="list-group mt-2" data-bind="foreach: propertyChoices().items">
+                <li class="list-group-item d-flex align-items-center gap-2"><span class="me-auto" data-bind="text: name"></span>
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-bind="click: $parent.chooseProperty, enable: !$parent.busy() && !$parent.blocked(), t: 'fansub.wiki.selectChoice'">Select</button></li>
+            </ul>
+            <nav class="fansub-flex gap-2 mt-2" data-bind="visible: propertyChoices().pageCount > 1">
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findProperties(propertyChoices().page - 1, false); }, enable: !busy() && propertyChoices().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                <span data-bind="text: propertyChoices().page + ' / ' + propertyChoices().pageCount"></span>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findProperties(propertyChoices().page + 1, false); }, enable: !busy() && propertyChoices().page < propertyChoices().pageCount, t: 'fansub.reader.next'">Next</button>
+            </nav>
+        </section>
+        <section class="card card-body mt-3">
+            <h3 class="h5" data-bind="t: 'fansub.wiki.relatedWork'">Related work</h3>
+            <!-- ko if: workId -->
+            <p><strong data-bind="text: workChoice() ? workChoice().intellectualPropertyName + ' - ' + workChoice().name : t('fansub.wiki.unknownReference')"></strong>
+                <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: removeWork, enable: !busy() && !blocked(), t: 'fansub.editor.remove'">Remove</button></p>
+            <!-- /ko -->
+            <label class="form-label" for="wiki-work-search" data-bind="t: 'fansub.wiki.searchWorks'">Find a work</label>
+            <div class="input-group">
+                <input id="wiki-work-search" type="search" class="form-control" maxlength="200" data-bind="textInput: workSearch, enable: !busy() && !blocked()">
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { findWorks(1, true); }, enable: !busy() && !blocked(), t: 'fansub.editor.search'">Search</button>
+            </div>
+            <p class="form-text" data-bind="visible: workSearched() && !workChoices().items.length, t: 'fansub.wiki.noChoices'">No results found.</p>
+            <ul class="list-group mt-2" data-bind="foreach: workChoices().items">
+                <li class="list-group-item d-flex align-items-center gap-2"><span class="me-auto" data-bind="text: intellectualPropertyName + ' - ' + name"></span>
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-bind="click: $parent.chooseWork, enable: !$parent.busy() && !$parent.blocked(), t: 'fansub.wiki.selectChoice'">Select</button></li>
+            </ul>
+            <nav class="fansub-flex gap-2 mt-2" data-bind="visible: workChoices().pageCount > 1">
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findWorks(workChoices().page - 1, false); }, enable: !busy() && workChoices().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                <span data-bind="text: workChoices().page + ' / ' + workChoices().pageCount"></span>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { findWorks(workChoices().page + 1, false); }, enable: !busy() && workChoices().page < workChoices().pageCount, t: 'fansub.reader.next'">Next</button>
+            </nav>
+        </section>
+        <label class="d-block mt-2"><span data-bind="t: 'fansub.wiki.articleUrl'">Core article URL (optional)</span>
+            <input class="form-control" maxlength="2048" data-bind="textInput: articleUrl, enable: !busy() && !blocked()"></label>
+        <div class="d-flex gap-2 mt-3">
+            <button type="button" class="btn btn-primary" data-bind="click: save, enable: !busy() && !blocked() && !invalidBody() && !bodyTooLong() && title().trim(), t: 'fansub.wiki.save'">Save draft</button>
+            <!-- ko if: selected -->
+            <button type="button" class="btn btn-success" data-bind="click: publish, enable: !busy() && !blocked() && !invalidBody() && !dirty() && selected().status === 0, t: 'fansub.wiki.publish'">Publish</button>
+            <!-- ko if: canDelete -->
+            <button type="button" class="btn btn-outline-danger" data-bind="click: function () { lifecycle('delete'); }, enable: !busy() && !blocked(), t: 'fansub.wiki.delete'">Delete</button>
+            <!-- /ko -->
+            <!-- /ko -->
+        </div>
+    </section>
+    <!-- /ko -->
+    <!-- ko if: selected() && selected().isDeleted -->
+    <section class="mt-3">
+        <h2 class="h4" data-bind="text: selected().title"></h2>
+        <!-- ko if: canRestore -->
+        <button type="button" class="btn btn-outline-primary" data-bind="click: function () { lifecycle('restore'); }, enable: !busy(), t: 'fansub.wiki.restore'">Restore</button>
+        <button type="button" class="btn btn-outline-danger" data-bind="click: function () { lifecycle('hard/delete'); }, enable: !busy(), t: 'fansub.wiki.hardDelete'">Delete permanently</button>
+        <!-- /ko -->
+    </section>
+    <!-- /ko -->
+</main>

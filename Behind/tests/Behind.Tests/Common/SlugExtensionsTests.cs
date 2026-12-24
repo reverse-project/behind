@@ -48,4 +48,18 @@ public class OptionNullableExtensionsTests
 
         Assert.Null(none.ToNullable());
     }
+
+    [Fact]
+    public void ToNullable_ReferenceSome_ReturnsTheValue()
+    {
+        Assert.Equal("value", Some("value").ToNullable());
+    }
+
+    [Fact]
+    public void ToNullable_ReferenceNone_ReturnsNull()
+    {
+        Option<string> none = None;
+
+        Assert.Null(none.ToNullable());
+    }
 }

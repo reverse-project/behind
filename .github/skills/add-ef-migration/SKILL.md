@@ -1,6 +1,8 @@
 ---
 name: add-ef-migration
 description: 'Create and test EF Core migrations for the Behind SQLite and PostgreSQL databases, using Testcontainers PostgreSQL regression tests. USE FOR: schema changes, new tables/entities, data migrations such as MakeNewsVersioned or PublishExistingNews.'
+dependencies:
+  - ../../../AGENTS.md
 ---
 
 # EF Core migration

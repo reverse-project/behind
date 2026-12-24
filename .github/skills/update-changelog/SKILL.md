@@ -1,6 +1,8 @@
 ---
 name: update-changelog
 description: 'Record a new feature or relevant modification in the Behind changelog. USE FOR: every feature, behavior change, new endpoint, new page or version bump in Behind.'
+dependencies:
+  - ../../../AGENTS.md
 ---
 
 # Update the changelog

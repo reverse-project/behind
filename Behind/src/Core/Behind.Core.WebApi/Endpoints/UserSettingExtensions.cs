@@ -10,9 +10,18 @@ public static class UserSettingExtensions
         public async Task<bool> AcceptsAsync(
             string value,
             LocaleCatalog locales,
-            CancellationToken cancellationToken = default) =>
-            key != UserSettingKeys.Locale
-            || value == string.Empty
-            || await locales.ContainsAsync(value, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            if (value == string.Empty)
+            {
+                return true;
+            }
+
+            return key switch
+            {
+                UserSettingKeys.Locale => await locales.ContainsAsync(value, cancellationToken),
+                _ => false
+            };
+        }
     }
 }

@@ -3,6 +3,11 @@
     "version": "1.0.5",
     "date": "2026-12-17",
     "changes": [
+      { "type": "fixed", "text": "News category lists support more than 100 categories, and editing categories preserves associations to inaccessible content." },
+      { "type": "added", "text": "FanSub offers localized, responsive catalog, reader, wiki and administration interfaces with searchable and paginated lists; named breadcrumbs and guarded navigation; work, volume, season, chapter and episode browsing with cover artwork and filler filters; translation progress and language selectors; age restrictions, official links and contributor credits; team profiles, logos and moderated registrations; and translation drafts, release review, previews, archives and wiki cross-links. Genre assignments support deletion and restoration, and localized draft previews retain their content locale. Eligible moderators can approve and publish pending releases directly. Team language searches include existing regional release locales, and versioned lifecycle mutations reject weaker ambient transactions. Target searches and profile sections respect read permissions, and reader preferences can only be changed while the module is enabled." },
+      { "type": "fixed", "text": "Site widgets support items without images and display FanSub header artwork using the viewer's access and content locale." },
+      { "type": "fixed", "text": "Eligible FanSub moderators retain direct publication access when their approved team membership continues across profile updates." },
+      { "type": "fixed", "text": "Navigation menus wrap cleanly when many links are present." },
       { "type": "added", "text": "Settings changes appear in the audit log with the acting user, configuration file and changed field names, without recording values." },
       { "type": "fixed", "text": "SQLite audit timestamps from content age option migration are repaired so the entries appear in date-filtered audit logs." },
       { "type": "added", "text": "Administration database migrator supports full and incremental copying between SQLite and PostgreSQL, with safe sequence tracking, accurate progress, localized status, scheduled cancellation and Settings selectors." },

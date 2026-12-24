@@ -14,8 +14,10 @@ public sealed class DatabaseMigratorScheduledAction(
 {
     public const string ActionKey = "database-migrator.incremental";
 
-    public ScheduledActionDescriptor Descriptor =>
+    public static ScheduledActionDescriptor ActionDescriptor { get; } =
         new(ActionKey, "schedules.databaseMigrator.incremental", []);
+
+    public ScheduledActionDescriptor Descriptor => ActionDescriptor;
 
     public Task<IReadOnlyList<ScheduledActionOption>> Options(
         ClaimsPrincipal user,

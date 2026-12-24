@@ -67,6 +67,19 @@ public sealed class FakeModuleFiles : IModuleFiles
         return Task.FromResult(true);
     }
 
+    public Task<bool> DeleteUnscopedFile(string type, Guid key, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var file = (type, key);
+        if (!_files.ContainsKey(file) || _parents.ContainsKey(file))
+        {
+            return Task.FromResult(false);
+        }
+        _metadata.TryRemove(file, out _);
+        _files.TryRemove(file, out _);
+        return Task.FromResult(true);
+    }
+
     public Task<bool> Exists(string type, Guid key, CancellationToken cancellationToken = default) =>
         Task.FromResult(_files.ContainsKey((type, key)));
 

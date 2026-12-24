@@ -1,6 +1,8 @@
 ---
 name: add-vfs-upload
 description: 'Add or change anything that uploads or serves files in Behind using the VFS (virtual file system): database metadata, content under the data directory from backend.json, parent assignment, per-content-type URL. USE FOR: image/file uploads for sites, news, articles, categories, galleries, downloads or any new content kind.'
+dependencies:
+  - ../../../AGENTS.md
 ---
 
 # VFS file uploads

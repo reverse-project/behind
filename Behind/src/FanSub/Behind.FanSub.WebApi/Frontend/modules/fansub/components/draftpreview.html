@@ -1,0 +1,20 @@
+<section class="mt-3">
+    <h3 class="h5" data-bind="t: 'fansub.editor.preview'">Draft preview</h3>
+    <div class="btn-group mb-2" role="group" data-bind="tAttr: { 'aria-label': 'fansub.reader.mode' }">
+        <button type="button" class="btn btn-outline-primary" data-bind="click: function () { setMode('single'); }, css: { active: mode() === 'single' }, enable: !layoutBusy() && !loading(), attr: { 'aria-pressed': mode() === 'single' }, t: 'fansub.reader.singlePage'">One image</button>
+        <button type="button" class="btn btn-outline-primary" data-bind="click: function () { setMode('spread'); }, css: { active: mode() === 'spread' }, enable: !layoutBusy() && !loading(), attr: { 'aria-pressed': mode() === 'spread' }, t: 'fansub.reader.spread'">Two portrait pages</button>
+    </div>
+    <p data-bind="visible: loading() || layoutBusy(), t: 'content.loading'">Loading...</p>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p data-bind="visible: !hasPages(), t: 'fansub.reader.noPages'">This release has no pages.</p>
+    <div class="fansub-reader__stage" data-bind="css: { 'fansub-reader__stage--single': frame().count === 1 }">
+        <!-- ko if: blankLeft --><div class="fansub-reader__blank" aria-hidden="true"></div><!-- /ko -->
+        <!-- ko foreach: images -->
+        <figure class="fansub-reader__page"><img data-bind="attr: { src: url, alt: fileName }, event: { error: $parent.imageFailed }"></figure>
+        <!-- /ko -->
+    </div>
+    <nav class="d-flex gap-2 mt-2">
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: previous, enable: hasPrevious() && !layoutBusy() && !loading(), t: 'fansub.reader.previous'">Previous</button>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: next, enable: hasNext() && !layoutBusy() && !loading(), t: 'fansub.reader.next'">Next</button>
+    </nav>
+</section>

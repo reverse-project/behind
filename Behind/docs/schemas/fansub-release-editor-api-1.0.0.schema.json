@@ -1,0 +1,268 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub release editor API 1.0.0",
+  "anyOf": [
+    { "$ref": "#/$defs/releasePage" },
+    { "$ref": "#/$defs/releasePages" },
+    { "$ref": "#/$defs/releasePageUpload" },
+    { "$ref": "#/$defs/readerRelease" },
+    { "$ref": "#/$defs/deliveries" },
+    { "$ref": "#/$defs/fileLimit" },
+    { "$ref": "#/$defs/releasePageImportLimit" },
+    { "$ref": "#/$defs/pagePreviewUrl" },
+    { "$ref": "#/$defs/saved" },
+    { "$ref": "#/$defs/deliveryLinkRequest" },
+    { "$ref": "#/$defs/releasePageMutationRequest" },
+    { "$ref": "#/$defs/releasePageDeleteRequest" },
+    { "$ref": "#/$defs/releasePageObservedLifecycleRequest" },
+    { "$ref": "#/$defs/deliveryDeleteRequest" },
+    { "$ref": "#/$defs/reorderPagesRequest" },
+    { "$ref": "#/$defs/reorderLegacyPagesRequest" },
+    { "$ref": "#/$defs/deliveryDeleteObservedRequest" },
+    { "$ref": "#/$defs/deliveryHardDeleteObservedRequest" }
+  ],
+  "$defs": {
+    "releasePage": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "releaseId": { "type": "string", "format": "uuid" },
+        "releaseVersion": { "type": "integer", "minimum": 1 },
+        "imageId": { "type": "string", "format": "uuid" },
+        "fileName": { "type": "string" },
+        "position": { "type": "integer", "minimum": 0 },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "version", "releaseId", "releaseVersion", "imageId", "fileName", "position", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "releasePages": {
+      "type": "object",
+      "properties": {
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/releasePage" } }
+      },
+      "required": ["pages"],
+      "additionalProperties": false
+    },
+    "releasePageUpload": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "imageId": { "type": "string", "format": "uuid" },
+        "fileName": { "type": "string" },
+        "position": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "version", "imageId", "fileName", "position"],
+      "additionalProperties": false
+    },
+    "readerPage": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "fileName": { "type": "string" },
+        "position": { "type": "integer", "minimum": 0 },
+        "imageUrl": { "type": "string", "format": "uri-reference" }
+      },
+      "required": ["id", "fileName", "position", "imageUrl"],
+      "additionalProperties": false
+    },
+    "readerRelease": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "workUnitId": { "type": "string", "format": "uuid" },
+        "workUnitName": { "type": "string" },
+        "workId": { "type": "string", "format": "uuid" },
+        "workName": { "type": "string" },
+        "intellectualPropertyId": { "type": "string", "format": "uuid" },
+        "intellectualPropertyName": { "type": "string" },
+        "locale": { "type": "string" },
+        "description": { "type": "string" },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/readerPage" } }
+      },
+      "required": ["id", "version", "workUnitId", "workUnitName", "workId", "workName", "intellectualPropertyId", "intellectualPropertyName", "locale", "description", "pages"],
+      "additionalProperties": false
+    },
+    "releaseListing": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "workUnitId": { "type": "string", "format": "uuid" },
+        "workUnitName": { "type": "string" },
+        "workId": { "type": "string", "format": "uuid" },
+        "workName": { "type": "string" },
+        "intellectualPropertyId": { "type": "string", "format": "uuid" },
+        "intellectualPropertyName": { "type": "string" },
+        "locale": { "type": "string" },
+        "status": { "type": "integer", "enum": [0, 1, 2, 3] },
+        "description": { "type": "string" },
+        "isDeleted": { "type": "boolean" },
+        "workKind": { "type": ["integer", "null"], "enum": [0, 1, 2, 3, 4, 5, null] },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "version", "workUnitId", "workUnitName", "workId", "workName", "intellectualPropertyId", "intellectualPropertyName", "locale", "status", "description", "isDeleted", "workKind", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "delivery": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "kind": { "type": "integer", "enum": [0, 1, 2] },
+        "name": { "type": "string" },
+        "address": { "type": ["string", "null"] },
+        "downloadUrl": { "type": ["string", "null"], "format": "uri-reference" },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "version", "kind", "name", "address", "downloadUrl", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "deliveries": {
+      "type": "object",
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/delivery" } },
+        "release": { "oneOf": [{ "$ref": "#/$defs/releaseListing" }, { "type": "null" }] }
+      },
+      "required": ["items", "release"],
+      "additionalProperties": false
+    },
+    "fileLimit": {
+      "type": "object",
+      "properties": {
+        "maxBytes": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["maxBytes"],
+      "additionalProperties": false
+    },
+    "releasePageImportLimit": {
+      "type": "object",
+      "properties": {
+        "maxArchiveBytes": { "type": "integer", "minimum": 1 },
+        "maxExpandedBytes": { "type": "integer", "minimum": 1 },
+        "maxPageBytes": { "type": "integer", "minimum": 1 },
+        "maxPages": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["maxArchiveBytes", "maxExpandedBytes", "maxPageBytes", "maxPages"],
+      "additionalProperties": false
+    },
+    "pagePreviewUrl": {
+      "type": "object",
+      "properties": {
+        "imageUrl": { "type": "string", "format": "uri-reference" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["imageUrl", "expiresAt"],
+      "additionalProperties": false
+    },
+    "saved": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["id", "version"],
+      "additionalProperties": false
+    },
+    "deliveryLinkRequest": {
+      "type": "object",
+      "properties": {
+        "releaseVersion": { "type": "integer", "minimum": 1 },
+        "teamId": { "type": "string", "format": "uuid" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 2048 }
+      },
+      "required": ["releaseVersion", "teamId", "name", "address"],
+      "additionalProperties": false
+    },
+    "releasePageMutationRequest": {
+      "type": "object",
+      "properties": {
+        "releaseVersion": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["releaseVersion"],
+      "additionalProperties": false
+    },
+    "releasePageDeleteRequest": {
+      "type": "object",
+      "properties": {
+        "releaseVersion": { "type": "integer", "minimum": 1 },
+        "expectedPageVersion": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["releaseVersion", "expectedPageVersion"],
+      "additionalProperties": false
+    },
+    "releasePageObservedLifecycleRequest": {
+      "type": "object",
+      "properties": {
+        "releaseVersion": { "type": "integer", "minimum": 1 },
+        "expectedPageVersion": { "type": "integer", "minimum": 1 },
+        "expectedLifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["releaseVersion", "expectedPageVersion", "expectedLifecycleToken"],
+      "additionalProperties": false
+    },
+    "reorderPage": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "expectedVersion": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["id", "expectedVersion"],
+      "additionalProperties": false
+    },
+    "reorderPagesRequest": {
+      "type": "object",
+      "properties": {
+        "releaseVersion": { "type": "integer", "minimum": 1 },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/reorderPage" } }
+      },
+      "required": ["releaseVersion", "pages"],
+      "additionalProperties": false
+    },
+    "reorderLegacyPagesRequest": {
+      "type": "object",
+      "properties": {
+        "releaseVersion": { "type": "integer", "minimum": 1 },
+        "pageIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "format": "uuid" }
+        }
+      },
+      "required": ["releaseVersion", "pageIds"],
+      "additionalProperties": false
+    },
+    "deliveryDeleteObservedRequest": {
+      "type": "object",
+      "properties": {
+        "releaseVersion": { "type": "integer", "minimum": 1 },
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "expectedLifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["releaseVersion", "expectedVersion", "expectedLifecycleToken"],
+      "additionalProperties": false
+    },
+    "deliveryDeleteRequest": {
+      "type": "object",
+      "properties": {
+        "releaseVersion": { "type": "integer", "minimum": 1 },
+        "expectedVersion": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["releaseVersion", "expectedVersion"],
+      "additionalProperties": false
+    },
+    "deliveryHardDeleteObservedRequest": {
+      "type": "object",
+      "properties": {
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "expectedLifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["expectedVersion", "expectedLifecycleToken"],
+      "additionalProperties": false
+    }
+  }
+}

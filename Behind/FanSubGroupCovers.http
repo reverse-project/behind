@@ -1,0 +1,24 @@
+@host = http://localhost:5000
+@propertyId = 00000000-0000-0000-0000-000000000001
+@workId = 00000000-0000-0000-0000-000000000002
+@groupId = 00000000-0000-0000-0000-000000000003
+@imageId = 00000000-0000-0000-0000-000000000004
+@version = 1
+
+### Upload a cover (provide a local cover.png and authorized session)
+POST {{host}}/fansub/manage/works/{{workId}}/groups/{{groupId}}/cover-image?expectedVersion={{version}}&fileName=cover.png
+Content-Type: image/png
+
+< ./cover.png
+
+### Management cover
+GET {{host}}/fansub/manage/works/{{workId}}/groups/{{groupId}}/cover-images/{{imageId}}
+
+### Public cover
+GET {{host}}/fansub/catalog/intellectual-properties/{{propertyId}}/works/{{workId}}/groups/{{groupId}}/cover-images/{{imageId}}
+
+### Remove a cover
+POST {{host}}/fansub/manage/works/{{workId}}/groups/{{groupId}}/cover-image/remove?expectedVersion={{version}}
+
+### Unknown group
+GET {{host}}/fansub/catalog/intellectual-properties/{{propertyId}}/works/{{workId}}/groups/00000000-0000-0000-0000-000000000000/cover-images/{{imageId}}

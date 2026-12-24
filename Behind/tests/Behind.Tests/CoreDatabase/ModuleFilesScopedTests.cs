@@ -141,6 +141,8 @@ internal static class ScopedVfsAssertions
         Assert.Equal(2, await context.VfsFiles.OfKey(movedType).CountAsync());
         Assert.Equal(2, await context.VfsFiles.OfKey(unattached).CountAsync());
         Assert.Equal(2, await context.VfsFiles.OfKey(current).CountAsync());
+        Assert.False(await files.DeleteUnscopedFile(type, current));
+        Assert.False(await files.DeleteUnscopedFile(otherType, unattached));
 
         await using (var transaction = await context.Database.BeginTransactionAsync(
                          System.Data.IsolationLevel.Serializable))
@@ -188,6 +190,8 @@ internal static class ScopedVfsAssertions
         Assert.True(await files.DeleteScopedFile(otherType, parent, movedType));
         Assert.Empty(await context.VfsFiles.OfKey(movedParent).ToListAsync());
         Assert.Empty(await context.VfsFiles.OfKey(movedType).ToListAsync());
+        Assert.True(await files.DeleteUnscopedFile(type, unattached));
+        Assert.Empty(await context.VfsFiles.OfKey(unattached).ToListAsync());
         await store.DidNotReceive().Delete(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 

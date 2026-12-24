@@ -95,6 +95,32 @@ public sealed class UserSettingTests : IDisposable
     }
 
     [Fact]
+    public async Task Set_FanSubReaderMode_IsStoredPerAccount()
+    {
+        var ada = await SeedUserAsync("reader-ada@test.com");
+        var bob = await SeedUserAsync("reader-bob@test.com");
+
+        await SetAsync(ada, "fansub.reader.mode", "spread");
+        await SetAsync(bob, "fansub.reader.mode", "single");
+
+        Assert.Equal("spread", (await AllOf(ada))["fansub.reader.mode"]);
+        Assert.Equal("single", (await AllOf(bob))["fansub.reader.mode"]);
+    }
+
+    [Fact]
+    public async Task Set_FanSubReaderFit_IsStoredIndependentlyPerAccount()
+    {
+        var ada = await SeedUserAsync("reader-fit-ada@test.com");
+        var bob = await SeedUserAsync("reader-fit-bob@test.com");
+
+        await SetAsync(ada, "fansub.reader.fit", "screen");
+        await SetAsync(bob, "fansub.reader.fit", "width");
+
+        Assert.Equal("screen", (await AllOf(ada))["fansub.reader.fit"]);
+        Assert.Equal("width", (await AllOf(bob))["fansub.reader.fit"]);
+    }
+
+    [Fact]
     public async Task HardDeletingTheUser_RemovesItsSettings()
     {
         var userId = await SeedUserAsync("gone@test.com");
@@ -113,6 +139,7 @@ public sealed class UserSettingTests : IDisposable
     public void Known_ListsTheLocaleKey()
     {
         Assert.Contains(UserSettingKeys.Locale, UserSettingKeys.Known);
+        Assert.DoesNotContain("fansub.reader.mode", UserSettingKeys.Known);
         Assert.DoesNotContain("unknown", UserSettingKeys.Known);
     }
 }

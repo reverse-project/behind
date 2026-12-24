@@ -54,6 +54,26 @@
                     <div data-bind="richEditor: { value: content, upload: uploadImage, enabled: canWrite }"></div>
                 </div>
             </div>
+            <section class="card card-body mb-3" data-bind="visible: !isNew">
+                <h2 class="h5" data-bind="t: 'news.releaseLinkLabel'">Announced translation</h2>
+                <p class="mb-2" data-bind="visible: hasReleaseLink">
+                    <a class="text-break" data-bind="text: releaseLink() ? releaseLink().title : '', attr: { href: releaseLink() ? releaseLink().url : null }"></a>
+                    <button type="button" class="btn btn-sm btn-outline-danger ms-2" data-bind="click: removeRelease, enable: !busy(), t: 'news.removeCategoryLink'">Remove</button>
+                </p>
+                <div class="input-group">
+                    <input class="form-control" type="search" maxlength="200" data-bind="value: releaseSearch, enable: !busy(), tAttr: { placeholder: 'news.searchFanSubReleases' }">
+                    <button type="button" class="btn btn-outline-primary" data-bind="click: searchReleases, enable: !busy() &amp;&amp; releaseSearch().trim() !== '', t: 'common.search'">Search</button>
+                </div>
+                <div class="form-text text-danger" data-bind="visible: releaseSearchMessage, text: releaseSearchMessage"></div>
+                <div class="form-text text-body-secondary" data-bind="visible: releaseSearchComplete() &amp;&amp; releaseResults().length === 0, t: 'news.noReleaseSearchResults'"></div>
+                <ul class="list-group mt-2" data-bind="foreach: releaseResults">
+                    <li class="list-group-item d-flex align-items-center gap-2">
+                        <a class="me-auto text-break" data-bind="text: title, attr: { href: url }"></a>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bind="click: $root.selectRelease, t: 'news.selectRelease'">Select</button>
+                    </li>
+                </ul>
+                <button type="button" class="btn btn-sm btn-primary align-self-start mt-2" data-bind="click: saveReleaseLink, enable: !busy(), t: 'news.saveReleaseLink'">Save release link</button>
+            </section>
             <div class="form-text mb-3" data-bind="visible: basedOnLabel() !== '', text: basedOnLabel"></div>
             <div class="d-flex flex-wrap gap-2 mb-4">
                 <button type="submit" class="btn btn-outline-primary" data-bind="enable: canSave, t: 'content.saveDraft'">Save draft</button>

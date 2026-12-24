@@ -31,6 +31,15 @@ public interface IDownloadQueries
 
     Task<IReadOnlyList<DownloadInfo>> Latest(int limit, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<DownloadInfo>> ResolvePublic(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<DownloadInfo>> SearchPublic(
+        string query,
+        int limit,
+        CancellationToken cancellationToken = default);
+
     Task<DeletedDownloads> ListDeleted(CancellationToken cancellationToken = default);
 
     Task<Option<IVfsQueries.Content>> Open(Guid downloadId, CancellationToken cancellationToken = default);

@@ -42,6 +42,14 @@ function deferred() {
 }
 
 async function main() {
+    const widgetTemplate = fs.readFileSync(path.join(core, "components/sitewidget.html"), "utf8");
+    const nonMessageWidget = widgetTemplate.indexOf("<!-- ko ifnot: type === 'core.message' -->");
+    const moduleComponentBinding = widgetTemplate.indexOf("data-bind=\"component: moduleComponent\"");
+    assert.ok(nonMessageWidget >= 0);
+    assert.ok(moduleComponentBinding > nonMessageWidget);
+    assert.ok(!widgetTemplate.slice(0, nonMessageWidget).includes("data-bind=\"component: moduleComponent\""));
+    assert.ok(widgetTemplate.includes("<!-- ko if: $data.imageUrl -->"));
+
     const invalidation = load(core, "models/invalidation.js", {});
     const results = load(core, "models/results.js", {
         "models/i18n": { tOr: value => value }
@@ -147,7 +155,7 @@ async function main() {
         "models/menus": {},
         "models/http": { get: () => {
             widgetLoads++;
-            return Promise.resolve({ ok: true, data: [] });
+            return Promise.resolve({ ok: true, data: [{ id: "news1", title: "News" }] });
         } },
         "models/session": session,
         "models/i18n": { t: value => value },
@@ -159,6 +167,7 @@ async function main() {
     const widget = component.viewModel.createViewModel({ widget: { type: "core.news" } });
     await invalidation.invalidate("widget:core.news");
     assert.equal(widgetLoads, 2);
+    assert.equal(widget.items()[0].imageUrl, undefined);
     await invalidation.invalidate("widget:core.articles");
     assert.equal(widgetLoads, 2);
     assignmentRevision(1);
@@ -167,6 +176,41 @@ async function main() {
     await invalidation.invalidate("widget:core.news");
     assignmentRevision(2);
     assert.equal(widgetLoads, 3);
+
+    const widgetComponent = { name: "fansub-header-widget", params: { items: [] } };
+    let moduleWidgetLoads = 0;
+    const moduleWidgetComponent = load(core, "components/sitewidget.js", {
+        require: (paths, loaded) => {
+            assert.equal(paths[0], "modules/fansub/models/widgets");
+            loaded({ load: (type, limit, settings) => {
+                moduleWidgetLoads++;
+                assert.equal(type, "fansub.header");
+                assert.equal(limit, 5);
+                assert.equal(settings.type, "fansub.header");
+                return Promise.resolve({ component: widgetComponent });
+            } });
+        },
+        ko,
+        "models/widgets": { catalog: () => [
+            { key: "fansub.header", model: "modules/fansub/models/widgets" }
+        ] },
+        "models/articles": {},
+        "models/menus": {},
+        "models/http": {},
+        "models/session": session,
+        "models/i18n": { t: value => value },
+        "models/invalidation": invalidation,
+        "models/user": {},
+        "models/contentlocale": { assignmentRevision },
+        "text!components/sitewidget.html": ""
+    }, { window: {} });
+    const moduleWidget = moduleWidgetComponent.viewModel.createViewModel({
+        widget: { type: "fansub.header" }
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(moduleWidgetLoads, 1);
+    assert.equal(moduleWidget.moduleComponent(), widgetComponent);
+    moduleWidget.dispose();
 
     let chatLoads = 0;
     let timersCleared = 0;

@@ -3,6 +3,7 @@ using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.ContentLinks;
 using Behind.Common.WebApi.Middleware;
 using Behind.Forum.Common;
 using Behind.Forum.Database;
@@ -35,10 +36,15 @@ public sealed record ReviewRequest(PublicationState State);
 
 public sealed record UserRuleRequest(Guid UserId, ModerationMode Moderation);
 
+public sealed record SaveTopicLinksRequest(ContentLinkTarget[]? Targets);
+
 public sealed record PostResponse(
     Guid Id, long Version, Guid BoardId, Guid? TopicId, Guid? AuthorId,
     string Author, string? PictureUrl, string Title, string Body, PublicationState State,
-    bool IsAnonymous = false, bool CanEdit = false, bool CanDelete = false);
+    bool IsAnonymous = false, bool CanEdit = false, bool CanDelete = false)
+{
+    public IReadOnlyList<ContentLinkTargetInfo> Links { get; init; } = [];
+}
 
 public sealed record PostPage(long Total, int Index, long PageCount, IReadOnlyList<PostResponse> Items);
 
@@ -100,7 +106,8 @@ public static class ForumEndpoints
     public static async Task<IResult> Posts(
         HttpContext http, ForumQueries queries, IModuleUsers users,
         [FromQuery] Guid? boardId, [FromQuery] Guid? topicId, [FromQuery] int? page,
-        IAuthorizationService? authorization = null, IModuleIdentity? identity = null)
+        IAuthorizationService? authorization = null, IModuleIdentity? identity = null,
+        IContentLinks? links = null)
     {
         http.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
 
@@ -108,29 +115,33 @@ public static class ForumEndpoints
             await queries.Posts(Paging(page.ToOption()), boardId.ToOption(), topicId.ToOption(), false, None,
                 DeletionState.Active, http.RequestAborted),
             users, http.RequestAborted, await CanModerate(http, authorization),
-            identity is null ? null : (await identity.UserId(http)).ToNullable()));
+            identity is null ? null : (await identity.UserId(http)).ToNullable(),
+            links));
     }
 
     [IgnoreETag]
     public static async Task<IResult> LatestWidgetPosts(
         HttpContext http, ForumQueries queries, IModuleUsers users, IModuleCreationOrder ordering,
-        [FromQuery] int? limit, IAuthorizationService? authorization = null, IModuleIdentity? identity = null)
+        [FromQuery] int? limit, IAuthorizationService? authorization = null, IModuleIdentity? identity = null,
+        IContentLinks? links = null)
     {
         http.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
         var page = await queries.LatestPosts(ordering, Math.Clamp(limit ?? 5, 1, 50), http.RequestAborted);
 
         return Results.Ok(await ToPage(page, users, http.RequestAborted, await CanModerate(http, authorization),
-            identity is null ? null : (await identity.UserId(http)).ToNullable()));
+            identity is null ? null : (await identity.UserId(http)).ToNullable(),
+            links));
     }
 
     [IgnoreETag]
     public static async Task<IResult> ManagePosts(
         HttpContext http, ForumQueries queries, IModuleUsers users, IAuthorizationService authorization,
-        [FromQuery] int? page, [FromQuery] PublicationState? state, [FromQuery] bool deleted = false) =>
+        [FromQuery] int? page, [FromQuery] PublicationState? state, [FromQuery] bool deleted = false,
+        IContentLinks? links = null) =>
         await http.WithDeletionState(authorization, deleted, async deletion =>
             Results.Ok(await ToPage(
                 await queries.Posts(Paging(page.ToOption()), None, None, true, state.ToOption(), deletion, http.RequestAborted),
-                users, http.RequestAborted, await CanModerate(http, authorization))));
+                users, http.RequestAborted, await CanModerate(http, authorization), links: links)));
 
     [IgnoreETag]
     public static async Task<IResult> CreatePost(
@@ -168,7 +179,8 @@ public static class ForumEndpoints
 
     [IgnoreETag]
     public static async Task<IResult> GetPost(Guid id, HttpContext http, ForumQueries queries, IModuleUsers users,
-        IAuthorizationService? authorization = null, IModuleIdentity? identity = null)
+        IAuthorizationService? authorization = null, IModuleIdentity? identity = null,
+        IContentLinks? links = null)
     {
         http.Response.Headers.CacheControl = ManagedListExtensions.NoStore;
         var post = await queries.Post(id, http.RequestAborted);
@@ -196,9 +208,44 @@ public static class ForumEndpoints
         }
 
         var page = await ToPage(new ForumQueryPage<ForumPostRow>(1, 1, 1, [currentPost]), users, http.RequestAborted,
-            await CanModerate(http, authorization), identity is null ? null : (await identity.UserId(http)).ToNullable());
+            await CanModerate(http, authorization), identity is null ? null : (await identity.UserId(http)).ToNullable(),
+            links);
 
         return Results.Ok(page.Items[0]);
+    }
+
+    [IgnoreETag]
+    public static async Task<IResult> SaveTopicLinks(
+        Guid id,
+        SaveTopicLinksRequest request,
+        HttpContext http,
+        ForumQueries queries,
+        IContentLinks links)
+    {
+        if (request.Targets is null || request.Targets.Length > ContentLinkLimits.MaxLinksPerOwner)
+        {
+            return Results.BadRequest();
+        }
+
+        var post = await queries.Post(id, http.RequestAborted);
+        if (post.IsNone())
+        {
+            return Results.NotFound();
+        }
+
+        var topic = post.Match(() => throw new InvalidOperationException(), value => value);
+        if (topic.Entity.TopicId is not null
+            || topic.Entity.Post.State != PublicationState.Published
+            || (await queries.Board(topic.Entity.BoardId, http.RequestAborted)).IsNone())
+        {
+            return Results.NotFound();
+        }
+
+        var saved = await links.Replace(
+            new ContentLinkOwner(ForumNames.Key, "topic", id),
+            request.Targets,
+            http.RequestAborted);
+        return saved ? Results.NoContent() : Results.Conflict();
     }
 
     [IgnoreETag]
@@ -375,10 +422,18 @@ public static class ForumEndpoints
 
     private static async Task<PostPage> ToPage(
         ForumQueryPage<ForumPostRow> page, IModuleUsers users, CancellationToken cancellationToken,
-        bool canModerate = false, Guid? viewer = null)
+        bool canModerate = false, Guid? viewer = null, IContentLinks? links = null)
     {
         var profiles = await users.Find(page.Items.Where(post => !post.Entity.Post.IsAnonymous || canModerate)
             .Select(post => post.Entity.AuthorId).Distinct().ToArray(), cancellationToken);
+        var topicIds = page.Items
+            .Where(post => post.Entity.TopicId is null && post.Entity.Post.State == PublicationState.Published)
+            .Select(post => post.Key)
+            .Distinct()
+            .ToArray();
+        var linkMap = links is null
+            ? new Dictionary<Guid, IReadOnlyList<ContentLinkTargetInfo>>()
+            : await links.Resolve(ForumNames.Key, "topic", topicIds, cancellationToken);
 
         return new PostPage(page.Total, page.Index, page.PageCount, page.Items.Select(row =>
         {
@@ -390,7 +445,10 @@ public static class ForumEndpoints
             return new PostResponse(row.Key, row.Version, row.Entity.BoardId, row.Entity.TopicId, hidden ? null : row.Entity.AuthorId,
                 hidden ? "" : profile?.DisplayName ?? row.Entity.AuthorId.ToUserLabel(None),
                 profile?.PictureId.Match<string?>(() => null, picture => $"/profile/images/{picture}"),
-                post.Title, post.Body, post.State, post.IsAnonymous, canEdit, canEdit);
+                post.Title, post.Body, post.State, post.IsAnonymous, canEdit, canEdit)
+            {
+                Links = linkMap.GetValueOrDefault(row.Key, [])
+            };
         }).ToArray());
     }
 }

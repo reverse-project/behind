@@ -15,4 +15,17 @@ public interface ISoftDeleteContext
         Task.FromResult<Option<DateTimeOffset>>(None);
 
     Task<bool> IsDeletedAsync(string entityName, string entityKey, CancellationToken cancellationToken = default);
+
+    Task<long> LifecycleTokenAsync(
+        string entityName,
+        string entityKey,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(0L);
+
+    Task<IReadOnlyDictionary<string, long>> LifecycleTokensAsync(
+        string entityName,
+        IReadOnlyCollection<string> entityKeys,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, long>>(
+            entityKeys.Distinct().ToDictionary(key => key, _ => 0L));
 }

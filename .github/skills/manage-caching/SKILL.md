@@ -1,6 +1,8 @@
 ---
 name: manage-caching
 description: 'Configure and maintain HybridCache with memory or Valkey, the caching.json Settings UI, secure query caching and cross-host invalidation. Use when adding or changing caching, cache providers, cache keys, invalidation, cached database aggregates or caching configuration.'
+dependencies:
+  - ../../../AGENTS.md
 ---
 
 # HybridCache and Valkey

@@ -1,0 +1,198 @@
+<main class="container-fluid behind-full">
+    <h1 data-bind="t: 'fansub.catalogUi.worksTitle'">Works</h1>
+    <nav class="my-2" role="navigation" data-bind="tAttr: { 'aria-label': 'fansub.admin.title' }">
+        <ol class="breadcrumb mb-2">
+            <li class="breadcrumb-item"><a href="#/manage/fansub/admin?tab=catalog" data-bind="click: canLeave, t: 'fansub.properties.manage'">Stories and franchises</a></li>
+            <!-- ko if: propertyName -->
+            <li class="breadcrumb-item active" aria-current="page" data-bind="text: propertyName"></li>
+            <!-- /ko -->
+        </ol>
+    </nav>
+    <a class="btn btn-outline-secondary" href="#/manage/fansub/admin?tab=catalog" data-bind="click: canLeave, t: 'fansub.works.back'">Back to intellectual properties</a>
+    <p class="mt-3 fw-bold" data-bind="visible: items().items.length, text: items().items.length ? items().items[0].intellectualPropertyName : ''"></p>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p class="alert alert-success" role="status" data-bind="visible: notice, text: notice"></p>
+    <section class="mt-3">
+        <label><span data-bind="t: 'fansub.works.search'">Search works</span>
+            <input class="form-control" maxlength="200" data-bind="textInput: search, enable: !busy()"></label>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: find, enable: !busy(), t: 'fansub.editor.search'">Search</button>
+        <!-- ko if: lifecycleEnabled -->
+        <button type="button" class="btn btn-outline-secondary ms-2"
+            data-bind="click: toggleDeleted, enable: !busy() && canRestore(), text: t(showDeleted() ? 'fansub.properties.showActive' : 'fansub.properties.showDeleted')">Show deleted</button>
+        <!-- /ko -->
+        <p data-bind="visible: ready() && !items().items.length, t: 'fansub.works.empty'">No works found.</p>
+        <ul class="list-group" data-bind="foreach: items().items">
+            <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                <!-- ko if: coverImageUrl -->
+                <fansub-authenticated-image params="src: coverImageUrl, alt: '', className: 'img-thumbnail object-fit-cover', width: 48, height: 64"></fansub-authenticated-image>
+                <!-- /ko -->
+                <!-- ko ifnot: coverImageUrl -->
+                <span class="text-muted small" data-bind="t: 'fansub.covers.noCover'">No cover</span>
+                <!-- /ko -->
+                <strong data-bind="text: name"></strong>
+                <span class="badge text-bg-secondary" data-bind="text: $parent.kindLabel(kind)"></span>
+                <span class="badge text-bg-secondary me-auto" data-bind="text: $parent.statusLabel(status)"></span>
+                <!-- ko if: $parent.showDeleted -->
+                <span class="badge text-bg-warning" data-bind="t: 'fansub.properties.deleted'">Deleted</span>
+                <!-- /ko -->
+                <!-- ko ifnot: $parent.showDeleted -->
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: $parent.select, enable: !$parent.busy(), t: 'fansub.catalogUi.edit'">Edit</button>
+                <a class="btn btn-primary" data-bind="attr: { href: $parent.unitsHref($data) }, click: $parent.canLeave, css: { disabled: $parent.busy() }, text: $parent.partsLabel(kind)">Manage parts</a>
+                <!-- ko if: $parent.canDelete -->
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'delete'); }, enable: !$parent.busy(), t: 'fansub.properties.delete'">Delete</button>
+                <!-- /ko -->
+                <!-- /ko -->
+                <!-- ko if: $parent.showDeleted -->
+                <!-- ko if: $parent.canRestore -->
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { $parent.lifecycle($data, 'restore'); }, enable: !$parent.busy(), t: 'fansub.properties.restore'">Restore</button>
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'hard/delete'); }, enable: !$parent.busy(), t: 'fansub.properties.hardDelete'">Delete permanently</button>
+                <!-- /ko -->
+                <!-- /ko -->
+            </li>
+        </ul>
+        <nav class="fansub-flex gap-2" data-bind="visible: items().pageCount > 1">
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page - 1); }, enable: !busy() && items().page > 1, t: 'fansub.reader.previous'">Previous</button>
+            <span data-bind="text: items().page + ' / ' + items().pageCount"></span>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page + 1); }, enable: !busy() && items().page < items().pageCount, t: 'fansub.reader.next'">Next</button>
+        </nav>
+    </section>
+    <button type="button" class="btn btn-outline-primary mt-3" data-bind="click: newWork, visible: !showDeleted(), enable: !busy() && ready(), t: 'fansub.journey.newWork'">Add a work</button>
+    <section class="mt-3" data-bind="visible: formOpen() && !showDeleted()">
+        <h2 class="h4" data-bind="text: selected() ? selected().name : t('fansub.works.new')"></h2>
+        <nav class="fansub-flex flex-wrap gap-2 my-3" data-bind="visible: selected, tAttr: { 'aria-label': 'fansub.works.setup' }">
+            <button type="button" class="btn btn-sm" data-bind="click: function () { workTab('details'); }, css: workTab() === 'details' ? 'btn-primary' : 'btn-outline-primary', attr: { 'aria-pressed': workTab() === 'details' }, t: 'fansub.works.detailsTab'">Details</button>
+            <button type="button" class="btn btn-sm" data-bind="click: function () { workTab('teams'); }, css: workTab() === 'teams' ? 'btn-primary' : 'btn-outline-primary', attr: { 'aria-pressed': workTab() === 'teams' }, t: 'fansub.works.teamsTab'">Teams</button>
+            <button type="button" class="btn btn-sm" data-bind="click: function () { workTab('cover'); }, css: workTab() === 'cover' ? 'btn-primary' : 'btn-outline-primary', attr: { 'aria-pressed': workTab() === 'cover' }, t: 'fansub.covers.title'">Cover</button>
+            <button type="button" class="btn btn-sm" data-bind="click: function () { workTab('news'); }, css: workTab() === 'news' ? 'btn-primary' : 'btn-outline-primary', attr: { 'aria-pressed': workTab() === 'news' }, t: 'fansub.workNews.title'">News groups</button>
+            <button type="button" class="btn btn-sm" data-bind="click: function () { workTab('links'); }, css: workTab() === 'links' ? 'btn-primary' : 'btn-outline-primary', attr: { 'aria-pressed': workTab() === 'links' }, t: 'fansub.catalogLinks.embeddedTitle'">External links</button>
+        </nav>
+        <div data-bind="visible: workTab() === 'details'">
+        <label class="d-block"><span data-bind="t: 'fansub.properties.name'">Name</span>
+            <input class="form-control" maxlength="200" data-bind="textInput: name, enable: !busy() && ready() && canWrite()"></label>
+        <label class="d-block mt-2"><span data-bind="t: 'fansub.properties.description'">Description</span>
+            <textarea class="form-control" rows="6" maxlength="8000" data-bind="textInput: description, enable: !busy() && ready() && canWrite()"></textarea></label>
+        <label class="d-block mt-2"><span data-bind="t: 'fansub.works.kind'">Kind</span>
+            <select class="form-select" data-bind="value: kind, enable: !busy() && ready() && canWrite()">
+                <option value="0" data-bind="t: 'fansub.works.manga'">Manga</option>
+                <option value="1" data-bind="t: 'fansub.works.series'">Anime series</option>
+                <option value="2" data-bind="t: 'fansub.works.film'">Anime film</option>
+                <option value="3" data-bind="t: 'fansub.works.ova'">Original video animation</option>
+                <option value="4" data-bind="t: 'fansub.works.visualNovel'">Visual novel</option>
+                <option value="5" data-bind="t: 'fansub.works.lightNovel'">Light novel</option>
+            </select></label>
+        <label class="d-block mt-2"><span data-bind="t: 'fansub.works.status'">Status</span>
+            <select class="form-select" data-bind="value: status, enable: !busy() && ready() && canWrite()">
+                <option value="0" data-bind="t: 'fansub.works.statusActive'">Active</option>
+                <option value="1" data-bind="t: 'fansub.works.statusClosed'">Closed</option>
+                <option value="2" data-bind="t: 'fansub.works.statusPlanned'">Planned</option>
+                <option value="3" data-bind="t: 'fansub.works.statusRejected'">Rejected</option>
+            </select></label>
+        <!-- ko with: selected -->
+        <div class="mt-3">
+            <content-age params="entityType: 'Work', id: id, allowed: $parent.canWrite"></content-age>
+        </div>
+        <!-- /ko -->
+        <p class="form-text mt-3" data-bind="t: 'fansub.works.progressHelp'">Progress is calculated from published releases.</p>
+        <button type="button" class="btn btn-primary mt-3" data-bind="click: save, enable: !busy() && ready() && canWrite() && name().trim() && !coverFile(), t: 'fansub.properties.save'">Save</button>
+        <p class="form-text" role="status" data-bind="visible: dirty, t: 'fansub.journey.unsaved'">You have unsaved changes. Save or discard them before continuing.</p>
+        <!-- ko ifnot: selected -->
+        <p class="form-text mt-3" data-bind="t: 'fansub.covers.saveWorkFirst'">Save the work first to add its cover. No season or episode is needed.</p>
+        <!-- /ko -->
+        </div>
+        <!-- ko if: selected -->
+        <section class="mt-3" data-bind="visible: workTab() === 'details' || workTab() === 'cover'">
+            <h3 class="h5" data-bind="t: 'fansub.covers.workTitle'">Work cover</h3>
+            <!-- ko if: selected().coverImageUrl -->
+            <fansub-authenticated-image params="src: selected().coverImageUrl, alt: '', className: 'img-thumbnail object-fit-cover d-block mb-2', width: 120, height: 160"></fansub-authenticated-image>
+            <!-- /ko -->
+            <!-- ko ifnot: selected().coverImageUrl -->
+            <p class="text-muted" data-bind="t: 'fansub.covers.noCover'">No cover</p>
+            <!-- /ko -->
+            <label><span data-bind="t: 'fansub.covers.choose'">Choose a cover image</span>
+                <input type="file" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif" data-bind="event: { change: selectCoverFile }, enable: !busy() && ready() && canWrite()"></label>
+            <p data-bind="visible: coverFile, text: coverFile() ? coverFile().name : ''"></p>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: clearCoverFile, enable: !busy() && coverFile(), t: 'fansub.covers.clear'">Clear cover selection</button>
+            <button type="button" class="btn btn-outline-primary" data-bind="click: uploadCoverImage, enable: !busy() && ready() && canWrite() && coverFile() && canChangeCover(), t: 'fansub.covers.upload'">Upload or replace cover</button>
+            <button type="button" class="btn btn-outline-danger" data-bind="click: removeCoverImage, enable: !busy() && ready() && canWrite() && selected().coverImageUrl && !coverFile() && canChangeCover(), t: 'fansub.covers.remove'">Remove cover</button>
+            <p class="form-text" data-bind="t: 'fansub.covers.saveText'">Save text changes before uploading or removing a cover.</p>
+        </section>
+        <section class="mt-4" data-bind="visible: workTab() === 'teams'">
+            <h3 class="h5" data-bind="t: 'fansub.workTeams.title'">Teams assigned to this work</h3>
+            <p class="form-text" data-bind="t: 'fansub.workTeams.help'">Only currently linked members of assigned teams may upload to this work. Removing an assignment or account link blocks future uploads, including to older drafts.</p>
+            <p role="status" data-bind="visible: teamAssignmentBusy, t: 'fansub.workTeams.loading'">Loading or saving work-team assignments…</p>
+            <p class="text-danger" role="alert" data-bind="visible: teamAssignmentError, text: teamAssignmentError"></p>
+            <p data-bind="visible: teamAssignmentReady() && !teamAssignments().total && !teamAssignmentSearch().trim() && teamAssignmentStatus() === 'all', t: 'fansub.workTeams.empty'">No teams are assigned to this work.</p>
+            <form class="d-flex flex-wrap gap-2 align-items-end mb-2" data-bind="submit: function () { findAssignedTeams(); return false; }">
+                <label><span data-bind="t: 'fansub.workTeams.assignedSearch'">Search assigned teams</span>
+                    <input type="search" class="form-control" maxlength="200" data-bind="textInput: teamAssignmentSearch, enable: teamAssignmentReady() && !teamAssignmentBusy() && canWrite()"></label>
+                <label><span data-bind="t: 'fansub.workTeams.status'">Team status</span>
+                    <select class="form-select" data-bind="value: teamAssignmentStatus, event: { change: filterTeamAssignments }, enable: teamAssignmentReady() && !teamAssignmentBusy() && canWrite()">
+                        <option value="all" data-bind="t: 'fansub.workTeams.allStatuses'">All teams</option>
+                        <option value="active" data-bind="t: 'fansub.workTeams.activeStatus'">Active teams</option>
+                        <option value="inactive" data-bind="t: 'fansub.workTeams.inactiveStatus'">Inactive teams</option>
+                    </select></label>
+                <button type="submit" class="btn btn-outline-secondary" data-bind="enable: teamAssignmentReady() && !teamAssignmentBusy() && canWrite(), t: 'fansub.editor.search'">Search</button>
+            </form>
+            <p data-bind="visible: teamAssignmentReady() && !teamAssignments().total && (teamAssignmentSearch().trim() || teamAssignmentStatus() !== 'all'), t: 'fansub.workTeams.noMatches'">No assigned teams match these filters.</p>
+            <ul class="list-group" data-bind="foreach: teamAssignments().items">
+                <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                    <strong data-bind="text: teamFullName"></strong>
+                    <span class="text-muted" data-bind="text: shortCode"></span>
+                    <span class="badge text-bg-secondary" data-bind="text: 'v' + teamVersion"></span>
+                    <!-- ko if: teamIsDeleted -->
+                    <span class="badge text-bg-warning" data-bind="t: 'fansub.workTeams.deleted'">Inactive team</span>
+                    <!-- /ko -->
+                    <button type="button" class="btn btn-sm btn-outline-danger ms-auto"
+                        data-bind="click: $parent.removeTeamAssignment, enable: !$parent.teamAssignmentBusy() && $parent.canWrite(), t: 'fansub.workTeams.remove'">Remove assignment</button>
+                </li>
+            </ul>
+            <nav class="fansub-flex gap-2 mt-2" data-bind="visible: teamAssignments().pageCount > 1, tAttr: { 'aria-label': 'fansub.workTeams.pages' }">
+                <button type="button" class="btn btn-outline-secondary"
+                    data-bind="click: function () { goTeamAssignmentPage(teamAssignments().page - 1); }, enable: !teamAssignmentBusy() && teamAssignments().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                <span data-bind="text: teamAssignments().page + ' / ' + teamAssignments().pageCount"></span>
+                <button type="button" class="btn btn-outline-secondary"
+                    data-bind="click: function () { goTeamAssignmentPage(teamAssignments().page + 1); }, enable: !teamAssignmentBusy() && teamAssignments().page < teamAssignments().pageCount, t: 'fansub.reader.next'">Next</button>
+            </nav>
+            <label class="d-block mt-3"><span data-bind="t: 'fansub.workTeams.search'">Search active teams</span>
+                <input class="form-control" maxlength="200" data-bind="textInput: teamSearch, enable: !teamChoicesBusy() && teamAssignmentReady() && canWrite()"></label>
+            <button type="button" class="btn btn-outline-secondary mt-2"
+                data-bind="click: function () { findTeamsToAssign(1); }, enable: !teamChoicesBusy() && teamAssignmentReady() && canWrite(), t: 'fansub.workTeams.searchButton'">Search teams</button>
+            <p data-bind="visible: teamChoices().items.length === 0 && !teamChoicesBusy(), t: 'fansub.workTeams.choicesEmpty'">Search to find teams available for assignment.</p>
+            <ul class="list-group mt-2" data-bind="foreach: teamChoices().items">
+                <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                    <strong data-bind="text: fullName"></strong>
+                    <span class="text-muted me-auto" data-bind="text: shortCode + ' (v' + version + ')'"></span>
+                    <button type="button" class="btn btn-sm btn-outline-primary"
+                        data-bind="click: function () { $parent.assignTeam($data); }, enable: !$parent.teamAssignmentBusy() && !$parent.teamChoicesBusy() && !$parent.isAssignedTeam($data), t: 'fansub.workTeams.assign'">Assign team</button>
+                </li>
+            </ul>
+            <nav class="fansub-flex gap-2 mt-2" data-bind="visible: teamChoices().pageCount > 1">
+                <button type="button" class="btn btn-outline-secondary"
+                    data-bind="click: function () { findTeamsToAssign(teamChoices().page - 1); }, enable: !teamChoicesBusy() && teamChoices().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                <span data-bind="text: teamChoices().page + ' / ' + teamChoices().pageCount"></span>
+                <button type="button" class="btn btn-outline-secondary"
+                    data-bind="click: function () { findTeamsToAssign(teamChoices().page + 1); }, enable: !teamChoicesBusy() && teamChoices().page < teamChoices().pageCount, t: 'fansub.reader.next'">Next</button>
+            </nav>
+        </section>
+        <!-- /ko -->
+        <!-- ko if: selected() && !canProceed() -->
+        <p class="form-text" data-bind="t: 'fansub.journey.nextUnavailable'">Save changes and reload if needed before continuing.</p>
+        <!-- /ko -->
+        <!-- ko if: canProceed -->
+        <a class="btn btn-primary mt-3" data-bind="attr: { href: unitsHref(selected()) }, click: canLeave, text: partsLabel(selected().kind)">Manage chapters or episodes</a>
+        <a class="btn btn-outline-secondary mt-3" data-bind="attr: { href: detailHref(selected(), 'relationships') }, click: canLeave, t: 'fansub.relationships.manage'">Manage work relationships</a>
+        <a class="btn btn-outline-secondary mt-3" data-bind="attr: { href: detailHref(selected(), 'aliases') }, click: canLeave, t: 'fansub.aliases.manage'">Manage aliases</a>
+        <a class="btn btn-outline-secondary mt-3" data-bind="attr: { href: detailHref(selected(), 'genres') }, click: canLeave, t: 'fansub.genreAssignments.manage'">Manage genre assignments</a>
+        <!-- /ko -->
+        <div data-bind="visible: workTab() === 'links'">
+        <!-- ko with: selected -->
+        <fansub-catalog-links-manager params="ownerScope: 1, ownerId: id, parentBusy: $parent.busy, registerChildGuard: $parent.registerChildGuard"></fansub-catalog-links-manager>
+        <!-- /ko -->
+        </div>
+        <div data-bind="visible: workTab() === 'news'">
+        <!-- ko with: selected -->
+        <fansub-work-news-groups params="propertyId: $parent.propertyId, workId: id, parentBusy: $parent.busy, registerChildGuard: $parent.registerChildGuard"></fansub-work-news-groups>
+        <!-- /ko -->
+        </div>
+    </section>
+</main>

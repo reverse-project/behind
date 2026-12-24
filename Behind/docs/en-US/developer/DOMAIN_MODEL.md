@@ -1,5 +1,8 @@
 # Domain Model Design
 
+`ContentLink` identifies an owner and target by module, resource kind and ID;
+providers determine target visibility rather than embedding cross-module keys.
+
 ## In-app notifications
 
 `ModuleNotification` describes an idempotent module event, localization title,
@@ -41,6 +44,8 @@ The installed module catalog determines which module entities belong to a flatte
 A content locale is optional visibility metadata. Content without a locale is shared by every selected locale; a request without a selected locale sees only content without a locale. Locale-assigned content is visible only in its selected locale, alongside shared content. This lets sites localize only the content that differs rather than duplicate shared content. Changing interface language alone does not reassign content. Slugs identify sites and route aliases within a locale, while shared slugs are reserved across locales. Authorization, publication, scheduling, age restrictions and deletion still apply in addition to locale visibility.
 
 `ContentLocale` is a versioned assignment to an entity's logical key. A null assignment makes a root unlocalized; an owned child without its own assignment inherits the parent's effective locale. `SiteLayout.Locale` selects the layout's content locale, and `LayoutWidget.ShowLocaleSwitch` enables the optional header control.
+
+Use `IContentLocaleStore.FindEffectiveContentLocale` when an operation needs the effective assignment rather than the direct assignment. It uses the shared inheritance resolver and distinguishes an entity missing from the scope from a present entity with no effective locale.
 
 `ContentRestriction` assigns a numeric minimum age to a content entity, not an option ID. New positive ages are selected from versioned `ContentAgeOption` records with an editable display name; zero means unrestricted. Renaming or removing an option preserves existing numeric restrictions.
 
@@ -516,6 +521,10 @@ public sealed record UserRecoveryCode([property: Sensible] string Hash);
 `Behind.Sport.Domain` holds the immutable records `Discipline`, `Position`, `StatType` (`StatScope`: `Player` or `Team`), `Season`, `Team` (optional `LogoId`), `Player` (position, birth date, nationality, height, weight, `Side` and biography), `PlayerSeason` (player, season, team, shirt number and the picture of that season) and `Stat` (season, stat type, subject and value), each with a `VersionedKey<Guid>` id. A player has one `PlayerSeason` per season, so different seasons can have different pictures and teams. The module grant area is `Sport` (`Sport.Read`, `Sport.Write`, `Sport.Delete`, `Sport.Manage`).
 
 ## Grants and the access catalog
+
+`ModuleUserSetting` describes a module-prefixed profile preference, its
+localized name, default and finite localized options. Catalog validation rejects
+duplicate keys, invalid options and defaults outside the option set.
 
 The Core grant areas (`GrantArea`, `GrantAction`) and built-in roles (`BuiltInAccess`) are the Core part of the access model. Modules add grant areas through their `ModuleDescriptor`; the `AccessCatalog` (`AccessCatalog.Core` or `AccessCatalog.From(moduleCatalog)`) is the complete, immutable view that every consumer uses: the grants, restrictions and built-in roles to seed (`catalog.Grants`/`Restrictions`/`Roles`), `IsKnownGrant`, `IsDeveloperGrant`, `GrantsDeveloperAccess`, `IsValid(selection)`, `IsBuiltIn(roleId)` and `FindRole(roleId)` (the reset defaults of a built-in role include the grants of the modules). Module grant ids are deterministic (`Guid.FromName("61000000", "<Area>.<Action>")`), so every installation seeds the same ids. Never read `BuiltInAccess.Grants`, `Roles` or `GrantNames` in production code: they only describe the Core.
 

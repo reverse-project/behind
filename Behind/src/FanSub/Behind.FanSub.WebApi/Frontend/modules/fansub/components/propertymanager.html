@@ -1,0 +1,101 @@
+<main class="container-fluid behind-full">
+    <h1 data-bind="t: 'fansub.properties.manage'">Intellectual properties</h1>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p class="alert alert-success" role="status" data-bind="visible: notice, text: notice"></p>
+    <section class="mt-3">
+        <label><span data-bind="t: 'fansub.properties.search'">Search intellectual properties</span>
+            <input class="form-control" maxlength="200" data-bind="textInput: search, enable: !busy()"></label>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: find, enable: !busy(), t: 'fansub.editor.search'">Search</button>
+        <!-- ko if: lifecycleEnabled -->
+        <button type="button" class="btn btn-outline-secondary ms-2"
+            data-bind="click: toggleDeleted, enable: !busy() && canRestore(), text: t(showDeleted() ? 'fansub.properties.showActive' : 'fansub.properties.showDeleted')">Show deleted</button>
+        <!-- /ko -->
+        <nav class="d-flex flex-wrap gap-1 my-3" data-bind="attr: { 'aria-label': t('fansub.catalogUi.letters') }">
+            <button type="button" class="btn btn-sm" data-bind="click: function () { chooseLetter(''); }, css: { 'btn-primary': !letter(), 'btn-outline-secondary': letter() }, enable: !busy(), t: 'fansub.catalogUi.all'">All</button>
+            <!-- ko foreach: letters -->
+            <button type="button" class="btn btn-sm" data-bind="text: $data, click: $parent.chooseLetter, css: { 'btn-primary': $parent.letter() === $data, 'btn-outline-secondary': $parent.letter() !== $data }, enable: !$parent.busy()"></button>
+            <!-- /ko -->
+        </nav>
+        <p data-bind="visible: ready() && !items().items.length, t: 'fansub.properties.empty'">No intellectual properties found.</p>
+        <ul class="list-group" data-bind="foreach: items().items">
+            <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                <!-- ko if: coverImageUrl -->
+                <fansub-authenticated-image params="src: coverImageUrl, alt: '', className: 'img-thumbnail object-fit-cover', width: 48, height: 64"></fansub-authenticated-image>
+                <!-- /ko -->
+                <!-- ko ifnot: coverImageUrl -->
+                <span class="text-muted small" data-bind="t: 'fansub.covers.noCover'">No cover</span>
+                <!-- /ko -->
+                <strong class="me-auto" data-bind="text: name"></strong>
+                <!-- ko if: $parent.showDeleted -->
+                <span class="badge text-bg-warning" data-bind="t: 'fansub.properties.deleted'">Deleted</span>
+                <!-- /ko -->
+                <!-- ko ifnot: $parent.showDeleted -->
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: $parent.select, enable: !$parent.busy(), t: 'fansub.catalogUi.edit'">Edit</button>
+                <a class="btn btn-primary" data-bind="attr: { href: $parent.worksHref($data) }, click: $parent.canLeave, css: { disabled: $parent.busy() }, t: 'fansub.catalogUi.manageWorks'">Manage works</a>
+                <!-- ko if: $parent.canDelete -->
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'delete'); }, enable: !$parent.busy(), t: 'fansub.properties.delete'">Delete</button>
+                <!-- /ko -->
+                <!-- /ko -->
+                <!-- ko if: $parent.showDeleted -->
+                <!-- ko if: $parent.canRestore -->
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { $parent.lifecycle($data, 'restore'); }, enable: !$parent.busy(), t: 'fansub.properties.restore'">Restore</button>
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'hard/delete'); }, enable: !$parent.busy(), t: 'fansub.properties.hardDelete'">Delete permanently</button>
+                <!-- /ko -->
+                <!-- /ko -->
+            </li>
+        </ul>
+        <nav class="fansub-flex gap-2" data-bind="visible: items().pageCount > 1">
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page - 1); }, enable: !busy() && items().page > 1, t: 'fansub.reader.previous'">Previous</button>
+            <span data-bind="text: items().page + ' / ' + items().pageCount"></span>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page + 1); }, enable: !busy() && items().page < items().pageCount, t: 'fansub.reader.next'">Next</button>
+        </nav>
+    </section>
+    <button type="button" class="btn btn-outline-primary mt-3" data-bind="click: newProperty, visible: !showDeleted(), enable: !busy() && ready(), t: 'fansub.journey.newSeries'">Add a series or franchise</button>
+    <section class="mt-3" data-bind="visible: formOpen() && !showDeleted()">
+        <h2 class="h4" data-bind="text: selected() ? selected().name : t('fansub.properties.new')"></h2>
+        <label class="d-block"><span data-bind="t: 'fansub.properties.name'">Name</span>
+            <input class="form-control" maxlength="200" data-bind="textInput: name, enable: !busy() && ready() && canWrite()"></label>
+        <label class="d-block mt-2"><span data-bind="t: 'fansub.properties.description'">Description</span>
+            <textarea class="form-control" rows="6" maxlength="8000" data-bind="textInput: description, enable: !busy() && ready() && canWrite()"></textarea></label>
+        <button type="button" class="btn btn-primary mt-3" data-bind="click: save, enable: !busy() && ready() && canWrite() && name().trim() && !file() && !coverFile(), t: 'fansub.properties.save'">Save</button>
+        <p class="form-text" role="status" data-bind="visible: dirty, t: 'fansub.journey.unsaved'">You have unsaved changes. Save or discard them before continuing.</p>
+        <!-- ko if: selected -->
+        <section class="mt-3">
+            <h3 class="h5" data-bind="t: 'fansub.covers.title'">Cover</h3>
+            <!-- ko if: selected().coverImageUrl -->
+            <fansub-authenticated-image params="src: selected().coverImageUrl, alt: '', className: 'img-thumbnail object-fit-cover d-block mb-2', width: 120, height: 160"></fansub-authenticated-image>
+            <!-- /ko -->
+            <!-- ko ifnot: selected().coverImageUrl -->
+            <p class="text-muted" data-bind="t: 'fansub.covers.noCover'">No cover</p>
+            <!-- /ko -->
+            <label><span data-bind="t: 'fansub.covers.choose'">Choose a cover image</span>
+                <input type="file" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif" data-bind="event: { change: selectCoverFile }, enable: !busy() && ready() && canWrite()"></label>
+            <p data-bind="visible: coverFile, text: coverFile() ? coverFile().name : ''"></p>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: clearCoverFile, enable: !busy() && coverFile(), t: 'fansub.covers.clear'">Clear cover selection</button>
+            <button type="button" class="btn btn-outline-primary" data-bind="click: uploadCoverImage, enable: !busy() && ready() && canWrite() && coverFile() && !file() && name() === selected().name && description() === selected().description, t: 'fansub.covers.upload'">Upload or replace cover</button>
+            <button type="button" class="btn btn-outline-danger" data-bind="click: removeCoverImage, enable: !busy() && ready() && canWrite() && selected().coverImageUrl && !file() && !coverFile() && name() === selected().name && description() === selected().description, t: 'fansub.covers.remove'">Remove cover</button>
+            <p class="form-text" data-bind="t: 'fansub.covers.saveText'">Save text changes before uploading or removing a cover.</p>
+        </section>
+        <section class="mt-3">
+            <h3 class="h5" data-bind="t: 'fansub.properties.imageTitle'">Header image</h3>
+            <label><span data-bind="t: 'fansub.properties.imageChoose'">Choose an image</span>
+                <input type="file" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif" data-bind="event: { change: selectFile }, enable: !busy() && ready() && canWrite()"></label>
+            <p data-bind="visible: file, text: file() ? file().name : ''"></p>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: clearFile, enable: !busy() && file(), t: 'fansub.properties.imageClear'">Clear image selection</button>
+            <button type="button" class="btn btn-outline-primary" data-bind="click: uploadHeaderImage, enable: !busy() && ready() && canWrite() && file() && !coverFile() && name() === selected().name && description() === selected().description, t: 'fansub.properties.imageUpload'">Upload or replace</button>
+            <p class="form-text" data-bind="t: 'fansub.properties.imageSaveText'">Save text changes before uploading. Clear the image selection to save text.</p>
+        </section>
+        <!-- /ko -->
+        <!-- ko if: selected() && !canProceed() -->
+        <p class="form-text" data-bind="t: 'fansub.journey.nextUnavailable'">Save changes and reload if needed before continuing.</p>
+        <!-- /ko -->
+        <!-- ko if: canProceed -->
+        <a class="btn btn-primary mt-3" data-bind="attr: { href: worksHref(selected()) }, click: canLeave, t: 'fansub.catalogUi.manageWorks'">Manage works</a>
+        <a class="btn btn-outline-secondary mt-3" data-bind="attr: { href: detailHref(selected(), 'aliases') }, click: canLeave, t: 'fansub.aliases.manage'">Manage aliases</a>
+        <a class="btn btn-outline-secondary mt-3" data-bind="attr: { href: detailHref(selected(), 'genres') }, click: canLeave, t: 'fansub.genreAssignments.manage'">Manage genre assignments</a>
+        <!-- /ko -->
+        <!-- ko with: selected -->
+        <fansub-catalog-links-manager params="ownerScope: 0, ownerId: id, parentBusy: $parent.busy, registerChildGuard: $parent.registerChildGuard"></fansub-catalog-links-manager>
+        <!-- /ko -->
+    </section>
+</main>

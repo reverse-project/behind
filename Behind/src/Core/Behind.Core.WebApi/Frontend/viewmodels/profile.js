@@ -1,4 +1,4 @@
-define(["ko", "models/auth", "models/session", "models/user", "models/about", "models/usersettings", "models/i18n", "models/profilepicture", "models/profiles", "models/profileemails"], function (ko, auth, session, user, about, usersettings, i18n, profilepicture, profiles, profileemails) {
+define(["ko", "models/auth", "models/session", "models/user", "models/about", "models/usersettings", "models/i18n", "models/profilepicture", "models/profiles", "models/profileemails", "models/modules"], function (ko, auth, session, user, about, usersettings, i18n, profilepicture, profiles, profileemails, modules) {
     return function ProfileViewModel() {
         var self = this;
 
@@ -28,6 +28,42 @@ define(["ko", "models/auth", "models/session", "models/user", "models/about", "m
         self.settingNewPassword = ko.observable(false);
         self.passwordFocus = ko.observable(false);
         self.pictureUrl = ko.observable(null);
+        self.moduleSettingsReady = ko.observable(false);
+        self.moduleSettings = ko.pureComputed(function () {
+            var saved = usersettings.values();
+            return modules.modules().reduce(function (all, module) {
+                return all.concat((module.userSettings || []).map(function (setting) {
+                    return {
+                        key: setting.key,
+                        name: setting.name,
+                        defaultValue: setting.defaultValue,
+                        options: setting.options.map(function (option) {
+                            return { value: option.value, label: i18n.t(option.name) };
+                        }),
+                        value: ko.observable(saved[setting.key] || setting.defaultValue)
+                    };
+                }));
+            }, []);
+        });
+
+        self.changeModuleSetting = function (setting) {
+            if (self.busy() || !self.moduleSettingsReady()) {
+                return Promise.resolve();
+            }
+
+            self.busy(true);
+            return usersettings.save(setting.key, setting.value()).then(function (result) {
+                if (!result.ok) {
+                    setting.value(usersettings.values()[setting.key] || setting.defaultValue);
+                    self.message(result.message || i18n.t("common.error.generic"));
+                }
+            }).catch(function (error) {
+                setting.value(usersettings.values()[setting.key] || setting.defaultValue);
+                self.message(error.message || i18n.t("common.error.generic"));
+            }).finally(function () {
+                self.busy(false);
+            });
+        };
 
         var pictureAction = function (action) {
             self.busy(true);
@@ -281,6 +317,13 @@ define(["ko", "models/auth", "models/session", "models/user", "models/about", "m
 
                     return Promise.all([
                         loadLocales(),
+                        usersettings.load().then(function (settings) {
+                            if (!settings.ok) {
+                                self.message(i18n.t("common.error.generic"));
+                                return;
+                            }
+                            self.moduleSettingsReady(true);
+                        }),
                         self.impersonating() ? Promise.resolve() : self.refreshEmails(),
                         profiles.details().then(function (details) {
                             if (!details.ok) {

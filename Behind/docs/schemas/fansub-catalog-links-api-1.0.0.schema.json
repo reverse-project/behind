@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub catalog links HTTP API 1.0.0",
+  "$defs": {
+    "workNewsGroupList": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "object",
+            "properties": {
+              "moduleKey": { "const": "core" },
+              "resourceKind": { "const": "news-category" },
+              "resourceId": { "type": "string", "format": "uuid" },
+              "version": { "type": "null" }
+            },
+            "required": ["moduleKey", "resourceKind", "resourceId"],
+            "additionalProperties": false
+          },
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "url": { "type": "string", "pattern": "^#/news\\?category=" }
+        },
+        "required": ["target", "title", "url"],
+        "additionalProperties": false
+      }
+    },
+    "catalogLink": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "ownerScope": { "type": "integer", "enum": [0, 1, 2, 3] },
+        "ownerId": { "type": "string", "format": "uuid" },
+        "kind": { "type": "integer", "enum": [0, 1] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "url": { "type": "string", "maxLength": 2048, "format": "uri", "pattern": "^[hH][tT][tT][pP][sS]?://" },
+        "isDeleted": { "type": "boolean" },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "version", "ownerScope", "ownerId", "kind", "label", "url", "isDeleted", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "catalogLinksResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1 },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/catalogLink" } }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "createCatalogLinkRequest": {
+      "type": "object",
+      "properties": {
+        "ownerScope": { "type": "integer", "enum": [0, 1, 2, 3] },
+        "ownerId": { "type": "string", "format": "uuid" },
+        "kind": { "type": "integer", "enum": [0, 1] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "url": { "type": "string", "maxLength": 2048, "format": "uri", "pattern": "^[hH][tT][tT][pP][sS]?://" }
+      },
+      "required": ["ownerScope", "ownerId", "kind", "label", "url"],
+      "additionalProperties": false
+    },
+    "updateCatalogLinkRequest": {
+      "type": "object",
+      "properties": {
+        "ownerScope": { "type": "integer", "enum": [0, 1, 2, 3] },
+        "ownerId": { "type": "string", "format": "uuid" },
+        "kind": { "type": "integer", "enum": [0, 1] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "url": { "type": "string", "maxLength": 2048, "format": "uri", "pattern": "^[hH][tT][tT][pP][sS]?://" },
+        "expectedVersion": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["ownerScope", "ownerId", "kind", "label", "url", "expectedVersion"],
+      "additionalProperties": false
+    },
+    "lifecycleRequest": {
+      "type": "object",
+      "properties": {
+        "expectedVersion": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["expectedVersion"],
+      "additionalProperties": false
+    },
+    "observedLifecycleRequest": {
+      "type": "object",
+      "properties": {
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "expectedLifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["expectedVersion", "expectedLifecycleToken"],
+      "additionalProperties": false
+    },
+    "versionedSavedResponse": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["id", "version"],
+      "additionalProperties": false
+    }
+  }
+}

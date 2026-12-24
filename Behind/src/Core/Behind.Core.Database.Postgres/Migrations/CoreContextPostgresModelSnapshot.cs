@@ -17,7 +17,7 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205054553_AddNotificationsAndPush";
+    public override string LastMigrationId => "20261224120001_AddEntityLifecycleStates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -155,6 +155,24 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
                     .HasAnnotation("Behind:AgeRestricted", true)
                     .HasAnnotation("Behind:ContentLocale", true)
                     .HasAnnotation("Behind:SoftDeletable", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Database.Aggregates.EntityLifecycleState", b =>
+            {
+                b.Property<string>("EntityName")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("EntityKey")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)");
+
+                b.Property<long>("Generation")
+                    .HasColumnType("bigint");
+
+                b.HasKey("EntityName", "EntityKey");
+
+                b.ToTable("EntityLifecycleStates");
             });
 
         modelBuilder.Entity("Behind.Core.Database.Aggregates.AuditLogEntry", b =>
@@ -323,6 +341,52 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
                 b.ToTable("ContentAgeOptions");
 
                 b.HasAnnotation("Behind:SoftDeletable", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.ContentLink", b =>
+            {
+                b.Property<string>("OwnerModuleKey")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<string>("OwnerResourceKind")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<Guid>("OwnerResourceId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("TargetModuleKey")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<string>("TargetResourceKind")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<Guid>("TargetResourceId")
+                    .HasColumnType("uuid");
+
+                b.Property<long>("TargetVersion")
+                    .HasColumnType("bigint");
+
+                b.HasKey(
+                    "OwnerModuleKey",
+                    "OwnerResourceKind",
+                    "OwnerResourceId",
+                    "TargetModuleKey",
+                    "TargetResourceKind",
+                    "TargetResourceId",
+                    "TargetVersion");
+
+                b.HasIndex("TargetModuleKey", "TargetResourceKind", "TargetResourceId", "TargetVersion")
+                    .HasDatabaseName("IX_ContentLinks_Target");
+
+                b.ToTable("ContentLinks");
             });
 
         modelBuilder.Entity("Behind.Core.Domain.ContentLocale", b =>
@@ -795,6 +859,28 @@ partial class CoreContextPostgresModelSnapshot : ModelSnapshot
                     .HasAnnotation("Behind:AgeRestricted", true)
                     .HasAnnotation("Behind:ContentLocale", true)
                     .HasAnnotation("Behind:SoftDeletable", true);
+            });
+
+        modelBuilder.Entity("Behind.Core.Domain.NewsThank", b =>
+            {
+                b.Property<Guid>("NewsId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("ReleaseId")
+                    .HasColumnType("uuid");
+
+                b.Property<long>("ReleaseVersion")
+                    .HasColumnType("bigint");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("NewsId", "ReleaseId", "ReleaseVersion", "UserId");
+
+                b.HasIndex("ReleaseId", "ReleaseVersion", "NewsId")
+                    .HasDatabaseName("IX_NewsThanks_Release");
+
+                b.ToTable("NewsThanks");
             });
 
         modelBuilder.Entity("Behind.Core.Domain.NewsCategory", b =>

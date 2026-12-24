@@ -1,0 +1,25 @@
+<main class="container fansub-wiki">
+    <p data-bind="visible: loading, t: 'content.loading'">Loading...</p>
+    <p class="alert alert-warning" role="alert" data-bind="visible: error, text: error"></p>
+    <!-- ko if: isIndex -->
+    <h1 data-bind="t: 'fansub.wiki.title'">Wiki</h1>
+    <div class="fansub-wiki__search">
+    <label><span data-bind="t: 'fansub.wiki.search'">Search pages</span>
+        <input class="form-control" data-bind="textInput: search, enable: !loading()"></label>
+    <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { find(1); }, enable: !loading(), t: 'fansub.editor.search'">Search</button>
+    </div>
+    <ul class="fansub-wiki__list" data-bind="foreach: pages().items"><li><a data-bind="attr: { href: '#/fansub/wiki/' + encodeURIComponent(id) }, text: title"></a></li></ul>
+    <nav class="fansub-flex gap-2" data-bind="visible: pages().pageCount > 1">
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { find(pages().page - 1); }, enable: !loading() && pages().page > 1, t: 'fansub.reader.previous'">Previous</button>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { find(pages().page + 1); }, enable: !loading() && pages().page < pages().pageCount, t: 'fansub.reader.next'">Next</button>
+    </nav>
+    <!-- /ko -->
+    <!-- ko if: page -->
+    <article class="fansub-wiki__article">
+        <a class="fansub-catalog__back" href="#/fansub/wiki" data-bind="t: 'fansub.wiki.back'">All pages</a>
+        <h1 data-bind="text: page().title"></h1>
+        <div class="fansub-wiki-display" data-bind="fansubWikiDisplay: page().body"></div>
+        <!-- ko if: articleHref --><p class="mt-3"><a rel="noopener noreferrer" data-bind="attr: { href: articleHref }, t: 'fansub.wiki.relatedArticle'">Related article</a></p><!-- /ko -->
+    </article>
+    <!-- /ko -->
+</main>

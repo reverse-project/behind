@@ -157,6 +157,11 @@ public sealed class RawDatabaseCommands(
         AuditLogEntry.AuditAction action,
         CancellationToken cancellationToken)
     {
+        if (action is AuditLogEntry.Deleted or AuditLogEntry.Restored or AuditLogEntry.HardDeleted)
+        {
+            await context.AdvanceLifecycleTokenAsync(table.EntityName, key, cancellationToken);
+        }
+
         context.AddAuditEntry(
             new AuditLogEntry(table.EntityName, key, action, timeProvider.GetUtcNow()),
             _actor.Match(

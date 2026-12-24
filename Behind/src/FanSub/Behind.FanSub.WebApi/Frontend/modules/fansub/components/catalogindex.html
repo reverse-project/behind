@@ -1,0 +1,89 @@
+<main class="fansub-catalog-index container-xl py-4">
+    <header class="fansub-catalog-index__header">
+        <div>
+            <p class="fansub-catalog-index__eyebrow" data-bind="t: 'fansub.catalog.indexEyebrow'">Community translations</p>
+            <h1 class="fansub-catalog-index__title" data-bind="t: 'fansub.catalog.indexTitle'">Catalog</h1>
+            <p class="fansub-catalog-index__intro" data-bind="t: 'fansub.catalog.indexIntro'">Discover stories and franchises translated by the community.</p>
+        </div>
+        <div class="fansub-catalog-index__actions">
+            <a class="btn btn-primary" href="#/fansub/teams" data-bind="t: 'fansub.teamCatalog.open'">Explore translation teams</a>
+            <a class="btn btn-outline-primary" href="#/fansub/register-team" data-bind="t: 'fansub.teamRegistration.open'">Register a translation team</a>
+        </div>
+    </header>
+    <form class="fansub-catalog-index__search" data-bind="submit: find">
+        <p class="alert alert-info" data-bind="visible: teamId, t: 'fansub.catalog.selectedTeam'">Showing stories translated by the selected team.</p>
+        <label class="visually-hidden" for="fansub-catalog-search" data-bind="t: 'fansub.catalog.search'">Search the catalog</label>
+        <div class="input-group">
+            <input id="fansub-catalog-search" type="search" class="form-control" autocomplete="off" data-bind="textInput: search, attr: { placeholder: t('fansub.catalog.search') }">
+            <button type="submit" class="btn btn-primary" data-bind="enable: !loading(), t: 'fansub.editor.search'">Search</button>
+        </div>
+        <div class="row g-2 mt-1">
+            <label class="col-sm-6 col-lg-3"><span data-bind="t: 'fansub.catalog.filterTeam'">Translation team</span>
+                <select class="form-select" data-bind="options: teamChoices, optionsText: function (item) { return item.name + ' (' + item.shortCode + ')'; }, optionsValue: 'id', optionsCaption: t('fansub.catalog.allTeams'), value: team, enable: !teamId() && !choicesLoading() && teamChoices().length"></select></label>
+            <label class="col-sm-6 col-lg-3"><span data-bind="t: 'fansub.catalog.filterGenre'">Genre</span>
+                <select class="form-select" data-bind="options: genreChoices, optionsCaption: t('fansub.catalog.allGenres'), value: genre, enable: !choicesLoading() && genreChoices().length"></select></label>
+            <label class="col-sm-6 col-lg-3"><span data-bind="t: 'fansub.works.kind'">Format</span>
+                <select class="form-select" data-bind="value: kind">
+                    <option value="" data-bind="t: 'fansub.catalog.allFormats'">All formats</option>
+                    <option value="Manga" data-bind="t: 'fansub.catalog.workKind.Manga'">Manga</option>
+                    <option value="AnimeSeries" data-bind="t: 'fansub.catalog.workKind.AnimeSeries'">Anime series</option>
+                    <option value="AnimeFilm" data-bind="t: 'fansub.catalog.workKind.AnimeFilm'">Anime film</option>
+                    <option value="OriginalVideoAnimation" data-bind="t: 'fansub.catalog.workKind.OriginalVideoAnimation'">Original video animation</option>
+                    <option value="VisualNovel" data-bind="t: 'fansub.catalog.workKind.VisualNovel'">Visual novel</option>
+                    <option value="LightNovel" data-bind="t: 'fansub.catalog.workKind.LightNovel'">Light novel</option>
+                </select></label>
+            <label class="col-sm-6 col-lg-3"><span data-bind="t: 'fansub.works.status'">Status</span>
+                <select class="form-select" data-bind="value: status">
+                    <option value="" data-bind="t: 'fansub.catalog.allStatuses'">All statuses</option>
+                    <option value="Active" data-bind="t: 'fansub.works.statusActive'">Active</option>
+                    <option value="Closed" data-bind="t: 'fansub.works.statusClosed'">Closed</option>
+                    <option value="Planned" data-bind="t: 'fansub.works.statusPlanned'">Planned</option>
+                    <option value="Rejected" data-bind="t: 'fansub.works.statusRejected'">Rejected</option>
+                </select></label>
+        </div>
+        <button type="button" class="btn btn-outline-secondary mt-2" data-bind="click: clear, enable: !loading(), t: 'fansub.catalog.clearFilters'">Clear filters</button>
+        <p class="small text-body-secondary mt-2 mb-0" role="status" data-bind="visible: choicesLoading, t: 'fansub.catalog.choicesLoading'">Loading available filters...</p>
+        <p class="alert alert-warning mt-2 mb-0" role="alert" data-bind="visible: choicesError, text: choicesError"></p>
+    </form>
+    <p class="alert alert-info" role="status" data-bind="visible: loading, t: 'content.loading'">Loading...</p>
+    <p class="alert alert-warning" role="alert" data-bind="visible: error, text: error"></p>
+    <p class="fansub-catalog-index__results" role="status" data-bind="visible: !loading() && !error(), t: { key: 'fansub.catalog.resultCount', args: [pages().total] }"></p>
+    <section class="fansub-catalog-index__empty" data-bind="visible: !loading() && !error() && !pages().items.length">
+        <div class="fansub-catalog-index__empty-mark" aria-hidden="true"></div>
+        <h2 class="h4" data-bind="t: 'fansub.catalog.emptyTitle'">No stories found</h2>
+        <p data-bind="t: 'fansub.catalog.empty'">No catalog entries found.</p>
+    </section>
+    <div class="fansub-catalog-index__grid" role="list" data-bind="foreach: pages().items">
+        <article class="fansub-work-list__item" role="listitem">
+            <a class="fansub-work-list__link" data-bind="attr: { href: $parent.propertyHref(id) }">
+                <div class="fansub-catalog-poster__artwork fansub-work-list__cover">
+                    <div class="fansub-catalog-poster__placeholder" aria-hidden="true"></div>
+                    <!-- ko if: coverImageUrl -->
+                    <fansub-authenticated-image params="src: coverImageUrl, alt: '', className: 'fansub-catalog-poster__image'"></fansub-authenticated-image>
+                    <!-- /ko -->
+                </div>
+                <div class="fansub-work-list__body">
+                    <h2 class="fansub-catalog-poster__title" data-bind="text: name"></h2>
+                    <p class="fansub-catalog-poster__description" data-bind="visible: description, text: description"></p>
+                    <section class="fansub-work-list__summary">
+                        <h3 class="h6" data-bind="t: 'fansub.catalog.translationLanguages'">Translation languages</h3>
+                        <p class="small text-body-secondary" data-bind="visible: !languages.length, t: 'fansub.catalog.noUnitReleases'">No published translations.</p>
+                        <ul class="list-unstyled d-flex flex-wrap gap-1 mb-2" data-bind="foreach: languages">
+                            <li class="badge text-bg-secondary" data-bind="text: $parents[1].languageLabel($data)"></li>
+                        </ul>
+                        <h3 class="h6" data-bind="t: 'fansub.catalog.translationTeams'">Translation teams</h3>
+                        <p class="small text-body-secondary mb-0" data-bind="visible: !teams.length, t: 'fansub.catalog.noTranslationTeams'">No credited teams.</p>
+                        <ul class="list-unstyled d-flex flex-wrap gap-1 mb-0" data-bind="foreach: teams">
+                            <li class="badge text-bg-secondary" data-bind="text: name"></li>
+                        </ul>
+                    </section>
+                </div>
+            </a>
+        </article>
+    </div>
+    <nav class="fansub-catalog-index__pagination" aria-label="Catalog pages" data-bind="visible: pages().pageCount > 1, tAttr: { 'aria-label': 'fansub.catalog.pages' }">
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: previous, enable: !loading() && pages().page > 1, t: 'fansub.reader.previous'">Previous</button>
+        <span class="fansub-catalog-index__page" data-bind="t: { key: 'fansub.reader.page', args: [pages().page, pages().pageCount] }"></span>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: next, enable: !loading() && pages().page < pages().pageCount, t: 'fansub.reader.next'">Next</button>
+    </nav>
+</main>

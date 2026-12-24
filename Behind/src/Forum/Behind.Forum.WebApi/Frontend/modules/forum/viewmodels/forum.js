@@ -8,6 +8,11 @@ define(["ko", "models/session", "models/i18n", "models/pager", "modules/forum/mo
         self.replies = ko.observableArray([]);
         self.board = ko.observable(null);
         self.topic = ko.observable(null);
+        self.topicLinks = ko.observableArray([]);
+        self.linkModule = ko.observable("fansub");
+        self.linkKind = ko.observable("ip");
+        self.linkSearch = ko.observable("");
+        self.linkResults = ko.observableArray([]);
         self.title = ko.observable("");
         self.body = ko.observable("");
         self.isAnonymous = ko.observable(false);
@@ -20,6 +25,17 @@ define(["ko", "models/session", "models/i18n", "models/pager", "modules/forum/mo
         self.unknownAuthor = i18n.t("forum.unknownAuthor");
         self.i18nLabel = i18n.t("forum.navigation");
         self.editorLabel = i18n.t("forum.editorMode");
+        self.linkKinds = ko.pureComputed(function () {
+            return self.linkModule() === "fansub"
+                ? [
+                    { value: "ip", label: i18n.t("forum.linkKind.ip") },
+                    { value: "release", label: i18n.t("forum.linkKind.release") }
+                ]
+                : [
+                    { value: "download", label: i18n.t("forum.linkKind.download") },
+                    { value: "news", label: i18n.t("forum.linkKind.news") }
+                ];
+        });
         self.canSubmit = ko.pureComputed(function () {
             return session.isSignedIn() && !self.busy() && self.body().trim().length > 0 && self.body().length <= 20000
                 && (self.topic() || self.title().trim().length > 0);
@@ -79,6 +95,60 @@ define(["ko", "models/session", "models/i18n", "models/pager", "modules/forum/mo
                 item.author = i18n.t("comments.anonymous");
             }
             return item;
+        };
+        var linkKey = function (target) {
+            return [target.moduleKey, target.resourceKind, target.resourceId, target.version || ""].join(":");
+        };
+        var selectedLink = function (link) {
+            var selected = { target: link.target, title: link.title, url: link.url };
+            selected.remove = function () {
+                self.topicLinks.remove(selected);
+            };
+            return selected;
+        };
+        var applyTopic = function (item) {
+            var topic = present(item);
+            self.topic(topic);
+            self.topicLinks((topic.links || []).map(selectedLink));
+        };
+        self.linkModule.subscribe(function (moduleKey) {
+            self.linkKind(moduleKey === "fansub" ? "ip" : "download");
+        });
+        self.searchContentLinks = function () {
+            var query = self.linkSearch().trim();
+            if (!query || !self.topic() || self.busy()) {
+                return Promise.resolve();
+            }
+
+            return perform(function () {
+                return api.searchContentLinks(self.linkModule(), self.linkKind(), query).then(function (results) {
+                    self.linkResults(results.map(function (item) {
+                        var result = selectedLink(item);
+                        result.add = function () {
+                            if (!self.topicLinks().some(function (link) {
+                                return linkKey(link.target) === linkKey(result.target);
+                            })) {
+                                self.topicLinks.push(selectedLink(result));
+                            }
+                        };
+                        return result;
+                    }));
+                });
+            });
+        };
+        self.saveTopicLinks = function () {
+            if (!self.topic() || !self.canManage() || self.busy()) {
+                return Promise.resolve();
+            }
+
+            var topicId = self.topic().id;
+            return perform(function () {
+                return api.save("posts/" + topicId + "/links", {
+                    targets: self.topicLinks().map(function (link) { return link.target; })
+                }).then(function () {
+                    return api.get("posts/" + topicId).then(applyTopic);
+                });
+            });
         };
         self.edit = function (item) {
             self.editing(item);
@@ -144,7 +214,7 @@ define(["ko", "models/session", "models/i18n", "models/pager", "modules/forum/mo
         };
         self.openTopic = function (topic) {
             self.cancelEdit();
-            self.topic(topic);
+            applyTopic(topic);
             self.body("");
             self.replyPager.page(1);
 
@@ -187,7 +257,7 @@ define(["ko", "models/session", "models/i18n", "models/pager", "modules/forum/mo
                     var message = i18n.t(data.state === "Pending" ? "forum.pending" : "forum.saved");
 
                     var refreshTopic = edited && self.topic() && edited.id === self.topic().id
-                        ? api.get("posts/" + edited.id).then(function (post) { self.topic(present(post)); })
+                        ? api.get("posts/" + edited.id).then(applyTopic)
                         : Promise.resolve();
                     return refreshTopic.then(function () {
                         return self.topic() ? loadReplies() : loadTopics();

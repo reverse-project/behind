@@ -23,6 +23,8 @@ public interface IModuleFiles
 
     Task<bool> DeleteScopedFile(string type, Guid parentId, Guid key, CancellationToken cancellationToken = default);
 
+    Task<bool> DeleteUnscopedFile(string type, Guid key, CancellationToken cancellationToken = default);
+
     Task<bool> Exists(string type, Guid key, CancellationToken cancellationToken = default);
 
     Task<Option<FileContent>> Open(string type, Guid key, CancellationToken cancellationToken = default);

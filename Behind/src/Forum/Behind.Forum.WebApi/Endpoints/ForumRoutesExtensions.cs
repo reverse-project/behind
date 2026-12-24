@@ -50,6 +50,10 @@ public static class ForumRoutesExtensions
             forum.MapPost("/posts/{id:guid}/delete", ForumEndpoints.DeletePost)
                 .WithSummary("Delete an owned forum message or moderate it.")
                 .Produces(204).Produces(401).Produces(403).Produces(404).RequireAuthorization(ForumNames.Read);
+            forum.MapPost("/posts/{id:guid}/links", ForumEndpoints.SaveTopicLinks)
+                .WithSummary("Set links for a published forum topic.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409)
+                .RequireAuthorization(ForumNames.Manage);
             forum.MapGet("/settings", ForumEndpoints.Settings)
                 .WithSummary("Read the current forum moderation settings.").Produces<ForumSettings>();
             forum.MapGet("/manage/posts", ForumEndpoints.ManagePosts)

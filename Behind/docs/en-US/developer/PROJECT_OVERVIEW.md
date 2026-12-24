@@ -1,5 +1,8 @@
 # Project Overview
 
+Modules use the shared content-link service to associate their visible resources
+with resources from other modules without a direct project dependency.
+
 ## Module configuration fields
 
 Modules can declare non-sensitive `ModuleConfigurationField` entries in their
@@ -64,6 +67,8 @@ Common.WebApi's `IModuleEmailSender` is implemented by Core `ModuleEmailSender`,
 ## Optional content locales
 
 Content locales are part of the existing editors, not a separate administration application. Routes do not contain a locale; the selected locale is sent with content requests. The default comes from the signed-in user's profile, browser cache or site default. Content without a locale is shared with all selected locales; locale-assigned content is filtered for public feeds, widgets and installed modules. Locale choices use the available interface languages. Sites and route aliases have locale-scoped slug uniqueness, with shared slugs reserved across locales. Layouts expose `core.locale-switch` and an optional header switch. For signed-in users, changing the switch also saves the selected interface language to the profile.
+
+Module operations that issue localized media links use `IContentLocaleStore.FindEffectiveContentLocale` so inherited assignments follow the shared resolver. A management request's validated selected locale is not treated as the draft's effective locale.
 
 ## Scheduler
 
@@ -271,6 +276,7 @@ A module describes everything the application needs to integrate it in one immut
 | Pages | `Routes` (`#/` path, controller, `Open`) | registered by the frontend router before the route alias fallback |
 | Frontend files and styles | `Frontend` | embedded `Frontend/` files merged into the Core static files, namespaced under `modules/<key>/` |
 | Settings | `ConfigurationFiles`, `ConfigurationFields` | existing module files get Settings tabs; descriptor fields supply defaults and validate updates even when the module is disabled |
+| Profile preferences | `UserSettings` | enabled modules contribute localized finite-choice settings to signed-in profiles |
 | Database | `Database` | entity configurations, soft delete and read-only raw tables of the flattened DbContext |
 
 Settings resolves field and section labels from `settings.fields.<path>` and `settings.sections.<section>` locale keys, replacing colons with dots and preserving case. Missing keys retain the existing labels; disabled modules' frontend locales are unavailable.

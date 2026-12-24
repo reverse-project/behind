@@ -41,6 +41,24 @@
                 </tbody>
             </table>
         </div>
+        <p class="alert alert-warning" role="status" data-bind="visible: $root.sectionsMessage, text: $root.sectionsMessage"></p>
+        <!-- ko foreach: $root.sections -->
+        <section class="mt-4">
+            <h2 class="h4" data-bind="text: $root.t(titleKey)"></h2>
+            <ul data-bind="foreach: items">
+                <li>
+                    <a data-bind="visible: url, attr: { href: url }, text: title"></a>
+                    <span data-bind="visible: !url, text: title"></span>
+                    <ul data-bind="foreach: children">
+                        <li>
+                            <a data-bind="visible: url, attr: { href: url }, text: title"></a>
+                            <span data-bind="visible: !url, text: title"></span>
+                        </li>
+                    </ul>
+                </li>
+            </ul>
+        </section>
+        <!-- /ko -->
         <span class="badge text-bg-danger mb-3" data-bind="visible: ban, t: 'users.banned'">Banned</span>
         <div class="d-flex flex-wrap gap-2">
             <button type="button" class="btn btn-outline-danger" data-bind="visible: permissions.canModerate && !ban && !$root.banning(), enable: !$root.busy(), click: $root.startBan, t: 'users.ban'">Ban</button>

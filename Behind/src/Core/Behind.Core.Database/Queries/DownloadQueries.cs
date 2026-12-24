@@ -49,6 +49,48 @@ public sealed class DownloadQueries(AbstractCoreContext context, IVfsQueries fil
             .ThenBy(info => info.Id).ToArray();
     }
 
+    public async Task<IReadOnlyList<IDownloadQueries.DownloadInfo>> ResolvePublic(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var folders = (await context.ReachableFoldersAsync(cancellationToken)).Select(folder => folder.Key).ToArray();
+        var visible = context.LatestDownloadsIn(DeletionState.Active).Where(download =>
+            ids.Contains(EF.Property<Guid>(download, VersionedColumns.Key))
+            && folders.Contains(EF.Property<Guid>(download, DownloadConfiguration.FolderIdProperty))
+            && context.VfsFiles.Any(file => EF.Property<Guid>(file, VersionedColumns.Key)
+                == EF.Property<Guid>(download, DownloadConfiguration.FileIdProperty)));
+
+        return await context.ToInfosAsync(visible, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<IDownloadQueries.DownloadInfo>> SearchPublic(
+        string query,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var term = query.Trim().ToLowerInvariant();
+        if (term.Length == 0 || limit <= 0)
+        {
+            return [];
+        }
+
+        var folders = (await context.ReachableFoldersAsync(cancellationToken)).Select(folder => folder.Key).ToArray();
+        var visible = context.LatestDownloadsIn(DeletionState.Active).Where(download =>
+            folders.Contains(EF.Property<Guid>(download, DownloadConfiguration.FolderIdProperty))
+            && download.DisplayName.ToLower().Contains(term)
+            && context.VfsFiles.Any(file => EF.Property<Guid>(file, VersionedColumns.Key)
+                == EF.Property<Guid>(download, DownloadConfiguration.FileIdProperty)));
+        var selected = visible.OrderBy(download => download.DisplayName.ToLower())
+            .ThenBy(download => EF.Property<Guid>(download, VersionedColumns.Key))
+            .Take(Math.Clamp(limit, 1, 50));
+        return await context.ToInfosAsync(selected, cancellationToken);
+    }
+
     public async Task<IDownloadQueries.DeletedDownloads> ListDeleted(CancellationToken cancellationToken = default)
     {
         using var scope = context.SoftDelete.IncludeDeleted();

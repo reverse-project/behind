@@ -21,4 +21,6 @@ public interface INewsCategoryQueries
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<NewsCategoryListing>> ListActive(CancellationToken cancellationToken = default);
+
+    Task<bool> IsActive(Guid id, CancellationToken cancellationToken = default);
 }

@@ -195,6 +195,38 @@ public sealed class VfsFileLockPostgresIntegrationTests
             Assert.Equal(2, await verify.VfsFiles.OfKey(scopedKey).CountAsync());
         }
 
+        var unscopedKey = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        await using (var setup = new CoreContextPostgres(options))
+        {
+            var file = new VfsFile(VfsTypes.Sites, "unscoped.txt", "text/plain", 1);
+            setup.AddVfsFile(file);
+            setup.Entry(file).StampVersionedKey(unscopedKey, 1);
+            await setup.SaveChangesAsync();
+        }
+        await using (var staleDelete = new CoreContextPostgres(options))
+        {
+            await using var transaction = await staleDelete.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            Assert.True(await staleDelete.VfsFiles.OfKey(unscopedKey).AnyAsync());
+            await using (var current = new CoreContextPostgres(options))
+            {
+                await using var currentTransaction =
+                    await current.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+                await VfsFileLock.Acquire(current, unscopedKey);
+                var attached = new VfsFile(VfsTypes.Sites, "unscoped.txt", "text/plain", 1);
+                current.AddVfsFile(attached, Some(owner));
+                current.Entry(attached).StampVersionedKey(unscopedKey, 2);
+                await current.SaveChangesAsync();
+                await currentTransaction.CommitAsync();
+            }
+
+            var commands = new VfsCommands(staleDelete, Substitute.For<IContentStore>());
+            var conflict = await Assert.ThrowsAsync<PostgresException>(() =>
+                commands.DeleteUnscopedFile(VfsTypes.Sites, unscopedKey));
+            Assert.Equal("40001", conflict.SqlState);
+            await transaction.RollbackAsync();
+        }
+
         var absent = Guid.NewGuid();
         await using var first = new CoreContextPostgres(options);
         await using var firstTransaction = await first.Database.BeginTransactionAsync();

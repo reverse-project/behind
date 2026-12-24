@@ -18,7 +18,12 @@ public static class ModuleResponseExtensions
                         new ModuleAdministrationPageResponse(page.Name, page.Icon, page.Href, page.Grant))
                 ],
                 [..module.Frontend.AsEnumerable().SelectMany(frontend => frontend.Styles)],
-                [..module.Widgets.Select(widget => new ModuleWidgetResponse(widget.Key, widget.Name, widget.Model))]);
+                [..module.Widgets.Select(widget => new ModuleWidgetResponse(widget.Key, widget.Name, widget.Model))],
+                [..module.UserSettings.Select(setting => new ModuleUserSettingResponse(
+                    setting.Key,
+                    setting.Name,
+                    setting.DefaultValue,
+                    [..setting.Options.Select(option => new ModuleUserSettingOptionResponse(option.Value, option.Name))]))]);
     }
 
     extension(ModuleCatalog catalog)

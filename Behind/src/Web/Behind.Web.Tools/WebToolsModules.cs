@@ -6,6 +6,7 @@ using Behind.Forum.WebApi;
 using Behind.MarkdownViewer.WebApi;
 using Behind.Quotes.WebApi;
 using Behind.Sport.WebApi;
+using Behind.FanSub.WebApi;
 
 namespace Behind.Web.Tools;
 
@@ -19,7 +20,8 @@ public static class WebToolsModules
         ForumModule.Descriptor,
         MarkdownViewerModule.Descriptor,
         QuotesModule.Descriptor,
-        SportModule.Descriptor
+        SportModule.Descriptor,
+        FanSubModule.Descriptor
     ]).Match(
         errors => throw new InvalidOperationException($"Invalid modules: {string.Join("; ", errors)}"),
         catalog => catalog);

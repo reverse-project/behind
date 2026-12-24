@@ -1,5 +1,35 @@
 # Adatbázis-architektúra
 
+A Core a modulfüggetlen tartalmi kapcsolatokat a `ContentLinks` táblában tárolja.
+Egy kapcsolat módosítása megőrzi a többit, köztük a jelenleg nem látható célokat.
+
+## FanSub műállapot és fordítási előrehaladás
+
+A `FanSubWorks` verziónként tárolja a tájékoztató állapotot és a változtathatatlan
+JSON fordítási előrehaladást. A szolgáltatói migrációk a korábbi művekhez aktív
+állapotot és üres tömböt adnak. Az ismeretlen számlálók üresek maradhatnak;
+ezek nem szabályozzák a közzétételt. A katalógushivatkozások kötetekhez és
+évadokhoz is kapcsolhatók, a teljes láthatósági lánc ellenőrzésével.
+A `FanSubWorkGroups.TotalUnits` verziónként tárolja a kötet vagy évad
+opcionális összértékét; a korábbi sorok null értéket kapnak. A nyilvános
+előrehaladás a látható, közzétett kiadással rendelkező egységeket számolja,
+nem használja a régi kézi számlálókat.
+
+## FanSub katalógushivatkozások
+
+A FanSub szolgáltatói migrációk létrehozzák a `FanSubCatalogLinks` táblát
+verziózott kulccsal és árnyéktulajdonosi típussal és azonosítóval. A meglévő
+katalógusadatok megmaradnak. A hivatkozások olvasása és írása ellenőrzi az
+aktuális IP/mű/műegység vagy IP/mű/csoport tulajdonosi láncot. A nyilvános
+IP- és csoporthivatkozásokhoz látható tulajdonos, a művek és műegységek
+hivatkozásaihoz látható közzétett kiadás
+is szükséges. A hivatkozások tájékoztató jellegűek, nem
+tárolnak fájlt és nem jogosítanak letöltésre. Lásd az
+[API-szerződést](../specs/fansub-catalog-links-api-1.0.0.md).
+A tulajdonos nem törölhető véglegesen, amíg hivatkozási előzmény tartozik
+hozzá. A hivatkozások eltávolításához a törölt tulajdonost előbb vissza
+kell állítani.
+
 ## Adatbázisok közötti átvitel
 
 Az adminisztrációs migrátor forrás- és célszolgáltatóját a futó alkalmazás
@@ -138,6 +168,8 @@ Az opcionális tartalmi nyelvhozzárendelések a közös adatbázisban maradnak 
 
 A `ContentLocales` verziózott `ContentLocale` rekordokat tárol (`Id`, `EntityType`, `EntityId`, nullázható `Locale`). A `ContentLocale` nevű EF-szűrő a közös `IContentLocaleContext`, `IContentLocaleStore` és `ContentLocaleScope` szerződéseket használja. Null hozzárendeléssel a gyökér nyelv nélkülivé válik, a gyermek a szülő tényleges nyelvét örökli. A modul szerkesztési szabályait a `ModuleDatabase.ContentLocaleEditPolicies`, a tulajdonosfüggő ellenőrzéseket az `IContentLocalePermission` adja. Az új entitást a nyers szerkesztő és az auditfeliratok is kezelik.
 
+Az `IContentLocaleStore.FindEffectiveContentLocale` a `ContentLocaleScope`-szal azonos szülő- és láthatósági gráf szerint oldja fel a tényleges nyelvet. A külső `Option` üres, ha az entitás nincs jelen a hatókörben; a jelen lévő entitás belső `Option` értéke akkor üres, ha nyelv nélküli.
+
 ## Ütemezett webhelyüzenetek
 
 A Core `Messages` táblája változtathatatlan `(Key, Version)` verziókat tárol `Name`, `Title`, `Content`, `Level`, valamint opcionális `StartsAt` és `EndsAt` mezőkkel. Az időhatárok UTC tick értékek a meglévő `DateTimeOffsetConverter` használatával; a létrehozási/módosítási idő és törlési állapot kizárólag az auditnaplóból származik. Az SQLite- és PostgreSQL-`AddMessages` migrációkat a meglévő Core migrációs lánc alkalmazza az egyesített webhely-adatbázisokban is. Az új gazdaalkalmazás indítása előtt futtassa az alkalmazás adatbázis-migrátorát. A nyers szerkesztő minden oszlopot automatikusan felismer, az auditfelirat az üzenet nevét mutatja.
@@ -171,6 +203,12 @@ Az `IForumContext` felületet a fő projekt SQLite/PostgreSQL kontextusai valós
 A Core mindkét szolgáltatóhoz migrációval felveszi a nullázható `Users.ProfilePictureId` mezőt. A képek metaadatai a meglévő verziózott VFS-be kerülnek; a tartalom a `backend.json` fájl `Backend:DataDirectory` könyvtárában, `vfs/Users/<felhasználó>/<fájl>` alakban tárolódik. A feltöltés azonnal a munkamenet felhasználójához kapcsolódik. A lecserélt/eltávolított képeket a profilvégpont már nem szolgálja ki; a korábban letöltött bájtokat a böngésző gyorsítótára megőrizheti.
 
 Ez a dokumentum az adatbázisréteg felépítését, az Entity Framework Core mintáit, a repository megvalósítását és az adatelérési stratégiákat mutatja be.
+
+A FanSub-műcsoportok verziói null értéket is megengedő `CoverImageId`
+árnyékoszlopot tartalmaznak. Az SQLite és PostgreSQL `AddWorkGroupCovers`
+migrációk a meglévő verziókat null borítóval őrzik meg; a képek csoporthoz
+rendelt VFS-metaadatokat használnak. Az új kiszolgáló indítása előtt alkalmazni
+kell a modul migrációit.
 
 ## Áttekintés
 
@@ -993,6 +1031,9 @@ A Behind a kötelező Core modul mellett több modult is képes hostolni. Egy mo
 - `ConfigurationAssembly`: a modul `IEntityTypeConfiguration<T>` osztályait tartalmazó assembly.
 - `SoftDeletedEntities`: a gyökérentitások, amelyek megkapják a soft delete lekérdezési szűrőt.
 - `ReadOnlyEntities`: az entitásnevek, amelyeket a nyers adatbázis-szerkesztő nem írhat.
+
+A modulok profilbeállításai a Core felhasználónkénti `UserSettings` kulcs-érték
+tárolóját használják; a modul-előtagos kulcsok kikapcsoláskor is megmaradnak.
 
 Az adatbázis a projektben összevont: szolgáltatónként egy adatbázis és egy DbContext. A projekt kontextusa az `AbstractCoreContext`-ből (a Core kontextus, amely kötelező és mindig betöltődik) származik, megvalósítja minden modul kontextusfelületét (az `INotesContext` a `DbSet`-jeivel), és a konstruktorában megkapja a `ModuleCatalog`-ot (`AbstractCoreContext(options, modules)`), így az `OnModelCreating` alkalmazza minden modul entitáskonfigurációit és soft delete-jét. Egy modulkontextus csak felületként érhető el: a modul az `services.AddModuleContext<INotesContext>()` hívást regisztrálja, amely a projekt kontextusát az `IUnitOfWork`-ön keresztül oldja fel, és azonnal hibával leáll, ha a projekt kontextusa nem valósítja meg a felületet.
 

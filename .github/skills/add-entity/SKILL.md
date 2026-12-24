@@ -1,6 +1,8 @@
 ---
 name: add-entity
 description: 'Add a new persisted entity (or start using an entity somewhere new) in Behind end to end: VersionedKey<Guid> id, audit-based created/updated times, audit label resolution, soft delete/hard delete/restore, commands, queries, migration, endpoints, tests, changelog. USE FOR: new domain entities, new aggregates, new management resources like Sites, News, Articles, Galleries, Downloads, Menus.'
+dependencies:
+  - ../../../AGENTS.md
 ---
 
 # Add a new entity

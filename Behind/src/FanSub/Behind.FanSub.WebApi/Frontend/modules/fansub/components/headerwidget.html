@@ -1,0 +1,10 @@
+<ul class="list-group list-group-flush" data-bind="foreach: items">
+    <li class="list-group-item">
+        <a class="d-block" data-bind="attr: { href: href }">
+            <!-- ko if: $data.imageUrl -->
+            <fansub-authenticated-image params="src: imageUrl, alt: title, className: 'img-fluid mb-2'"></fansub-authenticated-image>
+            <!-- /ko -->
+            <span data-bind="text: title"></span>
+        </a>
+    </li>
+</ul>

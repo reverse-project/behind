@@ -27,6 +27,10 @@ public partial class AbstractCoreContext(DbContextOptions options, ModuleCatalog
 
     public DbSet<ContentRestriction> ContentRestrictions => Set<ContentRestriction>();
 
+    public DbSet<ContentLink> ContentLinks => Set<ContentLink>();
+
+    public DbSet<NewsThank> NewsThanks => Set<NewsThank>();
+
     public DbSet<UserSwitchPin> UserSwitchPins => Set<UserSwitchPin>();
 
     public DbSet<Subaccount> Subaccounts => Set<Subaccount>();
@@ -39,6 +43,8 @@ public partial class AbstractCoreContext(DbContextOptions options, ModuleCatalog
 
     public DbSet<ContentLocale> ContentLocales => Set<ContentLocale>();
 
+    public DbSet<EntityLifecycleState> EntityLifecycleStates => Set<EntityLifecycleState>();
+
     public bool IncludeAllContentLocales { get; set; } = true;
 
     public string[] HiddenLocaleContentKeys { get; set; } = [];
@@ -49,6 +55,21 @@ public partial class AbstractCoreContext(DbContextOptions options, ModuleCatalog
 
     Task<Option<string>> IContentLocaleStore.FindContentLocale(string entityType, Guid entityId, CancellationToken cancellationToken) =>
         this.FindContentLocale(entityType, entityId, cancellationToken);
+
+    async Task<Option<Option<string>>> IContentLocaleStore.FindEffectiveContentLocale(
+        string entityType, Guid entityId, CancellationToken cancellationToken)
+    {
+        var assignments = await ContentLocales.LatestOf(ContentLocales)
+            .Select(item => new ContentLocaleItem(
+                item.EntityType,
+                EF.Property<Guid>(item, ContentLocaleConfiguration.EntityIdProperty),
+                item.Locale))
+            .ToListAsync(cancellationToken);
+        var scope = await this.ResolveContentLocales(assignments, null, cancellationToken);
+        return scope.EffectiveLocales.TryGetValue(entityType + ":" + entityId, out var locale)
+            ? FunctionalExtensions.Some(locale.ToOption())
+            : FunctionalExtensions.None;
+    }
 
     Task IContentLocaleStore.StageContentLocale(
         string entityType, Guid entityId, Option<string> locale, CancellationToken cancellationToken) =>
@@ -102,6 +123,32 @@ public partial class AbstractCoreContext(DbContextOptions options, ModuleCatalog
 
         return actions.Count(action => action is AuditLogEntry.Deleted)
                > actions.Count(action => action is AuditLogEntry.Restored);
+    }
+
+    public Task<long> LifecycleTokenAsync(
+        string entityName,
+        string entityKey,
+        CancellationToken cancellationToken = default) =>
+        EntityLifecycleStates
+            .Where(state => state.EntityName == entityName && state.EntityKey == entityKey)
+            .Select(state => state.Generation)
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyDictionary<string, long>> LifecycleTokensAsync(
+        string entityName,
+        IReadOnlyCollection<string> entityKeys,
+        CancellationToken cancellationToken = default)
+    {
+        var keys = entityKeys.Distinct().ToArray();
+        if (keys.Length == 0)
+        {
+            return new Dictionary<string, long>();
+        }
+
+        var found = await EntityLifecycleStates
+            .Where(state => state.EntityName == entityName && keys.Contains(state.EntityKey))
+            .ToDictionaryAsync(state => state.EntityKey, state => state.Generation, cancellationToken);
+        return keys.ToDictionary(key => key, key => found.GetValueOrDefault(key));
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

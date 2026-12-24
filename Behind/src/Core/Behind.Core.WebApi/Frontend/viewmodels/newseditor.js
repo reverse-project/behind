@@ -32,6 +32,11 @@ define(["ko", "models/session", "models/news", "models/newsmeta", "models/i18n",
         self.basedOn = ko.observable(null);
         self.categories = ko.observableArray([]);
         self.versions = ko.observableArray([]);
+        self.releaseLink = ko.observable(null);
+        self.releaseSearch = ko.observable("");
+        self.releaseResults = ko.observableArray([]);
+        self.releaseSearchMessage = ko.observable("");
+        self.releaseSearchComplete = ko.observable(false);
 
         self.hasMessage = ko.pureComputed(function () {
             return self.message() !== "";
@@ -51,6 +56,10 @@ define(["ko", "models/session", "models/news", "models/newsmeta", "models/i18n",
 
         self.hasVersions = ko.pureComputed(function () {
             return self.versions().length > 0;
+        });
+
+        self.hasReleaseLink = ko.pureComputed(function () {
+            return self.releaseLink() !== null;
         });
 
         self.scheduled.subscribe(function (enabled) {
@@ -151,8 +160,56 @@ define(["ko", "models/session", "models/news", "models/newsmeta", "models/i18n",
                 self.scheduled(!!result.data.startAt);
                 self.startAt(meta.toLocalInput(result.data.startAt));
                 self.endAt(meta.toLocalInput(result.data.endAt));
+                var releaseLink = (result.data.links || []).find(function (link) {
+                    return link.target.moduleKey === "fansub" && link.target.resourceKind === "release";
+                });
+                self.releaseLink(releaseLink || null);
                 self.basedOn(result.data.version);
             });
+        };
+
+        self.searchReleases = function () {
+            var query = self.releaseSearch().trim();
+            if (!query || self.busy()) {
+                return Promise.resolve();
+            }
+
+            self.busy(true);
+            self.releaseSearchMessage("");
+            self.releaseSearchComplete(false);
+            return news.searchLinkTargets("fansub", "release", query)
+                .then(function (result) {
+                    self.releaseSearchMessage(result.message);
+                    self.releaseSearchComplete(result.ok);
+                    self.releaseResults(result.ok ? result.data : []);
+                })
+                .finally(function () {
+                    self.busy(false);
+                });
+        };
+
+        self.selectRelease = function (release) {
+            self.releaseLink(release);
+        };
+
+        self.removeRelease = function () {
+            self.releaseLink(null);
+        };
+
+        self.saveReleaseLink = function () {
+            if (self.isNew || !newsId || !self.canWrite() || self.busy()) {
+                return Promise.resolve();
+            }
+
+            self.busy(true);
+            return news.saveNewsLinks(newsId, self.releaseLink() ? [self.releaseLink().target] : [])
+                .then(function (result) {
+                    self.message(result.message);
+                    return result;
+                })
+                .finally(function () {
+                    self.busy(false);
+                });
         };
 
         self.loadVersion = function (version) {

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub catalog releases HTTP API 1.0.0",
+  "$defs": {
+    "workContributors": {
+      "type": "object",
+      "properties": {
+        "teams": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "format": "uuid" },
+              "name": { "type": "string" },
+              "shortCode": { "type": "string" }
+            },
+            "required": ["id", "name", "shortCode"],
+            "additionalProperties": false
+          }
+        },
+        "credits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "personName": { "type": "string" },
+              "position": { "type": "string" },
+              "accountId": { "type": "string", "format": "uuid" }
+            },
+            "required": ["personName", "position"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["teams", "credits"],
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "object",
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "page": { "type": "integer", "minimum": 1 },
+        "pageCount": { "type": "integer", "minimum": 0 },
+        "pageSize": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "format": "uuid" },
+              "workName": { "type": "string" },
+              "workUnitName": { "type": "string" },
+              "locale": { "type": "string" }
+            },
+            "required": ["id", "workName", "workUnitName", "locale"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["total", "page", "pageCount", "pageSize", "items"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["items"],
+  "additionalProperties": false
+}

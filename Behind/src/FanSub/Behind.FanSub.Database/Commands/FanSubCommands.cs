@@ -1728,13 +1728,10 @@ public sealed class ReleaseCommands(IFanSubContext context, IModuleFiles files, 
             .Select(unit => EF.Property<Guid>(unit, "WorkId"))
             .SingleAsync(cancellationToken);
         var recipients = await new FanSubWorkSubscriptions(FanSub).Recipients(workId, cancellationToken);
-        foreach (var recipient in recipients)
-        {
-            await notifications.Raise(new ModuleNotification(
-                FanSubModuleNames.Key, $"work-release:{releaseId}:{version}",
-                "fansub.notifications.workRelease", $"#/fansub/reader/{releaseId}",
-                Some(recipient), Some(FanSubModuleNames.TranslationReadGrant)), cancellationToken);
-        }
+        await notifications.RaiseMany(recipients.Select(recipient => new ModuleNotification(
+            FanSubModuleNames.Key, $"work-release:{releaseId}:{version}",
+            "fansub.notifications.workRelease", $"#/fansub/reader/{releaseId}",
+            Some(recipient), Some(FanSubModuleNames.TranslationReadGrant))), cancellationToken);
     }
 
     private async Task<ReleaseVersionChildren> PrepareChildren(

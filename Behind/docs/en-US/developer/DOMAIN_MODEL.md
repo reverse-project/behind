@@ -9,6 +9,8 @@ providers determine target visibility rather than embedding cross-module keys.
 safe link and optional recipient/grant audiences. `Notification` persists it;
 `NotificationReceipt` stores one user's observed-version read/archive state.
 Neither stores message bodies or its own creation/update times.
+`IModuleNotifications.RaiseMany` publishes a notification batch for fanout,
+such as recipient-specific FanSub notices, using the same idempotent event keys.
 `WebPushSubscription` binds an encrypted device endpoint to its human user
 and registering session; `WebPushDelivery` tracks bounded delivery attempts
 independently of inbox state. Visibility is live, not snapshotted authorization.

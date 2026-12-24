@@ -27,7 +27,8 @@ identity types to modules.
 `/notifications` supplies authenticated, no-store inbox pages and observed-version
 read/archive/restore actions. `/notifications/push` manages human-owned devices
 and returns only the VAPID public key. Sources implement
-`IModuleNotificationAccess`; live grants, module availability and source visibility
+`IModuleNotificationAccess`; modules use `IModuleNotifications.RaiseMany` for
+recipient fanout batches. Live grants, module availability and source visibility
 precede counting or mutation. `CanReadForUser` is a separate fail-closed background
 check so a dispatcher never fabricates an authenticated HTTP request. Core scopes
 age/locale filters for each valid refresh-session user. Push uses generic encrypted

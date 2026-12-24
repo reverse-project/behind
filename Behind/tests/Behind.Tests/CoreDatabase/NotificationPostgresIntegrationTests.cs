@@ -68,6 +68,17 @@ public sealed class NotificationPostgresIntegrationTests
                 }
                 return id;
             });
+        notifications.RaiseMany(Arg.Any<IEnumerable<ModuleNotification>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var ids = await store.RaiseMany(
+                    call.Arg<IEnumerable<ModuleNotification>>(), call.Arg<CancellationToken>());
+                if (fail)
+                {
+                    throw new InvalidOperationException("Notification failure.");
+                }
+                return ids;
+            });
         var commands = new FanSubTeamRegistrationCommands(
             context, new FanSubTeamCommands(context, Substitute.For<IModuleFiles>()), TimeProvider.System, notifications);
         var user = Guid.NewGuid();
@@ -165,6 +176,8 @@ public sealed class NotificationPostgresIntegrationTests
         context.Entry(delivery).Property<long>("ReleaseVersion").CurrentValue = 1;
         await context.SaveChangesAsync();
         Assert.True(await new FanSubWorkSubscriptions(context).Set(user, workId, true));
+        var secondSubscriber = Guid.NewGuid();
+        Assert.True(await new FanSubWorkSubscriptions(context).Set(secondSubscriber, workId, true));
         var releaseCommands = new ReleaseCommands(context, Substitute.For<IModuleFiles>(), notifications);
         notificationCount = await context.Notifications.AsNoTracking().CountAsync();
         fail = true;
@@ -179,7 +192,12 @@ public sealed class NotificationPostgresIntegrationTests
             $"work-release:{releaseId}:{published.Id.Version}", "fansub.notifications.workRelease",
             $"#/fansub/reader/{releaseId}", Some(user), Some(FanSubModuleNames.TranslationReadGrant));
         Assert.True(await new FanSubNotificationAccess(context).CanReadForUser(user, workNotice, default));
-        Assert.Contains(await store.Candidates(user), row => row.EventKey == workNotice.EventKey);
+        Assert.Single(await store.Candidates(user), row => row.EventKey == workNotice.EventKey && row.RecipientId == user);
+        Assert.Single(await store.Candidates(secondSubscriber),
+            row => row.EventKey == workNotice.EventKey && row.RecipientId == secondSubscriber);
+        Assert.Equal(notificationCount + 2, await context.Notifications.AsNoTracking().CountAsync());
+        await notifications.Received(2).RaiseMany(
+            Arg.Any<IEnumerable<ModuleNotification>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

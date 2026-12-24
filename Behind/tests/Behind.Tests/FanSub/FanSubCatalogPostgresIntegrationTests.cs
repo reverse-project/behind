@@ -87,6 +87,9 @@ public sealed class FanSubCatalogPostgresIntegrationTests
         await context.SaveChangesAsync();
         var subscriptions = new FanSubWorkSubscriptions(context);
         var user = Guid.NewGuid();
+        Assert.False(await subscriptions.Set(user, Guid.Empty, true));
+        Assert.True(await subscriptions.Set(user, Guid.Empty, false));
+        Assert.False(await subscriptions.IsSubscribed(user, Guid.Empty));
         Assert.True(await subscriptions.Set(user, workId, true));
         Assert.True(await subscriptions.IsSubscribed(user, workId));
         Assert.Equal([user], await subscriptions.Recipients(workId));

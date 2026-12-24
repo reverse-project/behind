@@ -21,9 +21,13 @@ public sealed class FanSubWorkSubscriptions(IFanSubContext context)
     public async Task<bool> Set(
         Guid userId, Guid workId, bool enabled, CancellationToken cancellationToken = default)
     {
-        if (userId == Guid.Empty || workId == Guid.Empty)
+        if (userId == Guid.Empty)
         {
-            throw new ArgumentException("A user and work are required.");
+            throw new ArgumentException("A user is required.", nameof(userId));
+        }
+        if (workId == Guid.Empty)
+        {
+            return !enabled;
         }
 
         await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);

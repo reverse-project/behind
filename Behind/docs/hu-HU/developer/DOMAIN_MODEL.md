@@ -9,6 +9,8 @@ A `ModuleNotification` idempotens moduleseményt, fordítási címet, biztonság
 hivatkozást és opcionális címzett-/jogcsoportot ír le. A `Notification` tárolja;
 a `NotificationReceipt` felhasználónkénti, megfigyelt verziós olvasási és
 archiválási állapot. Egyik sem tárol üzenettörzset vagy saját módosítási időt.
+Az `IModuleNotifications.RaiseMany` értesítési köteget publikál címzettenkénti
+FanSub-értesítésekhez is, ugyanazokkal az idempotens eseménykulcsokkal.
 A `WebPushSubscription` a titkosított eszközvégpontot emberi felhasználóhoz és
 regisztráló munkamenethez köti; a `WebPushDelivery` a listától független,
 korlátozott küldési próbálkozásokat követi. A láthatóság aktuális, nem mentett

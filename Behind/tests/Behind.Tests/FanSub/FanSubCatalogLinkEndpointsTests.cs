@@ -201,6 +201,6 @@ public sealed class FanSubCatalogLinkEndpointsTests
         using var stream = assembly.GetManifestResourceStream(resource)!;
         var schema = JsonNode.Parse(stream)!;
         schema["$ref"] = $"#/$defs/{definition}";
-        return JsonSchema.FromText(schema.ToJsonString());
+        return JsonSchemaTestHelper.FromText(schema.ToJsonString());
     }
 }

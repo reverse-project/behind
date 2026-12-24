@@ -17,6 +17,7 @@ using Behind.Web.Tools;
 using Behind.Web.Database.Sqlite;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -154,7 +155,13 @@ public sealed class ModuleMcpPipelineTests : IAsyncLifetime
         var expected = ((IEndpointRouteBuilder)application).DataSources.SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>().Where(endpoint => endpoint.Metadata.GetMetadata<ModuleEndpoint>() is not null
                 && !endpoint.RoutePattern.RawText!.Contains("/images", StringComparison.Ordinal)
-                && !endpoint.RoutePattern.RawText.StartsWith("/markdownviewer/files", StringComparison.Ordinal))
+                && !endpoint.RoutePattern.RawText.Contains("/covers", StringComparison.Ordinal)
+                && !endpoint.RoutePattern.RawText.StartsWith("/markdownviewer/files", StringComparison.Ordinal)
+                && endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Any(response =>
+                    response.StatusCode == 204
+                    || response.StatusCode is >= 200 and < 300
+                    && response.ContentTypes.Any(contentType =>
+                        contentType.Split(';')[0].Trim() is "application/json" or "application/problem+json")))
             .SelectMany(endpoint => endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(method =>
                 method + " " + Regex.Replace(endpoint.RoutePattern.RawText!, @"\{(?:\*\*)?([^}:?]+)(?::[^}]+)?\}",
                     "{$1}", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))));

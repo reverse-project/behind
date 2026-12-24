@@ -66,14 +66,18 @@ public sealed record UpdateWorkUnitRequest(
 
 public sealed record WorkGroupRequest(
     [property: Required, MaxLength(WorkGroup.MaxNameLength)] string Name,
-    [property: Range(0, int.MaxValue)] int Position,
-    JsonElement TotalUnits = default);
+    [property: Range(0, int.MaxValue)] int Position)
+{
+    public JsonElement TotalUnits { get; init; }
+}
 
 public sealed record UpdateWorkGroupRequest(
     [property: Required, MaxLength(WorkGroup.MaxNameLength)] string Name,
     [property: Range(0, int.MaxValue)] int Position,
-    [property: Range(1, long.MaxValue)] long ExpectedVersion,
-    JsonElement TotalUnits = default);
+    [property: Range(1, long.MaxValue)] long ExpectedVersion)
+{
+    public JsonElement TotalUnits { get; init; }
+}
 
 public sealed record SetWorkUnitGroupRequest(
     [property: Range(1, long.MaxValue)] long ExpectedVersion,

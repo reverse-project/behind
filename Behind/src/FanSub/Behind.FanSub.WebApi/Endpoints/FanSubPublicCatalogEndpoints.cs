@@ -38,9 +38,9 @@ public sealed record PublicCatalogWorkResponse(
     IReadOnlyList<PublicCatalogWorkUnitResponse> Units,
     IReadOnlyList<PublicCatalogWorkGroupResponse> Groups,
     IReadOnlyList<PublicCatalogWorkUnitResponse> UngroupedUnits,
-    string Status = "Active",
-    IReadOnlyList<WorkTranslationProgressResponse>? TranslationProgress = null,
-    Guid Id = default,
+    string Status,
+    IReadOnlyList<WorkTranslationProgressResponse>? TranslationProgress,
+    Guid Id,
     string? CoverImageUrl = null);
 
 public sealed record PublicCatalogWorkGroupResponse(

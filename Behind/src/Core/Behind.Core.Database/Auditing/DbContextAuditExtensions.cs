@@ -41,7 +41,8 @@ public static class DbContextAuditExtensions
                         ? actor.OnBehalfOf(entry.SessionUserId)
                         : actor);
 
-                if (value is AuditLogEntry.Deleted or AuditLogEntry.Restored or AuditLogEntry.HardDeleted)
+                if ((value is AuditLogEntry.Deleted or AuditLogEntry.Restored or AuditLogEntry.HardDeleted)
+                    && context.Model.FindEntityType(typeof(EntityLifecycleState)) is not null)
                 {
                     await context.AdvanceLifecycleTokenAsync(
                         entry.AuditEntityName, entry.AuditEntityKey, cancellationToken);

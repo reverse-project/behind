@@ -8,7 +8,7 @@ public sealed record McpConfiguration
 
     public int MaxRequestBytes { get; init; } = 1048576;
 
-    public int MaxResponseBytes { get; init; } = 1048576;
+    public int MaxResponseBytes { get; init; } = 4 * 1048576;
 
     public string[] AllowedOrigins { get; init; } = [];
 }

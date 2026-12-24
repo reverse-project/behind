@@ -224,6 +224,7 @@ public sealed class StartupSetupTests : IDisposable
                     {
                         CoreModule.Descriptor,
                         Behind.Contact.WebApi.ContactModule.Descriptor,
+                        Behind.FanSub.WebApi.FanSubModule.Descriptor,
                         Behind.Forum.WebApi.ForumModule.Descriptor,
                         Behind.DatabaseMigrator.WebApi.DatabaseMigratorModule.Descriptor,
                         Behind.MarkdownViewer.WebApi.MarkdownViewerModule.Descriptor,

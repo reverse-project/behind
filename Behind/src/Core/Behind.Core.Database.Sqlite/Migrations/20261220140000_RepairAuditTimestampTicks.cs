@@ -16,7 +16,8 @@ public sealed class RepairAuditTimestampTicks : Migration
             INSERT INTO "AuditTimestampFormatCheck" ("Valid")
             SELECT 0 FROM "AuditLogEntries"
             WHERE typeof("Timestamp") = 'text'
-              AND (strftime('%Y-%m-%d %H:%M:%f+00:00', "Timestamp") IS NOT "Timestamp"
+              AND ((strftime('%Y-%m-%d %H:%M:%f+00:00', "Timestamp") IS NOT "Timestamp"
+                    AND strftime('%Y-%m-%d %H:%M:%S+00:00', "Timestamp") IS NOT "Timestamp")
                    OR substr("Timestamp", 1, 4) = '0000');
 
             UPDATE "AuditLogEntries"

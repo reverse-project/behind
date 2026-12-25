@@ -8,6 +8,9 @@ internal static class JsonSchemaTestHelper
     public static JsonSchema FromText(string jsonText) =>
         JsonSchema.FromText(jsonText, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
 
-    public static EvaluationResults Evaluate(this JsonSchema schema, JsonNode? instance) =>
-        schema.Evaluate(JsonSerializer.SerializeToElement(instance));
+    extension(JsonSchema schema)
+    {
+        public EvaluationResults Evaluate(JsonNode? instance) =>
+            schema.Evaluate(JsonSerializer.SerializeToElement(instance));
+    }
 }

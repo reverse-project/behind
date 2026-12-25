@@ -309,4 +309,21 @@ public sealed class ResilientJsonConfigurationTests : IDisposable
 
         Assert.True(cache.TryAdd("name", new object()));
     }
+
+    [Fact]
+    public async Task OptionsCacheInvalidationService_StopsObservingChangesAfterStop()
+    {
+        var configuration = new ReloadableMemoryConfiguration(new Dictionary<string, string?> { ["Sample:Name"] = "first" });
+        using var source = new ReloadableOption<string>(configuration, c => c["Sample:Name"]!);
+        var cache = new OptionsCache<object>();
+        var cached = cache.GetOrAdd("name", () => new object());
+        var service = new OptionsCacheInvalidationService<string, object>(source, cache);
+
+        await service.StopAsync(CancellationToken.None);
+        await service.StartAsync(CancellationToken.None);
+        await service.StopAsync(CancellationToken.None);
+        configuration.Update("Sample:Name", "second");
+
+        Assert.Same(cached, cache.GetOrAdd("name", () => new object()));
+    }
 }

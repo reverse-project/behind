@@ -9,7 +9,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -26,7 +25,7 @@ public sealed class ServiceUserPostgresIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "service-users").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "service-users").Build();
         await postgres.StartAsync();
         var connection = postgres.GetConnectionString();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>()

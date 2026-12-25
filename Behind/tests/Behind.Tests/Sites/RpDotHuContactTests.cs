@@ -6,6 +6,8 @@ using Behind.Contact.Database;
 using Behind.Contact.Database.Commands;
 using Behind.Contact.Domain;
 using Behind.Core.Database;
+using Behind.Core.Database.Migrator;
+using Behind.Core.Domain;
 using Behind.Sites.RPDotHu;
 using Behind.Sites.RPDotHu.Database.Migrator;
 using Behind.Sites.RPDotHu.Database.Postgres;
@@ -17,7 +19,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Testcontainers.PostgreSql;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Behind.Tests.Sites;
 
@@ -63,6 +65,24 @@ public sealed class RpDotHuContactTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void SiteModelExcludesContactWhenModuleIsNotInstalled(bool postgres)
+    {
+        using AbstractCoreContext context = postgres
+            ? new RpDotHuContextPostgres(
+                new DbContextOptionsBuilder<RpDotHuContextPostgres>().UseNpgsql("Host=localhost;Database=rpdothu").Options,
+                ModuleCatalog.Empty)
+            : new RpDotHuContextSqlite(
+                new DbContextOptionsBuilder<RpDotHuContextSqlite>().UseSqlite("Data Source=:memory:").Options,
+                ModuleCatalog.Empty);
+
+        Assert.NotNull(context.Model.FindEntityType(typeof(User)));
+        Assert.Null(context.Model.FindEntityType(typeof(ContactForm)));
+        Assert.Null(context.Model.FindEntityType(typeof(ContactRequest)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task SqliteMigratorAddsContactAndPreservesExistingData(bool upgrade)
     {
         using var configuration = new TemporarySiteConfiguration("rphu");
@@ -78,7 +98,7 @@ public sealed class RpDotHuContactTests
         using var settings = new ConfigurationManager();
         settings.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = settings["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "rpdothu-contact").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "rpdothu-contact").Build();
         await postgres.StartAsync();
         using var configuration = new TemporarySiteConfiguration("rphu");
         configuration.Write("database.json", JsonSerializer.Serialize(new
@@ -87,6 +107,82 @@ public sealed class RpDotHuContactTests
             Database = new { Provider = "Postgres", Key = "DefaultConnection" }
         }));
         await VerifyMigrator(configuration, upgrade, true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SqliteMigratorServiceMigratesAndSeedsIdempotently(bool includeSeed)
+    {
+        using var configuration = new TemporarySiteConfiguration("rphu");
+        await VerifyMigratorService(configuration, includeSeed);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task PostgresMigratorServiceMigratesAndSeedsIdempotently()
+    {
+        using var settings = new ConfigurationManager();
+        settings.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = settings["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image must be configured.");
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "rpdothu-service").Build();
+        await postgres.StartAsync();
+        using var configuration = new TemporarySiteConfiguration("rphu");
+        configuration.Write("database.json", JsonSerializer.Serialize(new
+        {
+            ConnectionStrings = new { DefaultConnection = postgres.GetConnectionString() },
+            Database = new { Provider = "Postgres", Key = "DefaultConnection" }
+        }));
+        await VerifyMigratorService(configuration, true);
+    }
+
+    private static async Task VerifyMigratorService(TemporarySiteConfiguration configuration, bool includeSeed)
+    {
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            ContentRootPath = configuration.ConfigDirectory
+        });
+        builder.AddRpDotHuMigrator();
+        var host = Substitute.For<IHost>();
+        host.StopAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        builder.Services.AddSingleton(host);
+        var seed = Substitute.For<IModuleSeed>();
+        seed.SeedAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        if (includeSeed)
+        {
+            builder.Services.AddSingleton(seed);
+        }
+        await using var services = builder.Services.BuildServiceProvider();
+
+        async Task Run()
+        {
+            using var migrator = new MigratorService(services, NullLogger<MigratorService>.Instance);
+            await migrator.StartAsync(CancellationToken.None);
+            await migrator.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(60));
+        }
+
+        await Run();
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AbstractCoreContext>();
+        var users = await context.Users.CountAsync();
+        var roles = await context.Roles.CountAsync();
+        var menus = await context.Menus.CountAsync();
+        Assert.True(users >= 2);
+        Assert.True(roles > 0);
+        Assert.True(menus > 0);
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<ICoreDatabaseMigrator>().PendingMigrationsAsync());
+        Assert.Empty(await Assert.Single(scope.ServiceProvider.GetServices<IModuleMigrator>()).PendingMigrationsAsync());
+        Assert.Empty(await ((IContactContext)context).ContactForms.ToListAsync());
+
+        await Run();
+        Assert.Equal(users, await context.Users.CountAsync());
+        Assert.Equal(roles, await context.Roles.CountAsync());
+        Assert.Equal(menus, await context.Menus.CountAsync());
+        await host.Received(2).StopAsync(Arg.Any<CancellationToken>());
+        if (includeSeed)
+        {
+            await seed.Received(2).SeedAsync(Arg.Any<CancellationToken>());
+        }
     }
 
     private static async Task VerifyMigrator(TemporarySiteConfiguration configuration, bool upgrade, bool postgres)

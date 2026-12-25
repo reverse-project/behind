@@ -15,7 +15,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -28,7 +27,7 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         var catalog = ModuleCatalog.Create([Behind.Contact.WebApi.ContactModule.Descriptor, QuotesModule.Descriptor,
             Behind.Sport.WebApi.SportModule.Descriptor, Behind.Forum.WebApi.ForumModule.Descriptor]).GetOrElse(ModuleCatalog.Empty);
@@ -48,7 +47,7 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         await using var context = new CoreContextPostgres(new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -89,7 +88,7 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         await using var context = new CoreContextPostgres(new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -130,7 +129,7 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString())
             .AddInterceptors(Auditing()).Options;
@@ -184,7 +183,7 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         var catalog = ModuleCatalog.Create([QuotesModule.Descriptor, Behind.Sport.WebApi.SportModule.Descriptor, Behind.Forum.WebApi.ForumModule.Descriptor]).GetOrElse(ModuleCatalog.Empty);
         var options = new DbContextOptionsBuilder<WebContextPostgres>().UseNpgsql(postgres.GetConnectionString())

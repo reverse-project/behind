@@ -110,6 +110,20 @@ public sealed class SettingsAuditFilterTests : IDisposable
     }
 
     [Fact]
+    public async Task MissingAppSettingsValuesAndUnknownActionsAreRejectedWithoutAuditing()
+    {
+        var update = new SettingsUpdateRequest(null!);
+        Assert.IsType<BadRequest>(await Invoke("appsettings.json", update, () => SettingsEndpoints.Update(
+            "appsettings.json", update, Catalog, TestLocales.Embedded, security,
+            NullLogger<SettingsEndpoints>.Instance, default)));
+        var action = new SettingsActionRequest("Backend:UnknownAction");
+        Assert.IsType<BadRequest>(await Invoke("backend.json", action, () => SettingsEndpoints.Generate(
+            "backend.json", action, Catalog, security, NullLogger<SettingsEndpoints>.Instance, default)));
+
+        Assert.Empty(await Rows());
+    }
+
+    [Fact]
     public async Task SpecializedEditorsAndGeneratedSettingsRecordNamesWithoutValues()
     {
         var forwarded = new ForwardedHeadersSettings(true, ["192.0.2.8"], 2);
@@ -280,6 +294,60 @@ public sealed class SettingsAuditFilterTests : IDisposable
         Assert.Equal(["Security:MagicLink:ActualSecret", "Security:MagicLink:OldSecret"], paths);
         Assert.DoesNotContain(oldSecret, JsonSerializer.Serialize(
             Assert.IsType<AuditLogEntry.Updated>(row.Entry.Action).Differences));
+    }
+
+    [Fact]
+    public async Task WebPushKeyUpdateAuditsBothFieldsWithoutTheirValues()
+    {
+        var request = new SettingsActionRequest(SettingsAction.VapidKeys.Path);
+        Assert.IsType<NoContent>(await Invoke("backend.json", request, async () =>
+        {
+            await File.WriteAllTextAsync(PathOf("backend.json"), """
+                {"Backend":{"Notifications":{"WebPush":{"PrivateKey":"private-test-value","PublicKey":"public-test-value"}}}}
+                """);
+            return Results.NoContent();
+        }));
+        var row = Assert.Single(await Rows());
+        var differences = Assert.IsType<AuditLogEntry.Updated>(row.Entry.Action).Differences;
+        Assert.Equal(new[]
+        {
+            "Backend:Notifications:WebPush:PrivateKey",
+            "Backend:Notifications:WebPush:PublicKey"
+        }, differences.Select(item => item.PropertyName));
+        Assert.DoesNotContain("test-value", JsonSerializer.Serialize(differences));
+        Assert.All(differences, item =>
+        {
+            Assert.Null(item.OldValue);
+            Assert.Null(item.NewValue);
+        });
+    }
+
+    [Fact]
+    public async Task UnknownFileAndReadOnlySettingsRunTheHandlerWithoutAuditing()
+    {
+        await using var database = factory.CreateAuditedContext(Actor);
+        var readOnly = Options.Create(new SecurityConfiguration(true, None, None, None));
+        var filter = new SettingsAuditFilter(Catalog, readOnly, database,
+            new FixedAuditActorProvider(Actor), TimeProvider.System);
+        var http = new DefaultHttpContext();
+        http.Request.RouteValues["file"] = "backend.json";
+        var invocation = new DefaultEndpointFilterInvocationContext(http, Request("Backend:Comments:News", "false"));
+        var calls = 0;
+        Assert.IsType<NoContent>(await filter.InvokeAsync(invocation, _ =>
+        {
+            calls++;
+            return ValueTask.FromResult<object?>(Results.NoContent());
+        }));
+        http.Request.RouteValues["file"] = "missing.json";
+        var writableFilter = new SettingsAuditFilter(Catalog, security, database,
+            new FixedAuditActorProvider(Actor), TimeProvider.System);
+        Assert.IsType<NoContent>(await writableFilter.InvokeAsync(invocation, _ =>
+        {
+            calls++;
+            return ValueTask.FromResult<object?>(Results.NoContent());
+        }));
+        Assert.Equal(2, calls);
+        Assert.Empty(await Rows());
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using Behind.Core.Database;
 using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Sqlite;
 using Behind.Core.Database.Auditing;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Behind.Common.Database;
 using Behind.Common;
@@ -140,6 +141,55 @@ public sealed class PrivateMessageStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ReportMessagesRejectInvalidInputAndUnknownParticipants()
+    {
+        await using var context = Context(true);
+        var store = new PrivateMessageStore(context);
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateReport(_sender, " ", "reason"));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateReport(_sender, new string('x', 201), "reason"));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateReport(_sender, "report", " "));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateReport(Guid.NewGuid(), "report", "reason"));
+        var report = await store.CreateReport(_sender, "report", "reason");
+        await Assert.ThrowsAsync<ArgumentException>(() => store.AppendReportMessage(report, _sender, " "));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.AppendReportMessage(Guid.NewGuid(), _sender, "message"));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.AppendReportMessage(report, Guid.NewGuid(), "message"));
+        Assert.Single(Value(await store.Find(_sender, report)).Messages);
+    }
+
+    [Fact]
+    public async Task InvitationsValidateRecipientsAndKeepExistingParticipants()
+    {
+        await using var context = Context(true);
+        var store = new PrivateMessageStore(context);
+        var id = MessageId(await store.Create(_sender, "group", "history", [_recipient], [], [], [], true, false));
+        Assert.Equal(Some("invalid-recipients"), (await store.Invite(_sender, id, [], [], [], [])).Error);
+        Assert.Equal(Some("invalid-recipients"), (await store.Invite(_sender, id, [_other], [], [_other], [])).Error);
+        Assert.Equal(Some("invalid-recipients"), (await store.Invite(_sender, id, [Guid.NewGuid()], [], [], [])).Error);
+        Assert.Equal(Some("invalid-recipients"),
+            (await store.Invite(_sender, id, [], [Guid.NewGuid()], [], [], systemModerator: true)).Error);
+        var tooMany = Enumerable.Range(0, PrivateMessageStore.MaxRecipients).Select(_ => Guid.NewGuid()).ToArray();
+        Assert.Equal(Some("invalid-recipients"), (await store.Invite(_sender, id, tooMany, [], [], [])).Error);
+        Assert.True((await store.Invite(_sender, id, [_recipient], [], [], [])).Succeeded);
+        Assert.True((await store.Find(_other, id)).IsNone());
+        Assert.Equal("history", Assert.Single(Value(await store.Find(_recipient, id)).Messages).Content);
+    }
+
+    [Fact]
+    public async Task BlockingAndReplyValidationRejectInvalidTargets()
+    {
+        await using var context = Context(true);
+        var store = new PrivateMessageStore(context);
+        Assert.Equal(Some("invalid"), (await store.SetBlock(_sender, _sender, true)).Error);
+        Assert.Equal(Some("not-found"), (await store.SetBlock(_sender, Guid.NewGuid(), true)).Error);
+        var id = MessageId(await store.Create(_sender, "subject", "initial", [_recipient], [], [], [], false, false));
+        Assert.Equal(Some("invalid"), (await store.Reply(_recipient, id, " ")).Error);
+        Assert.Equal(Some("not-found"), (await store.Reply(_other, id, "message")).Error);
+        Assert.Equal(Some("invalid-reply"), (await store.Reply(_recipient, id, "message", Some(Guid.NewGuid()))).Error);
+        Assert.True((await store.FindEvidence(_sender, Guid.NewGuid())).IsNone());
+        Assert.Single(Value(await store.Find(_recipient, id)).Messages);
+    }
+
+    [Fact]
     public async Task NewVisibleRepliesRestoreUnreadStateAndCrossThreadRepliesAreRejected()
     {
         await using var context = Context(true);
@@ -174,6 +224,34 @@ public sealed class PrivateMessageStoreTests : IDisposable
         var ordinary = MessageId(await store.Create(_sender, "ordinary", "message", [_recipient], [], [], [], false, false));
         await store.DeleteReportConversation(ordinary, CancellationToken.None);
         Assert.False((await store.Find(_sender, ordinary)).IsNone());
+    }
+
+    [Fact]
+    public async Task DeletingReportRemovesItsMessagesReadsMailboxesAndPendingEmail()
+    {
+        await using var context = Context(true);
+        var store = new PrivateMessageStore(context);
+        var report = await store.CreateReport(_sender, "report", "reason");
+        await store.AppendReportMessage(report, _other, "moderator response");
+        var message = Value(await store.Find(_sender, report)).Messages.Single(item => item.AuthorId == _other);
+        Assert.True((await store.SetMailbox(_sender, report, "read")).Succeeded);
+        Assert.True((await store.SetMailbox(_sender, report, "delete")).Succeeded);
+        var emails = new PrivateMessageEmailStore(context);
+        var delivery = Guid.NewGuid();
+        emails.Stage(new PrivateMessageEmailDeliveryDto(new(delivery, 1), report, message.Id,
+            _sender, "sender@example.test", "pending", 0));
+        await context.SaveChangesAsync();
+        Assert.Single(await emails.Pending(CancellationToken.None));
+        Assert.NotEmpty(await context.PrivateMessageReads.ToListAsync());
+        Assert.NotEmpty(await context.PrivateMailboxes.ToListAsync());
+
+        await store.DeleteReportConversation(report, CancellationToken.None);
+
+        Assert.True((await store.Find(_sender, report)).IsNone());
+        Assert.Empty(await context.PrivateMessages.ToListAsync());
+        Assert.Empty(await context.PrivateMessageReads.ToListAsync());
+        Assert.Empty(await context.PrivateMailboxes.ToListAsync());
+        Assert.Empty(await emails.Pending(CancellationToken.None));
     }
 
     [Fact]
@@ -427,6 +505,10 @@ public sealed class PrivateMessageStoreTests : IDisposable
         Assert.Equal(Some("invalid-recipients"), (await store.Create(_sender, "subject", "body", [], [], [], [], false, false)).Error);
         Assert.Equal(Some("invalid-recipients"), (await store.Create(
             _sender, "subject", "body", [_recipient], [], [_recipient], [], false, false)).Error);
+        Assert.Equal(Some("invalid-recipients"), (await store.Create(
+            _sender, "subject", "body", [_recipient], [Guid.NewGuid()], [], [], true, false, true)).Error);
+        Assert.Equal(Some("invalid-recipients"), (await store.Create(
+            _sender, "subject", "body", [_recipient], [_role], [], [_role], true, false, true)).Error);
     }
 
     private CoreContextSqlite Context(bool audited = false) =>

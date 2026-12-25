@@ -11,7 +11,6 @@ using Behind.Sport.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.Sport;
 
@@ -25,7 +24,7 @@ public sealed class SportPostgresMappingIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "sport-read-snapshot")
             .Build();
         await postgres.StartAsync();
@@ -83,7 +82,7 @@ public sealed class SportPostgresMappingIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "sport-mappings")
             .Build();
         await postgres.StartAsync();

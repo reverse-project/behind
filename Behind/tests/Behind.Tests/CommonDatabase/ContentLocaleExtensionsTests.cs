@@ -124,6 +124,43 @@ public sealed class ContentLocaleExtensionsTests
         Assert.Equal("hu-HU", scope.EffectiveLocales[Key<VfsFile>(Image)]);
     }
 
+    [Theory]
+    [InlineData("Page")]
+    [InlineData("Pages")]
+    public async Task FileOwnerTypeDisambiguatesParentsWithTheSameId(string ownerType)
+    {
+        await using var context = new LocaleContext();
+        await context.Database.EnsureCreatedAsync();
+        context.AddRange(
+            new Page { Id = Parent, Version = 1 },
+            new VfsFile { Id = Parent, Version = 1 },
+            new VfsFile { Id = Image, Version = 1, ParentId = Parent, Type = ownerType });
+        await context.SaveChangesAsync();
+
+        var scope = await context.ResolveContentLocales(
+            [new(nameof(Page), Parent, "hu-HU"), new(nameof(VfsFile), Parent, "en-US")], "en-US");
+
+        Assert.Equal("hu-HU", scope.EffectiveLocales[Key<VfsFile>(Image)]);
+        Assert.Contains(Key<VfsFile>(Image), scope.HiddenKeys);
+        Assert.DoesNotContain(Key<VfsFile>(Parent), scope.HiddenKeys);
+    }
+
+    [Fact]
+    public async Task UnrecognizedFileOwnerFallsBackToTheAvailableParent()
+    {
+        await using var context = new LocaleContext();
+        await context.Database.EnsureCreatedAsync();
+        context.AddRange(
+            new Page { Id = Parent, Version = 1 },
+            new VfsFile { Id = Image, Version = 1, ParentId = Parent, Type = "Unknown" });
+        await context.SaveChangesAsync();
+
+        var scope = await context.ResolveContentLocales([new(nameof(Page), Parent, "hu-HU")], "en-US");
+
+        Assert.Equal("hu-HU", scope.EffectiveLocales[Key<VfsFile>(Image)]);
+        Assert.Contains(Key<VfsFile>(Image), scope.HiddenKeys);
+    }
+
     private sealed class LocaleContext : DbContext, IContentLocaleContext
     {
         public bool IncludeAllContentLocales { get; set; }
@@ -160,6 +197,7 @@ public sealed class ContentLocaleExtensionsTests
         public Guid Id { get; set; }
         public long Version { get; set; }
         public Guid? ParentId { get; set; }
+        public string? Type { get; set; }
     }
 
     private sealed class NonGuid { public int Id { get; set; } }

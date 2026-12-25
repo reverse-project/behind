@@ -24,6 +24,57 @@ namespace Behind.Tests.CoreWebApi;
 
 public sealed class NotificationWorkflowTests
 {
+    [Fact]
+    public async Task ForumNotificationsRequireValidEventsAndVisibleTopic()
+    {
+        using var bed = new SportTestBed();
+        await using var context = bed.Read();
+        var author = new HumanUser();
+        context.Users.Add(author);
+        await context.SaveChangesAsync();
+        var authorId = context.Entry(author).Property<Guid>("Id").CurrentValue;
+        var boards = new ForumBoardCommands(context);
+        var board = Assert.IsType<VersionedSaveResult.Saved>(await boards.Create(new ForumBoard("Board", "", null)));
+        var posts = new ForumPostCommands(context, Substitute.For<IModuleNotifications>());
+        var topic = Assert.IsType<VersionedSaveResult.Saved>(await posts.Create(
+            board.Id.Key, null, authorId, new ForumPost("Topic", "Body", PublicationState.Published)));
+        var reply = Assert.IsType<VersionedSaveResult.Saved>(await posts.Create(
+            board.Id.Key, topic.Id.Key, authorId, new ForumPost("", "Reply", PublicationState.Pending)));
+        var access = new ForumNotificationAccess(new Behind.Forum.Database.ForumQueries(context));
+        var notice = new ModuleNotification("forum", $"forum-review:{reply.Id.Key}:1", "review", "#/forum", Some(authorId), None);
+        foreach (var key in new[] { "", "forum-review", $"other:{reply.Id.Key}:1", "forum-review:not-a-guid:1",
+                     $"forum-review:{Guid.NewGuid()}:1" })
+        {
+            Assert.False(await access.CanReadForUser(authorId, notice with { EventKey = key }, default));
+        }
+        Assert.True(await access.CanReadForUser(authorId, notice, default));
+        Assert.False(await access.CanReadForUser(Guid.NewGuid(), notice, default));
+        Assert.True(await access.CanReadForUser(Guid.NewGuid(),
+            notice with { EventKey = $"forum-moderation:{reply.Id.Key}:1" }, default));
+        Assert.True(await posts.Delete(topic.Id.Key));
+        Assert.False(await access.CanReadForUser(authorId, notice, default));
+    }
+
+    [Fact]
+    public async Task CoreNotificationAccessChecksEventShapeAndCurrentTargets()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var context = factory.CreateAuditedContext(AuditActor.Anonymous);
+        var user = await DatabaseSeedHelper.SeedHumanUserAsync(context, "notice-access@example.test");
+        var other = Guid.NewGuid();
+        var access = new CoreNotificationAccess(context, new PrivateMessageStore(context), Substitute.For<IAccessQueries>());
+        var notice = new ModuleNotification("core", "", "notification", "#/notifications", Some(user), None);
+        foreach (var eventKey in new[] { "", "registration", "registration:not-a-guid", $"unknown:{user}" })
+        {
+            Assert.False(await access.CanReadForUser(user, notice with { EventKey = eventKey }, default));
+        }
+        Assert.False(await access.CanReadForUser(user, notice with { EventKey = $"registration:{other}" }, default));
+        Assert.True(await access.CanReadForUser(user, notice with { EventKey = $"registration:{user}" }, default));
+        Assert.False(await access.CanReadForUser(other, notice with { EventKey = $"registration-approved:{user}" }, default));
+        Assert.True(await access.CanReadForUser(user, notice with { EventKey = $"registration-approved:{user}" }, default));
+        Assert.False(await access.CanReadForUser(user, notice with { EventKey = $"report:{Guid.NewGuid()}" }, default));
+    }
+
     [Theory]
     [InlineData(ScheduleNotification.Never, true, 0)]
     [InlineData(ScheduleNotification.Never, false, 0)]

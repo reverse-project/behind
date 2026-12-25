@@ -2,6 +2,7 @@ using System.Text.Json;
 using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Common.Database.Modules;
+using Behind.Common.Storage;
 using Behind.FanSub.Common;
 using Behind.FanSub.Database.DataTransferObjects;
 using Behind.FanSub.Database.Queries;
@@ -20,6 +21,76 @@ namespace Behind.Tests.FanSub;
 
 public sealed class FanSubDraftPreviewEndpointTests
 {
+    [Fact]
+    public async Task DirectDraftAndPublishedPreviewsHandleMissingOversizedAndAvailableImages()
+    {
+        var releaseId = Guid.NewGuid();
+        var pageId = Guid.NewGuid();
+        var imageId = Guid.NewGuid();
+        var page = new ReleasePageListing(pageId, 2, releaseId, 4, imageId, "page.png", 0);
+        var queries = Substitute.For<IFanSubReleasePageQueries>();
+        var files = Substitute.For<IModuleFiles>();
+        var configuration = Substitute.For<IOptionsSnapshot<FanSubConfiguration>>();
+        configuration.Value.Returns(new FanSubConfiguration { MaxPageImageBytes = 10 });
+        var http = new DefaultHttpContext();
+        queries.FindDraftPage(releaseId, 4, pageId, http.RequestAborted).Returns(None);
+        queries.FindPublishedPage(pageId, http.RequestAborted).Returns(None);
+        Assert.IsType<BadRequest>(await FanSubReleasePageEndpoints.PreviewDraftPage(
+            releaseId, pageId, http, queries, files, configuration, 0));
+        Assert.IsType<NotFound>(await FanSubReleasePageEndpoints.PreviewDraftPage(
+            releaseId, pageId, http, queries, files, configuration, 4));
+        Assert.IsType<NotFound>(await FanSubReleasePageEndpoints.PreviewPublishedPage(
+            pageId, http, queries, files, configuration));
+        queries.FindDraftPage(releaseId, 4, pageId, http.RequestAborted).Returns(Some(page));
+        queries.FindPublishedPage(pageId, http.RequestAborted).Returns(Some(page));
+        files.OpenScoped(FanSubFileTypes.ReleasePages, releaseId, imageId, 10, http.RequestAborted).Returns(None);
+        Assert.IsType<NotFound>(await FanSubReleasePageEndpoints.PreviewDraftPage(
+            releaseId, pageId, http, queries, files, configuration, 4));
+        Assert.IsType<NotFound>(await FanSubReleasePageEndpoints.PreviewPublishedPage(
+            pageId, http, queries, files, configuration));
+        files.OpenScoped(FanSubFileTypes.ReleasePages, releaseId, imageId, 10, http.RequestAborted)
+            .Returns(_ => Task.FromException<Option<IModuleFiles.FileContent>>(new ContentSizeLimitExceededException()));
+        Assert.Equal(413, Assert.IsType<JsonHttpResult<ReleasePageLimitResponse>>(
+            await FanSubReleasePageEndpoints.PreviewDraftPage(releaseId, pageId, http, queries, files, configuration, 4)).StatusCode);
+        Assert.Equal(413, Assert.IsType<JsonHttpResult<ReleasePageLimitResponse>>(
+            await FanSubReleasePageEndpoints.PreviewPublishedPage(pageId, http, queries, files, configuration)).StatusCode);
+        files.OpenScoped(FanSubFileTypes.ReleasePages, releaseId, imageId, 10, http.RequestAborted)
+            .Returns(Some(new IModuleFiles.FileContent("image/png", [1, 2])));
+        var draft = Assert.IsType<FileContentHttpResult>(
+            await FanSubReleasePageEndpoints.PreviewDraftPage(releaseId, pageId, http, queries, files, configuration, 4));
+        var published = Assert.IsType<FileContentHttpResult>(
+            await FanSubReleasePageEndpoints.PreviewPublishedPage(pageId, http, queries, files, configuration));
+        Assert.Equal("image/png", draft.ContentType);
+        Assert.Equal(new byte[] { 1, 2 }, published.FileContents.ToArray());
+    }
+
+    [Fact]
+    public async Task PreviewUrlIssuanceRequiresDraftLocaleAndScopedImage()
+    {
+        var releaseId = Guid.NewGuid();
+        var pageId = Guid.NewGuid();
+        var imageId = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubReleasePageQueries>();
+        var files = Substitute.For<IModuleFiles>();
+        var protector = new EphemeralDataProtectionProvider();
+        var clock = new ManualTimeProvider(DateTimeOffset.Parse("2026-12-21T19:00:00Z"));
+        var http = new DefaultHttpContext();
+        Assert.IsType<BadRequest>(await FanSubReleasePageEndpoints.CreateDraftPreviewUrl(
+            releaseId, pageId, http, queries, files, protector, clock, 0));
+        queries.FindDraftPage(releaseId, 4, pageId, http.RequestAborted).Returns(None);
+        Assert.IsType<NotFound>(await FanSubReleasePageEndpoints.CreateDraftPreviewUrl(
+            releaseId, pageId, http, queries, files, protector, clock, 4));
+        queries.FindDraftPage(releaseId, 4, pageId, http.RequestAborted)
+            .Returns(Some(new ReleasePageListing(pageId, 1, releaseId, 4, imageId, "page.png", 0)));
+        queries.FindDraftContentLocale(releaseId, 4, http.RequestAborted).Returns(None);
+        Assert.IsType<NotFound>(await FanSubReleasePageEndpoints.CreateDraftPreviewUrl(
+            releaseId, pageId, http, queries, files, protector, clock, 4));
+        queries.FindDraftContentLocale(releaseId, 4, http.RequestAborted).Returns(Some<Option<string>>(None));
+        files.GetScoped(FanSubFileTypes.ReleasePages, releaseId, imageId, http.RequestAborted).Returns(None);
+        Assert.IsType<NotFound>(await FanSubReleasePageEndpoints.CreateDraftPreviewUrl(
+            releaseId, pageId, http, queries, files, protector, clock, 4));
+    }
+
     [Fact]
     public async Task DraftPreviewUrlIsScopedShortLivedAndCanBeReadAfterAuthorization()
     {

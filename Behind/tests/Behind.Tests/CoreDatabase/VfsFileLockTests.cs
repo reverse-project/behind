@@ -10,7 +10,6 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreDatabase;
@@ -105,7 +104,7 @@ public sealed class VfsFileLockPostgresIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "vfs-reconciliation").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "vfs-reconciliation").Build();
         await postgres.StartAsync();
         await using var context = new CoreContextPostgres(
             new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options);
@@ -128,7 +127,7 @@ public sealed class VfsFileLockPostgresIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "vfs-file-lock").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "vfs-file-lock").Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString()).Options;

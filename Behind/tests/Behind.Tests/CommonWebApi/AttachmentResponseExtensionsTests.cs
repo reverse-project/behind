@@ -39,6 +39,16 @@ public class AttachmentResponseExtensionsTests
         Assert.Equal("application/octet-stream", File(contentType).ToStoredContentType(100));
     }
 
+    [Theory]
+    [InlineData(9, "application/octet-stream")]
+    [InlineData(10, "text/plain")]
+    [InlineData(8, "application/octet-stream")]
+    [InlineData(0, "application/octet-stream")]
+    public void ToStoredContentType_EnforcesLengthOnMediaTypeWithoutParameters(int maxLength, string expected)
+    {
+        Assert.Equal(expected, File("text/plain; charset=utf-8").ToStoredContentType(maxLength));
+    }
+
     [Fact]
     public void ToAttachment_SendsTheFileAsADownloadThatCannotBeSniffedAndMustBeRevalidated()
     {

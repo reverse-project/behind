@@ -6,7 +6,6 @@ using Behind.Core.Database.Postgres;
 using Behind.Core.Database.Queries;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -31,7 +30,7 @@ public sealed class ModuleFilesScopedPostgresIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "scoped-vfs").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "scoped-vfs").Build();
         await postgres.StartAsync();
         await using var context = new CoreContextPostgres(
             new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options);
@@ -101,6 +100,16 @@ internal static class ScopedVfsAssertions
         Assert.Equal(None, await files.OpenScoped(type, parent, unattached));
         Assert.Equal(None, await files.OpenScoped(type, parent, Guid.NewGuid()));
         await store.Received(1).Read(Arg.Any<string>(), Arg.Any<CancellationToken>());
+
+        var queries = new VfsQueries(context, store);
+        Assert.Equal(None, await queries.OpenScoped(type, parent, Guid.Empty));
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            var inTransaction = await queries.OpenScoped(type, parent, current);
+            Assert.NotEqual(None, inTransaction);
+            Assert.Same(transaction, context.Database.CurrentTransaction);
+            await transaction.RollbackAsync();
+        }
 
         store.Read($"{type}/{parent:D}/{second:D}", Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<Option<byte[]>>(None));

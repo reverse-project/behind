@@ -2,7 +2,6 @@ using System.Data;
 using Behind.Common.Database.Modules;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CommonDatabase;
 
@@ -16,7 +15,7 @@ public sealed class DatabaseTransactionsPostgresIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "database-transaction-scopes").Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<TransactionDatabase>()
@@ -88,7 +87,7 @@ public sealed class DatabaseTransactionsPostgresIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "version-conflict-tracker").Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<TransactionDatabase>()

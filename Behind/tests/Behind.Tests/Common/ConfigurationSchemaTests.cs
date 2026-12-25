@@ -251,6 +251,30 @@ public sealed class ConfigurationSchemaTests : IDisposable
     }
 
     [Theory]
+    [InlineData("""{"Backend":{},"backend":{}}""")]
+    [InlineData("""{"Security":{"Oidc":{"Providers":[{"Id":"first","id":"second"}]}}}""")]
+    public void Schema_RejectsCaseInsensitiveDuplicateKnownProperties(string json)
+    {
+        var root = JsonNode.Parse(json)!.AsObject();
+
+        Assert.False(ConfigurationSchema.IsValid(root));
+        Assert.Throws<ConfigurationSchemaException>(() => ConfigurationSchema.PrepareForWrite(root));
+    }
+
+    [Fact]
+    public void Schema_PreservesUnknownNullPropertiesWhenPreparingForWrite()
+    {
+        var root = JsonNode.Parse("""{"Backend":{"Custom":null},"Custom":null}""")!.AsObject();
+
+        var prepared = ConfigurationSchema.PrepareForWrite(root);
+
+        Assert.True(prepared.ContainsKey("Custom"));
+        Assert.Null(prepared["Custom"]);
+        Assert.True(prepared["Backend"]!.AsObject().ContainsKey("Custom"));
+        Assert.Null(prepared["Backend"]!["Custom"]);
+    }
+
+    [Theory]
     [InlineData("""{"Caching":null}""", true)]
     [InlineData("""{"Caching":{"Provider":"Memory","Key":null},"ConnectionStrings":{"Valkey":null}}""", true)]
     [InlineData("""{"Caching":{"Provider":"Other"}}""", false)]

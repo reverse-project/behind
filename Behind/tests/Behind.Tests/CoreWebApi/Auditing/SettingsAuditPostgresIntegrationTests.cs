@@ -11,7 +11,6 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreWebApi.Auditing;
 
@@ -23,7 +22,7 @@ public sealed class SettingsAuditPostgresIntegrationTests
     {
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
-        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres image required.")).Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>()

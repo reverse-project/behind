@@ -443,6 +443,30 @@ public sealed class ContentLocaleTests : IDisposable
     }
 
     [Fact]
+    public async Task BatchedAssignmentReadsRejectInvalidOrDuplicateItems()
+    {
+        var id = Guid.NewGuid();
+        ContentLocaleQueryItem valid = new(nameof(Site), id);
+        IReadOnlyList<ContentLocaleQueryItem>[] invalid =
+        [
+            null!,
+            [],
+            Enumerable.Range(0, 101).Select(_ => new ContentLocaleQueryItem(nameof(Site), Guid.NewGuid())).ToArray(),
+            [null!],
+            [new(" ", id)],
+            [new(new string('x', 201), id)],
+            [valid, valid]
+        ];
+
+        foreach (var items in invalid)
+        {
+            var result = await ContentLocaleEndpoints.Query(
+                new ContentLocaleQueryRequest(items), EndpointContext(), null!, Authorization(true), []);
+            Assert.IsType<BadRequest>(result);
+        }
+    }
+
+    [Fact]
     public async Task SameAliasInDifferentLocalesIsSavedAtomicallyAndSameLocaleConflicts()
     {
         await using var context = factory.CreateContext();

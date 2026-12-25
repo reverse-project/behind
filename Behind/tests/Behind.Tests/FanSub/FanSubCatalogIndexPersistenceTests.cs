@@ -20,7 +20,6 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
-using Testcontainers.PostgreSql;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.FanSub;
@@ -47,7 +46,7 @@ public sealed class FanSubCatalogIndexPersistenceTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "fansub-index").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "fansub-index").Build();
         await postgres.StartAsync();
         var coreOptions = new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
@@ -397,11 +396,24 @@ public sealed class FanSubCatalogIndexPersistenceTests
             [$"{nameof(WorkUnit)}:{localized.UnitId:D}", $"{nameof(IntellectualProperty)}:{hiddenProperty.PropertyId:D}"];
 
         var queries = new FanSubCatalogQueries(module);
+        Assert.Empty(await queries.ListPublicCatalogCardData([]));
         var first = await queries.ListPublicIntellectualProperties(new ListRequest(new Flipper(1, 2), None, None));
         Assert.Equal(6, first.Total);
         Assert.Equal(["Alpha", "Alpine"], first.Results.GetOrElse([]).Select(item => item.Name));
         var second = await queries.ListPublicIntellectualProperties(new ListRequest(new Flipper(2, 2), None, None));
         Assert.Equal([beta.PropertyId, draft.PropertyId], second.Results.GetOrElse([]).Select(item => item.Id));
+        Assert.Empty(await queries.ResolvePublicIntellectualProperties([]));
+        var resolved = await queries.ResolvePublicIntellectualProperties(
+            [draft.PropertyId, removed.PropertyId, restricted.PropertyId, hiddenProperty.PropertyId, alpine.PropertyId, alpha.PropertyId]);
+        Assert.Equal([alpha.PropertyId, alpine.PropertyId], resolved.Select(item => item.Id));
+        Assert.Empty(await queries.SearchPublicIntellectualProperties("  ", 10));
+        Assert.Equal([alpha.PropertyId, alpine.PropertyId],
+            (await queries.SearchPublicIntellectualProperties(" ALP ", 10)).Select(item => item.Id));
+        Assert.Equal(alpha.PropertyId, Assert.Single(await queries.SearchPublicIntellectualProperties("alp", 0)).Id);
+        Assert.Empty(await queries.SearchPublicIntellectualProperties("restricted", 10));
+        Assert.Empty(await queries.SearchPublicIntellectualProperties("hidden property", 10));
+        Assert.Empty(await queries.SearchPublicIntellectualProperties("removed", 10));
+        Assert.Empty(await queries.SearchPublicIntellectualProperties("draft only", 10));
         var search = await queries.ListPublicIntellectualProperties(
             new ListRequest(new Flipper(1, 10), Some(" ALP "), None));
         Assert.Equal(2, search.Total);
@@ -453,6 +465,20 @@ public sealed class FanSubCatalogIndexPersistenceTests
         Assert.Empty((await queries.ListPublicReleases(removed.PropertyId, new Flipper(1, 10))).Results.GetOrElse([]));
         Assert.Empty((await queries.ListPublicReleases(alpha.PropertyId, new Flipper(int.MaxValue, 100))).Results.GetOrElse([]));
         Assert.Empty((await queries.ListPublicReleases(draft.PropertyId, new Flipper(1, 10))).Results.GetOrElse([]));
+        Assert.Empty(await queries.ResolvePublicReleases([]));
+        var resolvedReleases = await queries.ResolvePublicReleases(
+            [alpha.ReleaseId, secondRelease, hiddenRelease, restricted.ReleaseId, localized.ReleaseId, draft.ReleaseId]);
+        Assert.Equal(new[] { alpha.ReleaseId, secondRelease }.Order(),
+            resolvedReleases.Select(item => item.Id).Order());
+        Assert.Empty(await queries.SearchPublicReleases("  ", 10));
+        Assert.Equal(new[] { alpha.ReleaseId, secondRelease }.Order(),
+            (await queries.SearchPublicReleases(" ALPHA ", 10)).Select(item => item.Id).Order());
+        Assert.Single(await queries.SearchPublicReleases("alpha", 0));
+        Assert.Empty(await queries.SearchPublicReleases("restricted", 10));
+        Assert.Empty(await queries.SearchPublicReleases("draft only", 10));
+        Assert.True((await queries.GetReleaseChecklistProgress(beta.ReleaseId, 1)).IsNone());
+        Assert.Equal(0, (await queries.ListReleaseCredits(Guid.NewGuid(), 1,
+            new ListRequest(new Flipper(1, 10), None, None))).Total);
         var favourites = new FanSubFavourites(module);
         var userId = Guid.NewGuid();
         Assert.True(await favourites.IsVisible(FanSubFavouriteKinds.IntellectualProperty, draft.PropertyId));
@@ -478,6 +504,9 @@ public sealed class FanSubCatalogIndexPersistenceTests
         var reverseId = AddRelationship(beta.WorkId, alpha.WorkId, WorkRelationshipKind.Adaptation);
         await db.SaveChangesAsync();
         var searchRelations = new ListRequest(new Flipper(1, 1), Some(" BeTa "), None);
+        Assert.Equal(0, (await queries.ListWorkRelationships(Guid.NewGuid(), searchRelations)).Total);
+        Assert.Equal(0, (await queries.ListWorkRelationships(
+            Guid.NewGuid(), searchRelations, includeLifecycleTokens: true)).Total);
         var betaRelations = await queries.ListWorkRelationships(alpha.WorkId, searchRelations);
         Assert.Equal(2, betaRelations.Total);
         Assert.Equal(beta.WorkId, Assert.Single(betaRelations.Results.GetOrElse([])).TargetWorkId);

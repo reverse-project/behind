@@ -114,6 +114,47 @@ public sealed class NotificationStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task PublisherPropagatesStorageFailureAndCanRetryWithoutLeakingPendingEntries()
+    {
+        await using var context = _factory.CreateAuditedContext(new AuditActor(None, None));
+        var store = new NotificationStore(context);
+        var user = Guid.NewGuid();
+        var first = new ModuleNotification("core", "one", "title", "#/path", Some(user), None);
+        var second = first with { EventKey = "two" };
+        Assert.Empty(await store.RaiseMany([]));
+        await context.Database.ExecuteSqlRawAsync(
+            """CREATE TRIGGER RejectNotifications BEFORE INSERT ON Notifications BEGIN SELECT RAISE(ABORT, 'storage unavailable'); END;""");
+        await Assert.ThrowsAsync<DbUpdateException>(() => store.Raise(first));
+        await Assert.ThrowsAsync<DbUpdateException>(() => store.RaiseMany([first, second]));
+        Assert.DoesNotContain(context.ChangeTracker.Entries<Notification>(), entry => entry.State == EntityState.Added);
+        Assert.DoesNotContain(context.ChangeTracker.Entries<AuditLogEntry>(), entry => entry.State == EntityState.Added);
+        Assert.Empty(await context.Notifications.ToListAsync());
+        await context.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectNotifications");
+        var ids = await store.RaiseMany([first, second]);
+        Assert.Equal(2, ids.Count);
+        Assert.Equal(2, (await store.Candidates(user)).Count);
+    }
+
+    [Fact]
+    public async Task ReceiptStorageFailureLeavesNoPendingChangeAndCanBeRetried()
+    {
+        await using var context = _factory.CreateAuditedContext(new AuditActor(None, None));
+        var store = new NotificationStore(context);
+        var user = Guid.NewGuid();
+        await store.Raise(new ModuleNotification("core", "event", "title", "#/path", Some(user), None));
+        var row = Assert.Single(await store.Candidates(user));
+        await context.Database.ExecuteSqlRawAsync(
+            """CREATE TRIGGER RejectReceipts BEFORE INSERT ON NotificationReceipts BEGIN SELECT RAISE(ABORT, 'storage unavailable'); END;""");
+        await Assert.ThrowsAsync<DbUpdateException>(() => store.Change(row, user, 0, "read"));
+        Assert.DoesNotContain(context.ChangeTracker.Entries<NotificationReceipt>(), entry => entry.State == EntityState.Added);
+        Assert.DoesNotContain(context.ChangeTracker.Entries<AuditLogEntry>(), entry => entry.State == EntityState.Added);
+        Assert.False(Assert.Single(await store.Candidates(user)).IsRead);
+        await context.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectReceipts");
+        Assert.True(await store.Change(row, user, 0, "read"));
+        Assert.True(Assert.Single(await store.Candidates(user)).IsRead);
+    }
+
+    [Fact]
     public async Task VisibilityAppliesBeforeCountsActionsAndPush()
     {
         await using var context = _factory.CreateContext();

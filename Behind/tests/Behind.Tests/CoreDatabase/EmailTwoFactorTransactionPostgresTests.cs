@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -20,7 +19,7 @@ public sealed class EmailTwoFactorTransactionPostgresTests
     {
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
-        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]!).Build();
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]!).Build();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var cancellationToken = timeout.Token;
         await postgres.StartAsync(cancellationToken);

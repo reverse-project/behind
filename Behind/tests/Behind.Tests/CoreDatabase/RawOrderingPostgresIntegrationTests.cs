@@ -2,7 +2,6 @@ using Behind.Common;
 using Behind.Common.Database.Raw;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -17,7 +16,7 @@ public sealed class RawOrderingPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Missing PostgreSQL image");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         await using var context = new DbContext(new DbContextOptionsBuilder().UseNpgsql(postgres.GetConnectionString()).Options);
         await context.Database.ExecuteSqlRawAsync("""

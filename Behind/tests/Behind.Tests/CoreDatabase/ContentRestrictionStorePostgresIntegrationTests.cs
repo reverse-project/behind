@@ -7,7 +7,6 @@ using Behind.Sport.WebApi;
 using Behind.Web.Database.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -21,7 +20,7 @@ public sealed class ContentRestrictionStorePostgresIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "content-restriction-store").Build();
         await postgres.StartAsync();
         var catalog = ModuleCatalog.Create([

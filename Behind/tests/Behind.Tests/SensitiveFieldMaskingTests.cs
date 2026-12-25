@@ -267,6 +267,21 @@ public sealed class SensitiveFieldMaskingTests
         Assert.Contains("Sqlite", database.ToString());
     }
 
+    [Fact]
+    public void ConfigurationTransformationPreservesNonObjectRootsAndNonStringEntries()
+    {
+        JsonNode? absent = null;
+        var array = JsonNode.Parse("[1,2]")!;
+        var root = JsonNode.Parse("""{"ConnectionStrings":{"Primary":"secret-value","Nested":{},"Missing":null}}""")!;
+
+        Assert.Null(absent.MaskSensitiveConfigurationValues("ConnectionStrings"));
+        Assert.Same(array, array.MaskSensitiveConfigurationValues("ConnectionStrings"));
+        Assert.Same(root, root.MaskSensitiveConfigurationValues("ConnectionStrings"));
+        Assert.Equal("secret-value".MaskSensitiveValue(), root["ConnectionStrings"]!["Primary"]!.GetValue<string>());
+        Assert.IsType<JsonObject>(root["ConnectionStrings"]!["Nested"]);
+        Assert.Null(root["ConnectionStrings"]!["Missing"]);
+    }
+
     private sealed record SensibleMixedRecord(
         [property: Sensible] string Secret,
         string Visible)

@@ -14,6 +14,7 @@ using Behind.Tests.Helpers;
 using Behind.Web.Database.Sqlite;
 using Behind.Web.Tools;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +28,71 @@ namespace Behind.Tests.FanSub;
 
 public sealed class FanSubPublicCatalogEndpointsTests
 {
+    [Fact]
+    public async Task PublicPropertyExposesOnlyUsableScopedImages()
+    {
+        var id = Guid.NewGuid();
+        var headerId = Guid.NewGuid();
+        var coverId = Guid.NewGuid();
+        var teamId = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        var files = Substitute.For<IModuleFiles>();
+        var http = new DefaultHttpContext();
+        var config = Configuration();
+        Assert.IsType<NotFound>(await FanSubPublicCatalogEndpoints.FindPublicIntellectualProperty(
+            id, http, queries, files, config, teamId));
+        var property = new IntellectualPropertyListing(id, 1, "Property", "", headerId, false, coverId);
+        queries.FindPublicIntellectualPropertyCatalog(id, http.RequestAborted, Some(teamId))
+            .Returns(Some(new PublicIntellectualPropertyCatalogListing(property, [], [], [])));
+        files.OpenScoped(FanSubFileTypes.IntellectualPropertyHeaderImages, id, headerId, Arg.Any<int>(), http.RequestAborted)
+            .Returns(None);
+        files.OpenScoped(FanSubFileTypes.IntellectualPropertyCovers, id, coverId, Arg.Any<int>(), http.RequestAborted)
+            .Returns(Some(new IModuleFiles.FileContent("image/png", [1, 2, 3])));
+        var result = Assert.IsType<JsonHttpResult<PublicIntellectualPropertyResponse>>(
+            await FanSubPublicCatalogEndpoints.FindPublicIntellectualProperty(id, http, queries, files, config, teamId));
+        Assert.Null(result.Value!.HeaderImageUrl);
+        Assert.Null(result.Value.CoverImageUrl);
+
+        var image = new IModuleFiles.FileContent("image/png", TestImages.Png(4, 4));
+        files.OpenScoped(FanSubFileTypes.IntellectualPropertyHeaderImages, id, headerId, Arg.Any<int>(), http.RequestAborted)
+            .Returns(Some(image));
+        files.OpenScoped(FanSubFileTypes.IntellectualPropertyCovers, id, coverId, Arg.Any<int>(), http.RequestAborted)
+            .Returns(Some(image));
+        result = Assert.IsType<JsonHttpResult<PublicIntellectualPropertyResponse>>(
+            await FanSubPublicCatalogEndpoints.FindPublicIntellectualProperty(id, http, queries, files, config, teamId));
+        Assert.Equal($"/fansub/catalog/intellectual-properties/{id}/header-images/{headerId}", result.Value!.HeaderImageUrl);
+        Assert.Equal($"/fansub/catalog/intellectual-properties/{id}/cover-images/{coverId}", result.Value.CoverImageUrl);
+    }
+
+    [Fact]
+    public async Task HeaderImageRequiresCurrentPublicImageAndValidScopedContent()
+    {
+        var id = Guid.NewGuid();
+        var imageId = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        var files = Substitute.For<IModuleFiles>();
+        var http = new DefaultHttpContext();
+        var config = Configuration();
+        queries.FindPublicIntellectualProperty(id, http.RequestAborted).Returns(None);
+        Assert.IsType<NotFound>(await FanSubPublicCatalogEndpoints.HeaderImage(id, imageId, http, queries, files, config));
+        var property = new IntellectualPropertyListing(id, 1, "Property", "", Guid.NewGuid(), false);
+        queries.FindPublicIntellectualProperty(id, http.RequestAborted).Returns(Some(property));
+        Assert.IsType<NotFound>(await FanSubPublicCatalogEndpoints.HeaderImage(id, imageId, http, queries, files, config));
+        queries.FindPublicIntellectualProperty(id, http.RequestAborted).Returns(Some(property with { HeaderImageId = imageId }));
+        files.OpenScoped(FanSubFileTypes.IntellectualPropertyHeaderImages, id, imageId, Arg.Any<int>(), http.RequestAborted)
+            .Returns(None);
+        Assert.IsType<NotFound>(await FanSubPublicCatalogEndpoints.HeaderImage(id, imageId, http, queries, files, config));
+        files.OpenScoped(FanSubFileTypes.IntellectualPropertyHeaderImages, id, imageId, Arg.Any<int>(), http.RequestAborted)
+            .Returns(Some(new IModuleFiles.FileContent("image/png", [1, 2, 3])));
+        Assert.IsType<NotFound>(await FanSubPublicCatalogEndpoints.HeaderImage(id, imageId, http, queries, files, config));
+        var image = TestImages.Png(4, 4);
+        files.OpenScoped(FanSubFileTypes.IntellectualPropertyHeaderImages, id, imageId, Arg.Any<int>(), http.RequestAborted)
+            .Returns(Some(new IModuleFiles.FileContent("image/png", image)));
+        var result = Assert.IsType<FileContentHttpResult>(
+            await FanSubPublicCatalogEndpoints.HeaderImage(id, imageId, http, queries, files, config));
+        Assert.Equal(image, result.FileContents.ToArray());
+    }
+
     [Fact]
     public async Task FilterChoicesExposeStableTeamIdentifiers()
     {
@@ -42,6 +108,41 @@ public sealed class FanSubPublicCatalogEndpointsTests
         Assert.Equal("no-store", context.Response.Headers.CacheControl);
         Assert.Equal(new PublicCatalogTeamResponse(id, "Team", "T"), Assert.Single(response.Value!.TeamItems));
         Assert.Equal(["Team"], response.Value.Teams);
+    }
+
+    [Fact]
+    public async Task PublicTeamListValidatesLanguageAndProjectsStatistics()
+    {
+        var id = Guid.NewGuid();
+        var logo = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        var http = new DefaultHttpContext();
+        var tooLong = new string('x', Behind.Common.WebApi.ManagedListExtensions.MaxSearchLength + 1);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await FanSubPublicTeamEndpoints.List(http, queries, language: tooLong)).StatusCode);
+        await queries.DidNotReceiveWithAnyArgs().ListPublicTeams(default!, default, default);
+
+        var team = new FanSubTeamListing(
+            id, 1, "Team", "T", ["Alice"], None, "Description", Some(logo), false);
+        queries.ListPublicTeams(Arg.Any<ListRequest>(), Some("en-US"), http.RequestAborted)
+            .Returns(new PagedResult<FanSubTeamListing>(
+                1, 2, 1, 10, Some<IEnumerable<FanSubTeamListing>>([team])));
+        queries.ListPublicTeamStatistics(Arg.Any<IReadOnlyCollection<Guid>>(), http.RequestAborted)
+            .Returns([new PublicTeamStatistics(id, 3, 2, ["en-US"])]);
+
+        var result = Assert.IsType<JsonHttpResult<PublicTeamsResponse>>(
+            await FanSubPublicTeamEndpoints.List(http, queries, 2, 10, " Team ", " en-US "));
+        var item = Assert.Single(result.Value!.Items.Items);
+        Assert.Equal(id, item.Id);
+        Assert.Equal(3, item.ReleaseCount);
+        Assert.Equal(2, item.WorkCount);
+        Assert.Null(item.WebsiteUrl);
+        Assert.Equal($"/fansub/catalog/teams/{id}/logos/{logo}", item.LogoImageUrl);
+        await queries.Received(1).ListPublicTeams(
+            Arg.Is<ListRequest>(request => request.Search == Some("Team")
+                && request.Flipper.Index == 2 && request.Flipper.Size == 10),
+            Some("en-US"), http.RequestAborted);
+        Assert.Equal("no-store", http.Response.Headers.CacheControl);
     }
 
     [Fact]
@@ -597,6 +698,124 @@ public sealed class FanSubPublicCatalogEndpointsTests
         await files.DidNotReceive().Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(0, true, true)]
+    [InlineData(1, false, true)]
+    [InlineData(1, true, false)]
+    [InlineData(1, true, true)]
+    public async Task UploadHeaderImage_CoversInvalidVersionOwnerAndLengthGuards(
+        long expectedVersion,
+        bool ownerExists,
+        bool ownerMatchesVersion)
+    {
+        var id = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindIntellectualProperty(id, Arg.Any<CancellationToken>())
+            .Returns(ownerExists
+                ? Some(new IntellectualPropertyListing(
+                    id,
+                    ownerMatchesVersion ? 1 : 2,
+                    "Example",
+                    "Description",
+                    null,
+                    false))
+                : None);
+        var http = RequestWith(TestImages.Png(16, 16));
+        if (expectedVersion == 1 && ownerExists && ownerMatchesVersion)
+        {
+            http.Request.ContentLength = Configuration().Value.MaxPageImageBytes + 1;
+        }
+        var result = await FanSubPublicCatalogEndpoints.UploadHeaderImage(
+            id,
+            http,
+            expectedVersion,
+            "header.png",
+            queries,
+            Substitute.For<IVersionedCommands<IntellectualPropertyDraft>>(),
+            Substitute.For<IFanSubContext>(),
+            Substitute.For<IModuleFiles>(),
+            Configuration());
+
+        Assert.Contains(
+            Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode,
+            new int?[] { 400, 404, 409, 413 });
+    }
+
+    [Fact]
+    public async Task HeaderUploadEnforcesStreamingLimitAndRejectsEmptyContent()
+    {
+        var id = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindIntellectualProperty(id, Arg.Any<CancellationToken>())
+            .Returns(Some(new IntellectualPropertyListing(id, 1, "Example", "", null, false)));
+        var files = Substitute.For<IModuleFiles>();
+        var options = Substitute.For<IOptionsSnapshot<FanSubConfiguration>>();
+        options.Value.Returns(new FanSubConfiguration { MaxPageImageBytes = 4 });
+        var feature = Substitute.For<IHttpMaxRequestBodySizeFeature>();
+        var http = RequestWith([1, 2, 3, 4, 5]);
+        http.Request.ContentLength = null;
+        http.Features.Set(feature);
+
+        var tooLarge = await FanSubPublicCatalogEndpoints.UploadHeaderImage(
+            id, http, 1, null, queries, Substitute.For<IVersionedCommands<IntellectualPropertyDraft>>(),
+            Substitute.For<IFanSubContext>(), files, options);
+        Assert.Equal(413, Assert.IsAssignableFrom<IStatusCodeHttpResult>(tooLarge).StatusCode);
+        Assert.Equal(4, feature.MaxRequestBodySize);
+
+        var empty = await FanSubPublicCatalogEndpoints.UploadHeaderImage(
+            id, RequestWith([]), 1, null, queries, Substitute.For<IVersionedCommands<IntellectualPropertyDraft>>(),
+            Substitute.For<IFanSubContext>(), files, options);
+        Assert.IsType<BadRequest>(empty);
+        await files.DidNotReceiveWithAnyArgs().Add(default!, default);
+    }
+
+    [Theory]
+    [InlineData("changed")]
+    [InlineData("unavailable")]
+    [InlineData("conflict")]
+    public async Task HeaderUploadRollsBackWhenOwnerOrStorageChanges(string scenario)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var database = new FanSubContextSqlite(
+            new DbContextOptionsBuilder<FanSubContextSqlite>().UseSqlite(connection).Options);
+        var context = Substitute.For<IFanSubContext>();
+        context.Context.Returns(database);
+        var id = Guid.NewGuid();
+        var imageId = Guid.NewGuid();
+        var reads = 0;
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindIntellectualProperty(id, Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(Some(new IntellectualPropertyListing(
+                id, ++reads == 2 && scenario == "changed" ? 2 : 1, "Example", "", null, false))));
+        var files = Substitute.For<IModuleFiles>();
+        files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(imageId);
+        files.GetScoped(FanSubFileTypes.IntellectualPropertyHeaderImages, id, imageId, Arg.Any<CancellationToken>())
+            .Returns(scenario == "unavailable"
+                ? None
+                : Some(new IModuleFiles.FileMetadata(imageId, 1, "header.png", "image/png", 1)));
+        var commands = Substitute.For<IVersionedCommands<IntellectualPropertyDraft>>();
+        commands.Update(id, 1, Arg.Any<IntellectualPropertyDraft>(), Arg.Any<CancellationToken>())
+            .Returns(new VersionedSaveResult.VersionConflict());
+        Task<IResult> Upload() => FanSubPublicCatalogEndpoints.UploadHeaderImage(
+            id, RequestWith(TestImages.Png(4, 4)), 1, null, queries, commands, context, files, Configuration());
+
+        if (scenario == "unavailable")
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(Upload);
+        }
+        else
+        {
+            Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Upload()).StatusCode);
+        }
+        Assert.Equal(2, reads);
+        Assert.Null(database.Database.CurrentTransaction);
+        if (scenario == "changed")
+        {
+            await files.DidNotReceiveWithAnyArgs().Add(default!, default);
+        }
+    }
+
     [Fact]
     public async Task HeaderWidgetReturnsOnlyVerifiedPublicCandidates()
     {
@@ -636,6 +855,55 @@ public sealed class FanSubPublicCatalogEndpointsTests
         Assert.Equal(
             $"/fansub/catalog/intellectual-properties/{id}/header-images/{imageId}",
             item.ImageUrl);
+    }
+
+    [Fact]
+    public async Task HeaderWidgetSkipsAbsentAndUnusableImages()
+    {
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        var files = Substitute.For<IModuleFiles>();
+        var id = Guid.NewGuid();
+        var imageId = Guid.NewGuid();
+        var property = new IntellectualPropertyListing(id, 1, "Property", "", imageId, false);
+        queries.ListPublicHeaderIntellectualProperties(Arg.Any<ListRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new PagedResult<IntellectualPropertyListing>(0, 1, 0, 50, None));
+        var response = Assert.IsType<JsonHttpResult<FanSubHeaderWidgetResponse>>(
+            await FanSubPublicCatalogEndpoints.HeaderWidget(new DefaultHttpContext(), queries, files, Configuration())).Value!;
+        Assert.Empty(response.Items);
+
+        queries.ListPublicHeaderIntellectualProperties(Arg.Any<ListRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new PagedResult<IntellectualPropertyListing>(1, 1, 1, 50, Some<IEnumerable<IntellectualPropertyListing>>([property])));
+        files.OpenScoped(FanSubFileTypes.IntellectualPropertyHeaderImages, id, imageId, Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(None, Some(new IModuleFiles.FileContent("image/png", [1, 2, 3])));
+        for (var index = 0; index < 2; index++)
+        {
+            response = Assert.IsType<JsonHttpResult<FanSubHeaderWidgetResponse>>(
+                await FanSubPublicCatalogEndpoints.HeaderWidget(new DefaultHttpContext(), queries, files, Configuration())).Value!;
+            Assert.Empty(response.Items);
+        }
+    }
+
+    [Fact]
+    public async Task HeaderWidgetScansEmptyPagesAndCandidatesWithoutImages()
+    {
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        var files = Substitute.For<IModuleFiles>();
+        var noImage = new IntellectualPropertyListing(Guid.NewGuid(), 1, "No image", "", null, false);
+        queries.ListPublicHeaderIntellectualProperties(
+                Arg.Is<ListRequest>(request => request.Flipper.Index == 1), Arg.Any<CancellationToken>())
+            .Returns(new PagedResult<IntellectualPropertyListing>(51, 1, 2, 50, None));
+        queries.ListPublicHeaderIntellectualProperties(
+                Arg.Is<ListRequest>(request => request.Flipper.Index == 2), Arg.Any<CancellationToken>())
+            .Returns(new PagedResult<IntellectualPropertyListing>(51, 2, 2, 50,
+                Some<IEnumerable<IntellectualPropertyListing>>([noImage])));
+
+        var response = Assert.IsType<JsonHttpResult<FanSubHeaderWidgetResponse>>(
+            await FanSubPublicCatalogEndpoints.HeaderWidget(new DefaultHttpContext(), queries, files, Configuration())).Value!;
+
+        Assert.Empty(response.Items);
+        await queries.Received(1).ListPublicHeaderIntellectualProperties(
+            Arg.Is<ListRequest>(request => request.Flipper.Index == 2), Arg.Any<CancellationToken>());
+        await files.DidNotReceiveWithAnyArgs().OpenScoped(default!, default, default, default, default);
     }
 
     private static DefaultHttpContext RequestWith(byte[] content)

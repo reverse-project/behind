@@ -24,7 +24,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
-using Testcontainers.PostgreSql;
 using System.Text.Json;
 using static Behind.Common.FunctionalExtensions;
 
@@ -32,6 +31,206 @@ namespace Behind.Tests.FanSub;
 
 public sealed class FanSubTeamCatalogPersistenceTests
 {
+    [Fact]
+    public async Task RegistrationValidationRejectsInvalidReviewStateAndUnknownProfile()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new WebContextSqlite(
+            new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(connection).Options, WebToolsModules.Catalog);
+        TestDbContextFactory.InitializeSchema(context);
+        var commands = new FanSubTeamRegistrationCommands(
+            context, Substitute.For<IVersionedCommands<FanSubTeamDraft>>(), TimeProvider.System,
+            Substitute.For<IModuleNotifications>());
+        var draft = new FanSubTeamRegistrationRequestDraft(
+            Guid.NewGuid(), 1, Guid.NewGuid(), FanSubTeamRegistrationStatus.Pending, None, None, None);
+        var now = DateTimeOffset.UtcNow;
+        var invalid = new[]
+        {
+            draft with { TeamId = Guid.Empty },
+            draft with { TeamVersion = 0 },
+            draft with { SubmittedBy = Guid.Empty },
+            draft with { Status = (FanSubTeamRegistrationStatus)999 },
+            draft with { ReviewedBy = Some(Guid.NewGuid()) },
+            draft with { ReviewedAt = Some(now) },
+            draft with { DecisionNote = Some("note") },
+            draft with { Status = FanSubTeamRegistrationStatus.Approved },
+            draft with { Status = FanSubTeamRegistrationStatus.Approved, ReviewedBy = Some(Guid.Empty), ReviewedAt = Some(now) },
+            draft with { Status = FanSubTeamRegistrationStatus.Approved, ReviewedBy = Some(Guid.NewGuid()) },
+            draft with { Status = FanSubTeamRegistrationStatus.Approved, ReviewedBy = Some(Guid.NewGuid()),
+                ReviewedAt = Some(now), DecisionNote = Some(new string('x', FanSubTeamRegistrationRequest.MaxDecisionNoteLength + 1)) }
+        };
+        foreach (var value in invalid)
+        {
+            var result = Assert.IsType<VersionedSaveResult.Rejected>(await commands.Create(value));
+            Assert.Equal(FanSubRejections.InvalidRegistrationRequest, result.Reason);
+        }
+        var missing = Assert.IsType<VersionedSaveResult.Rejected>(await commands.Create(draft));
+        Assert.Equal(FanSubRejections.UnknownTeamProfileVersion, missing.Reason);
+    }
+
+    [Fact]
+    public async Task RegistrationSubmitRollsBackWhenTeamOrRegistrationFails()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new WebContextSqlite(
+            new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(connection).Options, WebToolsModules.Catalog);
+        TestDbContextFactory.InitializeSchema(context);
+        var teams = Substitute.For<IVersionedCommands<FanSubTeamDraft>>();
+        var commands = new FanSubTeamRegistrationCommands(
+            context, teams, TimeProvider.System, Substitute.For<IModuleNotifications>());
+        var draft = new FanSubTeamDraft("Team", "TEAM", ["Member"], None, "Description", None);
+        teams.Create(draft, Arg.Any<CancellationToken>()).Returns(
+            new VersionedSaveResult.Rejected("invalid-team"),
+            new VersionedSaveResult.VersionConflict(),
+            new VersionedSaveResult.Saved(new VersionedKey<Guid>(Guid.NewGuid(), 1)));
+
+        var rejected = Assert.IsType<FanSubTeamRegistrationSubmissionResult.Rejected>(await commands.Submit(draft, Guid.NewGuid()));
+        Assert.Equal("invalid-team", rejected.Reason);
+        Assert.IsType<FanSubTeamRegistrationSubmissionResult.Conflict>(await commands.Submit(draft, Guid.NewGuid()));
+        var unknown = Assert.IsType<FanSubTeamRegistrationSubmissionResult.Rejected>(await commands.Submit(draft, Guid.NewGuid()));
+        Assert.Equal(FanSubRejections.UnknownTeamProfileVersion, unknown.Reason);
+        Assert.Empty(await context.Set<FanSubTeamRegistrationRequest>().ToListAsync());
+    }
+
+    [Fact]
+    public async Task RegistrationSubmitRollsBackNotificationFailureOnSqlite()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(connection)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System)).Options;
+        await using var context = new WebContextSqlite(options, WebToolsModules.Catalog);
+        TestDbContextFactory.InitializeSchema(context);
+        await VerifyRegistrationRollback(context);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task RegistrationSubmitRollsBackNotificationFailureOnPostgres()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "fansub-registration-rollback").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<WebContextPostgres>().UseNpgsql(postgres.GetConnectionString())
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System)).Options;
+        await using var context = new WebContextPostgres(options, WebToolsModules.Catalog);
+        await context.Database.EnsureCreatedAsync();
+        await VerifyRegistrationRollback(context);
+    }
+
+    private static async Task VerifyRegistrationRollback(AbstractCoreContext database)
+    {
+        var context = Assert.IsAssignableFrom<IFanSubContext>(database);
+        var notifications = Substitute.For<IModuleNotifications>();
+        notifications.Raise(Arg.Any<ModuleNotification>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<Guid>(new InvalidOperationException("notification failure")));
+        var teams = new FanSubTeamCommands(context, Substitute.For<IModuleFiles>());
+        var commands = new FanSubTeamRegistrationCommands(context, teams, TimeProvider.System, notifications);
+        var draft = new FanSubTeamDraft("Team", "TEAM", ["Member"], None, "Description", None);
+
+        await using (var transaction = await database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable))
+        {
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => commands.Submit(draft, Guid.NewGuid()));
+            Assert.Equal("notification failure", failure.Message);
+            Assert.Empty(await context.FanSubTeams.AsNoTracking().ToListAsync());
+            Assert.Empty(await context.FanSubTeamRegistrationRequests.AsNoTracking().ToListAsync());
+            Assert.Empty(database.ChangeTracker.Entries<FanSubTeam>());
+            Assert.Empty(database.ChangeTracker.Entries<FanSubTeamRegistrationRequest>());
+            await transaction.CommitAsync();
+        }
+
+        notifications.Raise(Arg.Any<ModuleNotification>(), Arg.Any<CancellationToken>()).Returns(Guid.NewGuid());
+        Assert.IsType<FanSubTeamRegistrationSubmissionResult.Submitted>(await commands.Submit(draft, Guid.NewGuid()));
+        Assert.Single(await context.FanSubTeams.AsNoTracking().ToListAsync());
+        Assert.Single(await context.FanSubTeamRegistrationRequests.AsNoTracking().ToListAsync());
+    }
+
+    [Fact]
+    public async Task AccountLinkLifecycle_CoversInvalidAndStaleMutations()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>()
+            .UseSqlite(connection)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System))
+            .Options;
+        await using var context = new WebContextSqlite(options, WebToolsModules.Catalog);
+        TestDbContextFactory.InitializeSchema(context);
+        var notifications = Substitute.For<IModuleNotifications>();
+        var commands = new FanSubTeamMemberAccountLinkCommands(
+            context,
+            TimeProvider.System,
+            notifications);
+
+        Assert.IsType<VersionedSaveResult.NotFound>(await commands.AssignDirect(
+            Guid.Empty, 1, 0, Guid.NewGuid(), Guid.NewGuid()));
+        Assert.IsType<VersionedSaveResult.NotFound>(await commands.RemoveDirect(
+            Guid.Empty, 1, Guid.NewGuid(), 1, Guid.NewGuid()));
+        Assert.IsType<VersionedSaveResult.NotFound>(await commands.RequestRemoval(
+            Guid.NewGuid(), 1, Guid.NewGuid()));
+        Assert.IsType<VersionedSaveResult.NotFound>(await commands.Review(
+            Guid.NewGuid(),
+            1,
+            Guid.NewGuid(),
+            FanSubTeamMemberAccountLinkDecision.Approve,
+            None));
+
+        Assert.Empty(notifications.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task TeamRegistrationAndReleaseSubmission_CoverInvalidAccountGuards()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>()
+            .UseSqlite(connection)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System))
+            .Options;
+        await using var context = new WebContextSqlite(options, WebToolsModules.Catalog);
+        TestDbContextFactory.InitializeSchema(context);
+
+        var registration = new FanSubTeamRegistrationCommands(
+            context,
+            Substitute.For<IVersionedCommands<FanSubTeamDraft>>(),
+            TimeProvider.System,
+            Substitute.For<IModuleNotifications>());
+        Assert.IsType<FanSubTeamRegistrationSubmissionResult.Rejected>(
+            await registration.Submit(
+                new FanSubTeamDraft(
+                    "Team",
+                    "TEAM",
+                    ["Member"],
+                    None,
+                    "Description",
+                    None),
+                Guid.Empty));
+
+        var submissions = new FanSubReleaseSubmissionCommands(
+            context,
+            TimeProvider.System,
+            Substitute.For<IModuleNotifications>());
+        Assert.IsType<VersionedSaveResult.Rejected>(await submissions.Submit(
+            Guid.Empty,
+            1,
+            Guid.Empty,
+            Guid.Empty));
+        Assert.IsType<VersionedSaveResult.NotFound>(await submissions.Review(
+            Guid.NewGuid(),
+            1,
+            Guid.Empty,
+            (FanSubReleaseSubmissionStatus)999,
+            None));
+    }
+
     [Fact]
     public async Task TeamQueriesPreserveMemberStatusesAcrossVersions()
     {
@@ -220,7 +419,7 @@ public sealed class FanSubTeamCatalogPersistenceTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "fansub-teams").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "fansub-teams").Build();
         await postgres.StartAsync();
         var coreOptions = new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
@@ -863,9 +1062,30 @@ public sealed class FanSubTeamCatalogPersistenceTests
             missingScopedFileId,
             Arg.Any<CancellationToken>());
 
+        var emptyIdFiles = Substitute.For<IModuleFiles>();
+        emptyIdFiles.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(Guid.Empty);
+        var emptyIdDelivery = new ReleaseDeliveryCommands(module, emptyIdFiles, accounts);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => emptyIdDelivery.AddFile(
+            releaseId, 1, teamId, accountId, "empty-id.srt", "text"u8.ToArray(), 1024));
+        await emptyIdFiles.DidNotReceiveWithAnyArgs().Attach(default!, default, default!, default);
+        await emptyIdFiles.Received(1).DeleteScopedFile(
+            FanSubFileTypes.ReleaseDeliveryFiles, releaseId, Guid.Empty, CancellationToken.None);
+
         var magnet = "magnet:?xt=urn:btih:example";
         var sourceFile = Assert.IsType<VersionedSaveResult.Saved>(await delivery.AddFile(
             releaseId, 1, teamId, accountId, "subtitles.srt", "text"u8.ToArray(), 1024));
+        Assert.IsType<VersionedSaveResult.Saved>(await delivery.Delete(releaseId, 1, sourceFile.Id.Key, 1));
+        var fileLifecycleToken = await module.LifecycleTokenAsync(
+            nameof(ReleaseDeliveryItem), $"{sourceFile.Id.Key}:1", CancellationToken.None);
+        files.GetScoped(FanSubFileTypes.ReleaseDeliveryFiles, releaseId, fileId, Arg.Any<CancellationToken>())
+            .Returns(None);
+        Assert.Equal(FanSubRejections.InvalidReleaseDelivery,
+            Assert.IsType<VersionedSaveResult.Rejected>(
+                await delivery.RestoreObserved(releaseId, 1, sourceFile.Id.Key, 1, fileLifecycleToken)).Reason);
+        files.GetScoped(FanSubFileTypes.ReleaseDeliveryFiles, releaseId, fileId, Arg.Any<CancellationToken>())
+            .Returns(Some(new IModuleFiles.FileMetadata(fileId, 1, "subtitles.srt", "application/octet-stream", 4)));
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await delivery.RestoreObserved(releaseId, 1, sourceFile.Id.Key, 1, fileLifecycleToken));
         Assert.IsType<VersionedSaveResult.Saved>(await delivery.AddLink(
             releaseId, 1, teamId, accountId, "Magnet", magnet));
         var ageRestriction = new ContentRestriction(nameof(ReleaseDeliveryItem), 18);
@@ -908,6 +1128,8 @@ public sealed class FanSubTeamCatalogPersistenceTests
         var catalog = new FanSubCatalogQueries(module);
         var submissions = new FanSubReleaseSubmissionQueries(module);
         var deliveryQueries = new FanSubReleaseDeliveryQueries(module, catalog, submissions);
+        Assert.True((await deliveryQueries.ListPublished(Guid.NewGuid())).IsNone());
+        Assert.True((await deliveryQueries.ListSubmission(Guid.NewGuid())).IsNone());
         if (db.Database.IsNpgsql())
         {
             await using var weak = await db.Database.BeginTransactionAsync(
@@ -1650,6 +1872,12 @@ public sealed class FanSubTeamCatalogPersistenceTests
         db.Entry(submission).Property<long>("ReleaseVersion").CurrentValue = 2;
         db.Entry(submission).Property<Guid>("SubmitterTeamId").CurrentValue = emptyTeamId;
         await db.SaveChangesAsync();
+        foreach (var (id, version) in new[] { (Guid.Empty, 1L), (revisionId, 0L), (revisionId, long.MaxValue) })
+        {
+            Assert.Equal(FanSubRejections.ReleaseFrozen,
+                Assert.IsType<VersionedSaveResult.Rejected>(await releaseCommands.Discard(id, version)).Reason);
+        }
+        Assert.IsType<VersionedSaveResult.NotFound>(await releaseCommands.Discard(Guid.NewGuid(), 1));
         Assert.IsType<VersionedSaveResult.NotFound>(await releaseCommands.Discard(hiddenDraftId, 1));
         Assert.IsType<VersionedSaveResult.VersionConflict>(await releaseCommands.Discard(revisionId, 1));
         Assert.IsType<VersionedSaveResult.Saved>(await releaseCommands.Discard(revisionId, 2));

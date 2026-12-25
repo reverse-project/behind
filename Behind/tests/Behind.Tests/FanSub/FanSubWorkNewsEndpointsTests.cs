@@ -55,18 +55,33 @@ public sealed class FanSubWorkNewsEndpointsTests
 
         Assert.IsType<NotFound>(await FanSubWorkNewsEndpoints.Add(
             Guid.NewGuid(), workId, categoryId, context, catalog, links));
+        Assert.IsType<NotFound>(await FanSubWorkNewsEndpoints.ListManaged(
+            Guid.NewGuid(), workId, context, catalog, links));
+        Assert.IsType<NotFound>(await FanSubWorkNewsEndpoints.Remove(
+            Guid.NewGuid(), workId, categoryId, context, catalog, links));
         await links.DidNotReceive().Add(
             Arg.Any<ContentLinkOwner>(), Arg.Any<ContentLinkTarget>(), Arg.Any<CancellationToken>());
 
         var owner = new ContentLinkOwner(FanSubModuleNames.Key, "work-news-groups", workId);
         var target = new ContentLinkTarget("core", "news-category", categoryId);
+        links.Resolve(FanSubModuleNames.Key, "work-news-groups", Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<Guid, IReadOnlyList<ContentLinkTargetInfo>> { [workId] = [] });
+        Assert.Empty(Assert.IsType<JsonHttpResult<IReadOnlyList<ContentLinkTargetInfo>>>(
+            await FanSubWorkNewsEndpoints.ListManaged(propertyId, workId, context, catalog, links)).Value!);
+        Assert.IsType<Conflict>(await FanSubWorkNewsEndpoints.Add(
+            propertyId, workId, categoryId, context, catalog, links));
+        Assert.IsType<BadRequest>(await FanSubWorkNewsEndpoints.Remove(
+            propertyId, workId, categoryId, context, catalog, links));
         links.Add(owner, target, Arg.Any<CancellationToken>()).Returns(true);
         links.Remove(owner, target, Arg.Any<CancellationToken>()).Returns(true);
         Assert.IsType<NoContent>(await FanSubWorkNewsEndpoints.Add(
             propertyId, workId, categoryId, context, catalog, links));
         Assert.IsType<NoContent>(await FanSubWorkNewsEndpoints.Remove(
             propertyId, workId, categoryId, context, catalog, links));
-        await links.Received(1).Add(owner, target, context.RequestAborted);
-        await links.Received(1).Remove(owner, target, context.RequestAborted);
+        await links.Received(2).Add(owner, target, context.RequestAborted);
+        await links.Received(2).Remove(owner, target, context.RequestAborted);
+        catalog.FindWork(workId, Arg.Any<CancellationToken>()).Returns((Option<WorkListing>)None);
+        Assert.IsType<NotFound>(await FanSubWorkNewsEndpoints.ListManaged(
+            propertyId, workId, context, catalog, links));
     }
 }

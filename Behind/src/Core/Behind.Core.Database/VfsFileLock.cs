@@ -27,7 +27,17 @@ public static class VfsFileLock
             await context.Database.ExecuteSqlAsync(
                 $"SELECT pg_advisory_xact_lock({0x56465331}, {lockKey})", cancellationToken);
         }
-        else if (context.Database.ProviderName != "Microsoft.EntityFrameworkCore.Sqlite")
+        else if (context.Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
+        {
+            await context.Database.ExecuteSqlRawAsync(
+                """CREATE TABLE IF NOT EXISTS "__VfsFileLocks" ("Key" TEXT NOT NULL PRIMARY KEY)""",
+                cancellationToken);
+            await context.Database.ExecuteSqlRawAsync(
+                """INSERT OR REPLACE INTO "__VfsFileLocks" ("Key") VALUES ({0})""",
+                [key.ToString("D")],
+                cancellationToken);
+        }
+        else
         {
             throw new NotSupportedException("The database provider does not support VFS file locking.");
         }

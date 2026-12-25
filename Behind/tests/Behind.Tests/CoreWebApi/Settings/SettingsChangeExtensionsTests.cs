@@ -54,6 +54,20 @@ public sealed class SettingsChangeExtensionsTests
             .PlanChanges("backend.json", Values(("Backend:Mcp:Enabled", "true"))));
     }
 
+    [Theory]
+    [InlineData("\"https://example.com\"", false)]
+    [InlineData("""["https://example.com","http://localhost:3000"]""", true)]
+    [InlineData("""["ftp://example.com"]""", false)]
+    [InlineData("""["https://user@example.com"]""", false)]
+    [InlineData("""["https://example.com?x=1"]""", false)]
+    [InlineData("""[" https://example.com"]""", false)]
+    [InlineData("""[42]""", false)]
+    public void McpAllowedOriginsRequireAbsoluteHttpOriginsWithoutAdditionalComponents(string value, bool expected)
+    {
+        var element = JsonDocument.Parse(value).RootElement;
+        Assert.Equal(expected, McpSettings.IsValid("backend.json", "Backend:Mcp:AllowedOrigins", element));
+    }
+
     [Fact]
     public void PlanChanges_AcceptsValuesOfTheSameType()
     {

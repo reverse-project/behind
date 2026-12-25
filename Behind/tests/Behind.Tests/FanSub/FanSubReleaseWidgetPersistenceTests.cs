@@ -15,7 +15,6 @@ using Behind.Web.Tools;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.FanSub;
@@ -48,7 +47,7 @@ public sealed class FanSubReleaseWidgetPersistenceTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "fansub-release-widget")
             .Build();
         await postgres.StartAsync();

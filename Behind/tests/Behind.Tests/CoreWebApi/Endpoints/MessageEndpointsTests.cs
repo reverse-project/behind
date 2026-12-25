@@ -34,6 +34,39 @@ public sealed class MessageEndpointsTests
         DateTimeOffset? startsAt = null, DateTimeOffset? endsAt = null) =>
         new(name, title, content, level, startsAt, endsAt);
 
+    [Theory]
+    [InlineData(null, null, true)]
+    [InlineData(-1, null, true)]
+    [InlineData(0, null, true)]
+    [InlineData(1, null, false)]
+    [InlineData(null, -1, false)]
+    [InlineData(null, 0, false)]
+    [InlineData(null, 1, true)]
+    [InlineData(-1, 1, true)]
+    [InlineData(1, -1, false)]
+    public void MessageSchedule_IsLiveFromStartUntilExclusiveEnd(int? startMinutes, int? endMinutes, bool expected)
+    {
+        var start = startMinutes.HasValue ? Some(Start.AddMinutes(startMinutes.Value)) : None;
+        var end = endMinutes.HasValue ? Some(Start.AddMinutes(endMinutes.Value)) : None;
+
+        Assert.Equal(expected, start.IsMessageLiveAt(end, Start));
+    }
+
+    [Theory]
+    [InlineData(null, null, true)]
+    [InlineData(0, null, true)]
+    [InlineData(null, 0, true)]
+    [InlineData(0, 1, true)]
+    [InlineData(0, 0, false)]
+    [InlineData(1, 0, false)]
+    public void MessageSchedule_RequiresEndAfterStartWhenBothArePresent(int? startMinutes, int? endMinutes, bool expected)
+    {
+        var start = startMinutes.HasValue ? Some(Start.AddMinutes(startMinutes.Value)) : None;
+        var end = endMinutes.HasValue ? Some(Start.AddMinutes(endMinutes.Value)) : None;
+
+        Assert.Equal(expected, start.IsValidMessageSchedule(end));
+    }
+
     [Fact]
     public async Task Live_UsesTheClockAndReturnsThePublicVersionWithoutCaching()
     {

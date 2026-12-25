@@ -62,6 +62,105 @@ public sealed class FanSubGenreTests : IDisposable
     }
 
     [Fact]
+    public async Task CatalogDraftsRejectInvalidValuesAndMissingImages()
+    {
+        var (propertyId, workId) = await _bed.CreateOwnerChainAsync();
+        var unitId = await _bed.CreateAsync(new WorkUnitDraft("Chapter", 1, workId));
+        foreach (var draft in new[]
+                 {
+                     new IntellectualPropertyDraft(" ", ""),
+                     new IntellectualPropertyDraft(new string('x', IntellectualProperty.MaxNameLength + 1), "")
+                 })
+        {
+            Assert.Equal(FanSubRejections.InvalidName, Rejection(await _bed.SaveAsync(draft)));
+        }
+        Assert.Equal(FanSubRejections.InvalidDescription, Rejection(await _bed.SaveAsync(
+            new IntellectualPropertyDraft("Property", new string('x', IntellectualProperty.MaxDescriptionLength + 1)))));
+        Assert.Equal(FanSubRejections.UnknownIntellectualPropertyHeaderImage, Rejection(await _bed.SaveAsync(
+            new IntellectualPropertyDraft("Property", "", Some(Guid.NewGuid())))));
+        Assert.Equal(FanSubRejections.UnknownCatalogCoverImage, Rejection(await _bed.SaveAsync(
+            new IntellectualPropertyDraft("Property", "", None, Some(Guid.NewGuid())))));
+
+        var work = new WorkDraft("Work", "", WorkKind.Manga, propertyId);
+        Assert.Equal(FanSubRejections.InvalidName, Rejection(await _bed.SaveAsync(work with { Name = " " })));
+        Assert.Equal(FanSubRejections.InvalidName, Rejection(await _bed.SaveAsync(
+            work with { Name = new string('x', Work.MaxNameLength + 1) })));
+        Assert.Equal(FanSubRejections.InvalidDescription, Rejection(await _bed.SaveAsync(
+            work with { Description = new string('x', Work.MaxDescriptionLength + 1) })));
+        Assert.Equal(FanSubRejections.InvalidDescription, Rejection(await _bed.SaveAsync(
+            work with { Description = null! })));
+        Assert.Equal(FanSubRejections.InvalidWorkKind, Rejection(await _bed.SaveAsync(
+            work with { Kind = (WorkKind)999 })));
+        Assert.Equal(FanSubRejections.UnknownReference, Rejection(await _bed.SaveAsync(
+            work with { IntellectualPropertyId = Guid.NewGuid() })));
+        Assert.Equal(FanSubRejections.UnknownCatalogCoverImage, Rejection(await _bed.SaveAsync(
+            work with { CoverImageId = Some(Guid.NewGuid()) })));
+
+        foreach (var group in new[]
+                 {
+                     new WorkGroupDraft("", 1, workId),
+                     new WorkGroupDraft(new string('x', WorkGroup.MaxNameLength + 1), 1, workId),
+                     new WorkGroupDraft("Group", -1, workId),
+                     new WorkGroupDraft("Group", 1, workId, -1)
+                 })
+        {
+            Assert.Equal(FanSubRejections.InvalidWorkGroup, Rejection(await _bed.SaveAsync(group)));
+        }
+        foreach (var unit in new[]
+                 {
+                     new WorkUnitDraft("", 2, workId),
+                     new WorkUnitDraft(new string('x', WorkUnit.MaxNameLength + 1), 2, workId),
+                     new WorkUnitDraft("Chapter", -1, workId)
+                 })
+        {
+            Assert.Equal(FanSubRejections.InvalidWorkUnit, Rejection(await _bed.SaveAsync(unit)));
+        }
+        Assert.Equal(FanSubRejections.UnknownReference, Rejection(await _bed.SaveAsync(
+            new WorkUnitDraft("Chapter", 2, Guid.NewGuid()))));
+        Assert.Equal(FanSubRejections.InvalidLocale, Rejection(await _bed.SaveAsync(new ReleaseDraft(unitId, " ", ""))));
+        Assert.Equal(FanSubRejections.InvalidLocale, Rejection(await _bed.SaveAsync(
+            new ReleaseDraft(unitId, new string('x', Release.MaxLocaleLength + 1), ""))));
+        Assert.Equal(FanSubRejections.InvalidReleaseDescription, Rejection(await _bed.SaveAsync(
+            new ReleaseDraft(unitId, "en", new string('x', Release.MaxDescriptionLength + 1)))));
+        Assert.Equal(FanSubRejections.InvalidReleaseDescription, Rejection(await _bed.SaveAsync(
+            new ReleaseDraft(unitId, "en", null!))));
+        Assert.Equal(FanSubRejections.UnknownReference, Rejection(await _bed.SaveAsync(
+            new ReleaseDraft(Guid.NewGuid(), "en", ""))));
+    }
+
+    [Fact]
+    public async Task WorkProgressRejectsInvalidCountsLocalesAndDuplicates()
+    {
+        var (propertyId, _) = await _bed.CreateOwnerChainAsync();
+        var work = new WorkDraft("Work", "", WorkKind.Manga, propertyId);
+        var valid = new WorkTranslationProgress("en", Some(1), Some(2), None, None);
+        var invalid = new[]
+        {
+            valid with { Locale = "" },
+            valid with { Locale = " en " },
+            valid with { Locale = new string('x', Release.MaxLocaleLength + 1) },
+            valid with { CompletedUnits = Some(-1) },
+            valid with { TotalUnits = Some(-1) },
+            valid with { CompletedUnits = Some(3) },
+            valid with { CompletedUnits = None, TotalUnits = None, CompletedGroups = Some(-1) },
+            valid with { CompletedUnits = None, TotalUnits = None, TotalGroups = Some(-1) },
+            valid with { CompletedUnits = None, TotalUnits = None, CompletedGroups = Some(3), TotalGroups = Some(2) },
+            valid with { CompletedUnits = None, TotalUnits = None }
+        };
+        foreach (var progress in invalid)
+        {
+            Assert.Equal(FanSubRejections.InvalidWorkProgress, Rejection(await _bed.SaveAsync(
+                work with { TranslationProgress = [progress] })));
+        }
+        Assert.Equal(FanSubRejections.InvalidWorkProgress, Rejection(await _bed.SaveAsync(
+            work with { TranslationProgress = [valid, valid with { Locale = "EN" }] })));
+        Assert.Equal(FanSubRejections.InvalidWorkProgress, Rejection(await _bed.SaveAsync(
+            work with { Status = (WorkStatus)999 })));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(
+            work with { TranslationProgress = [valid] }));
+    }
+
+    [Fact]
     public async Task GenreManagementLifecycleSnapshotsRejectStaleTokensAndProtectAssignments()
     {
         var (ipId, _) = await _bed.CreateOwnerChainAsync();
@@ -104,6 +203,16 @@ public sealed class FanSubGenreTests : IDisposable
     public async Task CatalogAliasesAreUniqueVersionedAndRequireVisibleOwners()
     {
         var (ipId, workId) = await _bed.CreateOwnerChainAsync();
+        foreach (var invalid in new[]
+                 {
+                     new CatalogAliasDraft(ipId, CatalogAliasOwnerScope.IntellectualProperty, " "),
+                     new CatalogAliasDraft(ipId, CatalogAliasOwnerScope.IntellectualProperty,
+                         new string('x', CatalogAlias.MaxNameLength + 1)),
+                     new CatalogAliasDraft(ipId, (CatalogAliasOwnerScope)99, "Title")
+                 })
+        {
+            Assert.Equal(FanSubRejections.InvalidCatalogAlias, Rejection(await _bed.SaveAsync(invalid)));
+        }
         var ipAlias = Assert.IsType<VersionedSaveResult.Saved>(
             await _bed.SaveAsync(new CatalogAliasDraft(
                 ipId,
@@ -160,6 +269,27 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal(workAlias.Id.Key, Assert.Single(
             (await _bed.ListCatalogAliasesAsync(CatalogAliasOwnerScope.Work, workId))
             .Results.GetOrElse([])).Id);
+        await using (var context = _bed.Read())
+        {
+            var queries = new FanSubCatalogQueries(context);
+            Assert.True((await queries.FindCatalogAlias(Guid.NewGuid())).IsNone());
+            Assert.Equal("Updated Title", (await queries.FindCatalogAlias(ipAlias.Id.Key))
+                .Match(() => throw new InvalidOperationException("Alias not found."), alias => alias.Name));
+            Assert.Equal("Working Title", (await queries.FindCatalogAlias(workAlias.Id.Key))
+                .Match(() => throw new InvalidOperationException("Alias not found."), alias => alias.Name));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => queries.ListCatalogAliases(
+                (CatalogAliasOwnerScope)99, ipId, new ListRequest(new Flipper(1, 10), None, None)));
+        }
+        Assert.True(await _bed.WithCommandsAsync<IntellectualPropertyDraft, bool>(commands => commands.Delete(ipId)));
+        await using (var context = _bed.Read())
+        {
+            var queries = new FanSubCatalogQueries(context);
+            Assert.True((await queries.FindCatalogAlias(ipAlias.Id.Key)).IsNone());
+            Assert.True((await queries.FindCatalogAlias(workAlias.Id.Key)).IsNone());
+            Assert.Empty((await queries.ListCatalogAliases(CatalogAliasOwnerScope.Work, workId,
+                new ListRequest(new Flipper(1, 10), None, None), includeLifecycleTokens: true))
+                .Results.GetOrElse([]));
+        }
     }
 
     [Fact]
@@ -224,11 +354,25 @@ public sealed class FanSubGenreTests : IDisposable
         var (ipId, sourceWorkId) = await _bed.CreateOwnerChainAsync();
         var targetWorkId = await _bed.CreateAsync(new WorkDraft(
             "Related work", string.Empty, WorkKind.Manga, ipId));
+        Assert.Equal(FanSubRejections.InvalidRelationshipKind, Rejection(await _bed.SaveAsync(
+            new WorkRelationshipDraft(sourceWorkId, targetWorkId, (WorkRelationshipKind)999))));
+        Assert.Equal(FanSubRejections.UnknownReference, Rejection(await _bed.SaveAsync(
+            new WorkRelationshipDraft(sourceWorkId, Guid.NewGuid(), WorkRelationshipKind.Sequel))));
+        Assert.Equal(HardDeleteResult.NotFound,
+            await _bed.WithCommandsAsync<WorkRelationshipDraft, HardDeleteResult>(
+                commands => commands.HardDelete(Guid.NewGuid())));
         var saved = Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(
             new WorkRelationshipDraft(sourceWorkId, targetWorkId, WorkRelationshipKind.Sequel)));
 
         var active = Assert.Single((await _bed.ListWorkRelationshipsAsync(
             sourceWorkId, includeLifecycleTokens: true)).Results.GetOrElse([]));
+        await using (var context = _bed.Read())
+        {
+            var queries = new FanSubCatalogQueries(context);
+            Assert.True((await queries.FindWorkRelationship(Guid.NewGuid())).IsNone());
+            Assert.Equal(targetWorkId, (await queries.FindWorkRelationship(saved.Id.Key))
+                .Match(() => throw new InvalidOperationException("Relationship not found."), relationship => relationship.TargetWorkId));
+        }
         Assert.Equal(0, active.LifecycleToken);
         Assert.Equal(VersionedLifecycleResult.Applied,
             await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
@@ -300,6 +444,28 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal(VersionedLifecycleResult.Rejected,
             await _bed.WithCommandsAsync<WorkRelationshipDraft, VersionedLifecycleResult>(
                 commands => commands.HardDeleteObserved(saved.Id.Key, deleted.Version, deleted.LifecycleToken)));
+    }
+
+    [Fact]
+    public async Task WorkRelationshipHardDeleteRespectsAnExistingTransaction()
+    {
+        var (propertyId, sourceId) = await _bed.CreateOwnerChainAsync();
+        var targetId = await _bed.CreateAsync(new WorkDraft("Target", "", WorkKind.Manga, propertyId));
+        var relationship = Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(
+            new WorkRelationshipDraft(sourceId, targetId, WorkRelationshipKind.Sequel)));
+        Assert.True(await _bed.WithCommandsAsync<WorkRelationshipDraft, bool>(
+            commands => commands.Delete(relationship.Id.Key)));
+
+        await using (var context = _bed.Write())
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            Assert.Equal(VersionedLifecycleResult.Applied,
+                await new WorkRelationshipCommands(context).HardDeleteObserved(relationship.Id.Key, 1, 1));
+            await transaction.RollbackAsync();
+        }
+
+        var deleted = await _bed.ListWorkRelationshipsAsync(sourceId, DeletionState.Deleted);
+        Assert.Equal(relationship.Id.Key, Assert.Single(deleted.Results.GetOrElse([])).Id);
     }
 
     [Fact]
@@ -430,6 +596,8 @@ public sealed class FanSubGenreTests : IDisposable
             pending.Link, None, Some(FanSubModuleNames.TeamRegistrationModerationGrant));
         Assert.True(await access.CanReadForUser(moderator, pendingNotice, default));
         Assert.False(await access.CanReadForUser(moderator, pendingNotice with { EventKey = "invalid" }, default));
+        Assert.False(await access.CanReadForUser(moderator, pendingNotice with { RequiredGrant = None }, default));
+        Assert.False(await access.CanReadForUser(moderator, pendingNotice with { RecipientId = Some(moderator) }, default));
 
         Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithRegistrationCommandsAsync(commands =>
             commands.Review(submitted.Request.Key, submitted.Request.Version, moderator,
@@ -441,6 +609,8 @@ public sealed class FanSubGenreTests : IDisposable
             approved.Link, Some(submitter), None);
         Assert.True(await access.CanReadForUser(submitter, approvedNotice, default));
         Assert.False(await access.CanReadForUser(Guid.NewGuid(), approvedNotice, default));
+        Assert.False(await access.CanReadForUser(moderator,
+            approvedNotice with { RecipientId = Some(moderator) }, default));
 
         Assert.True(await _bed.WithCommandsAsync<FanSubTeamDraft, bool>(
             commands => commands.Delete(submitted.Team.Key)));
@@ -485,6 +655,24 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal("Requester Fansub", pendingRequest.TeamFullName);
         Assert.True(pendingRequest.ReviewedBy.IsNone());
 
+        foreach (var (reviewer, decision, note) in new[]
+                 {
+                     (Guid.Empty, FanSubTeamRegistrationStatus.Approved, (Option<string>)None),
+                     (reviewerId, (FanSubTeamRegistrationStatus)999, (Option<string>)None),
+                     (reviewerId, FanSubTeamRegistrationStatus.Approved,
+                         Some(new string('x', FanSubTeamRegistrationRequest.MaxDecisionNoteLength + 1)))
+                 })
+        {
+            Assert.Equal(FanSubRejections.InvalidRegistrationDecision, Rejection(
+                await _bed.WithRegistrationCommandsAsync(commands =>
+                    commands.Review(submitted.Request.Key, submitted.Request.Version, reviewer, decision, note))));
+        }
+        Assert.Equal(FanSubRejections.InvalidRegistrationAccount, Rejection(
+            await _bed.WithRegistrationCommandsAsync(commands =>
+                commands.RequestCurrentProfileReview(submitted.Request.Key, submitted.Request.Version, Guid.Empty))));
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.WithRegistrationCommandsAsync(commands =>
+            commands.RequestCurrentProfileReview(Guid.NewGuid(), 1, submitterId)));
+
         var reviewed = await _bed.WithRegistrationCommandsAsync(commands =>
             commands.Review(
                 submitted.Request.Key,
@@ -509,6 +697,8 @@ public sealed class FanSubGenreTests : IDisposable
             await _bed.GetAuditLabelsAsync(submitted.Request.Key));
         Assert.True(await _bed.WithCommandsAsync<FanSubTeamDraft, bool>(
             commands => commands.Delete(submitted.Team.Key)));
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.WithRegistrationCommandsAsync(commands =>
+            commands.RequestCurrentProfileReview(submitted.Request.Key, 2, submitterId)));
         Assert.Equal(
             HardDeleteResult.Rejected,
             await _bed.WithCommandsAsync<FanSubTeamDraft, HardDeleteResult>(
@@ -529,6 +719,28 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal(
             FanSubRejections.RegistrationAlreadyReviewed,
             Assert.IsType<VersionedSaveResult.Rejected>(repeatedReview).Reason);
+
+        Assert.IsType<VersionedSaveResult.Rejected>(await _bed.WithRegistrationCommandsAsync(commands =>
+            commands.Review(
+                submitted.Request.Key,
+                approvedRequest.Version,
+                reviewerId,
+                (FanSubTeamRegistrationStatus)999,
+                None)));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await _bed.WithRegistrationCommandsAsync(commands =>
+            commands.Review(
+                submitted.Request.Key,
+                999,
+                reviewerId,
+                FanSubTeamRegistrationStatus.Approved,
+                None)));
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.WithRegistrationCommandsAsync(commands =>
+            commands.Review(
+                Guid.NewGuid(),
+                1,
+                reviewerId,
+                FanSubTeamRegistrationStatus.Approved,
+                None)));
 
         var rejectedSubmission = Assert.IsType<FanSubTeamRegistrationSubmissionResult.Submitted>(
             await _bed.WithRegistrationCommandsAsync(commands =>
@@ -782,13 +994,17 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal(3, (await queries.ListEffectiveWorkGenres(workId, request)).Total);
     }
 
-    [Fact]
-    public async Task HardDeletingAGenreWithAssignmentHistoryIsRejected()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HardDeletingAGenreWithAssignmentHistoryIsRejected(bool propertyAssignment)
     {
-        var (ipId, _) = await _bed.CreateOwnerChainAsync();
+        var (ipId, workId) = await _bed.CreateOwnerChainAsync();
         var genreId = await _bed.CreateAsync(new GenreDraft("Adventure"));
-        Assert.IsType<VersionedSaveResult.Saved>(
-            await _bed.SaveAsync(new IntellectualPropertyGenreDraft(ipId, genreId)));
+        var saved = propertyAssignment
+            ? await _bed.SaveAsync(new IntellectualPropertyGenreDraft(ipId, genreId))
+            : await _bed.SaveAsync(new WorkGenreDraft(workId, genreId));
+        Assert.IsType<VersionedSaveResult.Saved>(saved);
 
         var deleted = await _bed.WithCommandsAsync<GenreDraft, bool>(
             commands => commands.Delete(genreId));
@@ -797,6 +1013,30 @@ public sealed class FanSubGenreTests : IDisposable
 
         Assert.True(deleted);
         Assert.Equal(HardDeleteResult.Rejected, hardDelete);
+    }
+
+    [Fact]
+    public async Task ReplacedPropertyGenreCannotBeRestoredButDeletedHistoryCanBeRemoved()
+    {
+        var (ipId, _) = await _bed.CreateOwnerChainAsync();
+        var genreId = await _bed.CreateAsync(new GenreDraft("Replacement"));
+        var draft = new IntellectualPropertyGenreDraft(ipId, genreId);
+        var original = Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(draft));
+        Assert.True(await _bed.WithCommandsAsync<IntellectualPropertyGenreDraft, bool>(
+            commands => commands.Delete(original.Id.Key)));
+        var replacement = Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(draft));
+        Assert.False(await _bed.WithCommandsAsync<IntellectualPropertyGenreDraft, bool>(
+            commands => commands.Restore(original.Id.Key)));
+
+        await using var context = _bed.Write();
+        using (context.SoftDelete.IncludeDeleted())
+        {
+            var commands = new IntellectualPropertyGenreCommands(context);
+            Assert.Equal(HardDeleteResult.Rejected, await commands.HardDelete(replacement.Id.Key));
+            Assert.Equal(HardDeleteResult.Deleted, await commands.HardDelete(original.Id.Key));
+        }
+        Assert.True(await context.IntellectualPropertyGenres.AsNoTracking().OfKey(replacement.Id.Key).AnyAsync());
+        Assert.False(await context.IntellectualPropertyGenres.IgnoreQueryFilters().OfKey(original.Id.Key).AnyAsync());
     }
 
     [Fact]
@@ -1034,6 +1274,34 @@ public sealed class FanSubGenreTests : IDisposable
     }
 
     [Fact]
+    public async Task WorkAssignmentDraftValidationRejectsInvalidOrStaleReferences()
+    {
+        var (_, workId) = await _bed.CreateOwnerChainAsync();
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft(
+            "Validation Team", "VALIDATION", ImmutableArray.Create("Member"), None, "Team", None));
+        await using var context = _bed.Write();
+        var commands = new WorkTeamAssignmentCommands(context);
+        var valid = new WorkTeamAssignmentDraft(workId, teamId, 1);
+
+        foreach (var invalid in new[]
+                 {
+                     valid with { WorkId = Guid.Empty },
+                     valid with { TeamId = Guid.Empty },
+                     valid with { TeamVersion = 0 }
+                 })
+        {
+            Assert.Equal(FanSubRejections.InvalidWorkTeamAssignment, Rejection(await commands.Create(invalid)));
+        }
+
+        Assert.Equal(FanSubRejections.UnknownReference,
+            Rejection(await commands.Create(valid with { WorkId = Guid.NewGuid() })));
+        Assert.Equal(FanSubRejections.UnknownTeamProfileVersion,
+            Rejection(await commands.Create(valid with { TeamVersion = 2 })));
+        Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(valid));
+        Assert.Equal(FanSubRejections.DuplicateWorkTeamAssignment, Rejection(await commands.Create(valid)));
+    }
+
+    [Fact]
     public async Task WorkAssignmentsRequireCurrentMembersAndRevocationBlocksExistingDraftUploads()
     {
         var (_, workId) = await _bed.CreateOwnerChainAsync();
@@ -1237,6 +1505,41 @@ public sealed class FanSubGenreTests : IDisposable
     }
 
     [Fact]
+    public async Task WorkAssignmentRejectsInvalidOrMismatchedReferencesWithoutRemovingExistingAssignment()
+    {
+        var (_, workId) = await _bed.CreateOwnerChainAsync();
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft(
+            "Assignment Team", "ASSIGN", ImmutableArray.Create("Translator"), None, "Translation team", None));
+        foreach (var (work, team, version) in new[]
+                 {
+                     (Guid.Empty, teamId, 1L), (workId, Guid.Empty, 1L), (workId, teamId, 0L)
+                 })
+        {
+            var result = await _bed.WithWorkTeamAssignmentCommandsAsync(commands => commands.Assign(work, team, version));
+            Assert.Equal(FanSubRejections.InvalidWorkTeamAssignment, Rejection(result));
+        }
+
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.WithWorkTeamAssignmentCommandsAsync(
+            commands => commands.Assign(Guid.NewGuid(), teamId, 1)));
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.WithWorkTeamAssignmentCommandsAsync(
+            commands => commands.Assign(workId, Guid.NewGuid(), 1)));
+        var assignment = Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithWorkTeamAssignmentCommandsAsync(
+            commands => commands.Assign(workId, teamId, 1)));
+
+        foreach (var (work, id, version) in new[]
+                 {
+                     (Guid.Empty, assignment.Id.Key, 1L), (workId, Guid.Empty, 1L),
+                     (workId, assignment.Id.Key, 0L), (Guid.NewGuid(), assignment.Id.Key, 1L),
+                     (workId, Guid.NewGuid(), 1L)
+                 })
+        {
+            Assert.IsType<VersionedSaveResult.NotFound>(await _bed.WithWorkTeamAssignmentCommandsAsync(
+                commands => commands.Remove(work, id, version)));
+        }
+        Assert.Equal(assignment.Id.Key, Assert.Single(await _bed.ListWorkTeamAssignmentsAsync(workId)).Id);
+    }
+
+    [Fact]
     public async Task TeamAccountRequestsNotifyModeratorsAndTheCorrectRequester()
     {
         var teamId = await _bed.CreateAsync(new FanSubTeamDraft(
@@ -1254,7 +1557,11 @@ public sealed class FanSubGenreTests : IDisposable
             Assert.Equal("fansub.notifications.accountLinkPending", notice.TitleKey);
             var message = new ModuleNotification(notice.ModuleKey, notice.EventKey, notice.TitleKey,
                 notice.Link, None, Some(FanSubModuleNames.TeamMemberAccountModerationGrant));
-            Assert.True(await new FanSubNotificationAccess(context).CanReadForUser(reviewer, message, default));
+            var access = new FanSubNotificationAccess(context);
+            Assert.True(await access.CanReadForUser(reviewer, message, default));
+            Assert.False(await access.CanReadForUser(reviewer, message with { RecipientId = Some(reviewer) }, default));
+            Assert.False(await access.CanReadForUser(reviewer, message with { RequiredGrant = None }, default));
+            Assert.False(await access.CanReadForUser(reviewer, message with { EventKey = $"account-link:{pending.Id.Key}:2" }, default));
         }
         var approved = Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
             commands => commands.Review(pending.Id.Key, 1, reviewer, FanSubTeamMemberAccountLinkDecision.Approve, None)));
@@ -1268,6 +1575,8 @@ public sealed class FanSubGenreTests : IDisposable
             var access = new FanSubNotificationAccess(context);
             Assert.True(await access.CanReadForUser(requester, message, default));
             Assert.False(await access.CanReadForUser(reviewer, message, default));
+            Assert.False(await access.CanReadForUser(requester, message with { RequiredGrant = None }, default));
+            Assert.False(await access.CanReadForUser(requester, message with { RecipientId = Some(reviewer) }, default));
             Assert.False(await access.CanReadForUser(reviewer, new ModuleNotification(
                 notice.ModuleKey, $"account-link:{pending.Id.Key}:1", "fansub.notifications.accountLinkPending",
                 "#/manage/fansub/team-member-account-links", None,
@@ -1293,9 +1602,46 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal("fansub.notifications.accountRemovalRejected", removalNotice.TitleKey);
         Assert.DoesNotContain(await new NotificationStore(verify).Candidates(requester),
             item => item.EventKey == removalNotice.EventKey);
-        Assert.True(await new FanSubNotificationAccess(verify).CanReadForUser(removalRequester,
-            new ModuleNotification(removalNotice.ModuleKey, removalNotice.EventKey, removalNotice.TitleKey,
-                removalNotice.Link, Some(removalRequester), Some(FanSubModuleNames.TeamWriteGrant)), default));
+        var removalMessage = new ModuleNotification(removalNotice.ModuleKey, removalNotice.EventKey, removalNotice.TitleKey,
+            removalNotice.Link, Some(removalRequester), Some(FanSubModuleNames.TeamWriteGrant));
+        var finalAccess = new FanSubNotificationAccess(verify);
+        Assert.True(await finalAccess.CanReadForUser(removalRequester, removalMessage, default));
+        Assert.False(await finalAccess.CanReadForUser(requester,
+            removalMessage with { RecipientId = Some(requester) }, default));
+        Assert.False(await finalAccess.CanReadForUser(removalRequester,
+            removalMessage with { EventKey = $"account-link:{Guid.NewGuid()}:4" }, default));
+    }
+
+    [Fact]
+    public async Task TeamAccountReviewRejectsStaleInvalidAndRepeatedDecisions()
+    {
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft(
+            "Review Guards", "REVIEWGUARDS", ImmutableArray.Create("Translator"), None, "Team", None));
+        var accountId = Guid.NewGuid();
+        var reviewerId = Guid.NewGuid();
+        var pending = Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.RequestLink(teamId, 1, 0, accountId, accountId)));
+        async Task<VersionedSaveResult> Review(Guid id, long version, Guid reviewer,
+            FanSubTeamMemberAccountLinkDecision decision, Option<string> note) =>
+            await _bed.WithTeamAccountLinkCommandsAsync(commands => commands.Review(id, version, reviewer, decision, note));
+
+        Assert.IsType<VersionedSaveResult.NotFound>(await Review(Guid.NewGuid(), 1, reviewerId, FanSubTeamMemberAccountLinkDecision.Approve, None));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await Review(pending.Id.Key, 2, reviewerId, FanSubTeamMemberAccountLinkDecision.Approve, None));
+        Assert.Equal(FanSubRejections.InvalidTeamMemberAccountLinkDecision, Rejection(
+            await Review(pending.Id.Key, 1, Guid.Empty, FanSubTeamMemberAccountLinkDecision.Approve, None)));
+        Assert.Equal(FanSubRejections.InvalidTeamMemberAccountLinkDecision, Rejection(
+            await Review(pending.Id.Key, 1, reviewerId, (FanSubTeamMemberAccountLinkDecision)99, None)));
+        Assert.Equal(FanSubRejections.InvalidTeamMemberAccountLinkDecision, Rejection(
+            await Review(pending.Id.Key, 1, reviewerId, FanSubTeamMemberAccountLinkDecision.Reject,
+                Some(new string('x', FanSubTeamMemberAccountLink.MaxDecisionNoteLength + 1)))));
+        var approved = Assert.IsType<VersionedSaveResult.Saved>(
+            await Review(pending.Id.Key, 1, reviewerId, FanSubTeamMemberAccountLinkDecision.Approve, Some("  accepted  ")));
+        Assert.Equal(FanSubRejections.TeamMemberAccountLinkAlreadyReviewed, Rejection(
+            await Review(pending.Id.Key, approved.Id.Version, reviewerId, FanSubTeamMemberAccountLinkDecision.Reject, None)));
+        var removal = Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.RequestRemoval(pending.Id.Key, approved.Id.Version, accountId)));
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await Review(pending.Id.Key, removal.Id.Version, reviewerId, FanSubTeamMemberAccountLinkDecision.Approve, Some(" ")));
     }
 
     [Fact]
@@ -1327,6 +1673,167 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal(requesterId, link.RequestedBy);
         Assert.Equal(managerId, link.ReviewedBy.GetOrElse(Guid.Empty));
         Assert.Equal(FanSubTeamMemberAccountLinkStatus.Approved, link.Status);
+    }
+
+    [Fact]
+    public async Task TeamAccountMutationsRejectStaleVersionsAndInvalidActors()
+    {
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft(
+            "Account guards", "ACCOUNTGUARDS", ["Translator"], None, "Team", None));
+        var accountId = Guid.NewGuid();
+        var managerId = Guid.NewGuid();
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.AssignDirect(teamId, 2, 0, accountId, managerId)));
+        var pending = Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.RequestLink(teamId, 1, 0, accountId, accountId)));
+        Assert.Equal(FanSubRejections.InvalidTeamMemberAccountLink, Rejection(
+            await _bed.WithTeamAccountLinkCommandsAsync(commands => commands.RequestRemoval(pending.Id.Key, 1, accountId))));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.RemoveDirect(teamId, 1, pending.Id.Key, 2, managerId)));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.RemoveDirect(teamId, 2, pending.Id.Key, 1, managerId)));
+        Assert.Equal(FanSubRejections.TeamMemberAccountLinkAlreadyReviewed, Rejection(
+            await _bed.WithTeamAccountLinkCommandsAsync(
+                commands => commands.RemoveDirect(teamId, 1, pending.Id.Key, 1, Guid.Empty))));
+
+        var approved = Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.AssignDirect(teamId, 1, 0, accountId, managerId)));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.RequestRemoval(pending.Id.Key, 1, accountId)));
+        Assert.Equal(FanSubRejections.InvalidTeamMemberAccountLink, Rejection(
+            await _bed.WithTeamAccountLinkCommandsAsync(
+                commands => commands.RequestRemoval(pending.Id.Key, approved.Id.Version, Guid.Empty))));
+        var removed = Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.RemoveDirect(teamId, 1, pending.Id.Key, approved.Id.Version, managerId)));
+        Assert.Equal(FanSubRejections.TeamMemberAccountLinkAlreadyReviewed, Rejection(
+            await _bed.WithTeamAccountLinkCommandsAsync(
+                commands => commands.RemoveDirect(teamId, 1, pending.Id.Key, removed.Id.Version, managerId))));
+        Assert.True(await _bed.WithCommandsAsync<FanSubTeamDraft, bool>(commands => commands.Delete(teamId)));
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.RemoveDirect(teamId, 1, pending.Id.Key, removed.Id.Version, managerId)));
+    }
+
+    [Fact]
+    public async Task CurrentTeamMembershipFollowsRosterReorderingAndNewAssignmentsSupersedeOldOnes()
+    {
+        var (_, workId) = await _bed.CreateOwnerChainAsync();
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft(
+            "Roster team", "ROSTER", ["Alice", "Bob"], None, "A team", None));
+        var oldAccount = Guid.NewGuid();
+        var newAccount = Guid.NewGuid();
+        var manager = Guid.NewGuid();
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.AssignDirect(teamId, 1, 0, oldAccount, manager)));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithWorkTeamAssignmentCommandsAsync(
+            commands => commands.Assign(workId, teamId, 1)));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithCommandsAsync<FanSubTeamDraft, VersionedSaveResult>(
+            commands => commands.Update(teamId, 1, new FanSubTeamDraft(
+                "Roster team", "ROSTER", ["Bob", "ALICE"], None, "A team", None))));
+
+        await using (var context = _bed.Read())
+        {
+            var queries = new FanSubTeamMemberAccountLinkQueries(context);
+            Assert.Equal(new CurrentTeamMemberAccountLink(oldAccount, 1),
+                Assert.Single(await queries.ListCurrentTeamMemberAccountLinks(teamId, 2)));
+            Assert.True(await queries.IsWorkUploaderAccountAllowed(workId, teamId, 1, oldAccount));
+        }
+
+        var replacement = Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.AssignDirect(teamId, 2, 1, newAccount, manager)));
+        await using (var context = _bed.Read())
+        {
+            var queries = new FanSubTeamMemberAccountLinkQueries(context);
+            Assert.Equal(new CurrentTeamMemberAccountLink(newAccount, 1),
+                Assert.Single(await queries.ListCurrentTeamMemberAccountLinks(teamId, 2)));
+            Assert.False(await queries.IsWorkUploaderAccountAllowed(workId, teamId, 1, oldAccount));
+            Assert.True(await queries.IsWorkUploaderAccountAllowed(workId, teamId, 1, newAccount));
+        }
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.RemoveDirect(teamId, 2, replacement.Id.Key, replacement.Id.Version, manager)));
+        await using var read = _bed.Read();
+        var afterRemoval = new FanSubTeamMemberAccountLinkQueries(read);
+        Assert.Empty(await afterRemoval.ListCurrentTeamMemberAccountLinks(teamId, 2));
+        Assert.False(await afterRemoval.IsWorkUploaderAccountAllowed(workId, teamId, 1, oldAccount));
+    }
+
+    [Fact]
+    public async Task CurrentMembershipSurvivesPendingRemovalButNotAnAbsentRosterVersion()
+    {
+        var (_, workId) = await _bed.CreateOwnerChainAsync();
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft(
+            "Roster history", "ROSTERHISTORY", ["Alice", "Bob"], None, "A team", None));
+        var accountId = Guid.NewGuid();
+        var link = Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.AssignDirect(teamId, 1, 0, accountId, Guid.NewGuid())));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithWorkTeamAssignmentCommandsAsync(
+            commands => commands.Assign(workId, teamId, 1)));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.RequestRemoval(link.Id.Key, link.Id.Version, accountId)));
+
+        await using (var context = _bed.Read())
+        {
+            var queries = new FanSubTeamMemberAccountLinkQueries(context);
+            Assert.Empty(await queries.ListCurrentTeamMemberAccountLinks(Guid.Empty, 1));
+            Assert.Empty(await queries.ListCurrentTeamMemberAccountLinks(teamId, 0));
+            Assert.Empty(await queries.ListCurrentTeamMemberAccountLinks(teamId, 2));
+            Assert.Equal(new CurrentTeamMemberAccountLink(accountId, 0),
+                Assert.Single(await queries.ListCurrentTeamMemberAccountLinks(teamId, 1)));
+            Assert.True(await queries.IsWorkUploaderAccountAllowed(workId, teamId, 1, accountId));
+        }
+
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithCommandsAsync<FanSubTeamDraft, VersionedSaveResult>(
+            commands => commands.Update(teamId, 1, new FanSubTeamDraft(
+                "Roster history", "ROSTERHISTORY", ["Bob"], None, "A team", None))));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithCommandsAsync<FanSubTeamDraft, VersionedSaveResult>(
+            commands => commands.Update(teamId, 2, new FanSubTeamDraft(
+                "Roster history", "ROSTERHISTORY", ["Alice", "Bob"], None, "A team", None))));
+
+        await using var read = _bed.Read();
+        var afterReturn = new FanSubTeamMemberAccountLinkQueries(read);
+        Assert.Empty(await afterReturn.ListCurrentTeamMemberAccountLinks(teamId, 2));
+        Assert.Empty(await afterReturn.ListCurrentTeamMemberAccountLinks(teamId, 3));
+        Assert.False(await afterReturn.IsWorkUploaderAccountAllowed(workId, teamId, 1, accountId));
+    }
+
+    [Fact]
+    public async Task UploaderQueriesValidateInputsAndRequireManagedMembershipAfterAssignment()
+    {
+        var (_, workId) = await _bed.CreateOwnerChainAsync();
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft(
+            "Uploader team", "UPLOAD", ["Translator"], None, "A team", None));
+        var accountId = Guid.NewGuid();
+        await using (var context = _bed.Read())
+        {
+            var queries = new FanSubTeamMemberAccountLinkQueries(context);
+            Assert.True((await queries.Find(Guid.NewGuid())).IsNone());
+            Assert.False(await queries.IsUploaderAccountAllowed(Guid.Empty, 1, accountId));
+            Assert.False(await queries.IsUploaderAccountAllowed(teamId, 0, accountId));
+            Assert.False(await queries.IsUploaderAccountAllowed(teamId, 1, Guid.Empty));
+            Assert.False(await queries.IsUploaderAccountAllowed(Guid.NewGuid(), 1, accountId));
+            Assert.True(await queries.IsUploaderAccountAllowed(teamId, 1, accountId));
+            Assert.False(await queries.IsWorkUploaderAccountAllowed(Guid.Empty, teamId, 1, accountId));
+            Assert.False(await queries.IsWorkUploaderAccountAllowed(workId, Guid.Empty, 1, accountId));
+            Assert.False(await queries.IsWorkUploaderAccountAllowed(workId, teamId, 1, Guid.Empty));
+            Assert.False(await queries.IsWorkUploaderAccountAllowed(workId, teamId, 0, accountId));
+            Assert.True(await queries.IsWorkUploaderAccountAllowed(workId, teamId, 1, accountId));
+        }
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithWorkTeamAssignmentCommandsAsync(
+            commands => commands.Assign(workId, teamId, 1)));
+        await using (var context = _bed.Read())
+        {
+            var queries = new FanSubTeamMemberAccountLinkQueries(context);
+            Assert.False(await queries.IsWorkUploaderAccountAllowed(workId, teamId, 1, accountId));
+        }
+        var link = Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithTeamAccountLinkCommandsAsync(
+            commands => commands.AssignDirect(teamId, 1, 0, accountId, Guid.NewGuid())));
+        await using (var context = _bed.Read())
+        {
+            var queries = new FanSubTeamMemberAccountLinkQueries(context);
+            Assert.False((await queries.Find(link.Id.Key)).IsNone());
+            Assert.True(await queries.IsUploaderAccountAllowed(teamId, 1, accountId));
+            Assert.False(await queries.IsUploaderAccountAllowed(teamId, 1, Guid.NewGuid()));
+            Assert.True(await queries.IsWorkUploaderAccountAllowed(workId, teamId, 1, accountId));
+        }
     }
 
     [Fact]
@@ -1779,6 +2286,9 @@ public sealed class FanSubGenreTests : IDisposable
                     None)));
         var published = Assert.IsType<VersionedSaveResult.Saved>(
             await _bed.PublishReleaseAsync(releaseId, 1, 10 * 1024 * 1024, 10 * 1024 * 1024));
+        Assert.Equal(FanSubRejections.ReleaseFrozen, Rejection(await _bed.SaveAsync(
+            new ReleaseCreditDraft(releaseId, published.Id.Version, ipId, "Late credit", "Translation",
+                ReleaseCreditScope.IntellectualProperty))));
 
         PublishedReleasePageSet publishedSet;
         Guid publishedArchiveId;
@@ -2108,6 +2618,33 @@ public sealed class FanSubGenreTests : IDisposable
     }
 
     [Fact]
+    public async Task ChecklistAndTeamDeletionEndpointsReturnConflictAndNoContent()
+    {
+        var (_, workId) = await _bed.CreateOwnerChainAsync();
+        var unitId = await _bed.CreateAsync(new WorkUnitDraft("Episode", 1, workId));
+        var releaseId = await _bed.CreateAsync(new ReleaseDraft(unitId, "en-US", ""));
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft("Team", "TEAM", ["Translator"], None, "A team", None));
+        var checklist = Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(
+            new ReleaseChecklistItemDraft(releaseId, 1, "Translate", "en-US", false)));
+        var membership = Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(
+            new ReleaseTeamMembershipDraft(releaseId, 1, teamId, 1)));
+        await using var context = _bed.Write();
+        var http = new DefaultHttpContext();
+        var checklistCommands = new ReleaseChecklistItemCommands(context);
+        var membershipCommands = new ReleaseTeamMembershipCommands(context);
+
+        Assert.IsType<Conflict<VersionedConflictResponse>>(await FanSubReleaseEditorEndpoints.DeleteChecklistItem(
+            releaseId, checklist.Id.Key, new(1, 2), http, checklistCommands, default));
+        Assert.IsType<Conflict<VersionedConflictResponse>>(await FanSubReleaseEditorEndpoints.DeleteTeamMembership(
+            releaseId, membership.Id.Key, new(1, 2), http, membershipCommands, default));
+        Assert.IsType<NoContent>(await FanSubReleaseEditorEndpoints.DeleteChecklistItem(
+            releaseId, checklist.Id.Key, new(1, 1), http, checklistCommands, default));
+        Assert.IsType<NoContent>(await FanSubReleaseEditorEndpoints.DeleteTeamMembership(
+            releaseId, membership.Id.Key, new(1, 1), http, membershipCommands, default));
+        Assert.Equal("no-store", http.Response.Headers.CacheControl);
+    }
+
+    [Fact]
     public async Task ChecklistAndCreditQueriesAreScopedToTheCurrentReleaseVersion()
     {
         var (ipId, workId) = await _bed.CreateOwnerChainAsync();
@@ -2165,6 +2702,25 @@ public sealed class FanSubGenreTests : IDisposable
         var removableChecklist = Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(
             new ReleaseChecklistItemDraft(releaseId, 1, "Proofread", "en-US", false)));
 
+        foreach (var (id, parent, version) in new[]
+                 {
+                     (Guid.NewGuid(), releaseId, 1L), (checklist.Id.Key, otherReleaseId, 1L),
+                     (checklist.Id.Key, releaseId, 2L)
+                 })
+        {
+            Assert.IsType<VersionedSaveResult.NotFound>(
+                await _bed.DeleteChecklistItemExactAsync(id, 1, parent, version));
+        }
+        foreach (var (id, parent, version) in new[]
+                 {
+                     (Guid.NewGuid(), releaseId, 1L), (membership.Id.Key, otherReleaseId, 1L),
+                     (membership.Id.Key, releaseId, 2L)
+                 })
+        {
+            Assert.IsType<VersionedSaveResult.NotFound>(
+                await _bed.DeleteTeamMembershipExactAsync(id, 1, parent, version));
+        }
+
         var moved = await _bed.WithCommandsAsync<ReleaseChecklistItemDraft, VersionedSaveResult>(
             commands => commands.Update(
                 checklist.Id.Key,
@@ -2221,9 +2777,92 @@ public sealed class FanSubGenreTests : IDisposable
                 releaseId,
                 1);
         Assert.Equal(FanSubRejections.ReleaseVersionSubmitted, Rejection(frozenMembershipDelete));
+        Assert.Equal(FanSubRejections.ReleaseVersionSubmitted, Rejection(
+            await _bed.DeleteChecklistItemExactAsync(checklist.Id.Key, checklist.Id.Version, releaseId, 1)));
 
         var remaining = await _bed.ListReleaseChecklistItemsAsync(releaseId, 1);
         Assert.Equal(checklist.Id.Key, Assert.Single(remaining.Results.GetOrElse([])).Id);
+    }
+
+    [Fact]
+    public async Task ReleaseChildrenValidateDraftAndParentVersions()
+    {
+        var (_, workId) = await _bed.CreateOwnerChainAsync();
+        var unitId = await _bed.CreateAsync(new WorkUnitDraft("Chapter", 1, workId));
+        var releaseId = await _bed.CreateAsync(new ReleaseDraft(unitId, "en", "Draft"));
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft("Test team", "TEST", ["Member"], None, "A team", None));
+        var checklist = new ReleaseChecklistItemDraft(releaseId, 1, "Translate", "en", false);
+        foreach (var invalid in new[]
+                 {
+                     checklist with { Text = " " },
+                     checklist with { Text = new string('x', ReleaseChecklistItem.MaxTextLength + 1) },
+                     checklist with { Locale = " " },
+                     checklist with { Locale = new string('x', ReleaseChecklistItem.MaxLocaleLength + 1) }
+                 })
+        {
+            Assert.Equal(FanSubRejections.InvalidChecklistItem, Rejection(await _bed.SaveAsync(invalid)));
+        }
+        Assert.Equal(FanSubRejections.UnknownRelease, Rejection(await _bed.SaveAsync(
+            checklist with { ReleaseId = Guid.NewGuid() })));
+        Assert.Equal(FanSubRejections.ReleaseFrozen, Rejection(await _bed.SaveAsync(
+            checklist with { ReleaseVersion = 2 })));
+        var membership = new ReleaseTeamMembershipDraft(releaseId, 1, teamId, 1);
+        Assert.Equal(FanSubRejections.UnknownRelease, Rejection(await _bed.SaveAsync(
+            membership with { ReleaseId = Guid.NewGuid() })));
+        Assert.Equal(FanSubRejections.ReleaseFrozen, Rejection(await _bed.SaveAsync(
+            membership with { ReleaseVersion = 2 })));
+        Assert.Equal(FanSubRejections.UnknownReference, Rejection(await _bed.SaveAsync(
+            membership with { TeamId = Guid.NewGuid() })));
+        Assert.Equal(FanSubRejections.UnknownReference, Rejection(await _bed.SaveAsync(
+            membership with { TeamVersion = 2 })));
+
+        var savedChecklist = Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(checklist));
+        var savedMembership = Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(membership));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithCommandsAsync<ReleaseDraft, VersionedSaveResult>(
+            commands => commands.Update(releaseId, 1, new ReleaseDraft(unitId, "en", "Updated"))));
+        Assert.Equal(FanSubRejections.ReleaseFrozen, Rejection(await _bed.DeleteChecklistItemExactAsync(
+            savedChecklist.Id.Key, savedChecklist.Id.Version, releaseId, 1)));
+        Assert.Equal(FanSubRejections.ReleaseFrozen, Rejection(await _bed.DeleteTeamMembershipExactAsync(
+            savedMembership.Id.Key, savedMembership.Id.Version, releaseId, 1)));
+    }
+
+    [Fact]
+    public async Task ReleaseCreditsRequireValidFieldsAndMatchingOwnerScope()
+    {
+        var (propertyId, workId) = await _bed.CreateOwnerChainAsync();
+        var unitId = await _bed.CreateAsync(new WorkUnitDraft("Chapter", 1, workId));
+        var releaseId = await _bed.CreateAsync(new ReleaseDraft(unitId, "en", "Draft"));
+        var draft = new ReleaseCreditDraft(releaseId, 1, propertyId, "Translator", "Translation",
+            ReleaseCreditScope.IntellectualProperty);
+        foreach (var invalid in new[]
+                 {
+                     draft with { PersonName = " " },
+                     draft with { PersonName = new string('x', ReleaseCredit.MaxPersonNameLength + 1) },
+                     draft with { Position = " " },
+                     draft with { Position = new string('x', ReleaseCredit.MaxPositionLength + 1) },
+                     draft with { AccountId = Guid.Empty },
+                     draft with { Scope = (ReleaseCreditScope)999 }
+                 })
+        {
+            Assert.Equal(FanSubRejections.InvalidCredit, Rejection(await _bed.SaveAsync(invalid)));
+        }
+        Assert.Equal(FanSubRejections.UnknownRelease, Rejection(await _bed.SaveAsync(
+            draft with { ReleaseId = Guid.NewGuid() })));
+        Assert.Equal(FanSubRejections.ReleaseFrozen, Rejection(await _bed.SaveAsync(
+            draft with { ReleaseVersion = 2 })));
+        foreach (var (scope, owner) in new[]
+                 {
+                     (ReleaseCreditScope.IntellectualProperty, propertyId),
+                     (ReleaseCreditScope.Work, workId),
+                     (ReleaseCreditScope.WorkUnit, unitId),
+                     (ReleaseCreditScope.Release, releaseId)
+                 })
+        {
+            Assert.Equal(FanSubRejections.UnknownReference, Rejection(await _bed.SaveAsync(
+                draft with { Scope = scope, OwnerId = Guid.NewGuid() })));
+            Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(
+                draft with { Scope = scope, OwnerId = owner }));
+        }
     }
 
     [Fact]
@@ -2532,6 +3171,8 @@ public sealed class FanSubGenreTests : IDisposable
         var pendingNotice = new ModuleNotification(pending.ModuleKey, pending.EventKey, pending.TitleKey,
             pending.Link, None, Some(FanSubModuleNames.ReleaseSubmissionModerationGrant));
         Assert.True(await access.CanReadForUser(user, pendingNotice, default));
+        Assert.False(await access.CanReadForUser(user, pendingNotice with { RequiredGrant = None }, default));
+        Assert.False(await access.CanReadForUser(user, pendingNotice with { RecipientId = Some(user) }, default));
         Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithReleaseSubmissionCommandsAsync(commands =>
             commands.Review(submitted.Id.Key, submitted.Id.Version, Guid.NewGuid(),
                 FanSubReleaseSubmissionStatus.ChangesRequested, None)));
@@ -2543,6 +3184,9 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal($"#/manage/fansub/releases/unit/{unitId}", reviewed.Link);
         Assert.True(await access.CanReadForUser(user, reviewedNotice, default));
         Assert.False(await access.CanReadForUser(Guid.NewGuid(), reviewedNotice, default));
+        Assert.False(await access.CanReadForUser(user, reviewedNotice with { RequiredGrant = None }, default));
+        var other = Guid.NewGuid();
+        Assert.False(await access.CanReadForUser(other, reviewedNotice with { RecipientId = Some(other) }, default));
         context.HiddenContentIds = [propertyId];
         Assert.False(await access.CanReadForUser(user, reviewedNotice, default));
     }
@@ -2576,6 +3220,12 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(
             new ReleaseTeamMembershipDraft(releaseId, 1, adminManagedTeamId, 1)));
 
+        Assert.Equal(FanSubRejections.UnknownRelease, Rejection(await _bed.WithReleaseSubmissionCommandsAsync(
+            commands => commands.Submit(Guid.NewGuid(), 1, adminManagedTeamId, Guid.NewGuid()))));
+        Assert.Equal(FanSubRejections.InvalidReleaseSubmission, Rejection(await _bed.WithReleaseSubmissionCommandsAsync(
+            commands => commands.Submit(releaseId, 0, adminManagedTeamId, Guid.NewGuid()))));
+        Assert.Equal(FanSubRejections.UnknownSubmitterTeam, Rejection(await _bed.WithReleaseSubmissionCommandsAsync(
+            commands => commands.Submit(releaseId, 1, Guid.NewGuid(), Guid.NewGuid()))));
         var pendingTeamSubmission = await _bed.WithReleaseSubmissionCommandsAsync(
             commands => commands.Submit(releaseId, 1, registeredTeam.Team.Key, Guid.NewGuid()));
         Assert.Equal(FanSubRejections.TeamNotEligibleForSubmission, Rejection(pendingTeamSubmission));
@@ -2588,6 +3238,18 @@ public sealed class FanSubGenreTests : IDisposable
                 None)));
         var submission = Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithReleaseSubmissionCommandsAsync(
             commands => commands.Submit(releaseId, 1, registeredTeam.Team.Key, Guid.NewGuid())));
+        foreach (var (reviewer, decision, note) in new[]
+                 {
+                     (Guid.Empty, FanSubReleaseSubmissionStatus.Approved, (Option<string>)None),
+                     (Guid.NewGuid(), FanSubReleaseSubmissionStatus.Pending, (Option<string>)None),
+                     (Guid.NewGuid(), FanSubReleaseSubmissionStatus.Approved,
+                         Some(new string('x', FanSubReleaseSubmission.MaxDecisionNoteLength + 1)))
+                 })
+        {
+            Assert.Equal(FanSubRejections.InvalidReleaseSubmissionDecision, Rejection(
+                await _bed.WithReleaseSubmissionCommandsAsync(commands =>
+                    commands.Review(submission.Id.Key, submission.Id.Version, reviewer, decision, note))));
+        }
         var pendingList = await _bed.ListReleaseSubmissionsAsync(Some(FanSubReleaseSubmissionStatus.Pending));
         var duplicate = await _bed.WithReleaseSubmissionCommandsAsync(
             commands => commands.Submit(releaseId, 1, adminManagedTeamId, Guid.NewGuid()));
@@ -2711,6 +3373,28 @@ public sealed class FanSubGenreTests : IDisposable
                 Some("The release needs substantial revisions.")));
         var rejectedListing = await _bed.FindReleaseSubmissionAsync(currentSubmission.Id.Key);
 
+        Assert.IsType<VersionedSaveResult.Rejected>(await _bed.WithReleaseSubmissionCommandsAsync(commands =>
+            commands.Review(
+                currentSubmission.Id.Key,
+                rejectedListing.Match(() => 0, value => value.Version),
+                Guid.NewGuid(),
+                (FanSubReleaseSubmissionStatus)999,
+                None)));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await _bed.WithReleaseSubmissionCommandsAsync(commands =>
+            commands.Review(
+                currentSubmission.Id.Key,
+                999,
+                Guid.NewGuid(),
+                FanSubReleaseSubmissionStatus.Approved,
+                None)));
+        Assert.IsType<VersionedSaveResult.NotFound>(await _bed.WithReleaseSubmissionCommandsAsync(commands =>
+            commands.Review(
+                Guid.NewGuid(),
+                1,
+                Guid.NewGuid(),
+                FanSubReleaseSubmissionStatus.Approved,
+                None)));
+
         var rejectedRegistration = await _bed.WithRegistrationCommandsAsync(commands =>
             commands.Submit(
                 new FanSubTeamDraft(
@@ -2810,10 +3494,135 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal("no-store", http.Response.Headers.CacheControl.ToString());
     }
 
+    [Theory]
+    [InlineData(WorkKind.Manga, FanSubRejections.InvalidReleaseArchive)]
+    [InlineData(WorkKind.AnimeSeries, FanSubRejections.ReleaseDeliveryRequired)]
+    public async Task PublishingRejectsEmptyPageAndDeliveryState(WorkKind kind, string expected)
+    {
+        var ipId = await _bed.CreateAsync(new IntellectualPropertyDraft(
+            $"{kind} property", "", None, None));
+        var workId = await _bed.CreateAsync(new WorkDraft($"{kind} work", "", kind, ipId));
+        var unitId = await _bed.CreateAsync(new WorkUnitDraft("Unit", 1, workId));
+        var releaseId = await _bed.CreateAsync(new ReleaseDraft(unitId, "en-US", "Draft"));
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft(
+            $"{kind} team",
+            $"EMPTY{(int)kind}",
+            ["Member"],
+            None,
+            "Team",
+            None));
+        await _bed.SaveAsync(new ReleaseTeamMembershipDraft(releaseId, 1, teamId, 1));
+        var submitted = Assert.IsType<VersionedSaveResult.Saved>(
+            await _bed.WithReleaseSubmissionCommandsAsync(commands =>
+                commands.Submit(releaseId, 1, teamId, Guid.NewGuid())));
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await _bed.WithReleaseSubmissionCommandsAsync(commands =>
+                commands.Review(
+                    submitted.Id.Key,
+                    submitted.Id.Version,
+                    Guid.NewGuid(),
+                    FanSubReleaseSubmissionStatus.Approved,
+                    None)));
+
+        Assert.Equal(expected, Rejection(
+            await _bed.PublishReleaseAsync(releaseId, 1, 1024 * 1024, 1024 * 1024)));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 1, 1)]
+    [InlineData(1, long.MaxValue, 1, 1)]
+    [InlineData(1, 1, 0, 1)]
+    [InlineData(1, 1, 1, 0)]
+    public async Task PublishingRejectsInvalidLimitsBeforeLoadingRelease(
+        int hasRelease, long version, int maximumPageBytes, long maximumArchiveBytes)
+    {
+        var result = await _bed.PublishReleaseAsync(
+            hasRelease == 0 ? Guid.Empty : Guid.NewGuid(), version, maximumPageBytes, maximumArchiveBytes);
+        Assert.Equal(FanSubRejections.InvalidReleaseArchive, Rejection(result));
+    }
+
+    [Theory]
+    [InlineData("", ReleaseDeliveryKind.WebLink, false, "https://example.org")]
+    [InlineData("bad\nname", ReleaseDeliveryKind.WebLink, false, "https://example.org")]
+    [InlineData("link", ReleaseDeliveryKind.WebLink, false, "javascript:alert(1)")]
+    [InlineData("link", ReleaseDeliveryKind.MagnetLink, false, "https://example.org")]
+    [InlineData("file", ReleaseDeliveryKind.File, false, null)]
+    [InlineData("file", ReleaseDeliveryKind.File, true, "https://example.org")]
+    public async Task PublishingRejectsCorruptDeliveryEntries(
+        string name, ReleaseDeliveryKind kind, bool hasFile, string? address)
+    {
+        var propertyId = await _bed.CreateAsync(new IntellectualPropertyDraft("Delivery property", "", None, None));
+        var workId = await _bed.CreateAsync(new WorkDraft("Video", "", WorkKind.AnimeSeries, propertyId));
+        var unitId = await _bed.CreateAsync(new WorkUnitDraft("Episode", 1, workId));
+        var releaseId = await _bed.CreateAsync(new ReleaseDraft(unitId, "en-US", "Draft"));
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft("Delivery Team", "DELIVERY", ["Member"], None, "Team", None));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(new ReleaseTeamMembershipDraft(releaseId, 1, teamId, 1)));
+        var submission = Assert.IsType<VersionedSaveResult.Saved>(
+            await _bed.WithReleaseSubmissionCommandsAsync(commands => commands.Submit(releaseId, 1, teamId, Guid.NewGuid())));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithReleaseSubmissionCommandsAsync(commands =>
+            commands.Review(submission.Id.Key, submission.Id.Version, Guid.NewGuid(), FanSubReleaseSubmissionStatus.Approved, None)));
+        await using (var context = _bed.Write())
+        {
+            var item = new ReleaseDeliveryItem(kind, name, hasFile ? Guid.NewGuid() : null, address);
+            context.Set<ReleaseDeliveryItem>().Add(item);
+            context.Entry(item).StampVersionedKey(Guid.NewGuid(), 1);
+            context.Entry(item).Property<Guid>("ReleaseId").CurrentValue = releaseId;
+            context.Entry(item).Property<long>("ReleaseVersion").CurrentValue = 1;
+            await context.SaveChangesAsync();
+        }
+
+        Assert.Equal(FanSubRejections.InvalidReleaseDelivery,
+            Rejection(await _bed.PublishReleaseAsync(releaseId, 1, 1024, 1024)));
+    }
+
+    [Fact]
+    public async Task PublishingFileDeliveryRequiresScopedNonemptyContentWithinLimit()
+    {
+        var propertyId = await _bed.CreateAsync(new IntellectualPropertyDraft("File property", "", None, None));
+        var workId = await _bed.CreateAsync(new WorkDraft("Video", "", WorkKind.AnimeSeries, propertyId));
+        var unitId = await _bed.CreateAsync(new WorkUnitDraft("Episode", 1, workId));
+        var releaseId = await _bed.CreateAsync(new ReleaseDraft(unitId, "en-US", "Draft"));
+        var teamId = await _bed.CreateAsync(new FanSubTeamDraft("File Team", "FILES", ["Member"], None, "Team", None));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.SaveAsync(new ReleaseTeamMembershipDraft(releaseId, 1, teamId, 1)));
+        var submission = Assert.IsType<VersionedSaveResult.Saved>(
+            await _bed.WithReleaseSubmissionCommandsAsync(commands => commands.Submit(releaseId, 1, teamId, Guid.NewGuid())));
+        Assert.IsType<VersionedSaveResult.Saved>(await _bed.WithReleaseSubmissionCommandsAsync(commands =>
+            commands.Review(submission.Id.Key, submission.Id.Version, Guid.NewGuid(), FanSubReleaseSubmissionStatus.Approved, None)));
+        var fileId = Guid.NewGuid();
+        await using (var context = _bed.Write())
+        {
+            var item = new ReleaseDeliveryItem(ReleaseDeliveryKind.File, "file", fileId, null);
+            context.Set<ReleaseDeliveryItem>().Add(item);
+            context.Entry(item).StampVersionedKey(Guid.NewGuid(), 1);
+            context.Entry(item).Property<Guid>("ReleaseId").CurrentValue = releaseId;
+            context.Entry(item).Property<long>("ReleaseVersion").CurrentValue = 1;
+            await context.SaveChangesAsync();
+        }
+        var files = Substitute.For<IModuleFiles>();
+        files.OpenScoped(FanSubFileTypes.ReleaseDeliveryFiles, releaseId, fileId, 1024, Arg.Any<CancellationToken>())
+            .Returns((Option<IModuleFiles.FileContent>)None);
+        Assert.Equal(FanSubRejections.InvalidReleaseDelivery,
+            Rejection(await _bed.PublishReleaseWithFilesAsync(releaseId, 1, 1024, 1024, files)));
+        files.OpenScoped(FanSubFileTypes.ReleaseDeliveryFiles, releaseId, fileId, 1024, Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<Option<IModuleFiles.FileContent>>(new ContentSizeLimitExceededException()));
+        Assert.Equal(FanSubRejections.ReleaseDeliveryTooLarge,
+            Rejection(await _bed.PublishReleaseWithFilesAsync(releaseId, 1, 1024, 1024, files)));
+        files.OpenScoped(FanSubFileTypes.ReleaseDeliveryFiles, releaseId, fileId, 1024, Arg.Any<CancellationToken>())
+            .Returns(Some(new IModuleFiles.FileContent("application/octet-stream", [])));
+        Assert.Equal(FanSubRejections.InvalidReleaseDelivery,
+            Rejection(await _bed.PublishReleaseWithFilesAsync(releaseId, 1, 1024, 1024, files)));
+        files.OpenScoped(FanSubFileTypes.ReleaseDeliveryFiles, releaseId, fileId, 1024, Arg.Any<CancellationToken>())
+            .Returns(Some(new IModuleFiles.FileContent("application/octet-stream", [1])));
+        Assert.IsType<VersionedSaveResult.Saved>(
+            await _bed.PublishReleaseWithFilesAsync(releaseId, 1, 1024, 1024, files));
+    }
+
     [Fact]
     public async Task PublishingRequiresExactApprovalAndStoresTheCompleteVersionedArchive()
     {
         var (ipId, workId) = await _bed.CreateOwnerChainAsync();
+        Assert.IsType<VersionedSaveResult.NotFound>(
+            await _bed.PublishReleaseAsync(Guid.NewGuid(), 1, 10 * 1024 * 1024, 1024 * 1024));
         var subscriber = Guid.NewGuid();
         var unsubscribed = Guid.NewGuid();
         await using (var subscriptionContext = _bed.Write())
@@ -2830,6 +3639,8 @@ public sealed class FanSubGenreTests : IDisposable
         var ipOnlyAccountId = Guid.NewGuid();
         var unitId = await _bed.CreateAsync(new WorkUnitDraft("Episode 1", 1, workId));
         var releaseId = await _bed.CreateAsync(new ReleaseDraft(unitId, "en-US", "Translation"));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(
+            await _bed.PublishReleaseAsync(releaseId, 2, 10 * 1024 * 1024, 1024 * 1024));
         var teamId = await _bed.CreateAsync(new FanSubTeamDraft(
             "Publishing Team",
             "PUBLISH",
@@ -2907,6 +3718,23 @@ public sealed class FanSubGenreTests : IDisposable
                     FanSubReleaseSubmissionStatus.Approved,
                     None)));
 
+        var unreadableFiles = Substitute.For<IModuleFiles>();
+        unreadableFiles.OpenScoped(
+                FanSubFileTypes.ReleasePages, releaseId, Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns((Option<IModuleFiles.FileContent>)None);
+        Assert.Equal(FanSubRejections.UnknownReleasePageImage,
+            Rejection(await _bed.PublishReleaseWithFilesAsync(releaseId, edited.Id.Version, 1024, 1024 * 1024, unreadableFiles)));
+        unreadableFiles.OpenScoped(
+                FanSubFileTypes.ReleasePages, releaseId, Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<Option<IModuleFiles.FileContent>>(new ContentSizeLimitExceededException()));
+        Assert.Equal(FanSubRejections.ReleasePageTooLarge,
+            Rejection(await _bed.PublishReleaseWithFilesAsync(releaseId, edited.Id.Version, 1024, 1024 * 1024, unreadableFiles)));
+        unreadableFiles.OpenScoped(
+                FanSubFileTypes.ReleasePages, releaseId, Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Some(new IModuleFiles.FileContent("image/png", [])));
+        Assert.Equal(FanSubRejections.InvalidReleaseArchive,
+            Rejection(await _bed.PublishReleaseWithFilesAsync(releaseId, edited.Id.Version, 1024, 1024 * 1024, unreadableFiles)));
+
         var oversized = await _bed.PublishReleaseAsync(releaseId, edited.Id.Version, 10 * 1024 * 1024, 32);
         Assert.Equal(FanSubRejections.ReleaseArchiveTooLarge, Rejection(oversized));
         Assert.DoesNotContain(_bed.Files.Attached, file => file.Type == FanSubFileTypes.ReleaseDownloads);
@@ -2955,6 +3783,13 @@ public sealed class FanSubGenreTests : IDisposable
                 1024 * 1024,
                 firstPage.Page.Id));
         Assert.Equal(edited.Id.Version + 1, published.Id.Version);
+        Assert.Equal(
+            FanSubRejections.ReleaseFrozen,
+            Rejection(await _bed.PublishReleaseAsync(
+                releaseId,
+                published.Id.Version,
+                10 * 1024 * 1024,
+                1024 * 1024)));
 
         await using var context = _bed.Read();
         var releaseNotice = Assert.Single(await new NotificationStore(context).Candidates(subscriber),
@@ -3645,6 +4480,7 @@ public sealed class FanSubGenreTests : IDisposable
                     context,
                     Substitute.For<IModuleFiles>()),
                 nameof(WorkDraft) => new WorkCommands(context, Files),
+                nameof(WorkGroupDraft) => new WorkGroupCommands(context, Files),
                 nameof(WorkUnitDraft) => new WorkUnitCommands(context, Files),
                 nameof(WorkRelationshipDraft) => new WorkRelationshipCommands(context),
                 nameof(ReleaseDraft) => new ReleaseCommands(context, Files, new NotificationStore(context)),

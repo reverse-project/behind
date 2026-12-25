@@ -24,7 +24,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 using NSubstitute;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.FanSub;
 
@@ -258,7 +257,7 @@ public sealed class FanSubCatalogLinkPersistenceTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "fansub-catalog-links")
             .Build();
         await postgres.StartAsync();
@@ -634,6 +633,26 @@ public sealed class FanSubCatalogLinkPersistenceTests
         Assert.IsType<VersionedSaveResult.Rejected>(
             await commands.Create(CatalogLinkOwnerScope.IntellectualProperty, propertyId,
                 draft with { Kind = (CatalogLinkKind)55 }));
+        foreach (var invalid in new[]
+                 {
+                     draft with { Label = null! },
+                     draft with { Url = null! },
+                     draft with { Label = " " },
+                     draft with { Label = new string('x', CatalogLink.MaxLabelLength + 1) },
+                     draft with { Url = "https://example.org/" + new string('x', CatalogLink.MaxUrlLength) }
+                 })
+        {
+            Assert.IsType<VersionedSaveResult.Rejected>(
+                await commands.Create(CatalogLinkOwnerScope.IntellectualProperty, propertyId, invalid));
+        }
+        Assert.IsType<VersionedSaveResult.Rejected>(
+            await commands.Create((CatalogLinkOwnerScope)99, propertyId, draft));
+        Assert.IsType<VersionedSaveResult.Rejected>(
+            await commands.Create(CatalogLinkOwnerScope.IntellectualProperty, Guid.Empty, draft));
+        Assert.IsType<VersionedSaveResult.Rejected>(
+            await commands.Create(CatalogLinkOwnerScope.IntellectualProperty, propertyId, null!));
+        Assert.IsType<VersionedSaveResult.NotFound>(
+            await commands.Update(Guid.NewGuid(), 1, CatalogLinkOwnerScope.IntellectualProperty, propertyId, draft));
 
         var created = Assert.IsType<VersionedSaveResult.Saved>(
             await commands.Create(CatalogLinkOwnerScope.IntellectualProperty, propertyId, draft)).Id;
@@ -658,6 +677,11 @@ public sealed class FanSubCatalogLinkPersistenceTests
             await commands.Update(created.Key, 1, CatalogLinkOwnerScope.IntellectualProperty, propertyId, draft));
         Assert.IsType<VersionedSaveResult.Rejected>(
             await commands.Update(created.Key, 2, CatalogLinkOwnerScope.IntellectualProperty, secondPropertyId, draft));
+        Assert.IsType<VersionedSaveResult.Rejected>(
+            await commands.Update(created.Key, 2, CatalogLinkOwnerScope.Work, propertyId, draft));
+        Assert.Equal(CatalogLinkLifecycleResult.NotFound, await commands.Delete(Guid.NewGuid(), 1));
+        Assert.Equal(CatalogLinkLifecycleResult.NotFound, await commands.Restore(created.Key, 2));
+        Assert.Equal(CatalogLinkLifecycleResult.NotFound, await commands.HardDelete(created.Key, 2));
 
         var result = await queries.List(CatalogLinkOwnerScope.IntellectualProperty, propertyId,
             new ListRequest(new Flipper(1, 10), None, None));

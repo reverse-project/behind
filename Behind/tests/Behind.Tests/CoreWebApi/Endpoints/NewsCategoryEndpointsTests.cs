@@ -1,6 +1,7 @@
 using Behind.Common.WebApi;
 using Behind.Common.WebApi.ContentLinks;
 using Behind.Core.Database;
+using Behind.Core.WebApi.ContentLinks;
 using Behind.Core.WebApi.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -283,6 +284,66 @@ public class NewsCategoryEndpointsTests
             links);
 
         Assert.IsType<Conflict>(result);
+    }
+
+    [Fact]
+    public async Task SaveLinks_CoversNullOverLimitInactiveAndReplaceBranches()
+    {
+        var categoryId = Guid.NewGuid();
+        var queries = Substitute.For<INewsCategoryQueries>();
+        var links = Substitute.For<IContentLinks>();
+        var http = new DefaultHttpContext();
+
+        Assert.IsType<BadRequest>(await NewsCategoryEndpoints.SaveLinks(
+            categoryId,
+            new NewsCategoryEndpoints.SaveNewsCategoryLinksRequest(null),
+            http,
+            queries,
+            links));
+        Assert.IsType<BadRequest>(await NewsCategoryEndpoints.SaveLinks(
+            categoryId,
+            new NewsCategoryEndpoints.SaveNewsCategoryLinksRequest(
+                Enumerable.Range(0, ContentLinkService.MaxLinksPerOwner + 1)
+                    .Select(_ => new ContentLinkTarget("core", "target", Guid.NewGuid()))
+                    .ToArray()),
+            http,
+            queries,
+            links));
+
+        queries.IsActive(categoryId, Arg.Any<CancellationToken>())
+            .Returns(false);
+        Assert.IsType<NotFound>(await NewsCategoryEndpoints.SaveLinks(
+            categoryId,
+            new NewsCategoryEndpoints.SaveNewsCategoryLinksRequest([]),
+            http,
+            queries,
+            links));
+
+        queries.IsActive(categoryId, Arg.Any<CancellationToken>())
+            .Returns(true);
+        links.Replace(
+                Arg.Any<ContentLinkOwner>(),
+                Arg.Any<IReadOnlyCollection<ContentLinkTarget>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(true);
+        Assert.IsType<NoContent>(await NewsCategoryEndpoints.SaveLinks(
+            categoryId,
+            new NewsCategoryEndpoints.SaveNewsCategoryLinksRequest([]),
+            http,
+            queries,
+            links));
+
+        links.Replace(
+                Arg.Any<ContentLinkOwner>(),
+                Arg.Any<IReadOnlyCollection<ContentLinkTarget>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(false);
+        Assert.IsType<Conflict>(await NewsCategoryEndpoints.SaveLinks(
+            categoryId,
+            new NewsCategoryEndpoints.SaveNewsCategoryLinksRequest([]),
+            http,
+            queries,
+            links));
     }
 
     [Fact]

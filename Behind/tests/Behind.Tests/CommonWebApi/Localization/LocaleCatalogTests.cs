@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Behind.Common;
+using Behind.Common.Database;
+using Behind.Common.WebApi;
 using Behind.Common.WebApi.Infrastructure.Localization;
 using Microsoft.Extensions.FileProviders;
 
@@ -6,6 +9,35 @@ namespace Behind.Tests.CommonWebApi.Localization;
 
 public class LocaleCatalogTests
 {
+    private sealed record TestLocaleDraft : ContentLocaleDraft;
+
+    [Fact]
+    public async Task DraftLocaleSelectionNormalizesValidCodesAndRejectsUnknownOnes()
+    {
+        using var directory = new TempFrontendDirectory(new Dictionary<string, string>
+        {
+            ["locales/en-US.json"] = Locale("English")
+        });
+        var catalog = Catalog(directory);
+        var store = Substitute.For<IContentLocaleStore>();
+        var unspecified = new TestLocaleDraft();
+        Assert.True(await unspecified.SelectContentLocale(Some(store), Some(catalog), CancellationToken.None));
+        Assert.False(store.ContentLocaleSpecified);
+        var specified = new TestLocaleDraft { ContentLocale = "en-us" };
+        Assert.True(await specified.SelectContentLocale(None, Some(catalog), CancellationToken.None));
+        Assert.True(await specified.SelectContentLocale(Some(store), None, CancellationToken.None));
+        Assert.True(await specified.SelectContentLocale(Some(store), Some(catalog), CancellationToken.None));
+        Assert.True(store.ContentLocaleSpecified);
+        Assert.Equal(Some("en-US"), store.SelectedContentLocale);
+
+        var invalid = new TestLocaleDraft { ContentLocale = "xx-XX" };
+        Assert.False(await invalid.SelectContentLocale(Some(store), Some(catalog), CancellationToken.None));
+        Assert.Equal(Some("en-US"), store.SelectedContentLocale);
+        var cleared = new TestLocaleDraft { ContentLocale = null };
+        Assert.True(await cleared.SelectContentLocale(Some(store), Some(catalog), CancellationToken.None));
+        Assert.Equal(None, store.SelectedContentLocale);
+    }
+
     private static string Locale(string name, string? flag = null) =>
         $$"""{ "name": "{{name}}", "flag": {{(flag is null ? "null" : JsonSerializer.Serialize(flag))}}, "messages": { "a": "b" } }""";
 

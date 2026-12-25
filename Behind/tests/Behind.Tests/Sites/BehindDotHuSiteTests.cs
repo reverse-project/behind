@@ -2,10 +2,15 @@ using System.Text.Json;
 using Behind.Common.Database.Modules;
 using Behind.Common.Modules;
 using Behind.Contact.Database;
+using Behind.Contact.Domain;
+using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
+using Behind.Core.Domain;
 using Behind.Core.WebApi.Layouts;
 using Behind.FanSub.Database;
+using Behind.FanSub.Domain;
 using Behind.Forum.Database;
+using Behind.Forum.Domain;
 using Behind.Sites.BehindDotHu;
 using Behind.Sites.BehindDotHu.Database.Migrator;
 using Behind.Sites.BehindDotHu.Database.Postgres;
@@ -17,7 +22,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Testcontainers.PostgreSql;
+using Microsoft.Extensions.Options;
 
 namespace Behind.Tests.Sites;
 
@@ -117,6 +122,26 @@ public sealed class BehindDotHuSiteTests
         Assert.Contains(widgets, widget => widget.Type == "core.content");
         Assert.NotEqual(home.Layout, result.DefaultLayout);
         Assert.False(File.Exists(Path.Combine(configuration.DataDirectory, "layouts.json")));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public async Task LayoutReadRejectsMissingDataDirectoryAndRecovers(string? directory)
+    {
+        using var configuration = new TemporarySiteConfiguration("behinddothu");
+        var current = new BackendConfiguration { DataDirectory = directory };
+        var options = Substitute.For<IOptions<BackendConfiguration>>();
+        options.Value.Returns(_ => current);
+        using var layouts = new BehindDotHuLayoutService(options, BehindDotHuToolsModules.Catalog);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => layouts.Read(CancellationToken.None));
+        Assert.Equal("Backend:DataDirectory must be configured.", error.Message);
+
+        current = current with { DataDirectory = configuration.DataDirectory };
+        var recovered = await layouts.Read(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains(recovered.Assignments, assignment => assignment.Route == "#/" && assignment.Layout == "behind-home");
     }
 
     [Fact]
@@ -249,6 +274,43 @@ public sealed class BehindDotHuSiteTests
     }
 
     [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, true, true, true)]
+    public void SiteModelContainsOnlyInstalledModuleEntities(bool postgres, bool contact, bool forum, bool fansub)
+    {
+        var catalog = new ModuleCatalog(BehindDotHuToolsModules.Catalog.Modules.Where(module => module.Key switch
+        {
+            "contact" => contact,
+            "forum" => forum,
+            "fansub" => fansub,
+            _ => true
+        }).ToArray());
+        using AbstractCoreContext context = postgres
+            ? new BehindDotHuContextPostgres(
+                new DbContextOptionsBuilder<BehindDotHuContextPostgres>().UseNpgsql("Host=localhost;Database=behind").Options,
+                catalog)
+            : new BehindDotHuContextSqlite(
+                new DbContextOptionsBuilder<BehindDotHuContextSqlite>().UseSqlite("Data Source=:memory:").Options,
+                catalog);
+
+        Assert.NotNull(context.Model.FindEntityType(typeof(User)));
+        Assert.Equal(contact, context.Model.FindEntityType(typeof(ContactForm)) is not null);
+        Assert.Equal(contact, context.Model.FindEntityType(typeof(ContactRequest)) is not null);
+        Assert.Equal(forum, context.Model.FindEntityType(typeof(ForumBoard)) is not null);
+        Assert.Equal(forum, context.Model.FindEntityType(typeof(ForumPost)) is not null);
+        Assert.Equal(fansub, context.Model.FindEntityType(typeof(Work)) is not null);
+        Assert.Equal(fansub, context.Model.FindEntityType(typeof(Release)) is not null);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SqliteMigratesModulesAndPreservesExistingData(bool upgrade)
@@ -266,7 +328,7 @@ public sealed class BehindDotHuSiteTests
         using var settings = new ConfigurationManager();
         settings.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = settings["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "behinddothu").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "behinddothu").Build();
         await postgres.StartAsync();
         using var configuration = new TemporarySiteConfiguration("behinddothu");
         configuration.Write("database.json", JsonSerializer.Serialize(new

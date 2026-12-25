@@ -19,6 +19,35 @@ namespace Behind.Tests.FanSub;
 
 public sealed class FanSubFavouriteEndpointsTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetRequiresIdentityAndVisibleTargetAndReturnsFavouriteState(bool isFavourite)
+    {
+        var favourites = Substitute.For<IFanSubFavourites>();
+        var identity = Substitute.For<IModuleIdentity>();
+        var http = new DefaultHttpContext();
+        var userId = Guid.NewGuid();
+        var targetId = Guid.NewGuid();
+        identity.UserId(http).Returns(None);
+
+        Assert.IsType<UnauthorizedHttpResult>(await FanSubFavouriteEndpoints.Get("ip", targetId, http, identity, favourites));
+        identity.UserId(http).Returns(Some(userId));
+        Assert.IsType<NotFound>(await FanSubFavouriteEndpoints.Get("invalid", targetId, http, identity, favourites));
+        Assert.IsType<NotFound>(await FanSubFavouriteEndpoints.Get("ip", targetId, http, identity, favourites));
+        favourites.IsVisible("ip", targetId, Arg.Any<CancellationToken>()).Returns(true);
+        favourites.Has(userId, "ip", targetId, Arg.Any<CancellationToken>()).Returns(isFavourite);
+
+        var result = Assert.IsType<JsonHttpResult<FanSubFavouriteStateResponse>>(
+            await FanSubFavouriteEndpoints.Get("ip", targetId, http, identity, favourites));
+        Assert.Equal(isFavourite, result.Value!.IsFavourite);
+        Assert.Equal("no-store", http.Response.Headers.CacheControl);
+        await favourites.Received(1).Has(userId, "ip", targetId, http.RequestAborted);
+        Assert.IsType<NotFound>(await FanSubFavouriteEndpoints.Remove("invalid", targetId, http, identity, favourites));
+        identity.UserId(http).Returns(None);
+        Assert.IsType<UnauthorizedHttpResult>(await FanSubFavouriteEndpoints.Remove("ip", targetId, http, identity, favourites));
+    }
+
     [Fact]
     public async Task MutationsRequireIdentityAndOnlyAddVisibleTargets()
     {
@@ -174,5 +203,30 @@ public sealed class FanSubFavouriteEndpointsTests
         await authorization.Received(1).AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(),
             FanSubModuleNames.CatalogReadGrant);
         await profiles.DidNotReceive().Find(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ProfileSectionsIncludeOnlyNonEmptyTeamsAndCredits()
+    {
+        var profiles = Substitute.For<IFanSubProfileQueries>();
+        var authorization = Substitute.For<IAuthorizationService>();
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(),
+            FanSubModuleNames.CatalogReadGrant).Returns(AuthorizationResult.Success());
+        var provider = new FanSubProfileSectionProvider(profiles,
+            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, authorization);
+        var user = Guid.NewGuid();
+        profiles.Find(user, Arg.Any<CancellationToken>()).Returns(new FanSubProfile([], []));
+
+        Assert.Empty(await provider.GetSections(user, default));
+        var propertyId = Guid.NewGuid();
+        profiles.Find(user, Arg.Any<CancellationToken>()).Returns(new FanSubProfile(
+            [new FanSubProfileTeam(Guid.NewGuid(), "Team", "T")],
+            [new FanSubProfileProperty(propertyId, "Property", [new FanSubProfileWork(Guid.NewGuid(), "Work")])]));
+        var sections = await provider.GetSections(user, default);
+        Assert.Equal(["fansub.profile.teams", "fansub.profile.credits"], sections.Select(section => section.TitleKey));
+        Assert.Equal("Team (T)", Assert.Single(sections[0].Items).Title);
+        var property = Assert.Single(sections[1].Items);
+        Assert.Equal($"#/fansub/catalog/{propertyId}", property.Url);
+        Assert.Equal("Work", Assert.Single(property.Children).Title);
     }
 }

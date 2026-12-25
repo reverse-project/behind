@@ -9,12 +9,184 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreWebApi.ContentLinks;
 
 public sealed class ContentLinkServiceTests
 {
+    [Fact]
+    public async Task ProviderCatalogRejectsInvalidModuleAndResourceRegistrations()
+    {
+        var provider = new TestContentLinkProvider();
+        await using var services = new ServiceCollection().AddSingleton(provider).BuildServiceProvider();
+        provider.ModuleKey = "other";
+        Assert.Contains("module key", Assert.Throws<InvalidOperationException>(
+            () => CreateCatalog(provider, services)).Message);
+        provider.ModuleKey = "target";
+        foreach (var kinds in new[] { new[] { "" }, new[] { new string('x', 129) }, new[] { "article", "article" } })
+        {
+            provider.ResourceKinds = kinds;
+            Assert.Contains("invalid or duplicate", Assert.Throws<InvalidOperationException>(
+                () => CreateCatalog(provider, services)).Message);
+        }
+        provider.ResourceKinds = ["article"];
+        var catalog = CreateCatalog(provider, services);
+        Assert.True(catalog.TryGet("target", "article", out var found));
+        Assert.Same(provider, found);
+        Assert.False(catalog.TryGet("target", "unknown", out _));
+    }
+
+    [Fact]
+    public async Task SearchRejectsMalformedProviderResultsAndUnsafeUrls()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new CoreContextSqlite(
+            new DbContextOptionsBuilder<CoreContextSqlite>().UseSqlite(connection).Options);
+        var (links, provider, services) = CreateService(context);
+        await using var root = services;
+        var target = new ContentLinkTarget("target", "article", Guid.NewGuid());
+        var good = new ContentLinkTargetInfo(target, "Article", "/articles/1");
+        provider.SearchResults =
+        [
+            good,
+            good,
+            new(target with { Version = 0 }, "Article", "/articles/1"),
+            new(target with { ModuleKey = "other" }, "Article", "/articles/1"),
+            new(target with { ResourceKind = "other" }, "Article", "/articles/1"),
+            new(target with { ResourceId = Guid.Empty }, "Article", "/articles/1"),
+            new(target, "", "/articles/1"),
+            new(target, new string('x', 201), "/articles/1"),
+            new(target, "Article", ""),
+            new(target, "Article", new string('x', 2049)),
+            new(target, "Article", "/article\n1"),
+            new(target, "Article", "/article\\1"),
+            new(target, "Article", "//example.org"),
+            new(target, "Article", "https://example.org"),
+            new(target with { ResourceId = Guid.NewGuid() }, "Other", "#/articles/2")
+        ];
+
+        var results = await links.Search("target", "article", " article ", 50);
+
+        Assert.Equal(2, results.Count);
+        Assert.Equal(good, results[0]);
+        Assert.Equal("#/articles/2", results[1].Url);
+    }
+
+    [Fact]
+    public async Task InvalidLinkKeysAndVersionsAreRejected()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new CoreContextSqlite(
+            new DbContextOptionsBuilder<CoreContextSqlite>().UseSqlite(connection).Options);
+        var (links, _, services) = CreateService(context);
+        await using var root = services;
+        var owner = new ContentLinkOwner("core", "news", Guid.NewGuid());
+        var target = new ContentLinkTarget("target", "article", Guid.NewGuid());
+        ContentLinkOwner[] badOwners =
+        [
+            owner with { ModuleKey = "" },
+            owner with { ModuleKey = new string('x', 129) },
+            owner with { ResourceKind = "" },
+            owner with { ResourceKind = new string('x', 129) },
+            owner with { ResourceId = Guid.Empty }
+        ];
+        foreach (var bad in badOwners)
+        {
+            Assert.False(await links.Add(bad, target));
+            Assert.False(await links.Remove(bad, target));
+        }
+        ContentLinkTarget[] badTargets =
+        [
+            target with { ModuleKey = "" },
+            target with { ModuleKey = new string('x', 129) },
+            target with { ResourceKind = "" },
+            target with { ResourceKind = new string('x', 129) },
+            target with { ResourceId = Guid.Empty },
+            target with { Version = 0 },
+            target with { Version = -1 }
+        ];
+        foreach (var bad in badTargets)
+        {
+            Assert.False(await links.Add(owner, bad));
+            Assert.False(await links.Remove(owner, bad));
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task InvalidSearchAndMutationInputs_AreRejected(bool validOwner, bool validTarget, bool validQuery)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new CoreContextSqlite(
+            new DbContextOptionsBuilder<CoreContextSqlite>().UseSqlite(connection).Options);
+        await context.Database.EnsureCreatedAsync();
+        var (links, provider, services) = CreateService(context);
+        await using var root = services;
+        var owner = validOwner
+            ? new ContentLinkOwner("core", "news", Guid.NewGuid())
+            : new ContentLinkOwner("", "", Guid.Empty);
+        var target = validTarget
+            ? new ContentLinkTarget("target", "article", Guid.NewGuid())
+            : new ContentLinkTarget("", "", Guid.Empty);
+        provider.AvailableIds.Add(target.ResourceId);
+        if (!validOwner || !validTarget)
+        {
+            Assert.False(await links.Add(owner, target));
+        }
+        else
+        {
+            Assert.True(await links.Add(owner, target));
+        }
+        if (!validOwner || !validTarget)
+        {
+            Assert.False(await links.Remove(owner, target));
+            Assert.False(await links.Replace(owner, [target]));
+        }
+        else
+        {
+            Assert.True(await links.Remove(owner, target));
+            Assert.True(await links.Replace(owner, [target]));
+        }
+        Assert.Empty(await links.Search("missing", "missing", validQuery ? "query" : " "));
+        Assert.Empty(await links.Resolve(owner.ModuleKey, owner.ResourceKind, []));
+        provider.AvailableIds.Add(target.ResourceId);
+        Assert.False(await links.Replace(owner, [target, target]));
+    }
+
+    [Fact]
+    public async Task EmptyAndOverLimitContentLinkOperations_AreRejectedWithoutWrites()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new CoreContextSqlite(
+            new DbContextOptionsBuilder<CoreContextSqlite>().UseSqlite(connection).Options);
+        await context.Database.EnsureCreatedAsync();
+        var (links, provider, services) = CreateService(context);
+        await using var root = services;
+
+        Assert.Empty(await links.Resolve("core", "news", []));
+        Assert.Empty(await links.Search("missing", "missing", "query"));
+        Assert.Empty(await links.Search("target", "article", " "));
+        Assert.Empty(await links.Search("target", "article", new string('x', ContentLinkService.MaxSearchLength + 1)));
+
+        var owner = new ContentLinkOwner("core", "news", Guid.NewGuid());
+        var targets = Enumerable.Range(0, ContentLinkService.MaxLinksPerOwner + 1)
+            .Select(_ => new ContentLinkTarget("target", "article", Guid.NewGuid()))
+            .ToArray();
+        foreach (var target in targets)
+        {
+            provider.AvailableIds.Add(target.ResourceId);
+        }
+        Assert.False(await links.Replace(owner, targets));
+        Assert.Equal(0, await context.ContentLinks.CountAsync());
+    }
+
     [Fact]
     public async Task Resolve_BatchesOwnersAndTargetsBeyondRequestLimits()
     {
@@ -35,7 +207,7 @@ public sealed class ContentLinkServiceTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "content-link-batching")
             .Build();
         await postgres.StartAsync();
@@ -240,7 +412,7 @@ public sealed class ContentLinkServiceTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "content-link-mutations")
             .Build();
         await postgres.StartAsync();
@@ -458,11 +630,13 @@ public sealed class ContentLinkServiceTests
 
     private sealed class TestContentLinkProvider : IContentLinkProvider
     {
-        public string ModuleKey => "target";
+        public string ModuleKey { get; set; } = "target";
 
-        public IReadOnlyCollection<string> ResourceKinds => ["article"];
+        public IReadOnlyCollection<string> ResourceKinds { get; set; } = ["article"];
 
         public HashSet<Guid> AvailableIds { get; } = [];
+
+        public IReadOnlyList<ContentLinkTargetInfo>? SearchResults { get; set; }
 
         public Task<IReadOnlyList<ContentLinkTargetInfo>> Resolve(
             IReadOnlyCollection<ContentLinkTarget> targets,
@@ -483,7 +657,7 @@ public sealed class ContentLinkServiceTests
             string query,
             int limit,
             CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<ContentLinkTargetInfo>>(AvailableIds
+            Task.FromResult<IReadOnlyList<ContentLinkTargetInfo>>(SearchResults ?? AvailableIds
                 .Take(limit)
                 .Select(id => new ContentLinkTargetInfo(
                     new ContentLinkTarget(ModuleKey, resourceKind, id),

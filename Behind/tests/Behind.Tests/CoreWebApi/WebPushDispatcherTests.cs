@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using System.Text;
 using Behind.Common;
 using Behind.Common.Database.Modules;
 using Behind.Common.Modules;
@@ -29,10 +30,25 @@ public sealed class WebPushDispatcherTests
     [InlineData("expired-access", 1)]
     [InlineData("revoked", 0)]
     [InlineData("revoked-after-scan", 0)]
+    [InlineData("revoked-before-send", 0)]
     [InlineData("switched-owner", 0)]
     [InlineData("expired-refresh", 0)]
     [InlineData("banned", 0)]
     [InlineData("pending-approval", 0)]
+    [InlineData("not-found", 1)]
+    [InlineData("gone", 1)]
+    [InlineData("too-many", 1)]
+    [InlineData("server-error", 1)]
+    [InlineData("bad-request", 1)]
+    [InlineData("send-http-error", 1)]
+    [InlineData("send-cancelled", 1)]
+    [InlineData("sent", 0)]
+    [InlineData("cancelled", 0)]
+    [InlineData("max-attempt", 0)]
+    [InlineData("invalid-state", 0)]
+    [InlineData("negative-attempt", 0)]
+    [InlineData("retry-not-ready", 0)]
+    [InlineData("sending-no-time", 0)]
     public async Task DeliveryRequiresLiveRefreshSessionAndCurrentOwner(string condition, int expected)
     {
         await using var fixture = await Fixture.Create(condition);
@@ -50,6 +66,19 @@ public sealed class WebPushDispatcherTests
         fixture.Context.ChangeTracker.Clear();
         var delivery = Assert.Single(await fixture.Context.WebPushDeliveries.AsNoTracking().ToListAsync());
         Assert.Equal("sending", delivery.Status);
+    }
+
+    [Fact]
+    public async Task BatchLimitAndSubscriptionScanContinueOnLaterPasses()
+    {
+        await using var fixture = await Fixture.Create("two-notifications");
+        var settings = fixture.Settings with { BatchSize = 1, SubscriptionBatchSize = 1 };
+        await fixture.Dispatcher.DispatchOnce(fixture.Services, settings, default);
+        Assert.Equal(1, fixture.Handler.Requests);
+        await fixture.Dispatcher.DispatchOnce(fixture.Services, settings, default);
+        Assert.Equal(1, fixture.Handler.Requests);
+        await fixture.Dispatcher.DispatchOnce(fixture.Services, settings, default);
+        Assert.Equal(2, fixture.Handler.Requests);
     }
 
     private sealed class Fixture : IAsyncDisposable
@@ -99,7 +128,8 @@ public sealed class WebPushDispatcherTests
             var calls = 0;
             sessions.TryFindByIdWithUserId(sessionId, Arg.Any<CancellationToken>())
                 .Returns(_ => Task.FromResult(condition == "revoked"
-                    || condition == "revoked-after-scan" && ++calls > 1 ? revoked : sessionResult));
+                    || condition == "revoked-after-scan" && ++calls > 1
+                    || condition == "revoked-before-send" && ++calls > 2 ? revoked : sessionResult));
             var bans = Substitute.For<IWallOfShameQueries>();
             var ban = condition == "banned"
                 ? Some(new IWallOfShameQueries.ActiveBan("test", None))
@@ -121,10 +151,40 @@ public sealed class WebPushDispatcherTests
                 PublicKey = Encode([4, ..key.Q.X!, ..key.Q.Y!]),
                 PrivateKey = Encode(key.D!)
             };
-            await store.Register(userId, sessionId, "https://fcm.googleapis.com/fcm/send/test",
+            var subscription = await store.Register(userId, sessionId, "https://fcm.googleapis.com/fcm/send/test",
                 Encode([4, ..point.X!, ..point.Y!]), Encode(RandomNumberGenerator.GetBytes(16)), default);
-            await notifications.Raise(new ModuleNotification("core", "test:1", "test", "#/notifications",
+            var notificationId = await notifications.Raise(new ModuleNotification("core", "test:1", "test", "#/notifications",
                 Some(userId), None));
+            if (condition == "two-notifications")
+            {
+                await notifications.Raise(new ModuleNotification("core", "test:2", "test", "#/notifications",
+                    Some(userId), None));
+            }
+            if (condition is "sent" or "cancelled" or "max-attempt" or "invalid-state" or "negative-attempt"
+                or "retry-not-ready" or "sending-no-time")
+            {
+                var subscriptionId = subscription.Match(
+                    () => throw new InvalidOperationException("Subscription should be registered."),
+                    value => value.Id.Key);
+                var status = condition switch
+                {
+                    "sent" => "sent",
+                    "cancelled" => "cancelled",
+                    "max-attempt" => "failed",
+                    "invalid-state" => "mystery",
+                    "negative-attempt" => "failed",
+                    "sending-no-time" => "sending",
+                    _ => "failed"
+                };
+                var attempts = condition == "max-attempt" ? 3 : condition == "negative-attempt" ? -1 : 1;
+                var deliveryKey = new Guid(
+                    SHA256.HashData(Encoding.UTF8.GetBytes(
+                        $"{notificationId:D}:{subscriptionId:D}")).AsSpan(0, 16));
+                var id = new VersionedKey<Guid>(deliveryKey, 1);
+                await store.AppendDelivery(
+                    new WebPushDeliveryDto(id, notificationId, subscriptionId, status, attempts),
+                    default);
+            }
             var access = Substitute.For<IAccessQueries>();
             access.GetUserAccess(userId, Arg.Any<CancellationToken>()).Returns(UserAccess.Empty);
             var order = Substitute.For<IModuleCreationOrder>();
@@ -135,7 +195,7 @@ public sealed class WebPushDispatcherTests
                 access, new ModuleAvailability(new ConfigurationBuilder().Build()), ModuleCatalog.Empty, [new BackgroundAccess()],
                 context, new Behind.Core.Database.Queries.UserSettingQueries(context),
                 new ConfigurationBuilder().Build(), TimeProvider.System);
-            var handler = new CaptureHandler();
+            var handler = new CaptureHandler(condition);
             var services = new ServiceCollection()
                 .AddSingleton(store).AddSingleton(sessions).AddSingleton(bans).AddSingleton(approvals)
                 .AddSingleton(inbox).AddSingleton(new WebPushSender(new HttpClient(handler)))
@@ -162,11 +222,35 @@ public sealed class WebPushDispatcherTests
 
     private sealed class CaptureHandler : HttpMessageHandler
     {
+        private readonly string _condition;
+
+        public CaptureHandler(string condition)
+        {
+            _condition = condition;
+        }
+
         public int Requests { get; private set; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests++;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created));
+            if (_condition == "send-http-error")
+            {
+                throw new HttpRequestException("Simulated HTTP failure.");
+            }
+            if (_condition == "send-cancelled")
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+            var status = _condition switch
+            {
+                "not-found" => HttpStatusCode.NotFound,
+                "gone" => HttpStatusCode.Gone,
+                "too-many" => HttpStatusCode.TooManyRequests,
+                "server-error" => HttpStatusCode.InternalServerError,
+                "bad-request" => HttpStatusCode.BadRequest,
+                _ => HttpStatusCode.Created
+            };
+            return Task.FromResult(new HttpResponseMessage(status));
         }
     }
 

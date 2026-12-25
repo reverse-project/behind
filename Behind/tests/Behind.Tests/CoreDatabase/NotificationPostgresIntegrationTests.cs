@@ -29,7 +29,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreDatabase;
@@ -43,7 +42,7 @@ public sealed class NotificationPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "fansub-notifications").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "fansub-notifications").Build();
         await postgres.StartAsync();
         var catalog = ModuleCatalog.Create([
             FanSubModule.Descriptor, ForumModule.Descriptor, ContactModule.Descriptor,
@@ -206,7 +205,7 @@ public sealed class NotificationPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "notification-modules").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "notification-modules").Build();
         await postgres.StartAsync();
         var catalog = ModuleCatalog.Create([
             ForumModule.Descriptor, ContactModule.Descriptor, QuotesModule.Descriptor, SportModule.Descriptor
@@ -269,7 +268,7 @@ public sealed class NotificationPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "notifications").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "notifications").Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString())

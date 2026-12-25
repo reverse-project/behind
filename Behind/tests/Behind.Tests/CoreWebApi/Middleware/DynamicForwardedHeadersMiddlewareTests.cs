@@ -22,6 +22,9 @@ public sealed class DynamicForwardedHeadersMiddlewareTests
     [InlineData("172.18.0.10/24")]
     [InlineData("127.1")]
     [InlineData("172.18.0.10/33")]
+    [InlineData("::ffff:172.18.0.010")]
+    [InlineData("fe80::1%1")]
+    [InlineData("[2001:db8::1]")]
     [InlineData("garbage")]
     public void InvalidEntryRejectsWholePolicy(string entry)
     {
@@ -62,6 +65,28 @@ public sealed class DynamicForwardedHeadersMiddlewareTests
         configuration[$"{ForwardedHeadersConfiguration.SectionName}:ForwardLimit"] = "wrong";
         configuration.Reload();
         Assert.Equal(IPAddress.Parse(peer), await Request(services, peer, client));
+    }
+
+    [Theory]
+    [InlineData("203.0.113.9, unknown, 172.18.0.11", "172.18.0.11")]
+    [InlineData("203.0.113.9, ::ffff:172.18.0.11", "203.0.113.9")]
+    [InlineData("203.0.113.9, ::ffff:172.18.0.010", "172.18.0.10")]
+    public async Task InvalidForwardedHopStopsAtLastTrustedResolution(string chain, string expected)
+    {
+        using var services = Services(Configuration("172.18.0.0/24", 3));
+
+        Assert.Equal(IPAddress.Parse(expected), await Request(services, "172.18.0.10", chain));
+    }
+
+    [Fact]
+    public async Task DisabledPolicyDoesNotTrustConfiguredForwarders()
+    {
+        var configuration = Configuration("172.18.0.10", 1);
+        configuration[$"{ForwardedHeadersConfiguration.SectionName}:Enabled"] = "false";
+        using var services = Services(configuration);
+
+        Assert.Equal(IPAddress.Parse("172.18.0.10"),
+            await Request(services, "172.18.0.10", "203.0.113.9"));
     }
 
     [Theory]

@@ -20,6 +20,7 @@ using System.ComponentModel;
 using Behind.Web.Database.Sqlite;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -104,6 +105,25 @@ public sealed class ContactBackendTests : IDisposable
         new(formName, recipient, name, email, subject, message, ContactFieldValues.Empty, status);
 
     [Fact]
+    public async Task NotificationAccessRequiresAnExistingContactRequestKey()
+    {
+        await using var context = Context();
+        var commands = new ContactRequestCommands(context, Substitute.For<IModuleNotifications>());
+        var saved = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
+            Guid.NewGuid(), Request("Help", "admin@example.org", "Visitor", "v@example.org", "Question", "Hi", "sent")));
+        var access = new ContactNotificationAccess(context);
+        var user = Guid.NewGuid();
+        ModuleNotification Notification(string key) => new("contact", key, "title", "#/contact", None, None);
+
+        Assert.True(await access.CanReadForUser(user, Notification($"contact-request:{saved.Id.Key}"), default));
+        Assert.True(await access.CanRead(new DefaultHttpContext(), user, Notification($"contact-request:{saved.Id.Key}"), default));
+        Assert.False(await access.CanReadForUser(user, Notification($"contact-request:{Guid.NewGuid()}"), default));
+        Assert.False(await access.CanReadForUser(user, Notification("contact-request:not-a-guid"), default));
+        Assert.False(await access.CanReadForUser(user, Notification($"other:{saved.Id.Key}"), default));
+        Assert.False(await access.CanReadForUser(user, Notification("contact-request"), default));
+    }
+
+    [Fact]
     public void FlattenedModels_AreCachedSeparatelyForInstalledModules()
     {
         var withoutContact = ModuleCatalog.Create(
@@ -136,6 +156,77 @@ public sealed class ContactBackendTests : IDisposable
 
         await Assert.ThrowsAsync<DbUpdateException>(() => commands.UpdateExpected(
             updated.Id.Key, updated.Id.Version, Draft(Form()), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task FormUpdateAndRequestReadValidateInputAndMissingRecords()
+    {
+        await using var context = Context();
+        var forms = new ContactFormCommands(context);
+        var requests = new ContactRequestCommands(context, Substitute.For<IModuleNotifications>());
+        var http = new DefaultHttpContext();
+        var id = Guid.NewGuid();
+        foreach (var form in new[] { Form() with { Name = "" }, Form(), Form() with { Version = 0 } })
+        {
+            Assert.Equal(400, ((IStatusCodeHttpResult)await ContactEndpoints.UpdateForm(id, form, http, context, forms)).StatusCode);
+        }
+        Assert.Equal(404, ((IStatusCodeHttpResult)await ContactEndpoints.UpdateForm(
+            id, Form() with { Version = 1 }, http, context, forms)).StatusCode);
+        var saved = Assert.IsType<VersionedSaveResult.Saved>(await forms.Create(Draft(Form())));
+        Assert.Equal(409, ((IStatusCodeHttpResult)await ContactEndpoints.UpdateForm(
+            saved.Id.Key, Form() with { Version = 2 }, http, context, forms)).StatusCode);
+        Assert.IsType<JsonHttpResult<VersionedSavedResponse>>(await ContactEndpoints.UpdateForm(
+            saved.Id.Key, Form() with { Version = 1 }, http, context, forms));
+        var identity = Substitute.For<IModuleIdentity>();
+        identity.UserId(http).Returns(None);
+        Assert.Equal(401, ((IStatusCodeHttpResult)await ContactEndpoints.Read(id, new(true), http, context, requests, identity)).StatusCode);
+        identity.UserId(http).Returns(Some(Guid.NewGuid()));
+        Assert.Equal(404, ((IStatusCodeHttpResult)await ContactEndpoints.Read(id, new(true), http, context, requests, identity)).StatusCode);
+        Assert.Equal(404, ((IStatusCodeHttpResult)await ContactEndpoints.Retry(
+            id, context, requests, Substitute.For<IModuleEmailSender>(), NullLoggerFactory.Instance)).StatusCode);
+    }
+
+    [Fact]
+    public async Task MissingFormsAndRequestsDoNotCreateOrModifyRecords()
+    {
+        await using var context = Context();
+        var forms = new ContactFormCommands(context);
+        var requests = new ContactRequestCommands(context, Substitute.For<IModuleNotifications>());
+        var sender = new RecordingSender(() => throw new InvalidOperationException("Email must not be sent"));
+        var http = new DefaultHttpContext();
+        var missing = Guid.NewGuid();
+
+        Assert.IsType<BadRequest>(await ContactEndpoints.CreateForm(Form() with { Name = "" }, http, forms));
+        Assert.IsType<NotFound>(await ContactEndpoints.Submit(
+            missing, Submission(), http, context, requests, sender, NullLoggerFactory.Instance));
+        foreach (var operation in new[] { 0, 1, 2 })
+        {
+            Assert.IsType<NotFound>(await ContactEndpoints.DeleteRequest(missing, context, requests, operation));
+        }
+        Assert.Empty(await context.ContactForms.ToListAsync());
+        Assert.Empty(await context.ContactRequests.ToListAsync());
+        Assert.Equal("", sender.Recipient);
+    }
+
+    [Fact]
+    public async Task FailedRetryKeepsRequestRetryableAndReadStatusCanBeCleared()
+    {
+        await using var context = Context();
+        var requests = new ContactRequestCommands(context, Substitute.For<IModuleNotifications>());
+        var saved = Assert.IsType<VersionedSaveResult.Saved>(await requests.Create(
+            Guid.NewGuid(), Request("Help", "admin@example.org", "Visitor", "v@example.org", "Question", "Hi", "failed")));
+        var sender = new RecordingSender(() => throw new InvalidOperationException("smtp unavailable"));
+        Assert.Equal(503, Assert.IsAssignableFrom<IStatusCodeHttpResult>(await ContactEndpoints.Retry(
+            saved.Id.Key, context, requests, sender, NullLoggerFactory.Instance)).StatusCode);
+        Assert.Equal(ContactDeliveryStatus.Failed,
+            Assert.Single(await context.ContactRequests.LatestOf(context.ContactRequests).ToListAsync()).DeliveryStatus);
+
+        var identity = new Identity(Guid.NewGuid());
+        var http = new DefaultHttpContext();
+        Assert.IsType<NoContent>(await ContactEndpoints.Read(saved.Id.Key, new(true), http, context, requests, identity));
+        Assert.IsType<NoContent>(await ContactEndpoints.Read(saved.Id.Key, new(false), http, context, requests, identity));
+        Assert.Null(await context.ContactRequests.LatestOf(context.ContactRequests)
+            .Select(request => EF.Property<Guid?>(request, "ReadBy")).SingleAsync());
     }
 
     [Fact]
@@ -799,11 +890,16 @@ public sealed class ContactBackendTests : IDisposable
             TypeDescriptor.GetConverter(typeof(ContactFieldValues)).ConvertFromInvariantString("null"));
 
         var converter = TypeDescriptor.GetConverter(typeof(ContactFieldValues));
+        Assert.False(converter.CanConvertFrom(typeof(Guid)));
+        Assert.False(converter.CanConvertTo(typeof(Guid)));
         Assert.Throws<NotSupportedException>(() => converter.ConvertFrom(null, null, 42));
         Assert.Throws<NotSupportedException>(() =>
             converter.ConvertTo(null, null, ContactFieldValues.Empty, typeof(int)));
         Assert.Throws<NotSupportedException>(() =>
             converter.ConvertTo(null, null, ContactFieldValues.Empty, typeof(Guid)));
+        var factory = new ContactJsonArrayConverterFactory();
+        Assert.False(factory.CanConvert(typeof(string)));
+        Assert.Throws<InvalidOperationException>(() => factory.CreateConverter(typeof(string), new()));
     }
 
     [Theory]
@@ -894,9 +990,15 @@ public sealed class ContactBackendTests : IDisposable
         {
             Fields = new ContactFieldSchema(default)
         }));
+        Assert.Throws<InvalidOperationException>(() => ContactValidation.Schema(draft with
+        {
+            Fields = ContactFieldSchema.From([new ContactField("bad key", "Label", ContactFieldType.Text, false, 5)])
+        }));
         Assert.Throws<InvalidOperationException>(() => ContactValidation.Values(new ContactFieldValues(default)));
         Assert.Throws<InvalidOperationException>(() => ContactValidation.Values(
             ContactFieldValues.From([null!])));
+        Assert.Throws<InvalidOperationException>(() => ContactValidation.Values(
+            ContactFieldValues.From([new ContactValue("key", "Label", null!)])));
     }
 
     [Fact]
@@ -918,6 +1020,16 @@ public sealed class ContactBackendTests : IDisposable
             System.Text.Json.JsonSerializer.Deserialize<ContactDeliveryStatus>("\"failed\""));
         Assert.Equal("\"boolean\"", System.Text.Json.JsonSerializer.Serialize(ContactFieldType.Boolean));
     }
+
+    [Fact]
+    public void ContactStringEnumUsesMemberNameWhenNoTokenIsSpecified()
+    {
+        Assert.Equal("Ready", ContactStringEnum.ToToken(UnannotatedStatus.Ready));
+        Assert.Equal(UnannotatedStatus.Ready, ContactStringEnum.Parse<UnannotatedStatus>("Ready"));
+        Assert.Throws<FormatException>(() => ContactStringEnum.Parse<UnannotatedStatus>("ready"));
+    }
+
+    private enum UnannotatedStatus { Ready }
 
     [Theory]
     [InlineData("[true]")]

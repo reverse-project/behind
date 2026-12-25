@@ -20,6 +20,92 @@ namespace Behind.Tests.DatabaseMigrator;
 public sealed class DatabaseMigratorOperationTests
 {
     [Fact]
+    public async Task InvalidConfigurationIsRejectedBeforeOpeningConnections()
+    {
+        await using var versioningContext = CreateVersioningContext(":memory:");
+        var valid = new DatabaseMigratorConfiguration { SourceKey = "Source", TargetKey = "Target" };
+        var cases = new (DatabaseMigratorConfiguration Configuration, bool Incremental, string Message)[]
+        {
+            (valid with { SourceKey = "" }, false, "SourceKey and TargetKey are required"),
+            (valid with { TargetKey = "" }, false, "SourceKey and TargetKey are required"),
+            (valid with { TargetKey = "Source" }, false, "different connections"),
+            (valid, true, "Incremental migration is disabled"),
+            (valid with { IncrementalEnabled = true, IncrementalMappings = [new("", "Id")] }, true, "table and sequence column"),
+            (valid with { IncrementalEnabled = true, IncrementalMappings = [new("Items", "")] }, true, "table and sequence column"),
+            (valid with { ExcludedMigrationHistories = [""] }, false, "must have names"),
+            (valid with { ExcludedTables = [""] }, false, "must have names"),
+            (valid with { ExcludedMigrationHistories = ["__EFMigrationsHistory"] }, false, "cannot be excluded"),
+            (valid with { ExcludedMigrationHistories = ["__VersioningMigrationsHistory"] }, false, "cannot be excluded"),
+            (valid with { SourceKey = "Missing" }, false, "connection is missing"),
+            (valid with { TargetKey = "Missing" }, false, "connection is missing"),
+            (valid with { TargetProvider = DatabaseMigratorProvider.Postgres }, false, "target migration provider is not registered"),
+            (valid with { SourceProvider = DatabaseMigratorProvider.Postgres }, false, "source migration provider is not registered")
+        };
+        foreach (var (config, incremental, message) in cases)
+        {
+            var (operation, migrator) = CreateOperation("unused-source.db", "unused-target.db", config, versioningContext);
+            var error = await Assert.ThrowsAsync<DatabaseMigrationException>(() =>
+                operation.ExecuteAsync(new Progress<MigrationProgress>(_ => { }), incremental, CancellationToken.None));
+            Assert.Contains(message, error.Message);
+            await migrator.DidNotReceiveWithAnyArgs().MigrateToAsync(default!, default!, default);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OperationRejectsMissingMappingsAndExcludedMappings(bool incremental)
+    {
+        await using var versioningContext = CreateVersioningContext("unused-target.db");
+        var missingMappings = new DatabaseMigratorConfiguration
+        {
+            SourceKey = "Source",
+            TargetKey = "Target",
+            IncrementalEnabled = true
+        };
+        var (missingOperation, _) = CreateOperation(
+            "missing-source.db",
+            "missing-target.db",
+            missingMappings,
+            versioningContext);
+
+        if (incremental)
+        {
+            await Assert.ThrowsAsync<DatabaseMigrationException>(() =>
+                missingOperation.ExecuteAsync(
+                    new Progress<MigrationProgress>(_ => { }),
+                    true,
+                    CancellationToken.None));
+        }
+        else
+        {
+            await missingOperation.ExecuteAsync(
+                new Progress<MigrationProgress>(_ => { }),
+                false,
+                CancellationToken.None);
+        }
+
+        var excluded = new DatabaseMigratorConfiguration
+        {
+            SourceKey = "Source",
+            TargetKey = "Target",
+            IncrementalEnabled = true,
+            IncrementalMappings = [new("Items", "Id")],
+            ExcludedTables = ["Items"]
+        };
+        var (excludedOperation, _) = CreateOperation(
+            "unused-source.db",
+            "unused-target.db",
+            excluded,
+            versioningContext);
+        await Assert.ThrowsAsync<DatabaseMigrationException>(() =>
+            excludedOperation.ExecuteAsync(
+                new Progress<MigrationProgress>(_ => { }),
+                true,
+                CancellationToken.None));
+    }
+
+    [Fact]
     public async Task FullMigrationCopiesDataWhenIncrementalModeIsEnabledButNoMappingsExist()
     {
         var sourcePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-source.db");
@@ -536,6 +622,61 @@ public sealed class DatabaseMigratorOperationTests
 
             Assert.Contains("active version", exception.Message);
             Assert.Equal(["target"], await ReadValues(targetPath));
+        }
+        finally
+        {
+            File.Delete(sourcePath);
+            File.Delete(targetPath);
+        }
+    }
+
+    [Theory]
+    [InlineData("null-id")]
+    [InlineData("invalid-id")]
+    [InlineData("empty-id")]
+    [InlineData("null-version")]
+    [InlineData("zero-version")]
+    [InlineData("null-name")]
+    [InlineData("null-hash")]
+    [InlineData("null-enabled")]
+    public async Task FullMigrationRejectsInvalidLegacyServiceUsersAndRollsBack(string invalid)
+    {
+        var sourcePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-source.db");
+        var targetPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-target.db");
+        try
+        {
+            await CreateLegacyServiceUserDatabases(sourcePath, targetPath);
+            await using (var source = new SqliteConnection($"Data Source={sourcePath}"))
+            {
+                await source.OpenAsync();
+                await using var command = source.CreateCommand();
+                command.CommandText = """
+                    DROP TABLE ServiceUsers;
+                    CREATE TABLE ServiceUsers (Id TEXT, Name TEXT, ApiKeyHash TEXT, Enabled INTEGER, Version INTEGER);
+                    INSERT INTO ServiceUsers VALUES ($id, $name, $hash, $enabled, $version);
+                    """;
+                command.Parameters.AddWithValue("$id", invalid switch
+                {
+                    "null-id" => DBNull.Value,
+                    "invalid-id" => "invalid",
+                    "empty-id" => Guid.Empty.ToString(),
+                    _ => "a0000000-0000-0000-0000-000000000001"
+                });
+                command.Parameters.AddWithValue("$name", invalid == "null-name" ? DBNull.Value : "legacy");
+                command.Parameters.AddWithValue("$hash", invalid == "null-hash" ? DBNull.Value : "hash");
+                command.Parameters.AddWithValue("$enabled", invalid == "null-enabled" ? DBNull.Value : 1);
+                command.Parameters.AddWithValue("$version", invalid == "null-version" ? DBNull.Value : invalid == "zero-version" ? 0 : 1);
+                await command.ExecuteNonQueryAsync();
+            }
+            await using var versioningContext = CreateVersioningContext(targetPath);
+            var (operation, _) = CreateOperation(sourcePath, targetPath,
+                new DatabaseMigratorConfiguration { SourceKey = "Source", TargetKey = "Target" }, versioningContext);
+
+            var error = await Assert.ThrowsAsync<DatabaseMigrationException>(() =>
+                operation.ExecuteAsync(new InlineProgress(_ => { }), false, CancellationToken.None));
+            Assert.Contains("legacy service-user", error.Message);
+            Assert.Equal(["target"], await ReadValues(targetPath));
+            Assert.Equal(0L, await ReadScalar(targetPath, "SELECT COUNT(*) FROM ServiceUserVersions"));
         }
         finally
         {

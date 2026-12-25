@@ -165,4 +165,16 @@ public sealed class ScheduleTests
         Assert.Throws<NotSupportedException>(() => participantConverter.ConvertFrom(
             null, CultureInfo.InvariantCulture, 123));
     }
+
+    [Fact]
+    public void ParametersTypeConverter_RejectsUnsupportedConversions()
+    {
+        var converter = new ScheduleParametersTypeConverter();
+
+        Assert.False(converter.CanConvertFrom(null, typeof(int)));
+        Assert.False(converter.CanConvertTo(null, typeof(int)));
+        Assert.Throws<NotSupportedException>(() => converter.ConvertTo(
+            null, CultureInfo.InvariantCulture, ScheduleParameters.Empty, typeof(int)));
+        Assert.Equal("123", converter.ConvertTo(null, CultureInfo.InvariantCulture, 123, typeof(string)));
+    }
 }

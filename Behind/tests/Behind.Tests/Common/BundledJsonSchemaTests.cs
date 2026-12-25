@@ -216,7 +216,7 @@ public sealed class BundledJsonSchemaTests
             name => name.EndsWith($".{fileName}", StringComparison.Ordinal));
         using var stream = assembly.GetManifestResourceStream(resource)!;
         using var reader = new StreamReader(stream);
-        return JsonSchema.FromText(reader.ReadToEnd());
+        return JsonSchemaTestHelper.FromText(reader.ReadToEnd());
     }
 
     private static IEnumerable<string> FrontendDirectories()

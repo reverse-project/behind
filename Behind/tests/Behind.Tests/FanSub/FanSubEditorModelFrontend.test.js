@@ -26,7 +26,7 @@ async function main() {
     await editor.reviewCredits("release", 5, 2);
     await editor.review("submission", 7, 2, "approved");
     await editor.reorder("release", 5, [{ id: "page", expectedVersion: 4 }]);
-    await editor.deletePage("release", 5, "page", 4);
+    await editor.deletePage("release", 5, { id: "page", version: 4, lifecycleToken: 6 });
     await editor.releases(2);
     await editor.releases(1, { workUnitId: "unit/id", locale: "en US&x" });
     await editor.releases(1, { locale: "hu-HU" });
@@ -42,7 +42,7 @@ async function main() {
     assert.equal(calls[3][2].decision, 2);
     assert.equal(calls[4][1], "/fansub/manage/releases/release/pages/reorder/versioned");
     assert.equal(calls[4][2].pages[0].expectedVersion, 4);
-    assert.equal(calls[5][1], "/fansub/manage/releases/release/pages/page/delete/versioned");
+    assert.equal(calls[5][1], "/fansub/manage/releases/release/pages/page/delete/observed");
     assert.equal(calls[5][2].expectedPageVersion, 4);
     assert.equal(calls[6][1], "/fansub/manage/releases?page=2&pageSize=20");
     assert.equal(calls[7][1], "/fansub/manage/releases?page=1&pageSize=20&workUnitId=unit%2Fid&locale=en%20US%26x");

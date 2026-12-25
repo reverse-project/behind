@@ -148,6 +148,7 @@ public partial class LocalizationCompletenessTests
         used.UnionWith(scheduledAction.Parameters.Select(parameter => parameter.LabelKey));
         used.Add(VfsCleanupScheduledAction.ActionDescriptor.NameKey);
         used.Add(DatabaseMigratorScheduledAction.ActionDescriptor.NameKey);
+        used.Add("app.skipToContent");
         if (sources.Any(source => source.Contains("$parent.t(titleKey)", StringComparison.Ordinal)))
         {
             Assert.All(NotificationTitleKeys, key => Assert.Contains(key, english.Keys));

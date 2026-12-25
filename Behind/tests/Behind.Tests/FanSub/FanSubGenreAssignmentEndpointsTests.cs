@@ -340,6 +340,7 @@ public sealed class FanSubGenreAssignmentEndpointsTests
         var schema = JsonNode.Parse(stream)!;
         schema["$ref"] = $"#/$defs/{definition}";
         var json = JsonSerializer.SerializeToNode(response, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        Assert.True(JsonSchema.FromText(schema.ToJsonString()).Evaluate(json).IsValid);
+        Assert.True(JsonSchemaTestHelper.FromText(schema.ToJsonString())
+            .Evaluate(JsonSerializer.SerializeToElement(json)).IsValid);
     }
 }

@@ -30,7 +30,7 @@ public sealed class ModuleMcpToolTests
     {
         var schema = Tool().Definition()["inputSchema"]!;
         Assert.Contains("body", schema["required"]!.AsArray().Select(value => value!.GetValue<string>()));
-        var validator = JsonSchema.FromText(schema.ToJsonString());
+        var validator = JsonSchemaTestHelper.FromText(schema.ToJsonString());
         Assert.True(validator.Evaluate(JsonNode.Parse("""
             {"route":{"path":"guide"},"body":{"name":"root","child":{"name":"child"}}}
             """)).IsValid);

@@ -19,7 +19,9 @@ public static class JsonSchemas
 
     public static bool IsValid(string name, JsonNode? value) =>
         Validators.GetOrAdd(name, key => new Lazy<JsonSchema>(
-            () => JsonSchema.FromText(Describe(key).ToJsonString()))).Value.Evaluate(value).IsValid;
+            () => JsonSchema.FromText(Describe(key).ToJsonString(),
+                new BuildOptions { SchemaRegistry = new SchemaRegistry() }))).Value
+            .Evaluate(JsonSerializer.SerializeToElement(value)).IsValid;
 
     public static void Validate(string name, JsonNode? value)
     {

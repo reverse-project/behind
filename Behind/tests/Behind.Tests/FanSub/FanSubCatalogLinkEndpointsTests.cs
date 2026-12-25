@@ -29,6 +29,52 @@ namespace Behind.Tests.FanSub;
 public sealed class FanSubCatalogLinkEndpointsTests
 {
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task CreateAndUpdateRequireOwnerAndKind(int missing)
+    {
+        var commands = Substitute.For<IFanSubCatalogLinkCommands>();
+        CatalogLinkOwnerScope? scope = missing == 0 ? null : CatalogLinkOwnerScope.Work;
+        Guid? owner = missing == 1 ? null : Guid.NewGuid();
+        CatalogLinkKind? kind = missing == 2 ? null : CatalogLinkKind.Purchase;
+        var http = new DefaultHttpContext();
+
+        Assert.IsType<BadRequest>(await FanSubCatalogLinkEndpoints.Create(
+            new CreateCatalogLinkRequest(scope, owner, kind, "Shop", "https://example.org"), http, commands));
+        Assert.IsType<BadRequest>(await FanSubCatalogLinkEndpoints.Update(
+            Guid.NewGuid(), new UpdateCatalogLinkRequest(scope, owner, kind, "Shop", "https://example.org", 1),
+            http, commands));
+        await commands.DidNotReceiveWithAnyArgs().Create(default, default, default!, default);
+        await commands.DidNotReceiveWithAnyArgs().Update(default, default, default, default, default!, default);
+    }
+
+    [Theory]
+    [InlineData(CatalogLinkLifecycleResult.Applied, 204)]
+    [InlineData(CatalogLinkLifecycleResult.NotFound, 404)]
+    [InlineData(CatalogLinkLifecycleResult.VersionConflict, 409)]
+    [InlineData(CatalogLinkLifecycleResult.Rejected, 409)]
+    public async Task RestoreAndHardDeleteMapLifecycleResults(CatalogLinkLifecycleResult state, int expectedStatus)
+    {
+        var commands = Substitute.For<IFanSubCatalogLinkCommands>();
+        var id = Guid.NewGuid();
+        var http = new DefaultHttpContext();
+        commands.Restore(id, 4, http.RequestAborted).Returns(state);
+        commands.HardDelete(id, 4, http.RequestAborted).Returns(state);
+        commands.RestoreObserved(id, 4, 7, http.RequestAborted).Returns(state);
+        commands.HardDeleteObserved(id, 4, 7, http.RequestAborted).Returns(state);
+
+        Assert.Equal(expectedStatus, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await FanSubCatalogLinkEndpoints.Restore(id, new CatalogLinkLifecycleRequest(4), http, commands)).StatusCode);
+        Assert.Equal(expectedStatus, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await FanSubCatalogLinkEndpoints.HardDelete(id, new CatalogLinkLifecycleRequest(4), http, commands)).StatusCode);
+        Assert.Equal(expectedStatus, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await FanSubCatalogLinkEndpoints.RestoreObserved(id, new CatalogLinkObservedLifecycleRequest(4, 7), http, commands)).StatusCode);
+        Assert.Equal(expectedStatus, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await FanSubCatalogLinkEndpoints.HardDeleteObserved(id, new CatalogLinkObservedLifecycleRequest(4, 7), http, commands)).StatusCode);
+    }
+
+    [Theory]
     [InlineData("ip", CatalogLinkOwnerScope.IntellectualProperty)]
     [InlineData("work", CatalogLinkOwnerScope.Work)]
     [InlineData("unit", CatalogLinkOwnerScope.WorkUnit)]
@@ -93,6 +139,32 @@ public sealed class FanSubCatalogLinkEndpointsTests
             DeletionState.Deleted, Arg.Any<CancellationToken>(), CatalogLinkKind.Purchase);
         Assert.IsType<BadRequest>(await FanSubCatalogLinkEndpoints.ManageList(http, queries, authorization,
             CatalogLinkOwnerScope.Work, owner, kind: (CatalogLinkKind)99));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task ManagedListRejectsInvalidOwnerFilters(int invalid)
+    {
+        var queries = Substitute.For<IFanSubCatalogLinkQueries>();
+        CatalogLinkOwnerScope? scope = invalid switch
+        {
+            0 => null,
+            1 => (CatalogLinkOwnerScope)999,
+            _ => CatalogLinkOwnerScope.Work
+        };
+        Guid? owner = invalid switch
+        {
+            2 => null,
+            3 => Guid.Empty,
+            _ => Guid.NewGuid()
+        };
+
+        Assert.IsType<BadRequest>(await FanSubCatalogLinkEndpoints.ManageList(
+            new DefaultHttpContext(), queries, Substitute.For<IAuthorizationService>(), scope, owner));
+        await queries.DidNotReceiveWithAnyArgs().List(default, default, default!, default, default, default);
     }
 
     [Fact]

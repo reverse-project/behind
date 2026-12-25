@@ -112,6 +112,31 @@ public sealed class DownloadQueriesTests : IDisposable
     }
 
     [Fact]
+    public async Task PublicSearchAndResolutionExcludeDeletedAndHiddenDownloads()
+    {
+        var folder = await _bed.CreateDownloadFolderAsync();
+        var hiddenFolder = await _bed.CreateDownloadFolderAsync("Hidden", "hidden");
+        var alpha = await _bed.UploadDownloadAsync(folder, "Guide Alpha");
+        var beta = await _bed.UploadDownloadAsync(folder, "Guide Beta");
+        var deleted = await _bed.UploadDownloadAsync(folder, "Guide Deleted");
+        var hidden = await _bed.UploadDownloadAsync(hiddenFolder, "Guide Hidden");
+        await _bed.WithDownloadCommandsAsync(commands => commands.Delete(deleted));
+        await _bed.WithDownloadFolderCommandsAsync(commands => commands.Delete(hiddenFolder));
+        await _bed.WithDownloadQueriesAsync(async queries =>
+        {
+            Assert.Empty(await queries.Latest(0));
+            Assert.Empty(await queries.ResolvePublic([]));
+            var resolved = await queries.ResolvePublic([alpha, beta, deleted, hidden, Guid.NewGuid()]);
+            Assert.Equal(new[] { alpha, beta }.Order(), resolved.Select(item => item.Id).Order());
+            Assert.Empty(await queries.SearchPublic(" ", 10));
+            Assert.Empty(await queries.SearchPublic("guide", 0));
+            Assert.Equal(["Guide Alpha"], (await queries.SearchPublic(" GUIDE ", 1)).Select(item => item.DisplayName));
+            Assert.Equal(2, (await queries.SearchPublic("guide", 10)).Count);
+            return true;
+        });
+    }
+
+    [Fact]
     public async Task ListFiles_UnknownDeletedOrHiddenFolder_IsNone()
     {
         var parent = await _bed.CreateDownloadFolderAsync();

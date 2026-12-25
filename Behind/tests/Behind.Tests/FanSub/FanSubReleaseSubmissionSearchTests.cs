@@ -14,7 +14,6 @@ using Behind.Web.Tools;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.FanSub;
@@ -38,7 +37,7 @@ public sealed class FanSubReleaseSubmissionSearchTests
     {
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
-        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured."))
             .WithLabel("behind.test", "fansub-submission-search").Build();
         await postgres.StartAsync();

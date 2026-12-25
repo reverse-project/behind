@@ -1,12 +1,15 @@
 using Behind.Common.Database.Modules;
 using Behind.Common;
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.ContentLinks;
 using Behind.Core.Database;
 using Behind.Forum.Common;
 using Behind.Forum.Database;
 using Behind.Forum.Database.Commands;
 using Behind.Forum.Domain;
+using Behind.Forum.WebApi;
 using Behind.Forum.WebApi.Endpoints;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +24,95 @@ public sealed class ForumTests : IDisposable
     private readonly Guid _author = Guid.NewGuid();
 
     public void Dispose() => _bed.Dispose();
+
+    [Fact]
+    public async Task PostLocaleEditingRequiresReadAccessAndAuthorOrModerator()
+    {
+        var board = await Board();
+        var post = await Post(board);
+        await using var context = _bed.Read();
+        var identity = Substitute.For<IModuleIdentity>();
+        var authorization = Substitute.For<IAuthorizationService>();
+        var http = new DefaultHttpContext();
+        var permission = new ForumPostLocalePermission(identity, new ForumQueries(context), authorization);
+        identity.UserId(http).Returns(None);
+        Assert.False(await permission.CanEdit(http, post));
+        identity.UserId(http).Returns(Some(_author));
+        authorization.AuthorizeAsync(http.User, null, ForumNames.Read).Returns(AuthorizationResult.Failed());
+        Assert.False(await permission.CanEdit(http, post));
+        authorization.AuthorizeAsync(http.User, null, ForumNames.Read).Returns(AuthorizationResult.Success());
+        Assert.False(await permission.CanEdit(http, Guid.NewGuid()));
+        Assert.True(await permission.CanEdit(http, post));
+        identity.UserId(http).Returns(Some(Guid.NewGuid()));
+        authorization.AuthorizeAsync(http.User, null, ForumNames.Moderate).Returns(AuthorizationResult.Failed());
+        Assert.False(await permission.CanEdit(http, post));
+        authorization.AuthorizeAsync(http.User, null, ForumNames.Moderate).Returns(AuthorizationResult.Success());
+        Assert.True(await permission.CanEdit(http, post));
+    }
+
+    [Fact]
+    public async Task SaveRuleChecksConfigurationAndInputBeforeCreatingOrUpdating()
+    {
+        var commands = Substitute.For<IVersionedCommands<ForumUserModeration>>();
+        var settings = Substitute.For<IOptionsMonitor<ForumSettings>>();
+        var http = new DefaultHttpContext();
+        var user = Guid.NewGuid();
+        settings.CurrentValue.Returns(new ForumSettings { AllowUserOverrides = false });
+        Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ForumEndpoints.SaveRule(new UserRuleRequest(user, ModerationMode.Pre), http, commands, settings)).StatusCode);
+        settings.CurrentValue.Returns(new ForumSettings { AllowUserOverrides = true });
+        Assert.IsType<BadRequest>(await ForumEndpoints.SaveRule(
+            new UserRuleRequest(Guid.Empty, ModerationMode.Pre), http, commands, settings));
+        Assert.IsType<BadRequest>(await ForumEndpoints.SaveRule(
+            new UserRuleRequest(user, (ModerationMode)999), http, commands, settings));
+        commands.Ensure(user, Arg.Any<ForumUserModeration>(), http.RequestAborted).Returns(true, false);
+        commands.Update(user, Arg.Any<ForumUserModeration>(), http.RequestAborted)
+            .Returns(new VersionedSaveResult.VersionConflict());
+        Assert.IsType<Ok>(await ForumEndpoints.SaveRule(new UserRuleRequest(user, ModerationMode.Pre), http, commands, settings));
+        Assert.IsType<Conflict<VersionedConflictResponse>>(
+            await ForumEndpoints.SaveRule(new UserRuleRequest(user, ModerationMode.Pre), http, commands, settings));
+        await commands.Received(1).Update(user, new ForumUserModeration(ModerationMode.Pre), http.RequestAborted);
+    }
+
+    [Fact]
+    public async Task BoardAndPostDraftsRejectInvalidFieldsAndUnknownParents()
+    {
+        await using var context = _bed.Write();
+        var boards = new ForumBoardCommands(context);
+        ForumBoard[] invalidBoards =
+        [
+            new("", "", null),
+            new(new string('x', 201), "", null),
+            new("Name", new string('x', 2001), null),
+            new("Name", "", (ModerationMode)999)
+        ];
+        foreach (var draft in invalidBoards)
+        {
+            Assert.Equal("invalid", Assert.IsType<VersionedSaveResult.Rejected>(await boards.Create(draft)).Reason);
+        }
+        Assert.Equal("unknownCategory", Assert.IsType<VersionedSaveResult.Rejected>(
+            await boards.Save(null, new ForumBoard("Name", "", null), Guid.NewGuid())).Reason);
+        var board = Assert.IsType<VersionedSaveResult.Saved>(
+            await new ForumBoardCommands(context).Create(new ForumBoard("Board", "", null)));
+        var posts = new ForumPostCommands(context, Substitute.For<IModuleNotifications>());
+        ForumPost[] invalidPosts =
+        [
+            new("Title", "", PublicationState.Pending),
+            new("Title", new string('x', 20001), PublicationState.Pending),
+            new(new string('x', 201), "Body", PublicationState.Pending),
+            new("", "Body", PublicationState.Pending),
+            new("Title", "Body", (PublicationState)999)
+        ];
+        foreach (var draft in invalidPosts)
+        {
+            Assert.Equal("invalid", Assert.IsType<VersionedSaveResult.Rejected>(
+                await posts.Create(board.Id.Key, null, _author, draft)).Reason);
+        }
+        Assert.Equal("unknownBoard", Assert.IsType<VersionedSaveResult.Rejected>(
+            await posts.Create(Guid.NewGuid(), null, _author, new ForumPost("Title", "Body", PublicationState.Pending))).Reason);
+        Assert.Equal("unknownTopic", Assert.IsType<VersionedSaveResult.Rejected>(
+            await posts.Create(board.Id.Key, Guid.NewGuid(), _author, new ForumPost("", "Body", PublicationState.Pending))).Reason);
+    }
 
     private async Task<Guid> Board(ModerationMode? mode = null)
     {
@@ -49,6 +141,71 @@ public sealed class ForumTests : IDisposable
         var users = Substitute.For<IModuleUsers>();
         users.Find(default!, default).ReturnsForAnyArgs(new[] { new IModuleUsers.Profile(id, "Ada", None) });
         return users;
+    }
+
+    [Fact]
+    public async Task SaveTopicLinks_CoversInvalidMissingAndPublishedTopicBranches()
+    {
+        await using var read = _bed.Read();
+        var queries = new ForumQueries(read);
+        var http = new DefaultHttpContext();
+        var links = Substitute.For<IContentLinks>();
+        links.Replace(
+                Arg.Any<ContentLinkOwner>(),
+                Arg.Any<IReadOnlyCollection<ContentLinkTarget>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(true);
+
+        Assert.IsType<BadRequest>(await ForumEndpoints.SaveTopicLinks(
+            Guid.NewGuid(),
+            new SaveTopicLinksRequest(null),
+            http,
+            queries,
+            links));
+        Assert.IsType<BadRequest>(await ForumEndpoints.SaveTopicLinks(
+            Guid.NewGuid(),
+            new SaveTopicLinksRequest(
+                Enumerable.Range(0, ContentLinkLimits.MaxLinksPerOwner + 1)
+                    .Select(_ => new ContentLinkTarget("core", "target", Guid.NewGuid()))
+                    .ToArray()),
+            http,
+            queries,
+            links));
+        Assert.IsType<NotFound>(await ForumEndpoints.SaveTopicLinks(
+            Guid.NewGuid(),
+            new SaveTopicLinksRequest([]),
+            http,
+            queries,
+            links));
+
+        var board = await Board();
+        var topic = await Post(board);
+        var reply = await Post(board, topic);
+        Assert.IsType<NotFound>(await ForumEndpoints.SaveTopicLinks(
+            reply,
+            new SaveTopicLinksRequest([]),
+            http,
+            queries,
+            links));
+
+        Assert.IsType<NoContent>(await ForumEndpoints.SaveTopicLinks(
+            topic,
+            new SaveTopicLinksRequest([]),
+            http,
+            queries,
+            links));
+
+        links.Replace(
+                Arg.Any<ContentLinkOwner>(),
+                Arg.Any<IReadOnlyCollection<ContentLinkTarget>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(false);
+        Assert.IsType<Conflict>(await ForumEndpoints.SaveTopicLinks(
+            topic,
+            new SaveTopicLinksRequest([]),
+            http,
+            queries,
+            links));
     }
 
     [Theory]
@@ -143,6 +300,75 @@ public sealed class ForumTests : IDisposable
         await using var read = _bed.Read();
         Assert.IsType<NotFound>(await ForumEndpoints.GetPost(topic, new DefaultHttpContext(),
             new ForumQueries(read), Users(_author)));
+    }
+
+    [Fact]
+    public async Task PostEndpointsRejectMissingIdentityResourcesAndInvalidReviews()
+    {
+        await using var context = _bed.Write();
+        var http = new DefaultHttpContext();
+        var identity = Substitute.For<IModuleIdentity>();
+        var queries = new ForumQueries(context);
+        var commands = new ForumPostCommands(context, Substitute.For<IModuleNotifications>());
+        var settings = Substitute.For<IOptionsMonitor<ForumSettings>>();
+        settings.CurrentValue.Returns(new ForumSettings());
+        var authorization = new FakeAuthorizationService();
+        var missing = Guid.NewGuid();
+        var request = new PostRequest(missing, null, "Title", "Body");
+
+        identity.UserId(http).Returns(None);
+        Assert.IsType<UnauthorizedHttpResult>(await ForumEndpoints.UpdatePost(
+            missing, request, http, queries, commands, identity, authorization));
+        Assert.IsType<UnauthorizedHttpResult>(await ForumEndpoints.DeletePost(
+            missing, http, queries, commands, identity, authorization));
+        identity.UserId(http).Returns(Some(_author));
+        Assert.IsType<NotFound>(await ForumEndpoints.CreatePost(request, http, identity, queries, commands, settings));
+        Assert.IsType<NotFound>(await ForumEndpoints.UpdatePost(
+            missing, request, http, queries, commands, identity, authorization));
+        Assert.IsType<NotFound>(await ForumEndpoints.DeletePost(missing, http, queries, commands, identity, authorization));
+        Assert.IsType<NotFound>(await ForumEndpoints.GetPost(missing, http, queries, Users(_author)));
+        Assert.IsType<BadRequest>(await ForumEndpoints.Review(
+            missing, new ReviewRequest((PublicationState)999), http, queries, commands));
+        Assert.IsType<NotFound>(await ForumEndpoints.Review(
+            missing, new ReviewRequest(PublicationState.Published), http, queries, commands));
+    }
+
+    [Fact]
+    public async Task GetReplyHidesItWhenItsTopicIsRejectedOrDeleted()
+    {
+        var board = await Board();
+        var topic = await Post(board);
+        var reply = await Post(board, topic);
+        await using var context = _bed.Write();
+        var queries = new ForumQueries(context);
+        var commands = new ForumPostCommands(context, Substitute.For<IModuleNotifications>());
+        var http = new DefaultHttpContext();
+        var original = (await queries.Post(topic, default)).Match(
+            () => throw new InvalidOperationException(), value => value);
+        Assert.IsType<VersionedSaveResult.Saved>(await commands.UpdatePost(
+            topic, original.Version, original.Entity.Post with { State = PublicationState.Rejected }));
+        Assert.IsType<NotFound>(await ForumEndpoints.GetPost(reply, http, queries, Users(_author)));
+        Assert.True(await commands.Delete(topic));
+        Assert.IsType<NotFound>(await ForumEndpoints.GetPost(reply, http, queries, Users(_author)));
+    }
+
+    [Fact]
+    public async Task CategoryEndpointsCreateUpdateAndDeleteAnUnassignedCategory()
+    {
+        await using var context = _bed.Write();
+        var commands = new ForumBoardCategoryCommands(context);
+        var http = new DefaultHttpContext();
+        var created = Assert.IsType<JsonHttpResult<VersionedSavedResponse>>(await ForumEndpoints.SaveCategory(
+            new BoardCategoryRequest("Announcements"), http, commands));
+        var id = created.Value!.Id;
+        var updated = Assert.IsType<JsonHttpResult<VersionedSavedResponse>>(await ForumEndpoints.SaveCategory(
+            new BoardCategoryRequest("News"), http, commands, id));
+        Assert.Equal(id, updated.Value!.Id);
+        Assert.Equal(2, updated.Value.Version);
+        var queries = new ForumQueries(context);
+        Assert.Equal("News", Assert.Single(await queries.ActiveCategories(default)).Entity.Name);
+        Assert.IsType<NoContent>(await ForumEndpoints.DeleteCategory(id, http, queries, commands));
+        Assert.Empty(await queries.ActiveCategories(default));
     }
 
     [Fact]
@@ -331,6 +557,33 @@ public sealed class ForumTests : IDisposable
         Assert.Equal(_author, created.AuthorId);
         Assert.Equal(PublicationState.Pending, created.State);
         Assert.Empty(await PublicPosts(board));
+    }
+
+    [Fact]
+    public async Task CreatePost_RequiresTopicTitleAndIgnoresReplyTitle()
+    {
+        var board = await Board();
+        var topic = await Post(board);
+        await using var context = _bed.Write();
+        var identity = Substitute.For<IModuleIdentity>();
+        identity.UserId(Arg.Any<HttpContext>()).Returns(Some(_author));
+        var settings = Substitute.For<IOptionsMonitor<ForumSettings>>();
+        settings.CurrentValue.Returns(new ForumSettings());
+        var http = new DefaultHttpContext();
+        var queries = new ForumQueries(context);
+        var commands = new ForumPostCommands(context, Substitute.For<IModuleNotifications>());
+
+        var rejected = await ForumEndpoints.CreatePost(
+            new PostRequest(board, null, null, "Body"), http, identity, queries, commands, settings);
+        Assert.Equal("invalid", Assert.IsType<Conflict<VersionedConflictResponse>>(rejected).Value!.Reason);
+
+        var created = Assert.IsType<Created<PostSavedResponse>>(await ForumEndpoints.CreatePost(
+            new PostRequest(board, topic, "Ignored reply title", "Reply"), http, identity, queries, commands, settings));
+        var reply = (await queries.Post(created.Value!.Id, default))
+            .Match(() => throw new InvalidOperationException(), value => value).Entity;
+        Assert.Equal("", reply.Post.Title);
+        Assert.Equal("Reply", reply.Post.Body);
+        Assert.False(reply.Post.IsAnonymous);
     }
 
     [Fact]

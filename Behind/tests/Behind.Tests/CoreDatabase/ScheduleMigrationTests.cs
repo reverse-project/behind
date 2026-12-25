@@ -12,7 +12,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 using static Behind.Tests.Helpers.ScheduleTestBedExtensions;
 
 namespace Behind.Tests.CoreDatabase;
@@ -64,7 +63,7 @@ public sealed class ScheduleMigrationTests
     {
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
-        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.")).Build();
         await postgres.StartAsync();
         await using var context = new CoreContextPostgres(
@@ -110,7 +109,7 @@ public sealed class ScheduleMigrationTests
     {
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
-        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.")).Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options;

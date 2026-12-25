@@ -20,6 +20,34 @@ namespace Behind.Tests.FanSub;
 public sealed class FanSubCatalogEndpointsTests
 {
     [Fact]
+    public async Task CreateWorkValidatesProgressAndDefaultsStatus()
+    {
+        var owner = Guid.NewGuid();
+        var work = Guid.NewGuid();
+        var commands = Substitute.For<IVersionedCommands<WorkDraft>>();
+        commands.Create(Arg.Any<WorkDraft>(), Arg.Any<CancellationToken>())
+            .Returns(new VersionedSaveResult.Saved(new VersionedKey<Guid>(work, 1)));
+        var http = new DefaultHttpContext();
+        var invalid = new WorkRequest("Work", "", WorkKind.Manga, TranslationProgress: [null!]);
+        Assert.IsType<BadRequest>(await FanSubCatalogEndpoints.CreateWork(owner, invalid, http, commands));
+        await commands.DidNotReceiveWithAnyArgs().Create(default!, default);
+
+        await FanSubCatalogEndpoints.CreateWork(owner, new WorkRequest("Work", "", WorkKind.Manga), http, commands);
+        await commands.Received(1).Create(
+            Arg.Is<WorkDraft>(draft => draft.IntellectualPropertyId == owner && draft.Status == WorkStatus.Active
+                && draft.TranslationProgress.IsEmpty), http.RequestAborted);
+
+        var progress = new WorkTranslationProgressRequest("en-US", 2, 10, null, 3);
+        await FanSubCatalogEndpoints.CreateWork(owner,
+            new WorkRequest("Work", "", WorkKind.Manga, WorkStatus.Planned, [progress]), http, commands);
+        await commands.Received(1).Create(
+            Arg.Is<WorkDraft>(draft => draft.Status == WorkStatus.Planned && draft.TranslationProgress.Length == 1
+                && draft.TranslationProgress[0].Locale == "en-US"
+                && draft.TranslationProgress[0].CompletedUnits == Some(2)),
+            http.RequestAborted);
+    }
+
+    [Fact]
     public async Task AliasManagementPassesSearchBeforePagination()
     {
         var ownerId = Guid.NewGuid();
@@ -297,6 +325,39 @@ public sealed class FanSubCatalogEndpointsTests
             Guid.NewGuid(), unitId, new(4, null), context, queries, assignments));
     }
 
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("1.5")]
+    [InlineData("2147483648")]
+    [InlineData("\"12\"")]
+    [InlineData("true")]
+    public async Task WorkGroupCreationRejectsInvalidTotalWithoutCallingCommands(string total)
+    {
+        var commands = Substitute.For<IVersionedCommands<WorkGroupDraft>>();
+        var request = JsonSerializer.Deserialize<WorkGroupRequest>(
+            $$"""{"name":"Volume","position":1,"totalUnits":{{total}}}""",
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.IsType<BadRequest>(await FanSubCatalogEndpoints.CreateWorkGroup(
+            Guid.NewGuid(), request, new DefaultHttpContext(), commands));
+        await commands.DidNotReceiveWithAnyArgs().Create(default!, default);
+    }
+
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("12", 12)]
+    public async Task WorkGroupCreationForwardsValidTotals(string total, int expected)
+    {
+        var workId = Guid.NewGuid();
+        var commands = Substitute.For<IVersionedCommands<WorkGroupDraft>>();
+        commands.Create(Arg.Any<WorkGroupDraft>(), Arg.Any<CancellationToken>())
+            .Returns(new VersionedSaveResult.VersionConflict());
+        var request = JsonSerializer.Deserialize<WorkGroupRequest>(
+            $$"""{"name":"Volume","position":1,"totalUnits":{{total}}}""",
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        await FanSubCatalogEndpoints.CreateWorkGroup(workId, request, new DefaultHttpContext(), commands);
+        await commands.Received(1).Create(new WorkGroupDraft("Volume", 1, workId, expected), default);
+    }
+
     [Fact]
     public void GroupAssignmentRequiresAnExplicitGroupOrNull()
     {
@@ -401,6 +462,27 @@ public sealed class FanSubCatalogEndpointsTests
     }
 
     [Fact]
+    public async Task CreditCreationRejectsEmptyAccountAndCreatesUnlinkedCredits()
+    {
+        var releaseId = Guid.NewGuid();
+        var users = Substitute.For<IModuleUsers>();
+        var commands = Substitute.For<IVersionedCommands<ReleaseCreditDraft>>();
+        var request = new CreateReleaseCreditRequest(
+            1, Guid.NewGuid(), "Translator", "Translation", ReleaseCreditScope.Release, Guid.Empty);
+        var http = new DefaultHttpContext();
+
+        Assert.IsType<BadRequest>(await FanSubReleaseCreditEndpoints.Create(releaseId, request, http, users, commands));
+        await users.DidNotReceiveWithAnyArgs().Find(default!, default);
+        var creditId = Guid.NewGuid();
+        commands.Create(Arg.Any<ReleaseCreditDraft>(), Arg.Any<CancellationToken>())
+            .Returns(new VersionedSaveResult.Saved(new VersionedKey<Guid>(creditId, 1)));
+        var created = Assert.IsType<Created<VersionedSavedResponse>>(await FanSubReleaseCreditEndpoints.Create(
+            releaseId, request with { AccountId = null }, http, users, commands));
+        Assert.Equal(creditId, created.Value!.Id);
+        Assert.Equal("no-store", http.Response.Headers.CacheControl);
+    }
+
+    [Fact]
     public async Task TranslationAccountSearchTrimsAndBoundsQueriesAndReturnsOnlyPublicLabels()
     {
         var users = Substitute.For<IModuleUsers>();
@@ -463,6 +545,28 @@ public sealed class FanSubCatalogEndpointsTests
                 && draft.HeaderImageId == Some(headerImageId)
                 && draft.CoverImageId == Some(coverImageId)),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PropertyAndWorkUpdatesRejectMissingOwnersAndInvalidProgress()
+    {
+        var propertyId = Guid.NewGuid();
+        var workId = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        var properties = Substitute.For<IVersionedCommands<IntellectualPropertyDraft>>();
+        var works = Substitute.For<IVersionedCommands<WorkDraft>>();
+        var http = new DefaultHttpContext();
+        Assert.IsType<NotFound>(await FanSubCatalogEndpoints.UpdateIntellectualProperty(
+            propertyId, new("Name", "", 1), http, queries, properties));
+        Assert.IsType<NotFound>(await FanSubCatalogEndpoints.UpdateWork(
+            propertyId, workId, new("Name", "", WorkKind.Manga, 1), http, queries, works));
+        queries.FindWork(workId, Arg.Any<CancellationToken>()).Returns(Some(new WorkListing(
+            workId, 1, propertyId, "Property", "Work", "", WorkKind.Manga, false)));
+        Assert.IsType<BadRequest>(await FanSubCatalogEndpoints.UpdateWork(
+            propertyId, workId, new("Name", "", WorkKind.Manga, 1, TranslationProgress: [null!]),
+            http, queries, works));
+        await properties.DidNotReceiveWithAnyArgs().Update(default, default, default!, default);
+        await works.DidNotReceiveWithAnyArgs().Update(default, default, default!, default);
     }
 
     [Fact]

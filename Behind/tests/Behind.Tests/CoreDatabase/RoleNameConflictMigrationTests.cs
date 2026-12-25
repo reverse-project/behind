@@ -6,7 +6,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -29,7 +28,7 @@ public sealed class RoleNameConflictMigrationTests
     {
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
-        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.")).Build();
         await postgres.StartAsync();
         await using var context = new CoreContextPostgres(

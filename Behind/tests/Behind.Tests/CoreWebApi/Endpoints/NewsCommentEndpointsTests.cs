@@ -152,6 +152,22 @@ public class NewsCommentEndpointsTests
     }
 
     [Fact]
+    public async Task MissingCommentContentIsRejectedBeforeCheckingSessionOrChangingData()
+    {
+        var commands = Substitute.For<INewsCommentCommands>();
+        var sessions = Substitute.For<ISessionQueries>();
+        var queries = Substitute.For<INewsCommentQueries>();
+        var request = new NewsCommentEndpoints.SaveNewsCommentRequest(null!);
+        var http = new DefaultHttpContext();
+
+        Assert.IsType<BadRequest>(await NewsCommentEndpoints.Add(NewsId, request, http, sessions, commands));
+        Assert.IsType<BadRequest>(await NewsCommentEndpoints.Update(
+            CommentId, request, http, sessions, queries, commands, new FakeAuthorizationService()));
+        await commands.DidNotReceiveWithAnyArgs().Add(default, default, default!, default);
+        await commands.DidNotReceiveWithAnyArgs().Update(default, default!, default);
+    }
+
+    [Fact]
     public async Task Add_WithoutValidSession_ReturnsUnauthorized()
     {
         var commands = Substitute.For<INewsCommentCommands>();

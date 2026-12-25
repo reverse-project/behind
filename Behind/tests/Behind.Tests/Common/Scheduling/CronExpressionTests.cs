@@ -69,6 +69,18 @@ public sealed class CronExpressionTests
     }
 
     [Fact]
+    public void FieldEquality_UsesTheOriginalFieldText()
+    {
+        var field = Cron("*/5 * * * *").Minute;
+
+        Assert.Equal(field, Cron("*/5 * * * *").Minute);
+        Assert.NotEqual(field, Cron("0-59/5 * * * *").Minute);
+        Assert.False(field.Equals(null));
+        Assert.False(field.Equals((object)"*/5"));
+        Assert.True(field.Equals((object)Cron("*/5 * * * *").Minute));
+    }
+
+    [Fact]
     public void Matches_ComparesInUtcAndIgnoresSeconds()
     {
         var cron = Cron("30 10 * * *");
@@ -187,6 +199,31 @@ public sealed class CronExpressionTests
         Assert.Equal(cron, JsonSerializer.Deserialize<CronExpression>(json));
         Assert.Equal(cron, TypeDescriptor.GetConverter(typeof(CronExpression)).ConvertFromInvariantString("*/5 * * * *"));
         Assert.ThrowsAny<Exception>(() => JsonSerializer.Deserialize<CronExpression>("\"nope\""));
+    }
+
+    [Fact]
+    public void CronTypeConverterRejectsMalformedAndUnsupportedValues()
+    {
+        var converter = new CronExpressionTypeConverter();
+        var cron = Cron("0 0 * * *");
+
+        Assert.True(converter.CanConvertFrom(typeof(string)));
+        Assert.False(converter.CanConvertFrom(typeof(int)));
+        Assert.True(converter.CanConvertTo(typeof(string)));
+        Assert.False(converter.CanConvertTo(typeof(int)));
+        Assert.Equal("0 0 * * *", converter.ConvertToInvariantString(cron));
+        Assert.Throws<FormatException>(() => converter.ConvertFromInvariantString("not a cron"));
+        Assert.Throws<NotSupportedException>(() => converter.ConvertFrom(5));
+        Assert.Throws<NotSupportedException>(() => converter.ConvertTo(cron, typeof(int)));
+    }
+
+    [Fact]
+    public void CronEqualityRejectsNullAndOtherTypes()
+    {
+        var cron = Cron("0 0 * * *");
+
+        Assert.False(cron.Equals((CronExpression?)null));
+        Assert.False(cron.Equals((object)"0 0 * * *"));
     }
 
     [Theory]

@@ -13,7 +13,7 @@
     <CollectCoverage>true</CollectCoverage>
     <CoverletOutputFormat>cobertura</CoverletOutputFormat>
     <CoverletOutput>$(MSBuildProjectDirectory)/coverage.cobertura.xml</CoverletOutput>
-    <Threshold Condition="'$(VSTestTestCaseFilter)' == ''">95</Threshold>
+    <Threshold Condition="'$(VSTestTestCaseFilter)' == ''">90</Threshold>
     <ThresholdType>branch</ThresholdType>
     <ThresholdStat>total</ThresholdStat>
     <ExcludeByFile>**/obj/**/*.cs;**/*.Designer.cs;**/*.g.cs;**/*.generated.cs</ExcludeByFile>

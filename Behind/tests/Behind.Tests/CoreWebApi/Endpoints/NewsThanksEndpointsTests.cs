@@ -131,4 +131,20 @@ public sealed class NewsThanksEndpointsTests
         Assert.IsType<NotFound>(response);
         await thanks.DidNotReceiveWithAnyArgs().Add(default, default, default, default, default);
     }
+
+    [Fact]
+    public async Task MissingNewsCannotBeListedOrThanked()
+    {
+        var thanks = Substitute.For<INewsThankQueries>();
+        var links = ContentLinks();
+        var sessions = SessionTestHelper.SessionQueries(SessionId, UserId);
+        var http = SessionTestHelper.SignedIn(SessionId);
+
+        Assert.IsType<NotFound>(await NewsThanksEndpoints.List(NewsId, http, NewsQueries(false), links,
+            thanks, Substitute.For<IModuleUsers>(), sessions, Clock));
+        Assert.IsType<NotFound>(await NewsThanksEndpoints.Thank(NewsId, http, NewsQueries(false), links,
+            thanks, sessions, Clock));
+        await links.DidNotReceiveWithAnyArgs().Resolve(default!, default!, default!, default);
+        await thanks.DidNotReceiveWithAnyArgs().Add(default, default, default, default, default);
+    }
 }

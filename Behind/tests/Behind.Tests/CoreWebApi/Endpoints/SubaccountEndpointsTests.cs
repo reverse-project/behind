@@ -22,7 +22,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Behind.Tests.CoreWebApi.Endpoints;
@@ -111,7 +110,7 @@ public sealed class SubaccountEndpointsTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var container = new PostgreSqlBuilder(image).Build();
+        await using var container = PostgresTestContainer.Builder(image).Build();
         await container.StartAsync();
         var interceptor = new BeforeTransaction();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(container.GetConnectionString())
@@ -533,6 +532,63 @@ public sealed class SubaccountEndpointsTests
     }
 
     [Fact]
+    public async Task AcceptingInvitationClearsInvitationsMadeByTheNewChildAndToTheParent()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var db = factory.CreateContext();
+        var parentId = await DatabaseSeedHelper.SeedHumanUserAsync(db, "invite-parent@example.test");
+        var childId = await DatabaseSeedHelper.SeedHumanUserAsync(db, "invite-child@example.test");
+        var otherId = await DatabaseSeedHelper.SeedHumanUserAsync(db, "invite-other@example.test");
+        var proposerId = await DatabaseSeedHelper.SeedHumanUserAsync(db, "invite-proposer@example.test");
+        var parent = AsUser(parentId);
+        var child = AsUser(childId);
+        var proposer = AsUser(proposerId);
+
+        Assert.Empty(Assert.IsType<Ok<List<SubaccountLinkEndpoints.Invitation>>>(
+            await SubaccountLinkEndpoints.Requests(child.Http, child.Queries, db)).Value!);
+        Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(otherId, child.Http, child.Queries, db));
+        Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(parentId, proposer.Http, proposer.Queries, db));
+        Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(childId, parent.Http, parent.Queries, db));
+        var childUser = (await db.Users.FindAsync(childId))!;
+        var requestId = db.Entry(childUser).Property<Guid?>("PendingLinkRequestId").CurrentValue!.Value;
+
+        Assert.IsType<NoContent>(await SubaccountLinkEndpoints.Confirm(requestId, child.Http, child.Queries, db));
+        foreach (var id in new[] { parentId, childId, otherId })
+        {
+            var user = (await db.Users.FindAsync(id))!;
+            Assert.Null(db.Entry(user).Property<Guid?>("PendingLinkRequestId").CurrentValue);
+            Assert.Null(db.Entry(user).Property<Guid?>("PendingParentId").CurrentValue);
+        }
+        Assert.True(await db.ActiveSubaccounts().AnyAsync(link =>
+            EF.Property<Guid>(link, "PrimaryUserId") == parentId && EF.Property<Guid>(link, "UserId") == childId));
+    }
+
+    [Fact]
+    public async Task InvitationCannotBeAcceptedWhenProposerIsNoLongerARoot()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var db = factory.CreateContext();
+        var proposerId = await DatabaseSeedHelper.SeedHumanUserAsync(db, "former-root@example.test");
+        var childId = await DatabaseSeedHelper.SeedHumanUserAsync(db, "recipient@example.test");
+        var newParentId = await DatabaseSeedHelper.SeedHumanUserAsync(db, "new-root@example.test");
+        var proposer = AsUser(proposerId);
+        var child = AsUser(childId);
+        Assert.IsType<NoContent>(await SubaccountLinkEndpoints.RequestLink(childId, proposer.Http, proposer.Queries, db));
+        var childUser = (await db.Users.FindAsync(childId))!;
+        var requestId = db.Entry(childUser).Property<Guid?>("PendingLinkRequestId").CurrentValue!.Value;
+        db.Subaccounts.Add(new Subaccount(
+            (await db.Users.FindAsync(newParentId))!, (await db.Users.FindAsync(proposerId))!, true));
+        await db.SaveChangesAsync();
+
+        var invitations = Assert.IsType<Ok<List<SubaccountLinkEndpoints.Invitation>>>(
+            await SubaccountLinkEndpoints.Requests(child.Http, child.Queries, db));
+        Assert.Equal(proposerId, Assert.Single(invitations.Value!).UserId);
+        Assert.IsType<Conflict>(await SubaccountLinkEndpoints.Confirm(requestId, child.Http, child.Queries, db));
+        Assert.IsType<NoContent>(await SubaccountLinkEndpoints.Decline(requestId, child.Http, child.Queries, db));
+        Assert.Null(db.Entry(childUser).Property<Guid?>("PendingLinkRequestId").CurrentValue);
+    }
+
+    [Fact]
     public async Task AdultProfileCannotBeConvertedWhileAnotherAdultLinksItAsAChild()
     {
         using var factory = new TestDbContextFactory();
@@ -618,7 +674,7 @@ public sealed class SubaccountEndpointsTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var container = new PostgreSqlBuilder(image).Build();
+        await using var container = PostgresTestContainer.Builder(image).Build();
         await container.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(container.GetConnectionString()).Options;
         await using var setup = new CoreContextPostgres(options);
@@ -655,7 +711,7 @@ public sealed class SubaccountEndpointsTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var container = new PostgreSqlBuilder(image).Build();
+        await using var container = PostgresTestContainer.Builder(image).Build();
         await container.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(container.GetConnectionString())
@@ -777,7 +833,7 @@ public sealed class SubaccountEndpointsTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var container = new PostgreSqlBuilder(image).Build();
+        await using var container = PostgresTestContainer.Builder(image).Build();
         await container.StartAsync();
         var interceptor = new BeforeTransaction();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(container.GetConnectionString())

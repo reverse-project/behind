@@ -3,7 +3,6 @@ using Behind.Core.Domain;
 using Behind.Core.Database.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -16,7 +15,7 @@ public sealed class PrivateMessageListingPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Missing PostgreSQL image");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         var commands = new List<string>();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>()

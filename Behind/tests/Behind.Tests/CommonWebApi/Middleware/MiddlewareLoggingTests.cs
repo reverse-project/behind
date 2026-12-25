@@ -185,6 +185,19 @@ public class MiddlewareLoggingTests
         Assert.Same(exception, logger.Single(LogLevel.Warning).Exception);
     }
 
+    [Fact]
+    public async Task SqliteConcurrencyExceptionHandlerDoesNotHandleUnrelatedDatabaseErrors()
+    {
+        var context = new DefaultHttpContext { Response = { Body = new MemoryStream() } };
+        var logger = new CapturingLogger<SqliteConcurrencyExceptionHandler>();
+        var exception = new DbUpdateException("write failed", new SqliteException("constraint", 19, 19));
+
+        Assert.False(await new SqliteConcurrencyExceptionHandler(logger)
+            .TryHandleAsync(context, exception, CancellationToken.None));
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Empty(logger.Entries);
+    }
+
     private static EndpointFilterInvocationContext FilterContext(params object?[] arguments) =>
         new DefaultEndpointFilterInvocationContext(new DefaultHttpContext(), arguments);
 

@@ -20,7 +20,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using NSubstitute;
-using Testcontainers.PostgreSql;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.DatabaseMigrator;
@@ -37,7 +36,7 @@ public sealed class DatabaseMigratorPostgresIntegrationTests
         testConfiguration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = testConfiguration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "database-migrator-schema").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "database-migrator-schema").Build();
         await postgres.StartAsync();
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-source.db");
         try
@@ -155,7 +154,7 @@ public sealed class DatabaseMigratorPostgresIntegrationTests
         testConfiguration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = testConfiguration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "database-migrator-reverse").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "database-migrator-reverse").Build();
         await postgres.StartAsync();
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-target.db");
         try
@@ -237,7 +236,7 @@ public sealed class DatabaseMigratorPostgresIntegrationTests
         testConfiguration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = testConfiguration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "database-migrator").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "database-migrator").Build();
         await postgres.StartAsync();
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-migrator.db");
         try

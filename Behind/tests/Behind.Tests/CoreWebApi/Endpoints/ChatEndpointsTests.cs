@@ -35,6 +35,8 @@ public sealed class ChatEndpointsTests
         Assert.IsType<UnauthorizedHttpResult>(await Update("hello", 1));
         Assert.IsType<UnauthorizedHttpResult>(await Delete());
         _identity.UserId(_http).Returns(Some(Guid.NewGuid()));
+        Assert.IsType<BadRequest>(await Add(null!));
+        Assert.IsType<BadRequest>(await Update(null!, 1));
         Assert.IsType<BadRequest>(await Add(" "));
         Assert.IsType<BadRequest>(await Add(new string('x', 1001)));
         Assert.IsType<BadRequest>(await Update(" ", 1));
@@ -63,11 +65,40 @@ public sealed class ChatEndpointsTests
     [InlineData(IChatStore.SaveStatus.Forbidden, 403)]
     [InlineData(IChatStore.SaveStatus.Expired, 403)]
     [InlineData(IChatStore.SaveStatus.Conflict, 409)]
+    [InlineData(IChatStore.SaveStatus.InvalidReply, 400)]
     public async Task Update_MapsStoreFailures(IChatStore.SaveStatus status, int expected)
     {
         _identity.UserId(_http).Returns(Some(Guid.NewGuid()));
         _store.Update(Arg.Any<Guid>(), 1, Arg.Any<Guid>(), "hello", default).Returns(new IChatStore.SaveResult(status));
         Assert.Equal(expected, Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Update("hello", 1)).StatusCode);
+    }
+
+    [Fact]
+    public async Task MissingMessagesAndInvalidSaveResultsAreReported()
+    {
+        _identity.UserId(_http).Returns(Some(Guid.NewGuid()));
+        Permit(ChatEndpoints.ModerationGrant);
+        _store.Find(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns([]);
+        Assert.IsType<NotFound>(await ChatEndpoints.Get(
+            Guid.NewGuid(), _http, _store, _identity, _users, _authorization, _clock, default));
+        Assert.IsType<NotFound>(await Delete());
+        _store.Add(Arg.Any<Guid>(), "hello", None, default)
+            .Returns(new IChatStore.SaveResult(IChatStore.SaveStatus.InvalidReply));
+        Assert.IsType<BadRequest>(await Add("hello"));
+        _store.Add(Arg.Any<Guid>(), "hello", None, default)
+            .Returns(new IChatStore.SaveResult((IChatStore.SaveStatus)999));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Add("hello"));
+        _store.Add(Arg.Any<Guid>(), "hello", None, default)
+            .Returns(new IChatStore.SaveResult(IChatStore.SaveStatus.Saved));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Add("hello"));
+    }
+
+    [Fact]
+    public async Task AuthenticatedPrincipalWithoutModuleIdentityCannotReadChat()
+    {
+        _http.User = new ClaimsPrincipal(new ClaimsIdentity([], "test"));
+        Assert.Equal(403, Assert.IsType<StatusCodeHttpResult>(await List()).StatusCode);
+        await _store.DidNotReceiveWithAnyArgs().List(default, default, default);
     }
 
     [Fact]

@@ -7,7 +7,6 @@ using Behind.Core.Database;
 using Behind.Tests.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase.Repository;
 
@@ -39,7 +38,7 @@ public sealed class UserCommandsTests : IDisposable
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var container = new PostgreSqlBuilder(image).Build();
+        await using var container = PostgresTestContainer.Builder(image).Build();
         await container.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(container.GetConnectionString())
             .AddInterceptors(Auditing()).Options;

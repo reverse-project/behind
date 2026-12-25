@@ -15,7 +15,6 @@ using Behind.Web.Tools;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.FanSub;
@@ -45,7 +44,7 @@ public sealed class FanSubTeamMemberAccountLinkSearchTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "fansub-account-search").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "fansub-account-search").Build();
         await postgres.StartAsync();
         var coreOptions = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using (var core = new CoreContextPostgres(coreOptions))

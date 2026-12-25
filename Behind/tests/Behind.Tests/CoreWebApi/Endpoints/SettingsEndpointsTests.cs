@@ -164,6 +164,54 @@ public sealed class SettingsEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task ModuleFieldOptionsRespectChoicesAndAvailableConnectionNames()
+    {
+        File.WriteAllText(PathOf("example.json"), """{"custom":{"mode":"second","connection":"primary","plain":"value"}}""");
+        var fields = new[]
+        {
+            new ModuleConfigurationField("EXAMPLE.JSON", "Custom:Mode", JsonSerializer.SerializeToElement("first"), _ => true)
+            {
+                Choices = Some<IReadOnlyList<string>>(["first", "second"])
+            },
+            new ModuleConfigurationField("example.json", "Custom:Connection", JsonSerializer.SerializeToElement("primary"), _ => true)
+            {
+                Choices = Some<IReadOnlyList<string>>(["ignored"]),
+                ConnectionStringKeys = true
+            },
+            new ModuleConfigurationField("example.json", "Custom:Plain", JsonSerializer.SerializeToElement("value"), _ => true)
+        };
+        var file = new FileInfo(PathOf("example.json"));
+
+        var response = await file.ToSettingsFile([], moduleFields: fields, connectionKeys: ["primary", "archive"]);
+
+        Assert.Equal(["first", "second"], response.Fields.Single(field => field.Path == "custom:mode").Options!.Select(option => option.Value));
+        Assert.Equal(["primary", "archive"], response.Fields.Single(field => field.Path == "custom:connection").Options!.Select(option => option.Value));
+        Assert.Null(response.Fields.Single(field => field.Path == "custom:plain").Options);
+
+        var withoutConnections = await file.ToSettingsFile([], moduleFields: fields);
+        Assert.Empty(withoutConnections.Fields.Single(field => field.Path == "custom:connection").Options!);
+    }
+
+    [Fact]
+    public async Task UndeclaredFieldsDoNotInheritOptionsFromAnotherFile()
+    {
+        File.WriteAllText(PathOf("example.json"), """{"Custom":{"Mode":"stored"}}""");
+        var fields = new[]
+        {
+            new ModuleConfigurationField("other.json", "Custom:Mode", JsonSerializer.SerializeToElement("default"), _ => true)
+            {
+                Choices = Some<IReadOnlyList<string>>(["other"])
+            }
+        };
+
+        var response = await new FileInfo(PathOf("example.json")).ToSettingsFile([], moduleFields: fields);
+
+        var mode = Assert.Single(response.Fields, field => field.Path == "Custom:Mode");
+        Assert.Equal("stored", mode.Value);
+        Assert.Null(mode.Options);
+    }
+
+    [Fact]
     public async Task Get_ReportsAReadOnlyConfiguration()
     {
         Assert.True((await Listed(readOnly: true)).ReadOnly);

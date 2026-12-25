@@ -13,7 +13,6 @@ using Behind.Core.Database.Commands;
 using Behind.Core.Database.Queries;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
-using Testcontainers.PostgreSql;
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
@@ -34,7 +33,7 @@ public sealed class CachingIntegrationTests
             .WithPortBinding(6379, true)
             .WithWaitStrategy(DotNet.Testcontainers.Builders.Wait.ForUnixContainer().UntilCommandIsCompleted("valkey-cli", "ping"))
             .Build();
-        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured."))
             .WithLabel("behind.test", "query-cache")
             .Build();

@@ -8,7 +8,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 using NSubstitute;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -24,7 +23,7 @@ public sealed class OidcRoleNamesPostgresIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
@@ -78,7 +77,7 @@ public sealed class OidcRoleNamesPostgresIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString()).Options;

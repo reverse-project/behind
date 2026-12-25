@@ -27,7 +27,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using Npgsql;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.FanSub;
 
@@ -35,6 +34,52 @@ public sealed class FanSubWikiPersistenceTests
 {
     private static readonly DateTimeOffset AuditAt =
         new DateTimeOffset(2026, 12, 21, 1, 2, 3, TimeSpan.Zero).AddTicks(1234567);
+
+    [Theory]
+    [InlineData(VersionedWikiLifecycleResult.Applied, 204, null)]
+    [InlineData(VersionedWikiLifecycleResult.NotFound, 404, null)]
+    [InlineData(VersionedWikiLifecycleResult.VersionConflict, 409, "version-conflict")]
+    [InlineData(VersionedWikiLifecycleResult.Rejected, 409, "operation-rejected")]
+    public async Task WikiLifecycleEndpointsReturnTheCommandOutcome(
+        VersionedWikiLifecycleResult outcome, int status, string? reason)
+    {
+        var id = Guid.NewGuid();
+        using var cancellation = new CancellationTokenSource();
+        var http = new DefaultHttpContext { RequestAborted = cancellation.Token };
+        var commands = Substitute.For<IFanSubWikiCommands>();
+        commands.Delete(id, 4, cancellation.Token).Returns(outcome);
+        commands.Restore(id, 4, cancellation.Token).Returns(outcome);
+        commands.HardDelete(id, 4, cancellation.Token).Returns(outcome);
+        commands.DeleteObserved(id, 4, 7, cancellation.Token).Returns(outcome);
+        commands.RestoreObserved(id, 4, 7, cancellation.Token).Returns(outcome);
+        commands.HardDeleteObserved(id, 4, 7, cancellation.Token).Returns(outcome);
+        var version = new WikiPageLifecycleRequest(4);
+        var observed = new WikiPageObservedLifecycleRequest(4, 7);
+        var results = new[]
+        {
+            await FanSubWikiEndpoints.DeleteVersioned(id, version, http, commands),
+            await FanSubWikiEndpoints.RestoreVersioned(id, version, http, commands),
+            await FanSubWikiEndpoints.HardDeleteVersioned(id, version, http, commands),
+            await FanSubWikiEndpoints.DeleteObserved(id, observed, http, commands),
+            await FanSubWikiEndpoints.RestoreObserved(id, observed, http, commands),
+            await FanSubWikiEndpoints.HardDeleteObserved(id, observed, http, commands)
+        };
+
+        foreach (var result in results)
+        {
+            Assert.Equal(status, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+            if (reason is not null)
+            {
+                Assert.Equal(reason, Assert.IsType<Conflict<VersionedConflictResponse>>(result).Value!.Reason);
+            }
+        }
+        await commands.Received(1).Delete(id, 4, cancellation.Token);
+        await commands.Received(1).Restore(id, 4, cancellation.Token);
+        await commands.Received(1).HardDelete(id, 4, cancellation.Token);
+        await commands.Received(1).DeleteObserved(id, 4, 7, cancellation.Token);
+        await commands.Received(1).RestoreObserved(id, 4, 7, cancellation.Token);
+        await commands.Received(1).HardDeleteObserved(id, 4, 7, cancellation.Token);
+    }
 
     [Theory]
     [InlineData(false)]
@@ -119,6 +164,48 @@ public sealed class FanSubWikiPersistenceTests
     }
 
     [Fact]
+    public async Task WikiDraftValidationRejectsInvalidTextLinksAndOwners()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>()
+            .UseSqlite(connection)
+            .AddInterceptors(new AuditSaveChangesInterceptor(
+                () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System))
+            .Options;
+        await using var context = new WebContextSqlite(options, WebToolsModules.Catalog);
+        TestDbContextFactory.InitializeSchema(context);
+        var commands = new FanSubWikiCommands(context);
+        var draft = new WikiPageDraft("Title", "Body", None, None, None);
+        WikiPageDraft[] invalid =
+        [
+            draft with { Title = " " },
+            draft with { Title = new string('x', WikiPage.MaxTitleLength + 1) },
+            draft with { Body = new string('x', WikiPage.MaxBodyLength + 1) },
+            draft with { CoreArticleUrl = Some(" ") },
+            draft with { CoreArticleUrl = Some(new string('x', WikiPage.MaxArticleUrlLength + 1)) },
+            draft with { CoreArticleUrl = Some("ftp://example.org/#/articles/" + Guid.NewGuid()) },
+            draft with { CoreArticleUrl = Some("https://user@example.org/#/articles/" + Guid.NewGuid()) },
+            draft with { CoreArticleUrl = Some("#/articles/not-a-guid") },
+            draft with { CoreArticleUrl = Some("#/users/" + Guid.NewGuid()) }
+        ];
+        foreach (var bad in invalid)
+        {
+            Assert.Equal("Invalid wiki page.", Assert.IsType<VersionedSaveResult.Rejected>(await commands.Create(bad)).Reason);
+        }
+        Assert.Equal(FanSubRejections.UnknownReference, Assert.IsType<VersionedSaveResult.Rejected>(
+            await commands.Create(draft with { IntellectualPropertyId = Some(Guid.NewGuid()) })).Reason);
+        Assert.Equal(FanSubRejections.UnknownReference, Assert.IsType<VersionedSaveResult.Rejected>(
+            await commands.Create(draft with { WorkId = Some(Guid.NewGuid()) })).Reason);
+        Assert.Empty(await context.Set<WikiPage>().ToListAsync());
+        var articleId = Guid.NewGuid();
+        Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
+            draft with { CoreArticleUrl = Some($"https://example.org/#/articles/{articleId:D}") }));
+        Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(
+            draft with { CoreArticleUrl = Some($"#/articles/{articleId:D}") }));
+    }
+
+    [Fact]
     public async Task SqliteWikiObservedDeleteRacingVersionedEditRejectsStaleDelete()
     {
         var connectionString = new SqliteConnectionStringBuilder
@@ -180,7 +267,7 @@ public sealed class FanSubWikiPersistenceTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "fansub-wiki").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "fansub-wiki").Build();
         await postgres.StartAsync();
         var coreOptions = new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString()).Options;

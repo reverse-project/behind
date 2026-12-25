@@ -17,7 +17,6 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.Contact;
 
@@ -47,7 +46,7 @@ public sealed class ContactRequestAtomicityTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "contact-atomicity").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "contact-atomicity").Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<WebContextPostgres>().UseNpgsql(postgres.GetConnectionString())
             .AddInterceptors(new AuditSaveChangesInterceptor(
@@ -55,6 +54,107 @@ public sealed class ContactRequestAtomicityTests
         await using var context = new WebContextPostgres(options, Catalog);
         await context.Database.EnsureCreatedAsync();
         await VerifyAtomicity(context, context);
+    }
+
+    [Fact]
+    public async Task FormUpdatePersistsLocaleAndRejectsStaleVersionsOnSqlite()
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(connection).Options;
+        await using var context = new WebContextSqlite(options, Catalog);
+        await context.Database.EnsureCreatedAsync();
+        await VerifyFormUpdateLocale(context, context);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task FormUpdatePersistsLocaleAndRejectsStaleVersionsOnPostgres()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "contact-form-locale").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<WebContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var context = new WebContextPostgres(options, Catalog);
+        await context.Database.EnsureCreatedAsync();
+        await VerifyFormUpdateLocale(context, context);
+    }
+
+    [Fact]
+    public async Task RequestVersionsPreserveFormAndReadStateOnSqlite()
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WebContextSqlite>().UseSqlite(connection).Options;
+        await using var context = new WebContextSqlite(options, Catalog);
+        await context.Database.EnsureCreatedAsync();
+        await VerifyRequestVersions(context);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task RequestVersionsPreserveFormAndReadStateOnPostgres()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "contact-request-versions").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<WebContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var context = new WebContextPostgres(options, Catalog);
+        await context.Database.EnsureCreatedAsync();
+        await VerifyRequestVersions(context);
+    }
+
+    private static async Task VerifyRequestVersions(IContactContext contact)
+    {
+        var notifications = Substitute.For<IModuleNotifications>();
+        var commands = new ContactRequestCommands(contact, notifications);
+        var form = Guid.NewGuid();
+        var firstReader = Guid.NewGuid();
+        var secondReader = Guid.NewGuid();
+        static ContactRequest Draft(string message) =>
+            new("Help", "", "Visitor", "visitor@example.test", "Subject", message,
+                ContactFieldValues.Empty, ContactDeliveryStatus.NotRequested);
+
+        var created = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(form, Draft("Initial"), firstReader));
+        await commands.SaveExpected(created.Id.Key, 1, Draft("Preserved"), secondReader, false, CancellationToken.None);
+        await commands.SaveExpected(created.Id.Key, 2, Draft("Changed"), secondReader, true, CancellationToken.None);
+        await commands.SaveExpected(created.Id.Key, 3, Draft("Unread"), null, true, CancellationToken.None);
+
+        var versions = await contact.ContactRequests.OfKey(created.Id.Key)
+            .OrderBy(row => EF.Property<long>(row, VersionedColumns.Version))
+            .WithPersistenceDetails().ToListAsync();
+        Assert.Equal(new long[] { 1, 2, 3, 4 }, versions.Select(row => row.Version));
+        Assert.All(versions, row => Assert.Equal(form, row.FormId));
+        Assert.Equal(new Guid?[] { firstReader, firstReader, secondReader, null }, versions.Select(row => row.ReadBy));
+        Assert.Equal(["Initial", "Preserved", "Changed", "Unread"], versions.Select(row => row.Entity.Message));
+        await notifications.Received(1).Raise(Arg.Any<ModuleNotification>(), Arg.Any<CancellationToken>());
+    }
+
+    private static async Task VerifyFormUpdateLocale(AbstractCoreContext database, IContactContext contact)
+    {
+        var commands = new ContactFormCommands(contact);
+        static ContactForm Draft(string name) =>
+            new(name, "", "", ContactSubjectMode.FreeText, new ContactSubjects([]), new ContactFieldSchema([]));
+        Assert.IsType<VersionedSaveResult.NotFound>(
+            await commands.UpdateExpected(Guid.NewGuid(), 1, Draft("Missing"), CancellationToken.None));
+        var created = Assert.IsType<VersionedSaveResult.Saved>(await commands.Create(Draft("Original")));
+        var locales = Assert.IsAssignableFrom<IContentLocaleStore>(database);
+        locales.ContentLocaleSpecified = true;
+        locales.SelectedContentLocale = Some("hu-HU");
+
+        var updated = Assert.IsType<VersionedSaveResult.Saved>(
+            await commands.UpdateExpected(created.Id.Key, 1, Draft("Updated"), CancellationToken.None));
+
+        Assert.Equal(2, updated.Id.Version);
+        Assert.Equal(Some("hu-HU"), await locales.FindContentLocale(nameof(ContactForm), created.Id.Key, CancellationToken.None));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(
+            await commands.UpdateExpected(created.Id.Key, 1, Draft("Stale"), CancellationToken.None));
+        Assert.Equal(2, await contact.ContactForms.LatestVersionAsync(created.Id.Key, CancellationToken.None));
+        Assert.Equal(Some("hu-HU"), await locales.FindContentLocale(nameof(ContactForm), created.Id.Key, CancellationToken.None));
     }
 
     private static async Task VerifyAtomicity(AbstractCoreContext database, IContactContext contact)

@@ -393,6 +393,10 @@ public sealed class WebPushTests
         var handler = new CaptureHandler();
         using var client = new HttpClient(handler);
         var sender = new WebPushSender(client);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            sender.Send(subscription with { Endpoint = "ftp://example.com/push" }, settings, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            sender.Send(subscription with { Auth = "invalid" }, settings, default));
         await sender.Send(subscription, settings, default);
         Assert.Equal("aes128gcm", handler.Encoding);
         Assert.Equal("vapid", handler.Authentication);

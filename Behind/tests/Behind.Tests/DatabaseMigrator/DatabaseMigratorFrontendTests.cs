@@ -44,6 +44,39 @@ public sealed class DatabaseMigratorFrontendTests
         }
     }
 
+    [Theory]
+    [InlineData("SourceKey", "\"Source\"", true)]
+    [InlineData("TargetKey", "\"Target\"", true)]
+    [InlineData("SourceKey", "\" \"", false)]
+    [InlineData("SourceKey", "42", false)]
+    [InlineData("TargetKey", "\" \"", false)]
+    [InlineData("TargetKey", "42", false)]
+    [InlineData("SourceProvider", "\"Sqlite\"", true)]
+    [InlineData("TargetProvider", "\"Postgres\"", true)]
+    [InlineData("SourceProvider", "\"Unknown\"", false)]
+    [InlineData("SourceProvider", "\"999\"", false)]
+    [InlineData("TargetProvider", "\"Unknown\"", false)]
+    [InlineData("TargetProvider", "\"999\"", false)]
+    [InlineData("SourceProvider", "42", false)]
+    [InlineData("TargetProvider", "null", false)]
+    [InlineData("IncrementalEnabled", "true", true)]
+    [InlineData("IncrementalEnabled", "false", true)]
+    [InlineData("IncrementalEnabled", "\"true\"", false)]
+    [InlineData("ExcludedTables", "[]", true)]
+    [InlineData("ExcludedTables", "[\"Items\", \"Logs\"]", true)]
+    [InlineData("ExcludedTables", "[\"Items\", \" \"]", false)]
+    [InlineData("ExcludedMigrationHistories", "[\"History\"]", true)]
+    [InlineData("ExcludedMigrationHistories", "[\"History\", 1]", false)]
+    [InlineData("ExcludedMigrationHistories", "\"History\"", false)]
+    public void ConfigurationFieldsValidateSettingsBeforeSaving(string name, string json, bool expected)
+    {
+        var field = Assert.Single(DatabaseMigratorModule.Descriptor.ConfigurationFields,
+            field => field.Path == $"DatabaseMigrator:{name}");
+        using var document = JsonDocument.Parse(json);
+
+        Assert.Equal(expected, field.Accepts(document.RootElement));
+    }
+
     [Fact]
     public async Task StatusPollingDisplaysFailureFromTheSharedResponse()
     {

@@ -17,7 +17,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreWebApi.Endpoints;
 
@@ -38,7 +37,7 @@ public sealed class SubaccountSessionTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var container = new PostgreSqlBuilder(image).Build();
+        await using var container = PostgresTestContainer.Builder(image).Build();
         await container.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(container.GetConnectionString())
             .AddInterceptors(new AuditSaveChangesInterceptor(
@@ -165,7 +164,7 @@ public sealed class SubaccountSessionTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var container = new PostgreSqlBuilder(image).Build();
+        await using var container = PostgresTestContainer.Builder(image).Build();
         await container.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(container.GetConnectionString()).Options;
         await using var db = new CoreContextPostgres(options);
@@ -395,7 +394,7 @@ public sealed class SubaccountSessionTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var container = new PostgreSqlBuilder(image).Build();
+        await using var container = PostgresTestContainer.Builder(image).Build();
         await container.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(container.GetConnectionString())
             .AddInterceptors(new AuditSaveChangesInterceptor(

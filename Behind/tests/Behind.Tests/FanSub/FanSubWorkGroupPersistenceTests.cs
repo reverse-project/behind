@@ -35,7 +35,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.FanSub;
@@ -279,7 +278,7 @@ public sealed class FanSubWorkGroupPersistenceTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "fansub-work-groups").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "fansub-work-groups").Build();
         await postgres.StartAsync();
         var coreOptions = new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString()).Options;
@@ -465,6 +464,11 @@ public sealed class FanSubWorkGroupPersistenceTests
         db.Add(ungroupedSeries);
         db.Entry(ungroupedSeries).StampVersionedKey(ungroupedSeriesId, 1);
         db.Entry(ungroupedSeries).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
+        var filmId = Guid.NewGuid();
+        var film = new Work("Film", "", WorkKind.AnimeFilm);
+        db.Add(film);
+        db.Entry(film).StampVersionedKey(filmId, 1);
+        db.Entry(film).Property<Guid>("IntellectualPropertyId").CurrentValue = propertyId;
         await db.SaveChangesAsync();
 
         var units = new WorkUnitCommands(module, Substitute.For<IModuleFiles>());
@@ -479,6 +483,8 @@ public sealed class FanSubWorkGroupPersistenceTests
             await units.Create(new("Episode two", 2, seriesId))).Id.Key;
         var third = Assert.IsType<VersionedSaveResult.Saved>(
             await units.Create(new("Episode three", 3, seriesId, IsFiller: Some(true)))).Id.Key;
+        var filmUnit = Assert.IsType<VersionedSaveResult.Saved>(
+            await units.Create(new("Film", 1, filmId))).Id.Key;
         var season = Assert.IsType<VersionedSaveResult.Saved>(await groups.Create(new("Season", 1, seriesId))).Id.Key;
         Assert.IsType<VersionedSaveResult.Saved>(await units.SetGroup(first, 1, Some(season)));
         Assert.IsType<VersionedSaveResult.Saved>(await units.Update(first, 2, new("Episode one", 1, seriesId)));
@@ -509,6 +515,12 @@ public sealed class FanSubWorkGroupPersistenceTests
         Assert.Equal(third, Assert.Single((await queries.ListWorkUnits(seriesId, page,
             ungrouped: true, isFiller: Some(true))).Results.GetOrElse([])).Id);
         Assert.Equal(0, (await queries.ListWorkUnits(mangaId, page, isFiller: Some(false))).Total);
+        Assert.Equal(0, (await queries.ListWorkUnits(filmId, page, groupId: Some(season))).Total);
+        Assert.Equal(filmUnit, Assert.Single((await queries.ListWorkUnits(filmId,
+            new ListRequest(new Flipper(1, 1), Some("  "), None), ungrouped: true,
+            includeLifecycleTokens: true)).Results.GetOrElse([])).Id);
+        Assert.Equal(0, (await queries.ListWorkUnits(Guid.NewGuid(), page,
+            includeLifecycleTokens: true)).Total);
         var fillerSeason = Assert.IsType<VersionedSaveResult.Saved>(await groups.Create(new("Filler season", 2, seriesId))).Id.Key;
         var emptySeason = Assert.IsType<VersionedSaveResult.Saved>(await groups.Create(new("Empty season", 3, seriesId))).Id.Key;
         Assert.IsType<VersionedSaveResult.Saved>(await units.SetGroup(second, 1, Some(season)));
@@ -717,6 +729,13 @@ public sealed class FanSubWorkGroupPersistenceTests
         novelCatalog = (await queries.FindPublicIntellectualPropertyCatalog(propertyId)).ToNullable()!;
         Assert.Equal(Some(20), Assert.Single(Assert.Single(novelCatalog.Works, item => item.Kind == WorkKind.LightNovel)
             .TranslationProgress).TotalUnits);
+        Assert.IsType<VersionedSaveResult.Saved>(await groupCommands.Update(secondVolume.Key, 2,
+            new WorkGroupDraft("Volume 2", 2, novel.Key, int.MaxValue)));
+        novelCatalog = (await queries.FindPublicIntellectualPropertyCatalog(propertyId)).ToNullable()!;
+        Assert.True(Assert.Single(Assert.Single(novelCatalog.Works, item => item.Kind == WorkKind.LightNovel)
+            .TranslationProgress).TotalUnits.IsNone());
+        Assert.IsType<VersionedSaveResult.Saved>(await groupCommands.Update(secondVolume.Key, 3,
+            new WorkGroupDraft("Volume 2", 2, novel.Key, 8)));
         var ungrouped = Assert.IsType<VersionedSaveResult.Saved>(await unitCommands.Create(
             new WorkUnitDraft("Ungrouped chapter", 2, novel.Key))).Id;
         novelCatalog = (await queries.FindPublicIntellectualPropertyCatalog(propertyId)).ToNullable()!;

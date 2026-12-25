@@ -11,6 +11,7 @@ using Behind.FanSub.WebApi.Configuration;
 using Behind.FanSub.WebApi.Endpoints;
 using Behind.Tests.Helpers;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -175,6 +176,72 @@ public sealed class FanSubTeamLogoEndpointsTests
     }
 
     [Fact]
+    public async Task UploadMissingOwnerAndEmptyBodyAreRejectedBeforeStorage()
+    {
+        var id = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindTeam(id, Arg.Any<CancellationToken>())
+            .Returns(None);
+        var files = Substitute.For<IModuleFiles>();
+
+        Assert.IsType<NotFound>(await FanSubTeamLogoEndpoints.Upload(
+            id,
+            RequestWith(TestImages.Png(4, 4)),
+            1,
+            "logo.png",
+            queries,
+            Substitute.For<IVersionedCommands<FanSubTeamDraft>>(),
+            files,
+            Configuration()));
+
+        queries.FindTeam(id, Arg.Any<CancellationToken>())
+            .Returns(Some(Team(id, null)));
+        var empty = RequestWith([]);
+        Assert.Equal(
+            StatusCodes.Status400BadRequest,
+            Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+                await FanSubTeamLogoEndpoints.Upload(
+                    id,
+                    empty,
+                    4,
+                    "logo.png",
+                    queries,
+                    Substitute.For<IVersionedCommands<FanSubTeamDraft>>(),
+                    files,
+                    Configuration())).StatusCode);
+        await files.DidNotReceive().Add(
+            Arg.Any<IModuleFiles.Upload>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UploadEnforcesStreamLimitAndRejectsAnEmptyStoredId()
+    {
+        var id = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        queries.FindTeam(id, Arg.Any<CancellationToken>()).Returns(Some(Team(id, null)));
+        var files = Substitute.For<IModuleFiles>();
+        var commands = Substitute.For<IVersionedCommands<FanSubTeamDraft>>();
+        Assert.IsType<BadRequest>(await FanSubTeamLogoEndpoints.Upload(
+            id, RequestWith([]), 0, null, queries, commands, files, Configuration()));
+
+        var feature = Substitute.For<IHttpMaxRequestBodySizeFeature>();
+        var oversized = RequestWith([1, 2, 3, 4, 5]);
+        oversized.Request.ContentLength = null;
+        oversized.Features.Set(feature);
+        var limit = await FanSubTeamLogoEndpoints.Upload(
+            id, oversized, 4, null, queries, commands, files, Configuration(4));
+        Assert.Equal(413, Assert.IsAssignableFrom<IStatusCodeHttpResult>(limit).StatusCode);
+        Assert.Equal(4, feature.MaxRequestBodySize);
+        await files.DidNotReceiveWithAnyArgs().Add(default!, default);
+
+        files.Add(Arg.Any<IModuleFiles.Upload>(), Arg.Any<CancellationToken>()).Returns(Guid.Empty);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => FanSubTeamLogoEndpoints.Upload(
+            id, RequestWith(TestImages.Png(4, 4)), 4, null, queries, commands, files, Configuration()));
+        await commands.DidNotReceiveWithAnyArgs().Update(default, default, default!, default);
+    }
+
+    [Fact]
     public async Task RemoveClearsOnlyTheLogoAndReturnsTheNewVersion()
     {
         var id = Guid.NewGuid();
@@ -204,6 +271,23 @@ public sealed class FanSubTeamLogoEndpointsTests
                 && draft.Description == team.Description
                 && draft.LogoId.IsNone()),
             context.RequestAborted);
+    }
+
+    [Fact]
+    public async Task RemoveRequiresCurrentTeamLogoAndVersion()
+    {
+        var id = Guid.NewGuid();
+        var queries = Substitute.For<IFanSubCatalogQueries>();
+        var commands = Substitute.For<IVersionedCommands<FanSubTeamDraft>>();
+        var http = new DefaultHttpContext();
+        Assert.IsType<BadRequest>(await FanSubTeamLogoEndpoints.Remove(id, http, 0, queries, commands));
+        Assert.IsType<NotFound>(await FanSubTeamLogoEndpoints.Remove(id, http, 4, queries, commands));
+        queries.FindTeam(id, http.RequestAborted).Returns(Some(Team(id, null)));
+        Assert.IsType<NotFound>(await FanSubTeamLogoEndpoints.Remove(id, http, 4, queries, commands));
+        queries.FindTeam(id, http.RequestAborted).Returns(Some(Team(id, Guid.NewGuid())));
+        Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await FanSubTeamLogoEndpoints.Remove(id, http, 3, queries, commands)).StatusCode);
+        await commands.DidNotReceiveWithAnyArgs().Update(default, default, default!, default);
     }
 
     [Fact]

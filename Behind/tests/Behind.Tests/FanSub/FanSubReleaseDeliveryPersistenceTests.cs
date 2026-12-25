@@ -20,7 +20,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 using NSubstitute;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.FanSub;
 
@@ -70,16 +69,63 @@ public sealed class FanSubReleaseDeliveryPersistenceTests
             module,
             Substitute.For<IModuleFiles>(),
             Substitute.For<IFanSubTeamMemberAccountLinkQueries>());
+        var editor = Guid.NewGuid();
+        foreach (var name in new[] { "", ".", "..", "dir/file.srt", "dir\\file.srt", "bad\nname.srt",
+                     new string('x', ReleaseDeliveryItem.MaxNameLength + 1) })
+        {
+            Assert.IsType<VersionedSaveResult.Rejected>(await commands.AddFile(
+                ids.ReleaseId, 1, editor, editor, name, [1], 10));
+        }
+        Assert.IsType<VersionedSaveResult.Rejected>(await commands.AddFile(
+            ids.ReleaseId, 1, editor, editor, "empty.srt", [], 10));
+        Assert.IsType<VersionedSaveResult.Rejected>(await commands.AddFile(
+            ids.ReleaseId, 1, editor, editor, "upload.srt", [1], 0));
+        Assert.IsType<VersionedSaveResult.Rejected>(await commands.AddLink(
+            ids.ReleaseId, 1, editor, editor, "link", new string('x', ReleaseDeliveryItem.MaxAddressLength + 1)));
+        Assert.IsType<VersionedSaveResult.Rejected>(await commands.AddLink(
+            ids.ReleaseId, 1, Guid.Empty, editor, "link", "https://example.org"));
+        Assert.IsType<VersionedSaveResult.Rejected>(await commands.AddLink(
+            ids.ReleaseId, 1, editor, Guid.Empty, "link", "https://example.org"));
+        Assert.IsType<VersionedSaveResult.NotFound>(await commands.AddLink(
+            ids.ReleaseId, 1, editor, editor, "link", "https://example.org"));
         var itemKey = $"{ids.ItemId}:1";
         var initialToken = await module.LifecycleTokenAsync(
             nameof(ReleaseDeliveryItem), itemKey, CancellationToken.None);
 
+        Assert.IsType<VersionedSaveResult.Rejected>(await commands.DeleteObserved(
+            Guid.Empty, 1, ids.ItemId, 1, initialToken));
+        Assert.IsType<VersionedSaveResult.NotFound>(await commands.DeleteObserved(
+            Guid.NewGuid(), 1, ids.ItemId, 1, initialToken));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await commands.DeleteObserved(
+            ids.ReleaseId, 2, ids.ItemId, 1, initialToken));
+        Assert.IsType<VersionedSaveResult.NotFound>(await commands.DeleteObserved(
+            ids.ReleaseId, 1, Guid.NewGuid(), 1, initialToken));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await commands.DeleteObserved(
+            ids.ReleaseId, 1, ids.ItemId, 2, initialToken));
+        Assert.IsType<VersionedSaveResult.NotFound>(await commands.RestoreObserved(
+            ids.ReleaseId, 1, ids.ItemId, 1, initialToken));
         Assert.IsType<VersionedSaveResult.Saved>(await commands.DeleteObserved(
             ids.ReleaseId, 1, ids.ItemId, 1, initialToken));
         var deletedToken = await module.LifecycleTokenAsync(
             nameof(ReleaseDeliveryItem), itemKey, CancellationToken.None);
         Assert.NotEqual(initialToken, deletedToken);
 
+        Assert.Equal(HardDeleteResult.NotFound,
+            await commands.HardDeleteItemObserved(Guid.Empty, ids.ItemId, 1, deletedToken));
+        Assert.Equal(HardDeleteResult.NotFound,
+            await commands.HardDeleteItemObserved(ids.ReleaseId, Guid.NewGuid(), 1, deletedToken));
+        Assert.Equal(HardDeleteResult.Rejected,
+            await commands.HardDeleteItemObserved(ids.ReleaseId, ids.ItemId, 2, deletedToken));
+        Assert.Equal(HardDeleteResult.Rejected,
+            await commands.HardDeleteItemObserved(ids.ReleaseId, ids.ItemId, 1, initialToken));
+        Assert.IsType<VersionedSaveResult.Rejected>(await commands.RestoreObserved(
+            ids.ReleaseId, 0, ids.ItemId, 1, deletedToken));
+        Assert.IsType<VersionedSaveResult.NotFound>(await commands.RestoreObserved(
+            Guid.NewGuid(), 1, ids.ItemId, 1, deletedToken));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await commands.RestoreObserved(
+            ids.ReleaseId, 2, ids.ItemId, 1, deletedToken));
+        Assert.IsType<VersionedSaveResult.VersionConflict>(await commands.RestoreObserved(
+            ids.ReleaseId, 1, ids.ItemId, 2, deletedToken));
         Assert.IsType<VersionedSaveResult.VersionConflict>(await commands.RestoreObserved(
             ids.ReleaseId, 1, ids.ItemId, 1, initialToken));
         Assert.IsType<VersionedSaveResult.Saved>(await commands.RestoreObserved(
@@ -140,7 +186,7 @@ public sealed class FanSubReleaseDeliveryPersistenceTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "fansub-delivery-race")
             .Build();
         await postgres.StartAsync();

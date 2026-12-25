@@ -9,7 +9,6 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using NSubstitute;
 using System.Reflection;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
@@ -27,7 +26,7 @@ public sealed class ImmutableUpdateExtensionsTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "immutable-update")
             .Build();
         await postgres.StartAsync();
@@ -895,7 +894,7 @@ public sealed class ImmutableUpdateExtensionsTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "immutable-update")
             .Build();
         await postgres.StartAsync();
@@ -1054,7 +1053,7 @@ public sealed class ImmutableUpdateExtensionsTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured in postgresql.testsettings.json.");
-        await using var postgres = new PostgreSqlBuilder(image)
+        await using var postgres = PostgresTestContainer.Builder(image)
             .WithLabel("behind.test", "immutable-update")
             .Build();
         await postgres.StartAsync();

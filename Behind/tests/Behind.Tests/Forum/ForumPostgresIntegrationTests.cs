@@ -14,7 +14,6 @@ using Behind.Sport.WebApi;
 using Behind.Web.Database.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.Forum;
 
@@ -27,7 +26,7 @@ public sealed class ForumPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "forum-relations").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "forum-relations").Build();
         await postgres.StartAsync();
         var catalog = ModuleCatalog.Create([
             ContactModule.Descriptor, QuotesModule.Descriptor, SportModule.Descriptor, ForumModule.Descriptor

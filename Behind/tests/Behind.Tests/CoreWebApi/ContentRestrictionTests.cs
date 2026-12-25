@@ -223,6 +223,8 @@ public sealed class ContentRestrictionTests : IDisposable
 
         Assert.IsType<NotFound>(await ContentRestrictionEndpoints.HardDelete(id, http, context));
         Assert.IsType<NoContent>(await ContentRestrictionEndpoints.Delete(id, http, context));
+        Assert.IsType<NotFound>(await ContentRestrictionEndpoints.Delete(id, http, context));
+        Assert.IsType<NotFound>(await ContentRestrictionEndpoints.Restore(Guid.NewGuid(), http, context));
         Assert.Empty(await context.ContentRestrictions.ToListAsync());
         Assert.IsType<NoContent>(await ContentRestrictionEndpoints.Restore(id, http, context));
         Assert.Single(await context.ContentRestrictions.ToListAsync());
@@ -230,6 +232,35 @@ public sealed class ContentRestrictionTests : IDisposable
         Assert.IsType<NoContent>(await ContentRestrictionEndpoints.HardDelete(id, http, context));
         using var scope = context.SoftDelete.IncludeDeleted();
         Assert.Empty(await context.ContentRestrictions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task RestoreRejectsAReplacementRestrictionForTheSameContent()
+    {
+        var ids = await Seed();
+        await using var context = _factory.CreateAuditedContext(
+            AuditActor.ForUser(ids.User), new FixedTimeProvider(Now));
+        var id = await context.ContentRestrictions.Select(item => EF.Property<Guid>(item, VersionedColumns.Key)).SingleAsync();
+        var http = EndpointContext();
+        Assert.IsType<NoContent>(await ContentRestrictionEndpoints.Delete(id, http, context));
+        Assert.IsType<NoContent>(await ContentRestrictionEndpoints.Save(
+            new(nameof(NewsCategory), ids.Category, 0), http, context,
+            Authorization("ContentRestriction.Write", "News.Write"), []));
+        Assert.IsType<Conflict>(await ContentRestrictionEndpoints.Restore(id, http, context));
+    }
+
+    [Fact]
+    public async Task GetRejectsInvalidContentAndRequiresGrants()
+    {
+        var ids = await Seed();
+        await using var context = _factory.CreateContext();
+        var http = EndpointContext();
+        Assert.IsType<BadRequest>(await ContentRestrictionEndpoints.Get(
+            nameof(NewsCategory), Guid.Empty, http, context, _configuration, Authorization(), []));
+        Assert.IsType<BadRequest>(await ContentRestrictionEndpoints.Get(
+            "Unknown", ids.Category, http, context, _configuration, Authorization(), []));
+        Assert.Equal(403, Assert.IsAssignableFrom<IStatusCodeHttpResult>(await ContentRestrictionEndpoints.Get(
+            nameof(NewsCategory), ids.Category, http, context, _configuration, Authorization(), [])).StatusCode);
     }
 
     [Fact]

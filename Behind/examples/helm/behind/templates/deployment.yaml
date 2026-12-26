@@ -1,0 +1,189 @@
+{{- $imageOption := required (printf "image.options.%s must be configured" .Values.workload.image) (index .Values.image.options .Values.workload.image) -}}
+{{- $name := include "behind.resourceName" . -}}
+{{- $frontendUrl := .Values.workload.frontendUrl -}}
+{{- if not $frontendUrl -}}
+  {{- if .Values.workload.ingress.enabled -}}
+    {{- $scheme := ternary "https" "http" .Values.workload.ingress.tls.enabled -}}
+    {{- $frontendUrl = printf "%s://%s/" $scheme .Values.workload.ingress.host -}}
+  {{- else -}}
+    {{- $frontendUrl = printf "http://%s:%d/" $name (int .Values.workload.service.port) -}}
+  {{- end -}}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "behind.labels" . | nindent 4 }}
+    app.kubernetes.io/component: {{ .Values.workload.image }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "behind.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: {{ .Values.workload.image }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "behind.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: {{ .Values.workload.image }}
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        {{- if or .Values.postgresql.enabled .Values.valkey.enabled }}
+        - name: configure-backends
+          image: {{ .Values.configInit.image | quote }}
+          imagePullPolicy: {{ .Values.configInit.imagePullPolicy }}
+          command:
+            - sh
+            - -ec
+          args:
+            - |
+              mkdir -p /app/config
+              {{- if .Values.postgresql.enabled }}
+              cp /backend-config/database.json /app/config/database.json
+              {{- end }}
+              {{- if .Values.valkey.enabled }}
+              cp /backend-config/caching.json /app/config/caching.json
+              {{- end }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+            - name: backend-config
+              mountPath: /backend-config
+              readOnly: true
+        {{- end }}
+        - name: startup
+          image: {{ printf "%s/%s:%s" .Values.image.repository $imageOption.tools .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - startup
+            - create
+            - --data-directory
+            - /app/data
+            - --config-directory
+            - /app/config
+            - --frontend-url
+            - {{ $frontendUrl | quote }}
+            - --skip-existing
+          env:
+            - name: DOTNET_RUNNING_IN_CONTAINER
+              value: "true"
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+            - name: data
+              mountPath: /app/data
+        {{- if .Values.postgresql.enabled }}
+        - name: wait-for-postgresql
+          image: {{ .Values.postgresql.image | quote }}
+          imagePullPolicy: {{ .Values.postgresql.imagePullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              until pg_isready -h {{ include "behind.suffixedName" (dict "root" . "suffix" "postgresql") | quote }} -p {{ .Values.postgresql.service.port }} -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do
+                sleep 2
+              done
+          env:
+            - name: POSTGRES_USER
+              value: {{ .Values.postgresql.username | quote }}
+            - name: POSTGRES_DB
+              value: {{ .Values.postgresql.database | quote }}
+          securityContext:
+            {{- toYaml .Values.postgresql.containerSecurityContext | nindent 12 }}
+        {{- end }}
+        {{- if .Values.valkey.enabled }}
+        - name: wait-for-valkey
+          image: {{ .Values.valkey.image | quote }}
+          imagePullPolicy: {{ .Values.valkey.imagePullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              until valkey-cli --no-auth-warning -h {{ include "behind.suffixedName" (dict "root" . "suffix" "valkey") | quote }} -p {{ .Values.valkey.service.port }} -a "$VALKEY_PASSWORD" ping | grep -q PONG; do
+                sleep 2
+              done
+          env:
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "behind.backendSecretName" . }}
+                  key: valkey-password
+          securityContext:
+            {{- toYaml .Values.valkey.containerSecurityContext | nindent 12 }}
+        {{- end }}
+        - name: database-migrator
+          image: {{ printf "%s/%s:%s" .Values.image.repository $imageOption.migrator .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: DOTNET_RUNNING_IN_CONTAINER
+              value: "true"
+            - name: DOTNET_USE_POLLING_FILE_WATCHER
+              value: "true"
+            - name: ASPNETCORE_CONTENTROOT
+              value: /app/config
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+            - name: data
+              mountPath: /app/data
+      containers:
+        - name: {{ .Values.workload.image }}
+          image: {{ printf "%s/%s:%s" .Values.image.repository $imageOption.app .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: DOTNET_RUNNING_IN_CONTAINER
+              value: "true"
+            - name: DOTNET_USE_POLLING_FILE_WATCHER
+              value: "true"
+            - name: ASPNETCORE_CONTENTROOT
+              value: /app/config
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+            - name: data
+              mountPath: /app/data
+      volumes:
+        - name: config
+          {{- if .Values.workload.persistence.config.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-config" $name) .Values.workload.persistence.config.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if or .Values.postgresql.enabled .Values.valkey.enabled }}
+        - name: backend-config
+          secret:
+            secretName: {{ include "behind.backendSecretName" . }}
+        {{- end }}
+        - name: data
+          {{- if .Values.workload.persistence.data.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" $name) .Values.workload.persistence.data.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}

@@ -59,6 +59,17 @@ The optional `database-migrator` module provides Administration > Database migra
 
 The module exposes status, start and abort endpoints; the scheduler can also invoke the `database-migrator.incremental` action. The action is a no-op while the module is disabled or while another migration is running. The module's migration UI and scheduled action do not replace the provider migrator: run the application database migrator container/project to align EF schemas before a data copy.
 
+Any tools host that registers its `ModuleCatalog` with `AddTools` can run the same scheduled incremental operation; provider contexts are discovered from the catalog's module descriptors. The bundled Web Tools host is an example:
+
+```bash
+dotnet run --project Behind/src/Web/Behind.Web.Tools -- database-migrator \
+  --source DefaultConnection --source-provider Sqlite \
+  --target PostgresConnection --target-provider Postgres \
+  --config-directory Behind/src/Web/Behind.Web
+```
+
+`--source` and `--target` name entries in `ConnectionStrings`; use the corresponding `--source-connection-string` or `--target-connection-string` option instead to provide a raw connection string. Both providers are required and accept `Sqlite` or `Postgres`. The command runs incrementally, so `databasemigrator.json` must enable incremental copying and define at least one table/sequence-column mapping. The configuration directory must include `database.json`, `backend.json`, and `email.json`. Keep connection strings in configuration when possible: literal command-line values may be visible in shell history or process listings. The command loads the application's configuration files from `--config-directory` (the current directory by default).
+
 ### Data protection certificate
 
 Create a data protection certificate and its `security.json` configuration:

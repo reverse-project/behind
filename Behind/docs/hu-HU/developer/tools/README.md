@@ -59,6 +59,17 @@ Az opcionális `database-migrator` modul biztosítja az Adminisztráció > Adatb
 
 A modul állapot-, indítás- és megszakítási végpontokat tesz elérhetővé; az ütemező is meghívhatja a `database-migrator.incremental` műveletet. A művelet nem hajt végre másolást, ha a modul letiltott, vagy ha már fut egy másik migráció. A modul felülete és ütemezett művelete nem helyettesíti a szolgáltató migrátorát: az adatok másolása előtt futtassuk az alkalmazás adatbázis-migrátor konténerét vagy projektjét az EF-sémák összehangolásához.
 
+Bármely olyan Tools gazdagép elindíthatja ezt az ütemezett, növekményes műveletet, amely az `AddTools` metódusnak átadja a `ModuleCatalog` példányát; a szolgáltatóspecifikus kontextusokat a modulok leíróiból deríti fel. A modulokat tartalmazó Web Tools gazdagép erre példa:
+
+```bash
+dotnet run --project Behind/src/Web/Behind.Web.Tools -- database-migrator \
+  --source DefaultConnection --source-provider Sqlite \
+  --target PostgresConnection --target-provider Postgres \
+  --config-directory Behind/src/Web/Behind.Web
+```
+
+A `--source` és `--target` a `ConnectionStrings` szakasz bejegyzéseinek kulcsai; nyers kapcsolati karakterlánc megadásához használja a megfelelő `--source-connection-string` vagy `--target-connection-string` kapcsolót. Mindkét szolgáltatót meg kell adni; értéke `Sqlite` vagy `Postgres` lehet. A parancs növekményes másolást végez, ezért a `databasemigrator.json` fájlban engedélyezni kell a növekményes másolást, és legalább egy tábla/sorszámoszlop-leképezést meg kell adni. A konfigurációs könyvtárnak tartalmaznia kell a `database.json`, `backend.json` és `email.json` fájlokat. Lehetőség szerint a konfigurációban tárolja a kapcsolati karakterláncokat: a parancssorban megadott értékek megjelenhetnek a shell előzményeiben vagy a folyamatlistákban. A parancs a `--config-directory` könyvtárból (alapértelmezés szerint az aktuális könyvtárból) tölti be az alkalmazás konfigurációs fájljait.
+
 ### Adatvédelmi tanúsítvány
 
 Adatvédelmi tanúsítvány és a hozzá tartozó `security.json` konfiguráció létrehozása:

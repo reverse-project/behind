@@ -2,6 +2,7 @@ using System.CommandLine;
 using Behind.Common.Modules;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Common.Converters;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using TotpValue = Behind.Core.Common.Configuration.Totp;
 
@@ -50,6 +51,10 @@ public sealed class CommandLineService(IHost host, ModuleCatalog catalog) : Back
         secretCommand.Add(uriCommand);
         rootCommand.Add(secretCommand);
         rootCommand.AddDataProtectionCommands().AddStartupCommands(catalog).AddReleaseNotesCommands();
+        if (host.Services.GetService<IDatabaseMigratorCommand>() is { } databaseMigrator)
+        {
+            rootCommand.AddDatabaseMigratorCommand(databaseMigrator);
+        }
 
         var parameters = Environment.GetCommandLineArgs()[1..];
         

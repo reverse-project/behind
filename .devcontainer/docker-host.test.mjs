@@ -18,6 +18,7 @@ test('devcontainer uses the host-generated environment file', () => {
   assert.deepEqual(config.runArgs, ['--env-file', '${localWorkspaceFolder}/.devcontainer/docker-host.env']);
   assert.equal(config.remoteEnv.DOCKER_HOST, '${containerEnv:DOCKER_HOST}');
   assert.ok(config.mounts.includes('source=${localEnv:XDG_RUNTIME_DIR}/podman/podman.sock,target=/run/podman/podman.sock,type=bind'));
+  assert.match(config.updateContentCommand, /\bpodman-compose\b/);
   assert.equal(config.remoteEnv.TESTCONTAINERS_RYUK_DISABLED, '${localEnv:TESTCONTAINERS_RYUK_DISABLED:true}');
   assert.equal(config.remoteEnv.TESTCONTAINERS_HOST_OVERRIDE, '${localEnv:TESTCONTAINERS_HOST_OVERRIDE:host.containers.internal}');
 });

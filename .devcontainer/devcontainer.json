@@ -28,7 +28,7 @@
       "version": "lts"
     }
   },
-  "updateContentCommand": "apt-get update && apt-get install -y ffmpeg podman",
+  "updateContentCommand": "apt-get update && apt-get install -y ffmpeg podman podman-compose",
   "postCreateCommand": "dotnet --info && dotnet new list && ffmpeg -version",
   "remoteEnv": {
     "DOTNET_CLI_TELEMETRY_OPTOUT": "1",

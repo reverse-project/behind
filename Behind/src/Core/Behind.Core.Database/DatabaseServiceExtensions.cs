@@ -10,11 +10,27 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using System.Reflection;
 
 namespace Behind.Core.Database;
 
 public static class DatabaseServiceExtensions
 {
+    public static IServiceCollection AddModuleMigrationDatabase(
+        IServiceCollection services,
+        ModuleDescriptor module,
+        Type contextType,
+        IConfiguration configuration,
+        DatabaseProviderOptions provider)
+    {
+        var method = typeof(DatabaseServiceExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(candidate =>
+                candidate.Name == nameof(AddModuleMigrationDatabase)
+                && candidate.IsGenericMethodDefinition);
+        method.MakeGenericMethod(contextType).Invoke(null, [services, module, configuration, provider]);
+        return services;
+    }
+
     extension(IServiceProvider services)
     {
         private Option<string> ConnectionString(IConfiguration configuration) =>

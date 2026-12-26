@@ -1,0 +1,6 @@
+apiVersion: v2
+name: behind
+description: Deploy Behind web and site applications
+type: application
+version: 0.1.0
+appVersion: latest

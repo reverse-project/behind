@@ -1,7 +1,10 @@
 using Behind.Common.Modules;
 using Behind.Contact.Common;
 using Behind.Contact.Database.Aggregates;
+using Behind.Contact.Database.Postgres;
+using Behind.Contact.Database.Sqlite;
 using Behind.Contact.Domain;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Contact.WebApi;
 
@@ -17,6 +20,8 @@ public static class ContactModule
         Frontend = new ModuleFrontend(typeof(ContactModule).Assembly),
         Database = new ModuleDatabase(typeof(ContactFormConfiguration).Assembly)
         {
+            SqliteContext = Some(typeof(ContactContextSqlite)),
+            PostgresContext = Some(typeof(ContactContextPostgres)),
             SoftDeletedEntities = [typeof(ContactForm), typeof(ContactRequest)],
             ContentRestrictedEntities = [typeof(ContactForm)],
             ContentLocaleEditPolicies = new Dictionary<string, string> { [nameof(ContactForm)] = ContactModuleNames.WriteGrant }

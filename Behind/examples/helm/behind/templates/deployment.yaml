@@ -57,6 +57,7 @@ spec:
                 pending="/app/config/.helm-pending-$1"
                 previous="/backend-config/previous-$1"
                 provider="$2"
+                rm -f "$pending"
                 if [ -f "$source" ]; then
                   if [ ! -f "$target" ] || { [ -f "$state" ] && cmp -s "$target" "$state"; } || { [ -f "$previous" ] && cmp -s "$target" "$previous"; } || cmp -s "$target" "$source"; then
                     cp "$source" "$target"

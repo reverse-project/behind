@@ -192,6 +192,37 @@ test("disabling then re-enabling backends tracks and replaces generated SQLite a
     }
 });
 
+test("stale pending markers do not claim operator configuration on retry", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "helm-config-"));
+    try {
+        const config = path.join(root, "config");
+        const manifest = render();
+        const configure = configureScript(manifest, root);
+        const record = recordDefaultScript(manifest, root);
+        assert.equal(runConfigure(configure).status, 0);
+
+        const files = {
+            "database.json": '{"Database":{"Provider":"Sqlite"},"ConnectionStrings":{"DefaultConnection":"operator.db"}}',
+            "caching.json": '{"Caching":{"Provider":"Memory"},"ConnectionStrings":{"Custom":"preserve"}}'
+        };
+        for (const [name, content] of Object.entries(files)) {
+            assert.equal(fs.existsSync(path.join(config, `.helm-pending-${name}`)), true);
+            write(config, name, content);
+        }
+
+        assert.equal(runConfigure(configure).status, 0);
+        assert.equal(runConfigure(record).status, 0);
+        assert.equal(runConfigure(configure).status, 0);
+        for (const [name, content] of Object.entries(files)) {
+            assert.equal(read(config, name), content);
+            assert.equal(fs.existsSync(path.join(config, `.helm-${name}`)), false);
+            assert.equal(fs.existsSync(path.join(config, `.helm-pending-${name}`)), false);
+        }
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("external PostgreSQL config and custom headless service ports are rendered consistently", () => {
     const external = render([
         "--set", "postgresql.existing.enabled=true",

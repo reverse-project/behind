@@ -20,6 +20,7 @@ Comprehensive documentation for the Behind project - a modern, clean architectur
 - **[Limitations and Issues](./LIMITATIONS_AND_ISSUES.md)** - Known limitations, current issues, and dependency vulnerabilities
 - **[FanSub Operations](./FANSUB_OPERATIONS.md)** - Deployment, grant assignment, moderation, upload limits, lifecycle recovery, and VFS cleanup
 - **[Getting Started](./GETTING_STARTED.md)** - Setup, build, run, and development workflow
+- **[Docker Compose Deployment](./docker-compose-deployment.md)** - Select a published container image version for the Compose examples
 - **[Behind Core Tools](./tools/README.md)** - Commands for startup configuration, TOTP secrets, and release notes
 - **[Container Publishing Scripts](./tools/container-publishing.md)** - Build and publish the application's container images
 
@@ -36,6 +37,8 @@ Comprehensive documentation for the Behind project - a modern, clean architectur
 **Aware of current issues?** Review [Limitations and Issues](./LIMITATIONS_AND_ISSUES.md)
 
 **Operating FanSub?** See [FanSub Operations](./FANSUB_OPERATIONS.md)
+
+**Deploying with Docker Compose?** See [Docker Compose Deployment](./docker-compose-deployment.md)
 
 **Need command-line setup or release notes?** See [Behind Core Tools](./tools/README.md)
 

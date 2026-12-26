@@ -4,7 +4,7 @@ x-behind-user: &behind-user
 
 services:
   site-fse-tools:
-    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/fse-tools:latest
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/fse-tools:${BEHIND_VERSION:-latest}
     container_name: site-fse-tools
     restart: "no"
     profiles:
@@ -25,7 +25,7 @@ services:
       - ./data:/app/data:Z
 
   site-fse-database-migrator:
-    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/fse-database-migrator:latest
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/fse-database-migrator:${BEHIND_VERSION:-latest}
     container_name: site-fse-database-migrator
     restart: "no"
     profiles:
@@ -50,7 +50,7 @@ services:
       - ./data:/app/data:Z
 
   site-fse:
-    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/fse:latest
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/sites/fse:${BEHIND_VERSION:-latest}
     container_name: site-fse
     restart: always
     <<: *behind-user

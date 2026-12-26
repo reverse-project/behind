@@ -84,7 +84,7 @@ public class CarouselFrontendTests
     {
         var binding = Read("bindings/carousel.js");
 
-        Assert.Contains("define([\"ko\", \"bootstrap\", \"models/i18n\"]", binding);
+        Assert.Contains("define([\"ko\", \"bootstrap\", \"models/i18n\", \"models/contentlocale\"]", binding);
         Assert.Contains("ko.bindingHandlers.carousel", binding);
         Assert.Contains("new bootstrap.Carousel(root", binding);
         Assert.Contains("interval: data.intervalSeconds * 1000", binding);

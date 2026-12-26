@@ -3,6 +3,7 @@ define(["ko"], function (ko) {
     var current = ko.observable(null);
     var loadFailed = ko.observable(false);
     var pendingMedia = new Set();
+    var preparedMedia = new WeakMap();
     var mediaRevision = ko.observable(0);
     var assignmentRevision = ko.observable(0);
 
@@ -74,6 +75,20 @@ define(["ko"], function (ko) {
         current: current,
         loadFailed: loadFailed,
         media: media,
+        localeOf: function (element) {
+            var scope = element && element.closest("[data-content-locale]");
+            return scope ? scope.getAttribute("data-content-locale") || null : current();
+        },
+        prepareMedia: function (element, source, locale) {
+            var applied = media(source, locale);
+            preparedMedia.set(element, { source: source, applied: applied });
+            return applied;
+        },
+        mediaSource: function (element, value) {
+            var prepared = preparedMedia.get(element);
+            preparedMedia.delete(element);
+            return prepared && prepared.applied === value ? prepared.source : value;
+        },
         mediaRevision: mediaRevision,
         assignmentRevision: assignmentRevision,
         trackMedia: trackMedia,

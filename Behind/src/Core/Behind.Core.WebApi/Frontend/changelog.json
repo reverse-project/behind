@@ -3,7 +3,7 @@
     "version": "1.0.5",
     "date": "2026-12-17",
     "changes": [
-      { "type": "fixed", "text": "Helm deployments configure external PostgreSQL correctly and preserve operator backend configuration during reconciliation." },
+      { "type": "fixed", "text": "Helm deployments configure external PostgreSQL correctly and preserve backend configuration and generated defaults across interrupted reconciliation." },
       { "type": "changed", "text": "Web Compose and the Helm chart use a separately published Web Tools image for startup configuration." },
       { "type": "changed", "text": "GitHub Actions-hosted Copilot sessions install the repository-required .NET SDK before starting, and the development container pins SDK 11.0.101." },
       { "type": "changed", "text": "Developer guides, user manuals and FanSub API documentation are aligned with the current configuration, module integration and release workflows." },

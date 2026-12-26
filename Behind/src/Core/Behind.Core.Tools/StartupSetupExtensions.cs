@@ -101,7 +101,10 @@ public static class StartupSetupExtensions
 
             foreach (var step in plan)
             {
-                step.Execute(output);
+                var track = request.TrackGeneratedBackendConfiguration
+                    && (step.Artifact.ConfigurationPath == request.ConfigPath(StartupSetupRequest.DatabaseFileName)
+                        || step.Artifact.ConfigurationPath == request.ConfigPath(StartupSetupRequest.CachingFileName));
+                step.Execute(output, track);
             }
         }
 
@@ -309,7 +312,7 @@ public static class StartupSetupExtensions
 
     extension(StartupPlanStep step)
     {
-        public void Execute(TextWriter output)
+        public void Execute(TextWriter output, bool trackGeneratedConfiguration = false)
         {
             switch (step.Action)
             {
@@ -317,22 +320,46 @@ public static class StartupSetupExtensions
                     output.WriteLine("Skipped (already exists): {0}", step.Artifact.ConfigurationPath);
                     break;
                 case StartupArtifactAction.Replace:
-                    step.Write(output);
+                    step.Write(output, false);
                     break;
                 default:
-                    step.Write(output);
+                    step.Write(output, trackGeneratedConfiguration && step.Action == StartupArtifactAction.Generate);
                     break;
             }
         }
 
-        private void Write(TextWriter output)
+        private void Write(TextWriter output, bool trackGeneratedConfiguration)
         {
             var rendering = step.Artifact.Render();
 
             ConfigurationSchema.Validate(JsonNode.Parse(rendering.Content));
-            step.Artifact.ConfigurationPath.WriteFileDirect(
-                Encoding.UTF8.GetBytes(rendering.Content),
-                step.Action == StartupArtifactAction.Replace);
+            var content = Encoding.UTF8.GetBytes(rendering.Content);
+            if (trackGeneratedConfiguration)
+            {
+                var snapshot = Path.Combine(
+                    Path.GetDirectoryName(step.Artifact.ConfigurationPath)!,
+                    $".helm-{Path.GetFileName(step.Artifact.ConfigurationPath)}");
+                if (File.Exists(snapshot))
+                {
+                    if ((File.GetAttributes(snapshot) & FileAttributes.ReparsePoint) != 0
+                        || !File.ReadAllBytes(snapshot).SequenceEqual(content))
+                    {
+                        throw new IOException($"Existing ownership snapshot does not match generated configuration: {snapshot}.");
+                    }
+                }
+                else
+                {
+                    snapshot.WriteNewFile(content);
+                }
+
+                step.Artifact.ConfigurationPath.WriteNewFile(content);
+            }
+            else
+            {
+                step.Artifact.ConfigurationPath.WriteFileDirect(
+                    content,
+                    step.Action == StartupArtifactAction.Replace);
+            }
             output.WriteLine("Created: {0}", step.Artifact.ConfigurationPath);
             rendering.Messages.ToList().ForEach(message => output.WriteLine(message));
         }

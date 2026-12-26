@@ -38,6 +38,8 @@ dotnet run --project Behind/src/Core/Behind.Core.Tools -- startup create
 
 Use `--help` to see options for the data and configuration directories, JWT issuer and audience, public site URL (`--frontend-url`, default `http://localhost:8080/`), email confirmation, certificate password prompting, overwriting files, and preserving existing files with `--skip-existing`.
 
+The Helm chart passes `--track-generated-backend-configuration` to record newly generated `database.json` and `caching.json` content for safe reconciliation after interrupted startup. Existing files are not recorded or modified by this option.
+
 To run BehindDotHu locally, generate its configuration, migrate its database and start the site from its project directory:
 
 ```bash

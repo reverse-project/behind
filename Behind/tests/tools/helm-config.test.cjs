@@ -28,10 +28,6 @@ function configureScript(manifest, root) {
     return initScript(manifest, "configure-backends", root);
 }
 
-function recordDefaultScript(manifest, root) {
-    return initScript(manifest, "record-default-config", root);
-}
-
 function runConfigure(script) {
     return spawnSync("sh", ["-ec", script], { encoding: "utf8" });
 }
@@ -178,9 +174,10 @@ test("disabling then re-enabling backends tracks and replaces generated SQLite a
         assert.equal(runConfigure(configureScript(disabledManifest, root)).status, 0);
         const sqlite = '{"Database":{"Provider":"Sqlite"},"ConnectionStrings":{"DefaultConnection":"sqlite"}}';
         const memory = '{"Caching":{"Provider":"Memory"}}';
+        write(config, ".helm-database.json", sqlite);
+        write(config, ".helm-caching.json", memory);
         write(config, "database.json", sqlite);
         write(config, "caching.json", memory);
-        assert.equal(runConfigure(recordDefaultScript(disabledManifest, root)).status, 0);
 
         write(backend, "database.json", postgres);
         write(backend, "caching.json", redis);
@@ -198,7 +195,6 @@ test("stale pending markers do not claim operator configuration on retry", () =>
         const config = path.join(root, "config");
         const manifest = render();
         const configure = configureScript(manifest, root);
-        const record = recordDefaultScript(manifest, root);
         assert.equal(runConfigure(configure).status, 0);
 
         const files = {
@@ -206,18 +202,57 @@ test("stale pending markers do not claim operator configuration on retry", () =>
             "caching.json": '{"Caching":{"Provider":"Memory"},"ConnectionStrings":{"Custom":"preserve"}}'
         };
         for (const [name, content] of Object.entries(files)) {
-            assert.equal(fs.existsSync(path.join(config, `.helm-pending-${name}`)), true);
+            write(config, `.helm-pending-${name}`, "");
             write(config, name, content);
         }
 
         assert.equal(runConfigure(configure).status, 0);
-        assert.equal(runConfigure(record).status, 0);
         assert.equal(runConfigure(configure).status, 0);
         for (const [name, content] of Object.entries(files)) {
             assert.equal(read(config, name), content);
             assert.equal(fs.existsSync(path.join(config, `.helm-${name}`)), false);
             assert.equal(fs.existsSync(path.join(config, `.helm-pending-${name}`)), false);
         }
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("interrupted generation retains matching snapshots without claiming operator files", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "helm-config-"));
+    try {
+        const config = path.join(root, "config");
+        const backend = path.join(root, "backend");
+        const disabled = render();
+        const enabled = render(["--set", "postgresql.enabled=true", "--set", "valkey.enabled=true"]);
+        const defaults = {
+            "database.json": '{"Database":{"Provider":"Sqlite"},"ConnectionStrings":{"DefaultConnection":"sqlite"}}',
+            "caching.json": '{"Caching":{"Provider":"Memory"}}'
+        };
+        assert.match(disabled, /--track-generated-backend-configuration/);
+        assert.doesNotMatch(disabled, /name: record-default-config/);
+        assert.equal(runConfigure(configureScript(disabled, root)).status, 0);
+        for (const [name, content] of Object.entries(defaults)) {
+            write(config, `.helm-${name}`, content);
+            write(config, name, content);
+        }
+
+        assert.equal(runConfigure(configureScript(disabled, root)).status, 0);
+        for (const [name, content] of Object.entries(defaults)) {
+            assert.equal(read(config, name), content);
+            assert.equal(read(config, `.helm-${name}`), content);
+        }
+        write(backend, "database.json", '{"Database":{"Provider":"Postgres"}}');
+        write(backend, "caching.json", '{"Caching":{"Provider":"RedisCompatible"}}');
+        assert.equal(runConfigure(configureScript(enabled, root)).status, 0);
+
+        write(config, ".helm-database.json", defaults["database.json"]);
+        write(config, "database.json", '{"Database":{"Provider":"Sqlite"},"custom":true}');
+        fs.rmSync(path.join(backend, "database.json"));
+        fs.rmSync(path.join(backend, "caching.json"));
+        assert.equal(runConfigure(configureScript(disabled, root)).status, 0);
+        assert.equal(fs.existsSync(path.join(config, ".helm-database.json")), false);
+        assert.match(read(config, "database.json"), /"custom":true/);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }

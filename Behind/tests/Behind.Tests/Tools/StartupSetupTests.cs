@@ -110,6 +110,8 @@ public sealed class StartupSetupTests : IDisposable
         Assert.True(File.Exists(ForumPath));
         Assert.True(File.Exists(MarkdownViewerPath));
         Assert.True(File.Exists(DatabaseMigratorPath));
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, ".helm-database.json")));
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, ".helm-caching.json")));
         using var certificate = CertificatePath.LoadCertificate(Password);
         Assert.True(certificate.HasPrivateKey);
         Assert.True(Directory.Exists(Path.Combine(DataDirectory, "DataProtection-Keys")));
@@ -704,6 +706,183 @@ public sealed class StartupSetupTests : IDisposable
 
         Assert.Equal(0, exitCode);
         Assert.Equal("https://example.com/", Load(FrontendPath)["Frontend:Url"]);
+    }
+
+    [Fact]
+    public void Command_Create_TracksOnlyGeneratedBackendConfiguration()
+    {
+        var root = new RootCommand().AddStartupCommands(WebToolsModules.Catalog);
+
+        int exitCode = root.Parse([
+            "startup", "create",
+            "--data-directory", DataDirectory,
+            "--config-directory", ConfigDirectory,
+            "--track-generated-backend-configuration"
+        ]).Invoke();
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(File.ReadAllBytes(DatabasePath), File.ReadAllBytes(Path.Combine(ConfigDirectory, ".helm-database.json")));
+        Assert.Equal(File.ReadAllBytes(CachingPath), File.ReadAllBytes(Path.Combine(ConfigDirectory, ".helm-caching.json")));
+        Assert.Equal(2, Directory.GetFiles(ConfigDirectory, ".helm-*").Length);
+        Assert.Empty(Directory.GetFiles(ConfigDirectory, "*.tmp"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Run_TrackingDoesNotClaimExistingOrReplacedConfiguration(bool force)
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(DatabasePath, "custom database");
+        File.WriteAllText(CachingPath, "custom caching");
+
+        (Request(force: force, skipExisting: !force) with { TrackGeneratedBackendConfiguration = true })
+            .Run(TextWriter.Null);
+
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, ".helm-database.json")));
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, ".helm-caching.json")));
+        if (!force)
+        {
+            Assert.Equal("custom database", File.ReadAllText(DatabasePath));
+            Assert.Equal("custom caching", File.ReadAllText(CachingPath));
+        }
+    }
+
+    [Theory]
+    [InlineData("database.json")]
+    [InlineData("caching.json")]
+    public void Run_TrackingRetriesMatchingSnapshotWithoutReplacingIt(string file)
+    {
+        var request = Request(skipExisting: true) with { TrackGeneratedBackendConfiguration = true };
+        var path = Path.Combine(ConfigDirectory, file);
+        var snapshot = Path.Combine(ConfigDirectory, $".helm-{file}");
+        Directory.CreateDirectory(ConfigDirectory);
+        var content = request.Plan.Single(step => step.Artifact.ConfigurationPath == path).Artifact.Render().Content;
+        File.WriteAllText(snapshot, content);
+
+        request.Run(TextWriter.Null);
+
+        Assert.Equal(File.ReadAllBytes(snapshot), File.ReadAllBytes(path));
+        Assert.Equal(content, File.ReadAllText(snapshot));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{")]
+    [InlineData("custom snapshot")]
+    public void Execute_TrackingRejectsIncompleteOrDifferentSnapshot(string existing)
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        var snapshot = Path.Combine(ConfigDirectory, ".helm-database.json");
+        File.WriteAllText(snapshot, existing);
+        var artifact = new StartupArtifact(DatabasePath, [DatabasePath], () => new StartupRendering("""{"value":"é"}""", []));
+
+        Assert.Throws<IOException>(() =>
+            new StartupPlanStep(artifact, StartupArtifactAction.Generate).Execute(TextWriter.Null, true));
+
+        Assert.Equal(existing, File.ReadAllText(snapshot));
+        Assert.False(File.Exists(DatabasePath));
+    }
+
+    [Fact]
+    public void Execute_TrackingDoesNotOverwriteTargetCreatedAfterPlanning()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(DatabasePath, "custom database");
+        var artifact = new StartupArtifact(DatabasePath, [DatabasePath], () => new StartupRendering("{}", []));
+
+        Assert.Throws<IOException>(() =>
+            new StartupPlanStep(artifact, StartupArtifactAction.Generate).Execute(TextWriter.Null, true));
+
+        Assert.Equal("custom database", File.ReadAllText(DatabasePath));
+        Assert.Equal("{}", File.ReadAllText(Path.Combine(ConfigDirectory, ".helm-database.json")));
+        Assert.Empty(Directory.GetFiles(ConfigDirectory, "*.tmp"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Run_TrackingPreservesSnapshotsForSkippedOrReplacedFiles(bool force)
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(DatabasePath, "custom database");
+        var snapshot = Path.Combine(ConfigDirectory, ".helm-database.json");
+        File.WriteAllText(snapshot, "previous snapshot");
+
+        (Request(force: force, skipExisting: !force) with { TrackGeneratedBackendConfiguration = true })
+            .Run(TextWriter.Null);
+
+        Assert.Equal("previous snapshot", File.ReadAllText(snapshot));
+        if (!force)
+        {
+            Assert.Equal("custom database", File.ReadAllText(DatabasePath));
+        }
+    }
+
+    [Fact]
+    public void Execute_TrackingRejectsSnapshotDirectory()
+    {
+        var snapshot = Path.Combine(ConfigDirectory, ".helm-database.json");
+        Directory.CreateDirectory(snapshot);
+        var artifact = new StartupArtifact(DatabasePath, [DatabasePath], () => new StartupRendering("{}", []));
+
+        var error = Record.Exception(() =>
+            new StartupPlanStep(artifact, StartupArtifactAction.Generate).Execute(TextWriter.Null, true));
+
+        Assert.True(error is IOException or UnauthorizedAccessException);
+        Assert.True(Directory.Exists(snapshot));
+        Assert.False(File.Exists(DatabasePath));
+        Assert.Empty(Directory.GetFiles(ConfigDirectory, "*.tmp"));
+    }
+
+    [Fact]
+    public void Execute_TrackingRejectsSnapshotSymbolicLink()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(ConfigDirectory);
+        var existing = Path.Combine(ConfigDirectory, "existing.json");
+        var snapshot = Path.Combine(ConfigDirectory, ".helm-database.json");
+        File.WriteAllText(existing, "{}");
+        File.CreateSymbolicLink(snapshot, existing);
+        var artifact = new StartupArtifact(DatabasePath, [DatabasePath], () => new StartupRendering("{}", []));
+
+        Assert.Throws<IOException>(() =>
+            new StartupPlanStep(artifact, StartupArtifactAction.Generate).Execute(TextWriter.Null, true));
+
+        Assert.Equal("{}", File.ReadAllText(existing));
+        Assert.False(File.Exists(DatabasePath));
+    }
+
+    [Fact]
+    public void Run_TrackingSkipsPartialTargetWithoutClaimingIt()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(DatabasePath, "{");
+
+        (Request(skipExisting: true) with { TrackGeneratedBackendConfiguration = true }).Run(TextWriter.Null);
+
+        Assert.Equal("{", File.ReadAllText(DatabasePath));
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, ".helm-database.json")));
+        Assert.Equal(File.ReadAllBytes(CachingPath), File.ReadAllBytes(Path.Combine(ConfigDirectory, ".helm-caching.json")));
+    }
+
+    [Fact]
+    public void Run_TrackingPreservesPartialTargetAndCompletedSnapshotOnRetry()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(DatabasePath, "{");
+        var snapshot = Path.Combine(ConfigDirectory, ".helm-database.json");
+        File.WriteAllText(snapshot, """{"complete":true}""");
+
+        (Request(skipExisting: true) with { TrackGeneratedBackendConfiguration = true }).Run(TextWriter.Null);
+
+        Assert.Equal("{", File.ReadAllText(DatabasePath));
+        Assert.Equal("""{"complete":true}""", File.ReadAllText(snapshot));
+        Assert.NotEqual(File.ReadAllBytes(DatabasePath), File.ReadAllBytes(snapshot));
     }
 
     [Fact]

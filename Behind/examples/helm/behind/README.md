@@ -165,7 +165,11 @@ application, config, and enabled service data; disabling persistence causes
 that volume's contents to be lost when its pod is replaced.
 
 On upgrade, chart-generated backend files are updated when their recorded
-contents still match. The chart also compares unmarked files with the prior
+contents still match. Startup records the generated SQLite and memory defaults
+before writing them, so an interrupted startup can verify their ownership on
+retry. Use matching tools images that support
+`--track-generated-backend-configuration`; older images cannot start this chart.
+The chart also compares unmarked files with the prior
 release's generated Secret content to recognize files from earlier chart
 versions. Files edited by an operator are never replaced or removed. A
 persisted file without a matching ownership marker or prior generated content

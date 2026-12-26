@@ -38,6 +38,8 @@ dotnet run --project Behind/src/Core/Behind.Core.Tools -- startup create
 
 A `--help` megmutatja az adat- és konfigurációs könyvtár, a JWT-kibocsátó és -közönség, a webhely nyilvános címe (`--frontend-url`, alapértelmezés: `http://localhost:8080/`), az e-mail-megerősítés, a tanúsítványjelszó bekérése, a meglévő fájlok felülírása és a meglévő konfigurációk `--skip-existing` kapcsolóval történő megtartásának lehetőségeit.
 
+A Helm chart a `--track-generated-backend-configuration` kapcsolóval rögzíti az újonnan generált `database.json` és `caching.json` tartalmát, hogy a megszakított indítás után biztonságosan egyeztesse őket. Ez a kapcsoló nem rögzíti és nem módosítja a meglévő fájlokat.
+
 A BehindDotHu helyi futtatásához hozza létre a konfigurációt, migrálja az adatbázist, majd indítsa el a webhelyet a projekt könyvtárából:
 
 ```bash

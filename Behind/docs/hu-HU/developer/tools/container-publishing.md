@@ -43,6 +43,7 @@ Minden szkript naplózza az előrehaladást, Linux x64 és ARM64 képet készít
 | [`publish-core-database-migrator-container.sh`](../../../../tools/publish-core-database-migrator-container.sh) | Core adatbázis-migrátor |
 | [`publish-web-container.sh`](../../../../tools/publish-web-container.sh) | Webalkalmazás |
 | [`publish-web-database-migrator-container.sh`](../../../../tools/publish-web-database-migrator-container.sh) | Web adatbázis-migrátor |
+| [`publish-web-tools-container.sh`](../../../../tools/publish-web-tools-container.sh) | Web Tools gazdagép (`web-tools`, a Compose és a Helm chart használja) |
 | [`publish-sites-fse-container.sh`](../../../../tools/publish-sites-fse-container.sh) | FSE webhely |
 | [`publish-sites-fse-database-migrator-container.sh`](../../../../tools/publish-sites-fse-database-migrator-container.sh) | FSE adatbázis-migrátor |
 | [`publish-sites-fse-tools-container.sh`](../../../../tools/publish-sites-fse-tools-container.sh) | FSE Tools parancssori alkalmazás |
@@ -65,7 +66,7 @@ bash /path/to/Behind/tools/refresh-site-rpdothu.sh
 bash /path/to/Behind/tools/refresh-site-behinddothu.sh
 ```
 
-A webes szkript a `core-tools`, `web-database-migrator` és `web` szolgáltatásokat használja; a webhelyszkriptek a megfelelő `site-<név>-tools`, `site-<név>-database-migrator` és `site-<név>` szolgáltatásokat. Külön Compose-példa található a [webes](../../../../examples/container-compose), az [FSE](../../../../examples/container-compose-site-fse), az [RP.hu](../../../../examples/container-compose-site-rpdothu) és a [Behind.hu](../../../../examples/container-compose-site-behinddothu) telepítéshez. Például:
+A webes Compose-szkript a `web-tools`, `web-database-migrator` és `web` szolgáltatásokat használja; a Helm chart ugyanezt a különálló `web-tools` képet használja a webes indítási konfigurációhoz. A webhelyszkriptek a megfelelő `site-<név>-tools`, `site-<név>-database-migrator` és `site-<név>` szolgáltatásokat használják. Külön Compose-példa található a [webes](../../../../examples/container-compose), az [FSE](../../../../examples/container-compose-site-fse), az [RP.hu](../../../../examples/container-compose-site-rpdothu) és a [Behind.hu](../../../../examples/container-compose-site-behinddothu) telepítéshez. Például:
 
 ```bash
 cd Behind/examples/container-compose-site-fse

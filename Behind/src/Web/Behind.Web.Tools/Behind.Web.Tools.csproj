@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>behind-core</ToolCommandName>
-    <ContainerRepository>reverse-project/behind/core-tools</ContainerRepository>
+    <ContainerRepository>reverse-project/behind/web-tools</ContainerRepository>
   </PropertyGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
     <ContainerBaseImage>mcr.microsoft.com/dotnet/runtime-deps:11.0-resolute</ContainerBaseImage>

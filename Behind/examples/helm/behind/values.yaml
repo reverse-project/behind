@@ -6,7 +6,7 @@ image:
   options:
     web:
       app: web
-      tools: core-tools
+      tools: web-tools
       migrator: web-database-migrator
     site-fse:
       app: sites/fse

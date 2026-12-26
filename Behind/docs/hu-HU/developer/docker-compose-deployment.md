@@ -10,7 +10,7 @@ Például az `1.0.5` verzió webes példával való futtatásához először lé
 
 ```bash
 BEHIND_VERSION=1.0.5 docker compose pull
-BEHIND_VERSION=1.0.5 docker compose --profile init run --rm core-tools
+BEHIND_VERSION=1.0.5 docker compose --profile init run --rm web-tools
 BEHIND_VERSION=1.0.5 docker compose --profile init run --rm web-database-migrator
 BEHIND_VERSION=1.0.5 docker compose up -d web
 ```

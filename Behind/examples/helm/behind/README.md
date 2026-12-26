@@ -10,8 +10,9 @@ matching startup-tools and database-migrator images with `workload.image`:
 | `site-rpdothu` | `sites/rpdothu` |
 | `site-behinddothu` | `sites/behinddothu` |
 
-The image bundle mappings are in `image.options` and can be overridden. Set
-`image.tag` to a published Behind version to use that version for the app,
+The image bundle mappings are in `image.options` and can be overridden. The
+web workload uses its dedicated `web-tools` image for startup configuration.
+Set `image.tag` to a published Behind version to use that version for the app,
 startup tools, and database migrator.
 
 The startup tools and matching database migrator run sequentially as init

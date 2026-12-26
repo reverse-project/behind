@@ -51,6 +51,8 @@ A kapcsolók kiszolgáló-újraindítás nélkül érvényesülnek. Mentésük f
 böngészőt az útvonalak és widgetek újraépítéséhez. Más nyitott böngészőkben az
 előzőleg megjelenített tartalom eltávolításához újratöltés kell; a kiszolgáló
 azonnal tiltja a hozzáférést.
+Például a FanSub kikapcsolásakor eltűnik a katalógus, a csapatok, a Wiki és az
+oldal-widgetek, de a tárolt adatok nem törlődnek.
 
 A **caching.json** fül a HybridCache beállításait tartalmazza. A **Provider**
 választó értékei **Memory** (alapérték) és **RedisCompatible** (Valkey).
@@ -61,7 +63,16 @@ elosztott gyorsítótárat. Hiányzó kulcs vagy üres/hiányzó kapcsolat eset�
 memória használható. Mentés után indítsa újra az alkalmazást. Meglévő telepítésnél
 a `startup create --skip-existing` létrehozza a fájlt.
 
-Minden, az alkalmazás mellett létező konfigurációs fájl kap egy fület: `appsettings.json`, `backend.json`, `database.json`, `email.json`, `frontend.json` és `security.json`, valamint minden olyan modul fájlja, amelynek van ilyen (például a [Dokumentáció](./managing-markdown-viewer.md) modul `markdownviewer.json` fájlja). Az `email.json` és az `appsettings` fájlok kivételével, amelyeknek saját űrlapjuk van (lásd alább), a fül a fájl beállításait szakaszok szerint csoportosítva listázza, például `Security › Jwt`. A szöveges beállítások szövegmezők, a be- és kikapcsolós beállítások kapcsolók, a számok pedig számmezők.
+Minden, az alkalmazás mellett létező konfigurációs fájl kap egy fület:
+`appsettings.json`, `backend.json`, `caching.json`, `database.json`,
+`email.json`, `frontend.json` és `security.json`, valamint minden telepített
+modul fájlja, amelynek van ilyen (például `fansub.json`,
+`databasemigrator.json` vagy a [Dokumentáció](./managing-markdown-viewer.md)
+modul `markdownviewer.json` fájlja). Az `email.json` és az `appsettings` fájlok
+kivételével, amelyeknek saját űrlapjuk van (lásd alább), a fül a fájl
+beállításait szakaszok szerint csoportosítva listázza, például `Security › Jwt`.
+A szöveges beállítások szövegmezők, a be- és kikapcsolós beállítások kapcsolók,
+a számok pedig számmezők.
 
 Az oldalak képforgóinak korlátai a `frontend.json` számai (`Frontend › Carousels`): **MaxSlides** (képek száma képforgónként), **MinIntervalSeconds** és **MaxIntervalSeconds** (az engedélyezett másodpercek képenként), **IntervalSeconds** (ezzel az értékkel indul egy új képforgó), **MaxCaptionLength** és **MaxImageBytes**. Lásd az [Oldalak kezelése](./managing-sites.md) részt.
 
@@ -142,6 +153,33 @@ A jelszavak, titkos kulcsok, aláírókulcsok, tokenek és kapcsolati karakterl�
 A lent felsorolt, induláskor olvasott beállítások kivételével a módosítások azonnal érvénybe lépnek, újraindítás nélkül. Ugyanez igaz, ha kézzel szerkeszt egy konfigurációs fájlt: az alkalmazás figyeli a `database.json`, `backend.json`, `email.json`, `security.json`, `frontend.json` és `appsettings.json` fájlokat, és módosításukkor újratölti őket. Az érvénytelen JSON fájlt vagy a használhatatlan értékeket a rendszer elutasítja, és az előző értékek maradnak aktívak (a hiba a naplóba kerül). Csatolt kötettel rendelkező tárolóban a fájlfigyelőhöz a `DOTNET_USE_POLLING_FILE_WATCHER=true` beállítás szükséges; a módosítást ilyenkor néhány másodpercen belül észleli.
 
 Induláskor olvasódik az OpenID Connect (`Security:Oidc`), az adatvédelmi tanúsítvány és kulcsok (`Security:DataProtection`), az OpenTelemetry beállításai és az adatbázis-szolgáltató.
+
+## Adatbázis-migráció
+
+Az opcionális **Adatbázis-migrátor** oldal az **Adminisztráció** alatt található,
+és a `RawDatabase.Manage` engedély szükséges hozzá. Indítás előtt állítsa be a
+`databasemigrator.json` fájlt: a `DatabaseMigrator:SourceKey` és `TargetKey`
+különböző, `ConnectionStrings` alatti kapcsolatok nevei, a `SourceProvider` és
+`TargetProvider` pedig az SQLite vagy PostgreSQL szolgáltatót választja ki.
+Az adatbázis-migrátor modult telepíteni kell ahhoz, hogy megjelenjen a beállítási
+füle és az adminisztrációs oldala.
+
+A teljes másolás elindításához válassza a **Migráció indítása** gombot. A művelet
+összehangolja a cél adatbázis sémáját a forrás migrációival, majd teljes
+másolást végez. Az oldal mutatja az állapotot, a szakaszt és a másolt sorok
+számát; a **Migráció megszakítása** leállítási kérést küld. A teljes másolás
+lecseréli a másolt céltáblák sorait. Készítsen biztonsági másolatot mindkét
+adatbázisról, olyan célt használjon, amelynek meglévő adatai lecserélhetők, és
+a végső áthelyezés alatt szüneteltesse a forrásba írást. Ne állítsa át az
+alkalmazást a cél adatbázisra, amíg a migráció állapota nem **Sikeres**.
+
+Sikeres migráció után módosítsa az alkalmazás `database.json` fájljában a
+szolgáltatót és a kapcsolati kulcsot a célra, majd indítsa újra az alkalmazást;
+az adatbázis-szolgáltató az induláskor töltődik be. Az adatbázis-migrátor
+haladó, ütemezhető növekményes másolást is kínál. Ehhez az
+`IncrementalEnabled` értéknek és a megfelelő tábla/szekvencia-hozzárendeléseknek
+szerepelniük kell a `databasemigrator.json` fájlban; ütemezés előtt olvassa el
+az [Ütemezések kezelése](./managing-schedules.md) részt.
 
 ## Generálás és forgatás
 

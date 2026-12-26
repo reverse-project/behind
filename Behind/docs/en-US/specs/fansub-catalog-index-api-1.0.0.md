@@ -55,7 +55,7 @@ are empty when no qualifying data exists. Languages are ordered ordinally and
 teams by current name (case-insensitive), then ID. The response is not
 cacheable (`Cache-Control: no-store`).
 
-`GET /fansub/catalog/filter-Choices` requires `FanSubCatalogManagement.Read`
+`GET /fansub/catalog/filter-choices` requires `FanSubCatalogManagement.Read`
 and returns `{teams:[string],genres:[string],teamItems:[{id,name,shortCode}]}` for the catalog's selectors.
 Teams are current names of active visible participants in visible published
 releases; genres are active genres assigned to visible IPs or works. Choices

@@ -81,7 +81,7 @@ A lokalizált médiahivatkozást létrehozó modulműveletek az `IContentLocaleS
 
 ## Ütemező
 
-A Core egy ütemezőt futtat (`ScheduleService`, háttérszolgáltatás, amely `Backend:Scheduler:TickSeconds` másodpercenként, alapértelmezetten 60 másodpercenként fut), amely előre definiált műveleteket indít, ha egy engedélyezett ütemezés ötmezős UTC cron kifejezése illeszkedik az aktuális percre. Az ütemezések a `#/manage/schedules` oldalon kezelhetők (nyers cron szöveg mezőkalkulátorral és következő futások előnézetével, művelet, paraméterek és Résztvevők fül), a futási előzmények a `#/manage/schedules/runs` oldalon láthatók. A műveletek a `Behind.Common.WebApi.IScheduledAction` interfészt valósítják meg, és a Core vagy a modulok scoped szolgáltatásként regisztrálják: a Core a `core.session-cleanup` műveletet adja, amely törli a beállított napnál (alapértelmezetten 30) régebben érvénytelenített munkameneteket. Az eredmény e-mailben elküldhető szerepkörök tagjainak, felhasználóknak és egyéni címeknek az ütemezés értesítési beállítása szerint (soha, mindig, sikernél, hibánál). A beállítások a `Backend:Scheduler` szakaszban vannak: `Enabled`, `TickSeconds`, `MaxConcurrentRuns`, `RunTimeoutMinutes`, `MaxCatchUpMinutes`, `PreviewCount`, `MaxPreviewCount`, `ParticipantSearchLimit` és `MaxSessionCleanupAgeDays`. Az ütemező egypéldányos: nem használ elosztott zárolást.
+A Core egy ütemezőt futtat (`ScheduleService`, háttérszolgáltatás, amely `Backend:Scheduler:TickSeconds` másodpercenként, alapértelmezetten 60 másodpercenként fut), amely előre definiált műveleteket indít, ha egy engedélyezett ütemezés ötmezős UTC cron kifejezése illeszkedik az aktuális percre. Az ütemezések a `#/manage/schedules` oldalon kezelhetők (nyers cron szöveg mezőkalkulátorral és következő futások előnézetével, művelet, paraméterek és Résztvevők fül), a futási előzmények a `#/manage/schedules/runs` oldalon láthatók. A műveletek és ütemezési adatok olvasásához `Schedule.Read` kell; ütemezés létrehozásához vagy módosításához, műveleti opciók vagy résztvevők lekérdezéséhez `Schedule.Write` kell; kézi futtatáshoz `Schedule.Manage`; törléshez `Schedule.Delete`; visszaállításhoz vagy végleges törléshez `RawDatabase.Manage`. A műveletek a `Behind.Common.WebApi.IScheduledAction` interfészt valósítják meg, és a Core vagy a modulok scoped szolgáltatásként regisztrálják: a Core a `core.session-cleanup` műveletet adja, amely törli a beállított napnál (alapértelmezetten 30) régebben érvénytelenített munkameneteket. Az opcionális Adatbázis-migrátor modul hozzáadja a `database-migrator.incremental` műveletet; ez csak akkor indít növekményes másolást, ha a modul engedélyezett, és jelzi a már futó, megszakított és hibás állapotokat. Az eredmény e-mailben elküldhető szerepkörök tagjainak, felhasználóknak és egyéni címeknek az ütemezés értesítési beállítása szerint (soha, mindig, sikernél, hibánál). A beállítások a `Backend:Scheduler` szakaszban vannak: `Enabled`, `TickSeconds`, `MaxConcurrentRuns`, `RunTimeoutMinutes`, `MaxCatchUpMinutes`, `PreviewCount`, `MaxPreviewCount`, `ParticipantSearchLimit` és `MaxSessionCleanupAgeDays`. Az ütemező egypéldányos: nem használ elosztott zárolást.
 
 ## Elrendezések és widgetek
 
@@ -508,7 +508,7 @@ A domain objektumok `record` típusokat használnak a következőkért:
 ## Jelenlegi állapot
 
 ### Használt verziók
-- .NET SDK: 11.0.100
+- .NET SDK: 11.0.101
 - ASP.NET Core és Microsoft.Extensions: 11.0.0
 - Entity Framework Core: 11.0.0-rc.3.26522.148
 - OpenTelemetry: 1.17.0

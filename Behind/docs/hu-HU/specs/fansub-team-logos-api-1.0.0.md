@@ -1,7 +1,8 @@
 # FanSub csapatlogók HTTP API 1.0.0
 
-Állapot: aktuális. Az API telepített és engedélyezett FanSub modult,
-hitelesítést és `FanSubTeamManagement.Write` jogosultságot igényel.
+Állapot: aktuális. Az API telepített és engedélyezett FanSub modult igényel.
+A kezelői útvonalakhoz hitelesítés és `FanSubTeamManagement.Write`, a nyilvános
+logóútvonalhoz `FanSubCatalogManagement.Read` jogosultság szükséges.
 
 ## Logó feltöltése vagy cseréje
 
@@ -28,8 +29,15 @@ Hiányzó, inaktív vagy logó nélküli csapat esetén `404` érkezik.
 
 A `GET /fansub/manage/teams/{id}/logos/{logoId}` csak a csapat aktuális,
 hatókörhöz kötött logóját szolgálja ki. A kezelői képek
-`Cache-Control: no-store` fejlécet kapnak; ez az API nem tesz közzé nyilvános
-csapatlogó-útvonalat.
+`Cache-Control: no-store` fejlécet kapnak.
+
+A `GET /fansub/catalog/teams/{id}/logos/{logoId}` aktív, nyilvánosan látható
+csapat aktuális, hatókörhöz kötött logóját szolgálja ki. Az aktuális profilnak
+meg kell felelnie a regisztrációs, korhatár-, tartalomnyelvi és törlési
+láthatósági ellenőrzéseknek. Hiányzó, lecserélt vagy más csapathoz tartozó logó
+esetén `404` érkezik. A válasz `Cache-Control: no-store` fejlécet kap.
+A nyilvános csapatlista és profil null értéket is elfogadó `logoImageUrl`
+mezője ezt az útvonalat adja meg, soha nem a kizárólag kezelői URL-t.
 
 A hozzá tartozó JSON-séma:
 `docs/schemas/fansub-team-logos-api-1.0.0.schema.json`.

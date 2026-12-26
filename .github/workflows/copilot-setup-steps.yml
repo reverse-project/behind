@@ -1,0 +1,30 @@
+name: Copilot setup steps
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+      - global.json
+  pull_request:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+      - global.json
+
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v6
+      - name: Install the required .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Verify SDK selection
+        run: |
+          dotnet --version
+          dotnet --info

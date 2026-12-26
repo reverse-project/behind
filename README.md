@@ -1,13 +1,13 @@
 # Behind
 
-Behind is a modular, self-hosted web application built with ASP.NET Core and .NET 11. It brings site and content management together with user and access administration, and can be extended with modules such as Forum, Quotes, Sport, and Markdown Viewer. SQLite and PostgreSQL are supported.
+Behind is a modular, self-hosted web application built with ASP.NET Core and .NET 11. It brings site and content management together with user and access administration, and can be extended with modules such as Contact, FanSub, Forum, Quotes, Sport, and Markdown Viewer. SQLite and PostgreSQL are supported.
 
 ## Features
 
 - Manage sites, news, articles, galleries, downloads, and menus.
 - Manage users, roles, access, and audit history.
 - Read and archive module notifications from the menu bell; optionally subscribe to browser and mobile Web Push.
-- Add modules for forums, quotes, sports data, and Markdown documentation.
+- Add modules for contact forms, fan-sub catalogs, forums, quotes, sports data, and Markdown documentation.
 - Choose SQLite or PostgreSQL for application data.
 
 ## Documentation

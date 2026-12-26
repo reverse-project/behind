@@ -74,7 +74,7 @@ Module operations that issue localized media links use `IContentLocaleStore.Find
 
 ## Scheduler
 
-Core hosts a scheduler (`ScheduleService`, a hosted service that ticks every `Backend:Scheduler:TickSeconds`, 60 by default) that runs predefined actions when an enabled schedule's five-field UTC cron expression matches the current minute. Schedules are managed at `#/manage/schedules` (raw cron text with a field calculator and next-run preview, action, parameters, and a Participants tab), and run history at `#/manage/schedules/runs`. Actions implement `Behind.Common.WebApi.IScheduledAction` and are registered as scoped services by Core or modules: Core contributes `core.session-cleanup`, which deletes sessions invalidated more than the configured number of days ago (default 30). Results can be emailed to role members, users and custom addresses according to the schedule's notify setting (never, always, on success, on failure). Configuration lives in `Backend:Scheduler`: `Enabled`, `TickSeconds`, `MaxConcurrentRuns`, `RunTimeoutMinutes`, `MaxCatchUpMinutes`, `PreviewCount`, `MaxPreviewCount`, `ParticipantSearchLimit` and `MaxSessionCleanupAgeDays`. The scheduler is single-instance: it does not take a distributed lock.
+Core hosts a scheduler (`ScheduleService`, a hosted service that ticks every `Backend:Scheduler:TickSeconds`, 60 by default) that runs predefined actions when an enabled schedule's five-field UTC cron expression matches the current minute. Schedules are managed at `#/manage/schedules` (raw cron text with a field calculator and next-run preview, action, parameters, and a Participants tab), and run history at `#/manage/schedules/runs`. Action discovery and schedule data require `Schedule.Read`; creating or changing a schedule and reading action options or participants require `Schedule.Write`; manual runs require `Schedule.Manage`; deleting uses `Schedule.Delete`; restoring or permanently deleting schedules and runs requires `RawDatabase.Manage`. Actions implement `Behind.Common.WebApi.IScheduledAction` and are registered as scoped services by Core or modules: Core contributes `core.session-cleanup`, which deletes sessions invalidated more than the configured number of days ago (default 30). The optional Database Migrator module contributes `database-migrator.incremental`; it starts an incremental copy only when that module is enabled and reports already-running, aborted and failed states. Results can be emailed to role members, users and custom addresses according to the schedule's notify setting (never, always, on success, on failure). Configuration lives in `Backend:Scheduler`: `Enabled`, `TickSeconds`, `MaxConcurrentRuns`, `RunTimeoutMinutes`, `MaxCatchUpMinutes`, `PreviewCount`, `MaxPreviewCount`, `ParticipantSearchLimit` and `MaxSessionCleanupAgeDays`. The scheduler is single-instance: it does not take a distributed lock.
 
 ## Layouts and widgets
 
@@ -504,7 +504,7 @@ Domain objects use `record` types for:
 ## Current Status
 
 ### Versions in Use
-- .NET SDK: 11.0.100
+- .NET SDK: 11.0.101
 - ASP.NET Core and Microsoft.Extensions: 11.0.0
 - Entity Framework Core: 11.0.0-rc.3.26522.148
 - OpenTelemetry: 1.17.0

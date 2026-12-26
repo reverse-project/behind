@@ -846,7 +846,7 @@ Three tables hold the second factor of a user, each a plain entity with a genera
 
 ## User settings
 
-The `UserSettings` table (migration `AddUserSettings`) holds simple per-user key/value pairs: `UserId` (foreign key to `Users`, cascade delete), `Key` (max 64) and `Value` (max 256), with the primary key `UserId` + `Key`. It is a shared-type join table like `UserGrants`, not an audited entity, so it is read and written through `IUserSettingQueries` / `IUserSettingCommands` and has no audit label. The only key so far is `locale` (`UserSettingKeys.Locale`).
+The `UserSettings` table (migration `AddUserSettings`) holds simple per-user key/value pairs: `UserId` (foreign key to `Users`, cascade delete), `Key` (max 64) and `Value` (max 256), with the primary key `UserId` + `Key`. It is a shared-type join table like `UserGrants`, not an audited entity, so it is read and written through `IUserSettingQueries` / `IUserSettingCommands` and has no audit label. Core provides the `locale` key (`UserSettingKeys.Locale`); enabled modules additionally expose descriptor-defined finite choices. FanSub contributes `fansub.reader.mode` and `fansub.reader.fit`, for example. Disabling a module hides its preferences but does not delete saved values.
 
 ## Versioned Sites
 

@@ -7,9 +7,10 @@ The **Archived** folder lets you restore items. These actions affect only your
 notification list, not the original message or moderation task.
 
 Notifications cover private messages/replies, new reports, registration approvals,
-forum moderation and review results, FanSub team, account-link and release reviews and decisions,
-contact requests and completed schedule runs. Subscribe on a FanSub work or reader
-page to receive an alert when a release is published, including revisions.
+forum moderation and review results, FanSub team-registration, account-link and
+release submissions and decisions, contact requests and completed schedule runs.
+Subscribe on a FanSub work or reader page to receive an alert when a release is
+published, including revisions.
 Wiki changes do not generate these alerts; unsubscribe to stop future alerts.
 Account-link moderators can review link and removal requests from the
 **Team account-link moderation** tab in FanSub administration.

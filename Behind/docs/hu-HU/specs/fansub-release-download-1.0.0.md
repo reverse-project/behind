@@ -5,7 +5,7 @@ legutóbbi közzétett kiadásverzió előre elkészített ZIP-archívumát adja
 A [JSON Schema](../../schemas/fansub-release-download-1.0.0.schema.json) a
 JSON-méretkorlát-választ írja le; a sikeres archívtartalom bináris, nem JSON.
 
-Az útvonalhoz `Translation.Read` jogosultság szükséges. Ellenőrzi, hogy a kiadás
+Az útvonalhoz `FanSubTranslationManagement.Read` jogosultság szükséges. Ellenőrzi, hogy a kiadás
 és a work unit, work, valamint intellectual property tulajdonosi lánca aktív
 és látható-e, majd a pontos archívum-fájlazonosítót a legutóbbi közzétett
 verzióhoz hasonlítja. Egy újabb piszkozat nem rejti el a korábbi közzétett

@@ -9,7 +9,7 @@ As of 2026-11-12, `dotnet list package --vulnerable --include-transitive` report
 ### Current Status
 
 **Framework Versions**:
-- .NET SDK: 11.0.100
+- .NET SDK: 11.0.101
 - ASP.NET Core: 11.0.0
 - Entity Framework Core: 11.0.0-rc.3.26522.148
 - Npgsql.EntityFrameworkCore.PostgreSQL: 11.0.0-rc.3

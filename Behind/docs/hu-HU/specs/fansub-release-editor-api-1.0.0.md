@@ -25,6 +25,27 @@ létrejött profilban szerepel. Eltávolított kapcsolat, a fiók későbbi
 eltávolítása, a tag időközbeni távozása vagy más fiókhoz rendelése esetén a
 korábbi kapcsolat nem használható fel.
 
+## Piszkozat befejezése
+
+A `POST /fansub/manage/releases/{releaseId}/complete` törzse
+`{submitterTeamId,releaseVersion}`; fordítási írásjogosultságot és bejelentkezett
+fiókot igényel. A pontos aktuális piszkozatot küldi be. Ha a hívó
+`FanSubReleaseSubmissionModeration.Manage` jogosultsággal és egy részt vevő
+csapat aktuális összekapcsolt tagságával is rendelkezik, ugyanabban a
+tranzakcióban jóváhagyja és közzéteszi. Egyébként közzététel nélkül Pending
+beküldést hoz létre. Siker esetén `200` és `{id,version,published}` a válasz:
+igaz `published` esetén az azonosító és verzió a közzétett kiadást, egyébként
+a beküldést jelöli. Sikertelen jóváhagyás vagy közzététel a beküldést is
+visszagördíti.
+
+Az ellenőrzőlista válaszának `canPublishImmediately` mezője ezt a moderációs
+és tagsági jogosultságot jelzi; nem garantálja a piszkozatellenőrzés vagy
+közzététel sikerét. A piszkozat, csapatregisztráció, ellenőrzőlista, fájlok és
+megfigyelt verzió minden ellenőrzése továbbra is érvényes. Elavult vagy
+elutasított műveletnél `409`, konfigurált fájlméretkorlát túllépésekor `413`
+és `{maxBytes}` a válasz. A meglévő `/submit` útvonal csak beküld, és továbbra
+is elérhető.
+
 ## Piszkozat elvetése
 
 A `POST /fansub/manage/releases/{id}/discard` törzse
@@ -77,7 +98,7 @@ rendelkező kiadás logikailag nem törölhető.
 | `GET /fansub/manage/releases/{releaseId}/teams?releaseVersion=1&page=1&pageSize=20` | A pontos kiadásverzióhoz tartozó csapattagságok lapját adja vissza. |
 | `POST /fansub/manage/releases/{releaseId}/teams` | Törzs: `{teamId,releaseVersion,teamVersion}`. Hozzáadja az aktív csapatprofil kiválasztott verzióját; `201` választ és `{id,version}` értéket ad. |
 | `POST /fansub/manage/releases/{releaseId}/teams/{membershipId}/delete` | Törzs: `{releaseVersion,expectedVersion}`. Csak az adott kiadásverzióhoz tartozó tagság pontos verzióját távolítja el; `204` választ ad. |
-| `GET /fansub/manage/releases/{releaseId}/checklist-items?releaseVersion=1&page=1&pageSize=20` | A pontos kiadásverzió `{items,progress,isSubmitted}` adatait adja vissza. Üres ellenőrzőlistánál a `progress` értéke `null`; az `isSubmitted` jelzi, hogy a verziót beküldték elbírálásra, ezért zárolt. |
+| `GET /fansub/manage/releases/{releaseId}/checklist-items?releaseVersion=1&page=1&pageSize=20` | A pontos kiadásverzió `{items,progress,isSubmitted,canPublishImmediately}` adatait adja vissza. Üres ellenőrzőlistánál a `progress` értéke `null`; az `isSubmitted` jelzi, hogy a verziót beküldték elbírálásra, ezért zárolt. |
 | `POST /fansub/manage/releases/{releaseId}/checklist-items` | Törzs: `{releaseVersion,text,locale,completed}`. Elemet ad az aktuális piszkozathoz; `201` választ és `{id,version}` értéket ad. |
 | `POST /fansub/manage/releases/{releaseId}/checklist-items/{itemId}` | Törzs: `{releaseVersion,text,locale,completed,expectedVersion}`. Csak akkor hoz létre új elemverziót, ha az elem és a kiadás verziója is aktuális. |
 | `POST /fansub/manage/releases/{releaseId}/checklist-items/{itemId}/delete` | Törzs: `{releaseVersion,expectedVersion}`. Csak akkor törli logikailag a pontos elemverziót, ha a megfelelő kiadáspiszkozat módosítható; `204` választ ad. |

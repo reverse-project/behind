@@ -53,6 +53,12 @@ When no saved layout exists, BehindDotHu provides a home layout with a FanSub ca
 
 Configuration and certificate files are written directly, including when `--force` overwrites existing files, so file bind mounts remain intact. Writes are not atomic; stop readers during forced regeneration and rerun if a write fails. A directory at an expected file path must be moved aside after inspecting its contents.
 
+### Database migrator module
+
+The optional `database-migrator` module provides Administration > Database migrator and requires `RawDatabase.Manage`. Its `databasemigrator.json` settings select named source and target connection keys plus independent SQLite/PostgreSQL provider types, enable incremental copying and list excluded migration histories and tables. Exclusions are explicit and do not imply one another. Full copies replace target rows; incremental runs persist table checkpoints and the sequence-column mapping must be reset when that mapping changes.
+
+The module exposes status, start and abort endpoints; the scheduler can also invoke the `database-migrator.incremental` action. The action is a no-op while the module is disabled or while another migration is running. The module's migration UI and scheduled action do not replace the provider migrator: run the application database migrator container/project to align EF schemas before a data copy.
+
 ### Data protection certificate
 
 Create a data protection certificate and its `security.json` configuration:

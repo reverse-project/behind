@@ -1,0 +1,18 @@
+<Project>
+    <PropertyGroup>
+        <RuntimeConfigurationCopyToOutput Condition="'$(Configuration)' == 'Debug'">PreserveNewest</RuntimeConfigurationCopyToOutput>
+        <RuntimeConfigurationCopyToOutput Condition="'$(Configuration)' != 'Debug'">Never</RuntimeConfigurationCopyToOutput>
+    </PropertyGroup>
+    <ItemGroup>
+        <Content Update="*.json" CopyToOutputDirectory="$(RuntimeConfigurationCopyToOutput)" CopyToPublishDirectory="Never" Pack="false" />
+        <None Update="*.json" CopyToOutputDirectory="$(RuntimeConfigurationCopyToOutput)" CopyToPublishDirectory="Never" Pack="false" />
+    </ItemGroup>
+    <Target Name="RejectRuntimeConfigurationInPublishDirectory" AfterTargets="Publish" BeforeTargets="_PublishSingleContainer">
+        <ItemGroup>
+            <_UnexpectedRuntimeConfiguration Include="$([MSBuild]::NormalizeDirectory('$(PublishDir)'))*.json"
+                                             Exclude="@(_CurrentPublishFileWrites);$([MSBuild]::NormalizeDirectory('$(PublishDir)'))*.deps.json;$([MSBuild]::NormalizeDirectory('$(PublishDir)'))*.runtimeconfig.json;$([MSBuild]::NormalizeDirectory('$(PublishDir)'))$(AssemblyName).staticwebassets.endpoints.json" />
+        </ItemGroup>
+        <Error Condition="'@(_UnexpectedRuntimeConfiguration)' != ''"
+               Text="The publish directory contains unexpected JSON files: @(_UnexpectedRuntimeConfiguration). Remove them or use a clean publish directory." />
+    </Target>
+</Project>

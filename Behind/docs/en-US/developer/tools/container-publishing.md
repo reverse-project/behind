@@ -8,6 +8,12 @@ The scripts in the repository's [`tools`](../../../../tools) directory build and
 - Podman
 - Access to the destination container registry and credentials for `podman login`
 
+Runtime configuration JSON files in project directories are copied to Debug build
+output, but not Release build output or published packages and images. They are
+not required to build or publish. Provide the appropriate configuration separately
+when running a published application. Publishing fails if unexpected JSON files
+remain in the publish directory; use a clean directory or remove the stale files.
+
 The applications are published self-contained and require .NET runtime 11.0.1
 or later. Rebuild and redeploy existing images after the security update for
 [CVE-2026-128145](https://github.com/advisories/GHSA-jhxf-6qff-p2jg);

@@ -2,7 +2,11 @@
   {
     "version": "1.0.6",
     "date": "2026-12-26",
-    "changes": []
+    "changes": [
+      { "type": "fixed", "text": "Runtime configuration files are copied for Debug builds but excluded from Release builds and published packages." },
+      { "type": "fixed", "text": "Container publishing stops immediately on build, login and manifest errors." },
+      { "type": "fixed", "text": "Single-file container publishes preserve referenced executables' configuration files without SDK bundle warnings." }
+    ]
   },
   {
     "version": "1.0.5",

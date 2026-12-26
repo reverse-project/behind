@@ -15,6 +15,47 @@ TESTCONTAINERS_HOST_OVERRIDE to a reachable engine-host address if
 host.containers.internal cannot reach published ports. Explicit overrides are
 preserved. See the [root test instructions](../../../../README.md#build-and-test).
 
+### SDK selection in agent environments
+
+The repository's [global.json](../../../../global.json) requires SDK 11.0.101
+or a newer compatible SDK. It selects an installed SDK; it does not download
+one. An environment with only 11.0.100 cannot build or run the tests.
+Run SDK checks and tests from the repository root or its `Behind` subdirectory
+so SDK selection finds this file. Check `command -v dotnet`,
+`dotnet --list-sdks`, and `dotnet --version` in the failing environment, not
+only on your workstation.
+
+The [Copilot setup workflow](../../../../.github/workflows/copilot-setup-steps.yml)
+installs the SDK from `global.json` before GitHub Actions-hosted Copilot coding
+and code-review sessions. It must be merged into the default branch before
+those sessions use it. It does not configure Copilot cloud sandboxes or
+CodeRabbit. The devcontainer pins the SDK image to 11.0.101; rebuild and pull
+the image to update an existing container.
+
+For CodeRabbit coding tasks, configure a **Custom** setup in
+[Coding environments](https://docs.coderabbit.ai/code/environments),
+assign this repository, and rebuild its environment snapshot. For example:
+
+```bash
+set -euo pipefail
+installer="$(mktemp)"
+trap 'rm -f "$installer"' EXIT
+curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$installer"
+bash "$installer" --version 11.0.101 --install-dir "$HOME/.dotnet"
+"$HOME/.dotnet/dotnet" --version
+```
+
+In the task's startup instructions, require commands to use
+`"$HOME/.dotnet/dotnet"` explicitly, or export `DOTNET_ROOT="$HOME/.dotnet"`
+and prepend that directory to `PATH` in every command shell. Setup-script
+exports alone must not be assumed to persist into later agent shells.
+Update the installer version when `global.json` changes. CodeRabbit's hosted
+review environment is separate from its coding environments; if that review
+runner lacks the required SDK and exposes no toolchain setup, use a supported
+custom environment or report the limitation to CodeRabbit rather than lowering
+the repository's SDK requirement. Full integration tests additionally require
+the Docker-compatible engine described above.
+
 ### Caching
 
 All hosts using Core register `HybridCache` for dependency injection. Existing
@@ -234,7 +275,7 @@ dotnet test tests/Behind.Tests/Behind.Tests.csproj \
 dotnet test tests/Behind.Tests/Behind.Tests.csproj
 ```
 
-Coverage is collected by default via `coverlet.msbuild`, and generated code (EF Core migrations, Roslyn source-generator output under `obj/`, and types with `[GeneratedCode]`/`[CompilerGenerated]`) is automatically excluded. Full-suite runs require at least 95% total branch coverage; filtered runs do not enforce this threshold. See [Behind.Tests.csproj](../../../tests/Behind.Tests/Behind.Tests.csproj) for coverage configuration.
+Coverage is collected by default via `coverlet.msbuild`, and generated code (EF Core migrations, Roslyn source-generator output under `obj/`, and types with `[GeneratedCode]`/`[CompilerGenerated]`) is automatically excluded. Full-suite runs require at least 90% total branch coverage; filtered runs do not enforce this threshold. See [Behind.Tests.csproj](../../../tests/Behind.Tests/Behind.Tests.csproj) for coverage configuration.
 
 **Note:** If Test Explorer's coverage view shows stale generated files, close and reopen VS Code or run `dotnet clean` to clear the build cache.
 
@@ -687,13 +728,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-dotnet@v3
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.0.x'
-      - run: dotnet restore
-      - run: dotnet build Behind.slnx
-      - run: dotnet test tests/Behind.Tests/Behind.Tests.csproj
+          global-json-file: global.json
+      - run: dotnet restore Behind/Behind.slnx
+      - run: dotnet build Behind/Behind.slnx --no-restore
+      - run: dotnet test Behind/tests/Behind.Tests/Behind.Tests.csproj --no-build
 ```
 
 ## Documentation

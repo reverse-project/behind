@@ -23,6 +23,25 @@ every subsequent profile through the current one. A removed link, a later
 removal of the account, an intervening roster departure, or reassignment of
 the member to another account prevents reliance on the older link.
 
+## Completing a draft
+
+`POST /fansub/manage/releases/{releaseId}/complete` accepts
+`{submitterTeamId,releaseVersion}` and requires the translation-write grant
+and a signed-in account. It submits the exact current draft. If the caller
+also has `FanSubReleaseSubmissionModeration.Manage` and current linked
+membership in a participating team, it approves and publishes in the same
+transaction. Otherwise it creates a Pending submission without publishing.
+Success returns `200` with `{id,version,published}`: the ID and version identify
+the publication when `published` is true, or the submission otherwise.
+Failed approval or publication rolls back the submission as well.
+
+The checklist response's `canPublishImmediately` reports that
+moderation-and-membership eligibility; it is not a promise that draft
+validation or publication will succeed. All draft, team-registration,
+checklist, file, and observed-version checks still apply. Stale or rejected
+operations return `409`; configured file-size failures return `413` with
+`{maxBytes}`. The original `/submit` route only submits and remains available.
+
 ## Discarding a draft
 
 `POST /fansub/manage/releases/{id}/discard` accepts
@@ -73,7 +92,7 @@ submission cannot be soft-deleted.
 | `GET /fansub/manage/releases/{releaseId}/teams?releaseVersion=1&page=1&pageSize=20` | Returns the page of team memberships attached to that exact release version. |
 | `POST /fansub/manage/releases/{releaseId}/teams` | Body: `{teamId,releaseVersion,teamVersion}`. Adds the selected active team-profile version; returns `201` and `{id,version}`. |
 | `POST /fansub/manage/releases/{releaseId}/teams/{membershipId}/delete` | Body: `{releaseVersion,expectedVersion}`. Removes only that membership version from that exact release version; returns `204`. |
-| `GET /fansub/manage/releases/{releaseId}/checklist-items?releaseVersion=1&page=1&pageSize=20` | Returns `{items,progress,isSubmitted}` for the exact release version. `progress` is `null` when the checklist is empty; `isSubmitted` indicates that the version is frozen for review. |
+| `GET /fansub/manage/releases/{releaseId}/checklist-items?releaseVersion=1&page=1&pageSize=20` | Returns `{items,progress,isSubmitted,canPublishImmediately}` for the exact release version. `progress` is `null` when the checklist is empty; `isSubmitted` indicates that the version is frozen for review. |
 | `POST /fansub/manage/releases/{releaseId}/checklist-items` | Body: `{releaseVersion,text,locale,completed}`. Adds an item to the current draft; returns `201` and `{id,version}`. |
 | `POST /fansub/manage/releases/{releaseId}/checklist-items/{itemId}` | Body: `{releaseVersion,text,locale,completed,expectedVersion}`. Creates a new item version only when both the item and release versions are current. |
 | `POST /fansub/manage/releases/{releaseId}/checklist-items/{itemId}/delete` | Body: `{releaseVersion,expectedVersion}`. Soft-deletes the exact item version only while the matching release draft is mutable; returns `204`. |

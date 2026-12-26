@@ -6,7 +6,7 @@ The [JSON Schema](../../schemas/fansub-release-download-1.0.0.schema.json)
 describes the JSON size-limit response; successful archive content is binary,
 not JSON.
 
-The route requires `Translation.Read`. It checks that the release and its
+The route requires `FanSubTranslationManagement.Read`. It checks that the release and its
 work-unit, work, and intellectual-property owner chain are active and visible,
 then verifies the exact archive file ID against the latest Published version.
 A newer draft does not hide the previous published archive. Publishing a newer

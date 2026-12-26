@@ -4,7 +4,7 @@ Az ütemezések előre meghatározott műveleteket futtatnak ötmezős, UTC szer
 
 ## Ütemezés létrehozása
 
-Adjon meg egy nevet, válassza ki, hogy az ütemezés engedélyezett legyen-e, majd válasszon műveletet. A műveleteket a Core és a telepített modulok biztosítják: a Core a **Munkamenetek takarítása** (`core.session-cleanup`) és az **Árva fájlok takarítása** (`core.vfs-cleanup`) műveletet adja. A műveletek paraméterei és választható értékei dinamikusan jelennek meg. A sablonparaméterek kattintható `{{helyőrző}}` elemeket mutathatnak; ezek a kurzor pozíciójára szúrhatók be.
+Adjon meg egy nevet, válassza ki, hogy az ütemezés engedélyezett legyen-e, majd válasszon műveletet. A műveleteket a Core és a telepített modulok biztosítják: a Core a **Munkamenetek takarítása** (`core.session-cleanup`), az **Árva fájlok takarítása** (`core.vfs-cleanup`) és az **Inkrementális adatbázis-migráció** (`database-migrator.incremental`) műveletet adja. A műveletek paraméterei és választható értékei dinamikusan jelennek meg. A sablonparaméterek kattintható `{{helyőrző}}` elemeket mutathatnak; ezek a kurzor pozíciójára szúrhatók be.
 
 A cron kifejezés öt, szóközzel elválasztott mezőből áll:
 
@@ -25,6 +25,16 @@ A **Munkamenetek takarítása** művelet véglegesen törli azokat a munkamenete
 ## Árva fájlok takarítása
 
 Az **Árva fájlok takarítása** művelet eltávolítja az ismert VFS-tartalmat és ideiglenes fájlokat, amelyekhez nem tartozik véglegesített metaadatverzió. Megőrzi a bármely verzió által hivatkozott fájlokat, az ismeretlen útvonalakat és a szimbolikus hivatkozásokat. Nem indul automatikusan: törlések vagy sikertelen tranzakciók utáni tárhelyfelszabadításhoz hozzon létre és engedélyezzen ütemezést. Az összegzés tartalmazza a vizsgált, törölt és ismeretlen útvonalak számát; a sikertelen futás ismételhető. Bekapcsolás előtt kérje meg az üzemeltetőt a régi hosztok leállítására, valamint a migrációk, külső fájlmódosítások és közvetlen SQL koordinálására.
+
+## Inkrementális adatbázis-migráció
+
+Az **Inkrementális adatbázis-migráció** művelet a `databasemigrator.json`
+fájlban megadott forrás- és célkapcsolatokat használva, szekvencia alapján
+másolja a beállított változásokat. Csak akkor érhető el, ha az
+`IncrementalEnabled` értéke `true`, és legalább egy érvényes tábla/szekvencia
+hozzárendelés be van állítva. Ez haladó művelet: ütemezés előtt ellenőrizze a
+hozzárendelést és a célt. A kezdeti teljes másolásról és adatbázis-átállásról
+a [Beállítások](./managing-settings.md) oldalon olvashat.
 
 ## Résztvevők és e-mail
 

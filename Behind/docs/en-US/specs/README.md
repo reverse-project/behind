@@ -11,6 +11,7 @@
 | [FanSub published release archive download](./fansub-release-download-1.0.0.md) | 1.0.0 | Current |
 | [FanSub draft-page preview URL API](./fansub-draft-preview-api-1.0.0.md) | 1.0.0 | Current |
 | [FanSub release editor API](./fansub-release-editor-api-1.0.0.md) | 1.0.0 | Current |
+| [FanSub release submission moderation API](./fansub-release-submissions-api-1.0.0.md) | 1.0.0 | Current |
 | [FanSub team registration submission API](./fansub-team-registration-submission-api-1.0.0.md) | 1.0.0 | Current |
 | [FanSub team account management API](./fansub-team-account-management-api-1.0.0.md) | 1.0.0 | Current |
 | [FanSub work-team assignment API](./fansub-work-team-assignments-api-1.0.0.md) | 1.0.0 | Current |

@@ -53,6 +53,12 @@ Mentett elrendezés hiányában a BehindDotHu kezdőlapja FanSub-katalógusfejl�
 
 A konfigurációs fájlokat és a tanúsítványt az eszköz közvetlenül írja, a meglévő fájlokat felülíró `--force` esetén is, így a fájlok bind csatolásai megmaradnak. Az írás nem atomi; kényszerített újrageneráláskor állítsa le az olvasókat, írási hiba után pedig futtassa újra a parancsot. Ha egy elvárt fájl helyén könyvtár található, tartalmának ellenőrzése után helyezze azt át.
 
+### Adatbázis-migrátor modul
+
+Az opcionális `database-migrator` modul biztosítja az Adminisztráció > Adatbázis-migrátor felületet, és `RawDatabase.Manage` jogosultságot igényel. A `databasemigrator.json` beállításai elnevezett forrás- és célkapcsolatokat, egymástól független SQLite/PostgreSQL szolgáltatótípusokat választanak, növekményes másolást kapcsolhatnak be, valamint kizárható migrációs előzményeket és táblákat sorolhatnak fel. A kizárások kifejezettek, és egyik sem következik a másikból. A teljes másolás lecseréli a cél sorait; a növekményes futások mentik a táblák ellenőrzőpontját, és a leképezés sorszámoszlopának változásakor vissza kell állítani a megfelelő ellenőrzőpontot.
+
+A modul állapot-, indítás- és megszakítási végpontokat tesz elérhetővé; az ütemező is meghívhatja a `database-migrator.incremental` műveletet. A művelet nem hajt végre másolást, ha a modul letiltott, vagy ha már fut egy másik migráció. A modul felülete és ütemezett művelete nem helyettesíti a szolgáltató migrátorát: az adatok másolása előtt futtassuk az alkalmazás adatbázis-migrátor konténerét vagy projektjét az EF-sémák összehangolásához.
+
 ### Adatvédelmi tanúsítvány
 
 Adatvédelmi tanúsítvány és a hozzá tartozó `security.json` konfiguráció létrehozása:

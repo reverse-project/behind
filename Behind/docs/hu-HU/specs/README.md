@@ -11,6 +11,7 @@
 | [FanSub közzétett kiadásarchívumának letöltése](./fansub-release-download-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub piszkozatoldal-előnézeti URL API](./fansub-draft-preview-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub kiadás-szerkesztő API](./fansub-release-editor-api-1.0.0.md) | 1.0.0 | Aktuális |
+| [FanSub megjelenésbeküldések moderációs API-ja](./fansub-release-submissions-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub csapatregisztrációs beküldési API](./fansub-team-registration-submission-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub csapattagság-kezelési API](./fansub-team-account-management-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub mű-csapat hozzárendelési API](./fansub-work-team-assignments-api-1.0.0.md) | 1.0.0 | Aktuális |

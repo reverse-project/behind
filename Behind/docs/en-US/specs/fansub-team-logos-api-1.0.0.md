@@ -1,7 +1,8 @@
 # FanSub team logos HTTP API 1.0.0
 
-Status: current. The API requires an installed, enabled FanSub module,
-authentication, and `FanSubTeamManagement.Write`.
+Status: current. The API requires an installed, enabled FanSub module.
+Management routes require authentication and `FanSubTeamManagement.Write`;
+the public logo route requires `FanSubCatalogManagement.Read`.
 
 ## Upload or replace a logo
 
@@ -27,8 +28,14 @@ The operation is version-checked; stale versions return `409`. A missing,
 inactive, or logo-less team returns `404`.
 
 `GET /fansub/manage/teams/{id}/logos/{logoId}` serves only the team's current
-scoped logo. Management image responses use `Cache-Control: no-store`; no
-public team-logo route is exposed by this API.
+scoped logo. Management image responses use `Cache-Control: no-store`.
+
+`GET /fansub/catalog/teams/{id}/logos/{logoId}` serves the current scoped logo
+of an active, publicly visible team. Its current profile must pass registration,
+age, content-locale and deletion visibility checks. Missing, replaced or
+wrong-team logos return `404`. Responses use `Cache-Control: no-store`.
+Public team list and profile responses expose this route through their
+nullable `logoImageUrl`; they never use the management-only URL.
 
 The matching JSON Schema is
 `docs/schemas/fansub-team-logos-api-1.0.0.schema.json`.

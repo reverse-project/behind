@@ -4,7 +4,7 @@ Schedules run predefined actions on a five-field cron expression in UTC. Open **
 
 ## Creating a schedule
 
-Enter a name, choose whether the schedule is enabled, and select an action. Actions are supplied by Core and installed modules: Core provides **Session cleanup** (`core.session-cleanup`) and **Orphaned file cleanup** (`core.vfs-cleanup`). Available parameters and choices are provided by each action and shown dynamically. A template parameter can expose clickable `{{placeholder}}` chips; clicking a chip inserts it at the cursor.
+Enter a name, choose whether the schedule is enabled, and select an action. Actions are supplied by Core and installed modules: Core provides **Session cleanup** (`core.session-cleanup`), **Orphaned file cleanup** (`core.vfs-cleanup`) and **Incremental database migration** (`database-migrator.incremental`). Available parameters and choices are provided by each action and shown dynamically. A template parameter can expose clickable `{{placeholder}}` chips; clicking a chip inserts it at the cursor.
 
 A cron expression has five whitespace-separated fields:
 
@@ -25,6 +25,15 @@ The **Session cleanup** action permanently deletes sessions that were invalidate
 ## Orphaned file cleanup
 
 The **Orphaned file cleanup** action removes recognized VFS content and temporary files without a matching committed metadata version. It keeps files referenced by any version, unknown paths and symbolic links. It is not scheduled automatically: create and enable a schedule to reclaim disk space after deletions or failed transactions. The run summary reports examined, removed and unrecognized paths; a failed run can be retried. Ask the operator to stop older hosts and coordinate migrations, external file changes and direct SQL before enabling it.
+
+## Incremental database migration
+
+The **Incremental database migration** action copies configured sequence-based
+changes using the source and target connections in `databasemigrator.json`.
+It is available only when `IncrementalEnabled` is true and at least one valid
+table/sequence mapping is configured. This is an advanced operation: verify the
+mapping and target before enabling a schedule. For the initial full copy and
+database cutover, see [Settings](./managing-settings.md#database-migration).
 
 ## Participants and email
 

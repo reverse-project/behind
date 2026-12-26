@@ -853,7 +853,7 @@ Az `ITwoFactorQueries` / `ITwoFactorCommands` (`TwoFactorQueries`, `TwoFactorCom
 
 ## Felhasználói beállítások
 
-A `UserSettings` tábla (`AddUserSettings` migráció) egyszerű, felhasználónkénti kulcs/érték párokat tárol: `UserId` (a `Users` táblára mutató idegen kulcs, kaszkádolt törlés), `Key` (legfeljebb 64) és `Value` (legfeljebb 256), az elsődleges kulcs a `UserId` + `Key`. A `UserGrants`-hoz hasonló megosztott típusú kapcsolótábla, nem auditált entitás, ezért az `IUserSettingQueries` / `IUserSettingCommands` olvassa és írja, és nincs audit címkéje. Az egyetlen eddigi kulcs a `locale` (`UserSettingKeys.Locale`).
+A `UserSettings` tábla (`AddUserSettings` migráció) egyszerű, felhasználónkénti kulcs/érték párokat tárol: `UserId` (a `Users` táblára mutató idegen kulcs, kaszkádolt törlés), `Key` (legfeljebb 64) és `Value` (legfeljebb 256), az elsődleges kulcs a `UserId` + `Key`. A `UserGrants`-hoz hasonló megosztott típusú kapcsolótábla, nem auditált entitás, ezért az `IUserSettingQueries` / `IUserSettingCommands` olvassa és írja, és nincs audit címkéje. A Core biztosítja a `locale` kulcsot (`UserSettingKeys.Locale`); az engedélyezett modulok emellett leíróban meghatározott véges választásokat is közzétesznek. Például a FanSub a `fansub.reader.mode` és `fansub.reader.fit` kulcsokat adja meg. A modul letiltása elrejti a profilbeállításait, de nem törli a mentett értékeket.
 
 ## Verziózott oldalak
 

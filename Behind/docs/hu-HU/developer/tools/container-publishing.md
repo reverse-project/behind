@@ -8,6 +8,13 @@ A repository [`tools`](../../../../tools) mappájában található szkriptek elk
 - Podman
 - Hozzáférés a célként használt konténerregisztrihez és hitelesítési adatok a `podman login` parancshoz
 
+A projektkönyvtárakban található futásidejű JSON-konfigurációs fájlok a Debug
+build kimenetébe bekerülnek, de a Release build kimenetébe, a közzétett
+csomagokba és képekbe nem. A buildhez és a közzétételhez nem szükségesek.
+A közzétett alkalmazás futtatásakor külön biztosítsa a megfelelő konfigurációt.
+A közzététel hibával leáll, ha váratlan JSON-fájlok maradnak a kimeneti
+könyvtárban; használjon tiszta könyvtárat, vagy távolítsa el a megmaradt fájlokat.
+
 Az alkalmazások önálló futtatókörnyezettel kerülnek közzétételre, és legalább a
 .NET 11.0.1 futtatókörnyezetet igénylik. A
 [CVE-2026-128145](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)

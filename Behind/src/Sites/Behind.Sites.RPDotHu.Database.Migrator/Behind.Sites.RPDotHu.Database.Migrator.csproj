@@ -31,15 +31,4 @@
       <PackageReference Include="Microsoft.Extensions.Hosting" />
     </ItemGroup>
 
-    <Target Name="ExcludeCoreMigratorConfigFromPublish" AfterTargets="GetCopyToPublishDirectoryItems">
-      <PropertyGroup>
-        <CoreMigratorDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\Core\Behind.Core.Database.Migrator\'))</CoreMigratorDir>
-      </PropertyGroup>
-      <ItemGroup>
-        <_SourceItemsToCopyToPublishDirectory Remove="$(CoreMigratorDir)backend.json;$(CoreMigratorDir)database.json" />
-        <_SourceItemsToCopyToPublishDirectoryAlways Remove="$(CoreMigratorDir)backend.json;$(CoreMigratorDir)database.json" />
-        <_SourceItemsToCopyToPublishDirectoryIfDifferent Remove="$(CoreMigratorDir)backend.json;$(CoreMigratorDir)database.json" />
-      </ItemGroup>
-    </Target>
-
 </Project>

@@ -12,4 +12,12 @@
             </KnownFrameworkReference>
         </ItemGroup>
     </Target>
+    <Target Name="ExcludeReferencedRuntimeConfigurationFromBundle" BeforeTargets="_ComputeFilesToBundle" Condition="'$(PublishSingleFile)' == 'true' and '$(PublishAot)' != 'true'">
+        <ItemGroup>
+            <ResolvedFileToPublish Update="@(ResolvedFileToPublish)"
+                                   Condition="($([MSBuild]::ValueOrDefault('%(ResolvedFileToPublish.RelativePath)', '').EndsWith('.runtimeconfig.json')) and '%(ResolvedFileToPublish.RelativePath)' != '$(ProjectRuntimeConfigFileName)') or ($([MSBuild]::ValueOrDefault('%(ResolvedFileToPublish.RelativePath)', '').EndsWith('.deps.json')) and '%(ResolvedFileToPublish.RelativePath)' != '$(ProjectDepsFileName)')">
+                <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+            </ResolvedFileToPublish>
+        </ItemGroup>
+    </Target>
 </Project>

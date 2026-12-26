@@ -33,10 +33,6 @@
     </ItemGroup>
 
     <ItemGroup>
-      <None Remove="security.json" />
-    </ItemGroup>
-
-    <ItemGroup>
         <EmbeddedResource Include="Frontend\**\*" />
         <EmbeddedResource Include="..\..\..\..\LICENSE" Link="Frontend\licenses\Behind.txt" />
     </ItemGroup>

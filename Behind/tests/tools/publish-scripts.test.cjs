@@ -25,7 +25,7 @@ const images = {
 const defaultRepository = "ghcr.io/reverse-project/behind";
 const customRepository = "registry.example:5000/example/behind";
 const toolsProjects = {
-    "publish-core-tools-container.sh": "Behind.Web.Tools",
+    "publish-core-tools-container.sh": "Behind.Core.Tools",
     "publish-web-tools-container.sh": "Behind.Web.Tools",
     "publish-sites-behinddothu-tools-container.sh": "Behind.Sites.BehindDotHu.Tools",
     "publish-sites-fse-tools-container.sh": "Behind.Sites.FSE.Tools",
@@ -149,6 +149,16 @@ test("publishing stops on failures and cleans up created manifests", () => {
         assert.ok(subsequent.every(command => command.startsWith("podman manifest rm ")), failure);
         assert.equal(subsequent.length > 0, created, failure);
         assert.doesNotMatch(result.stdout, /Published .* \(latest/);
+    }
+});
+
+test("every individual publisher stops when its first image build fails", () => {
+    for (const script of Object.keys(images)) {
+        const result = runScript(script, customRepository, "dotnet publish /t:PublishContainer -r linux-x64");
+        assert.equal(result.status, 17, `${script}: ${result.stderr}`);
+        assert.match(result.stderr, /ERROR/);
+        assert.equal(result.commands.filter(command => command.startsWith("dotnet publish ")).length, 1);
+        assert.ok(!result.commands.some(command => command.startsWith("podman manifest ")));
     }
 });
 

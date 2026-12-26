@@ -31,36 +31,4 @@
       <PackageReference Include="Microsoft.Extensions.Hosting" />
     </ItemGroup>
 
-    <ItemGroup>
-      <Content Update="database.json">
-        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
-        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      </Content>
-      <Content Update="backend.json">
-        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
-        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      </Content>
-      <None Remove="database.json" />
-      <None Remove="backend.json" />
-      <Content Include="backend.json">
-        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      </Content>
-      <Content Include="database.json">
-        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      </Content>
-    </ItemGroup>
-
-    <Target Name="ExcludeCoreMigratorConfigFromPublish" AfterTargets="GetCopyToPublishDirectoryItems">
-      <PropertyGroup>
-        <CoreMigratorDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\Core\Behind.Core.Database.Migrator\'))</CoreMigratorDir>
-      </PropertyGroup>
-      <ItemGroup>
-        <_SourceItemsToCopyToPublishDirectory Remove="$(CoreMigratorDir)backend.json;$(CoreMigratorDir)database.json" />
-        <_SourceItemsToCopyToPublishDirectoryAlways Remove="$(CoreMigratorDir)backend.json;$(CoreMigratorDir)database.json" />
-        <_SourceItemsToCopyToPublishDirectoryIfDifferent Remove="$(CoreMigratorDir)backend.json;$(CoreMigratorDir)database.json" />
-      </ItemGroup>
-    </Target>
-
 </Project>

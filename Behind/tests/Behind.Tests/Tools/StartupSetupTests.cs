@@ -1567,15 +1567,15 @@ public sealed class StartupSetupTests : IDisposable
         var exampleJson = File.ReadAllText(Path.Combine(ConfigDirectory, "example.json"));
         using var document = JsonDocument.Parse(exampleJson);
         JsonProperty example = Assert.Single(document.RootElement.EnumerateObject());
-        Assert.True(string.Equals("Example", example.Name, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Example", example.Name, ignoreCase: true);
         JsonProperty nested = Assert.Single(example.Value.EnumerateObject());
-        Assert.True(string.Equals("Nested", nested.Name, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Nested", nested.Name, ignoreCase: true);
         JsonProperty[] values = nested.Value.EnumerateObject().ToArray();
         Assert.Equal(2, values.Length);
-        JsonProperty first = Assert.Single(values.Where(property =>
-            string.Equals("First", property.Name, StringComparison.OrdinalIgnoreCase)));
-        JsonProperty second = Assert.Single(values.Where(property =>
-            string.Equals("Second", property.Name, StringComparison.OrdinalIgnoreCase)));
+        JsonProperty first = Assert.Single(values, property =>
+            string.Equals("First", property.Name, StringComparison.OrdinalIgnoreCase));
+        JsonProperty second = Assert.Single(values, property =>
+            string.Equals("Second", property.Name, StringComparison.OrdinalIgnoreCase));
         Assert.Equal(1, first.Value.GetInt32());
         Assert.Equal(2, second.Value.GetInt32());
         Assert.True(Load(Path.Combine(ConfigDirectory, "other.json")).GetValue<bool>("Other:Enabled"));

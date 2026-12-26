@@ -931,20 +931,20 @@ public sealed class BranchCoverageGapTests
     }
 
     [Theory]
-    [InlineData(0, true)]
-    [InlineData(18, false)]
-    [InlineData(18, true)]
-    [InlineData(13, true)]
-    [InlineData(13, false)]
-    [InlineData(-1, false)]
-    [InlineData(1, true)]
-    [InlineData(65, true)]
-    [InlineData(65, false)]
-    public void ContentAgePolicy_CoversMinimumAgeShapes(int minimumAge, bool hasBirthday)
+    [InlineData(0, true, true)]
+    [InlineData(18, false, false)]
+    [InlineData(18, true, true)]
+    [InlineData(13, true, true)]
+    [InlineData(13, false, false)]
+    [InlineData(-1, false, true)]
+    [InlineData(1, true, true)]
+    [InlineData(65, true, false)]
+    [InlineData(65, false, false)]
+    public void ContentAgePolicy_CoversMinimumAgeShapes(int minimumAge, bool hasBirthday, bool expected)
     {
         var birthday = hasBirthday ? Some(new DateOnly(2000, 1, 1)) : None;
         var result = ContentAgePolicy.Allows(minimumAge, birthday, new DateOnly(2026, 1, 1));
-        Assert.True(result is true or false);
+        Assert.Equal(expected, result);
     }
 
     [Theory]
@@ -1414,7 +1414,7 @@ public sealed class BranchCoverageGapTests
         string? author,
         bool valid)
     {
-        var request = new SaveQuoteRequest(text, author);
+        var request = new SaveQuoteRequest(text ?? string.Empty, author ?? string.Empty);
         Assert.Equal(valid, request.ToDraft().Match(() => false, _ => true));
     }
 

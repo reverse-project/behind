@@ -6,6 +6,7 @@ using Behind.DatabaseMigrator.Domain;
 using Behind.DatabaseMigrator.WebApi;
 using Behind.Tests.Helpers;
 using System.CommandLine;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -93,13 +94,14 @@ public sealed class DatabaseMigratorCommandRunnerIntegrationTests
                 Database = $"missing_{Guid.NewGuid():N}"
             }.ConnectionString;
             var targetConnectionString = $"Data Source={Path.Combine(root, "target.db")}";
-            var runner = new DatabaseMigratorCommandRunner(CreateCatalog());
+            var runner = new RecordingDatabaseMigratorCommand(new DatabaseMigratorCommandRunner(CreateCatalog()));
 
             var exitCode = await InvokeRunnerAsync(
                 runner, missingDatabaseConnectionString, "Postgres", targetConnectionString, "Sqlite",
                 CreateConfigurationDirectory(root));
 
             Assert.Equal(1, exitCode);
+            Assert.Equal(1, runner.ExitCode);
         }
         finally
         {
@@ -123,10 +125,14 @@ public sealed class DatabaseMigratorCommandRunnerIntegrationTests
     {
         var directory = Path.Combine(root, "config");
         Directory.CreateDirectory(directory);
-        foreach (var file in new[] { "database.json", "backend.json", "email.json" })
+        foreach (var file in new[] { "database.json", "email.json" })
         {
             File.WriteAllText(Path.Combine(directory, file), "{}");
         }
+        File.WriteAllText(Path.Combine(directory, "backend.json"), JsonSerializer.Serialize(new
+        {
+            Backend = new { DataDirectory = Path.Combine(root, "data") }
+        }));
         File.WriteAllText(
             Path.Combine(directory, "databasemigrator.json"),
             """
@@ -163,5 +169,17 @@ public sealed class DatabaseMigratorCommandRunnerIntegrationTests
             "--target-provider", targetProvider,
             "--config-directory", configDirectory
         ]).InvokeAsync();
+    }
+
+    private sealed class RecordingDatabaseMigratorCommand(IDatabaseMigratorCommand inner) : IDatabaseMigratorCommand
+    {
+        public int? ExitCode { get; private set; }
+
+        public async Task<int> RunAsync(DatabaseMigratorCommandRequest request, CancellationToken cancellationToken)
+        {
+            var exitCode = await inner.RunAsync(request, cancellationToken);
+            ExitCode = exitCode;
+            return exitCode;
+        }
     }
 }

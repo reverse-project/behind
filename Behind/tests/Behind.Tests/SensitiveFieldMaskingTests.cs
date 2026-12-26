@@ -510,7 +510,7 @@ public sealed class SensitiveFieldMaskingTests
         public string Field = "field-secret";
 
         [Sensible]
-        public string? OptionalField;
+        public string? OptionalField = null;
 
         [JsonIgnore]
         public string IgnoredField = "hidden";

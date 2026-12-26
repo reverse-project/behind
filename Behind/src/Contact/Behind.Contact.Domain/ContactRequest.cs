@@ -1,7 +1,5 @@
 using Behind.Common;
 
-using Behind.Common;
-
 namespace Behind.Contact.Domain;
 
 public sealed record ContactRequest(

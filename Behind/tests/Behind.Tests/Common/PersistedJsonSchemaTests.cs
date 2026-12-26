@@ -7,7 +7,6 @@ using Behind.Contact.Domain;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Domain;
 using Behind.Core.Database.Converters;
-using Behind.Core.Database.Converters;
 using Behind.Core.WebApi.Layouts;
 using Microsoft.Extensions.Options;
 using static Behind.Common.FunctionalExtensions;

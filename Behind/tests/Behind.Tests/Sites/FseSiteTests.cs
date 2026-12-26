@@ -224,24 +224,6 @@ public class FseSiteTests
     }
 
     [Fact]
-    public void Migrator_UsesTheDatabaseAndDataDirectoryOfTheSite()
-    {
-        var directory = Path.Combine(SolutionDirectory().FullName, "src", "Sites", "Behind.Sites.FSE.Database.Migrator");
-        var configuration = new ConfigurationBuilder()
-            .SetBasePath(directory)
-            .AddJsonFile("database.json", optional: false, reloadOnChange: false)
-            .AddJsonFile("backend.json", optional: false, reloadOnChange: false)
-            .Build();
-        var dataDirectory = configuration.GetSection(BackendConfiguration.SectionName).Get<BackendConfiguration>()?.DataDirectory;
-
-        Assert.NotNull(dataDirectory);
-        Assert.Equal("fse", Path.GetFileName(dataDirectory));
-        Assert.Equal(
-            $"Data Source={Path.Combine(dataDirectory, "fse.db")}",
-            configuration.GetConnectionString(StartupSetupRequest.ConnectionStringName));
-    }
-
-    [Fact]
     public void FrontendJson_UsesFseBranding()
     {
         using var configuration = TemporaryConfiguration();

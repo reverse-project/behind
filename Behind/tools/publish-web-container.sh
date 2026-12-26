@@ -2,4 +2,4 @@
 set -Eeuo pipefail
 trap 'publish_error "$LINENO"' ERR
 source "$(dirname "${BASH_SOURCE[0]}")/container-publish-common.sh"
-publish_container "Web/Behind.Web" "web" "$@"
+publish_container "Web/Behind.Web" "web" "$@" || exit $?

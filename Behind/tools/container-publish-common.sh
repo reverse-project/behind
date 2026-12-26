@@ -24,7 +24,9 @@ publish_container() {
     fi
 
     local repository version project_dir
-    repository=$(publish_repository "${1:-}")
+    if ! repository=$(publish_repository "${1:-}"); then
+        return 1
+    fi
     project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../src/$project" && pwd)"
     PUBLISH_MANIFEST="behind-${image//\//-}-manifest"
     PUBLISH_MANIFEST_CREATED=false

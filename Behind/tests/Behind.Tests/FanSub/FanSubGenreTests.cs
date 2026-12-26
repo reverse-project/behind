@@ -878,8 +878,8 @@ public sealed class FanSubGenreTests : IDisposable
         Assert.Equal(VersionedLifecycleResult.Applied,
             await workCommands.DeleteObserved(work.Id.Key, restoredWork.Version, restoredWork.LifecycleToken));
         deletedWork = Assert.Single((await queries.ListWorkAssignments(
-            workId, request, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([])
-            .Where(item => item.Id == work.Id.Key));
+            workId, request, DeletionState.Deleted, includeLifecycleTokens: true)).Results.GetOrElse([]),
+            item => item.Id == work.Id.Key);
         Assert.Equal(VersionedLifecycleResult.Applied,
             await workCommands.HardDeleteObserved(work.Id.Key, deletedWork.Version, deletedWork.LifecycleToken));
     }

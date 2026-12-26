@@ -12,8 +12,8 @@ public abstract class SportCommands<TEntity, TDraft>(ISportContext context)
 {
     protected ISportContext Sport => context;
 
-    protected TEntity WithShadow<TEntity>(TEntity entity, string property, object? value)
-        where TEntity : class
+    protected TShadowEntity WithShadow<TShadowEntity>(TShadowEntity entity, string property, object? value)
+        where TShadowEntity : class
     {
         Database.Entry(entity).Property(property).CurrentValue = value;
         return entity;

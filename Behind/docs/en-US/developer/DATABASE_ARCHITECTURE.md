@@ -1025,8 +1025,11 @@ Developers (`RawDatabase.Manage`) can edit the rows of every table as they are s
 Behind can host more modules next to the required Core module. A module never references another module (nor Core): it only references the `Behind.Common*` projects and describes itself with a `ModuleDescriptor` (`Behind.Common.Modules`), including its `ModuleDatabase`:
 
 - `ConfigurationAssembly`: the assembly holding the module `IEntityTypeConfiguration<T>` classes.
+- `SqliteContext` and `PostgresContext`: provider-specific migration `DbContext` types, not the flattened project context. Set each supported provider to its concrete provider-project type; for example, Sport uses `Some(typeof(SportContextSqlite))` and `Some(typeof(SportContextPostgres))`. Unsupported providers keep the default `None`. These contexts source migrations from their provider projects and use `ModuleDescriptor.MigrationsHistoryTable` (`__<key>MigrationsHistory`, e.g. `__sportMigrationsHistory`), separate from Core's migration history. Tools discover the types from the descriptor, while the web host registers independent transfer migration providers.
 - `SoftDeletedEntities`: the root entities that get the soft delete query filter.
 - `ReadOnlyEntities`: the entity names the raw database editor must not write.
+
+`ModuleDescriptor.Database` itself defaults to `None` for modules without persistence. When present, `ModuleDatabase.SqliteContext` and `PostgresContext` each default to `None`; set only the providers the module supports.
 
 Module profile preferences reuse the Core `UserSettings` per-user key/value
 store; module-prefixed keys remain stored when their module is disabled.

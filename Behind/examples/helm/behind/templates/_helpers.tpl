@@ -45,7 +45,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if .Values.postgresql.existing.enabled -}}
 {{- .Values.postgresql.existing.host -}}
 {{- else -}}
-{{- include "behind.suffixedName" (dict "root" . "suffix" "postgresql") -}}
+{{- include "behind.suffixedName" (dict "root" . "suffix" "postgresql-client") -}}
 {{- end -}}
 {{- end -}}
 
@@ -53,7 +53,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if .Values.valkey.existing.enabled -}}
 {{- .Values.valkey.existing.host -}}
 {{- else -}}
-{{- include "behind.suffixedName" (dict "root" . "suffix" "valkey") -}}
+{{- include "behind.suffixedName" (dict "root" . "suffix" "valkey-client") -}}
 {{- end -}}
 {{- end -}}
 
@@ -72,10 +72,21 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $externalValkeyPassword = index $sourceSecret.data .Values.valkey.existing.passwordSecret.key -}}
 {{- end -}}
 {{- end -}}
+{{- $managedPostgresPassword := "" -}}
+{{- $managedValkeyPassword := "" -}}
+{{- $backendSecret := lookup "v1" "Secret" .Release.Namespace (include "behind.backendSecretName" .) -}}
+{{- if and .Values.postgresql.enabled (not .Values.postgresql.existing.enabled) $backendSecret (hasKey $backendSecret "data") (hasKey $backendSecret.data "postgres-password") -}}
+{{- $managedPostgresPassword = index $backendSecret.data "postgres-password" -}}
+{{- end -}}
+{{- if and .Values.valkey.enabled (not .Values.valkey.existing.enabled) $backendSecret (hasKey $backendSecret "data") (hasKey $backendSecret.data "valkey-password") -}}
+{{- $managedValkeyPassword = index $backendSecret.data "valkey-password" -}}
+{{- end -}}
 {{- dict
   "postgresql" .Values.postgresql
   "valkey" .Values.valkey
   "externalPostgresqlPassword" $externalPassword
   "externalValkeyPassword" $externalValkeyPassword
+  "managedPostgresqlPassword" $managedPostgresPassword
+  "managedValkeyPassword" $managedValkeyPassword
   | toJson | sha256sum -}}
 {{- end -}}

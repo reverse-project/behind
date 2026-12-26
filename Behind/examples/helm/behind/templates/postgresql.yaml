@@ -1,5 +1,6 @@
 {{- if .Values.postgresql.enabled -}}
 {{- $name := include "behind.suffixedName" (dict "root" . "suffix" "postgresql") -}}
+{{- $clientName := include "behind.suffixedName" (dict "root" . "suffix" "postgresql-client") -}}
 {{- $claimName := include "behind.suffixedName" (dict "root" . "suffix" "postgresql-data") -}}
 ---
 apiVersion: v1
@@ -11,6 +12,25 @@ metadata:
     app.kubernetes.io/component: postgresql
 spec:
   clusterIP: None
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: {{ include "behind.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: postgresql
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $clientName }}
+  labels:
+    {{- include "behind.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgresql
+spec:
+  type: ClusterIP
   ports:
     - name: postgres
       port: {{ .Values.postgresql.service.port }}

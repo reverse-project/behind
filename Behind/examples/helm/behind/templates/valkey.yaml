@@ -1,5 +1,6 @@
 {{- if .Values.valkey.enabled -}}
 {{- $name := include "behind.suffixedName" (dict "root" . "suffix" "valkey") -}}
+{{- $clientName := include "behind.suffixedName" (dict "root" . "suffix" "valkey-client") -}}
 {{- $claimName := include "behind.suffixedName" (dict "root" . "suffix" "valkey-data") -}}
 ---
 apiVersion: v1
@@ -11,6 +12,25 @@ metadata:
     app.kubernetes.io/component: valkey
 spec:
   clusterIP: None
+  ports:
+    - name: valkey
+      port: 6379
+      targetPort: valkey
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: {{ include "behind.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: valkey
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $clientName }}
+  labels:
+    {{- include "behind.labels" . | nindent 4 }}
+    app.kubernetes.io/component: valkey
+spec:
+  type: ClusterIP
   ports:
     - name: valkey
       port: {{ .Values.valkey.service.port }}

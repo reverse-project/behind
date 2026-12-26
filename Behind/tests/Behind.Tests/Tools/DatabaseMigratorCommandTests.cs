@@ -55,13 +55,51 @@ public sealed class DatabaseMigratorCommandTests
         Assert.Equal("Host=database;Database=target", Assert.Single(request.TargetConnectionString.AsEnumerable()));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Invoke_RejectsConnectionKeyAndConnectionStringForEachEndpoint(
+        bool duplicateSource,
+        bool duplicateTarget)
+    {
+        var migrator = new CapturingMigrator();
+        var root = new RootCommand().AddDatabaseMigratorCommand(migrator);
+        var arguments = new List<string> { "database-migrator" };
+        if (duplicateSource)
+        {
+            arguments.AddRange(["--source", "Source", "--source-connection-string", "Data Source=source.db"]);
+        }
+        else
+        {
+            arguments.AddRange(["--source", "Source"]);
+        }
+        arguments.Add("--source-provider");
+        arguments.Add("Sqlite");
+        if (duplicateTarget)
+        {
+            arguments.AddRange(["--target", "Target", "--target-connection-string", "Data Source=target.db"]);
+        }
+        else
+        {
+            arguments.AddRange(["--target", "Target"]);
+        }
+        arguments.AddRange(["--target-provider", "Sqlite"]);
+
+        var exitCode = await root.Parse(arguments).InvokeAsync();
+
+        Assert.Equal(2, exitCode);
+        Assert.Empty(migrator.Request.AsEnumerable());
+    }
+
     [Fact]
     public async Task Invoke_RejectsInvalidConnectionOrProviderOptions()
     {
         string[][] invalidArguments =
         [
             ["--source-provider", "Sqlite", "--target-provider", "Postgres"],
-            ["--source", "Source", "--source-connection-string", "Data Source=source.db"],
+            ["--source", "Source", "--source-connection-string", "Data Source=source.db", "--source-provider", "Sqlite",
+                "--target", "Target", "--target-provider", "Postgres"],
             ["--source", "Source", "--source-provider", "Sqlite", "--target", "Target"],
             ["--source", "Source", "--source-provider", "Invalid", "--target", "Target", "--target-provider", "Postgres"],
             ["--source", "Source", "--source-provider", "Sqlite", "--target", "Target", "--target-provider", "Invalid"]

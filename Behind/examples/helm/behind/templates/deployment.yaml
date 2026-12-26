@@ -41,7 +41,6 @@ spec:
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       initContainers:
-        {{- if or .Values.postgresql.enabled .Values.postgresql.existing.enabled .Values.valkey.enabled .Values.valkey.existing.enabled }}
         - name: configure-backends
           image: {{ .Values.configInit.image | quote }}
           imagePullPolicy: {{ .Values.configInit.imagePullPolicy }}
@@ -51,12 +50,51 @@ spec:
           args:
             - |
               mkdir -p /app/config
-              {{- if .Values.postgresql.enabled }}
-              cp /backend-config/database.json /app/config/database.json
-              {{- end }}
-              {{- if or .Values.valkey.enabled .Values.valkey.existing.enabled }}
-              cp /backend-config/caching.json /app/config/caching.json
-              {{- end }}
+              sync_backend_config() {
+                source="/backend-config/$1"
+                target="/app/config/$1"
+                state="/app/config/.helm-$1"
+                pending="/app/config/.helm-pending-$1"
+                previous="/backend-config/previous-$1"
+                provider="$2"
+                if [ -f "$source" ]; then
+                  if [ ! -f "$target" ] || { [ -f "$state" ] && cmp -s "$target" "$state"; } || { [ -f "$previous" ] && cmp -s "$target" "$previous"; } || cmp -s "$target" "$source"; then
+                    cp "$source" "$target"
+                    cp "$source" "$state"
+                    rm -f "$pending"
+                  else
+                    echo "ERROR: $target is not recognized as chart-generated and will not be overwritten. Back it up, configure the intended backend explicitly, and restart."
+                    exit 1
+                  fi
+                elif [ -f "$state" ]; then
+                  if [ -f "$target" ] && cmp -s "$target" "$state"; then
+                    rm "$target"
+                    : > "$pending"
+                  elif [ -f "$target" ] && [ -f "$previous" ] && cmp -s "$target" "$previous"; then
+                    rm "$target"
+                    : > "$pending"
+                  elif [ -f "$target" ] && grep -Eq "\"Provider\"[[:space:]]*:[[:space:]]*\"$provider\"" "$target"; then
+                    echo "ERROR: $target still selects $provider, but chart ownership cannot be verified. Back it up and configure the intended backend before restarting."
+                    exit 1
+                  fi
+                  if [ ! -f "$target" ]; then
+                    : > "$pending"
+                  fi
+                  rm "$state"
+                elif [ -f "$target" ] && grep -Eq "\"Provider\"[[:space:]]*:[[:space:]]*\"$provider\"" "$target"; then
+                  if [ -f "$previous" ] && cmp -s "$target" "$previous"; then
+                    rm "$target"
+                    : > "$pending"
+                  else
+                    echo "ERROR: $target still selects $provider, but its ownership cannot be verified. Back it up and configure the intended backend before restarting."
+                    exit 1
+                  fi
+                elif [ ! -f "$target" ]; then
+                  : > "$pending"
+                fi
+              }
+              sync_backend_config database.json Postgres
+              sync_backend_config caching.json RedisCompatible
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           volumeMounts:
@@ -65,7 +103,6 @@ spec:
             - name: backend-config
               mountPath: /backend-config
               readOnly: true
-        {{- end }}
         - name: startup
           image: {{ printf "%s/%s:%s" .Values.image.repository $imageOption.tools .Values.image.tag | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
@@ -89,6 +126,34 @@ spec:
               mountPath: /app/config
             - name: data
               mountPath: /app/data
+        - name: record-default-config
+          image: {{ .Values.configInit.image | quote }}
+          imagePullPolicy: {{ .Values.configInit.imagePullPolicy }}
+          command:
+            - sh
+            - -ec
+          args:
+            - |
+              record_default_config() {
+                target="/app/config/$1"
+                state="/app/config/.helm-$1"
+                pending="/app/config/.helm-pending-$1"
+                if [ -f "$pending" ]; then
+                  if [ ! -f "$target" ]; then
+                    echo "ERROR: $target was not generated before ownership recording"
+                    exit 1
+                  fi
+                  cp "$target" "$state"
+                  rm "$pending"
+                fi
+              }
+              record_default_config database.json
+              record_default_config caching.json
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
         {{- if or .Values.postgresql.enabled .Values.postgresql.existing.enabled }}
         - name: wait-for-postgresql
           image: {{ .Values.postgresql.image | quote }}
@@ -177,11 +242,9 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
-        {{- if or .Values.postgresql.enabled .Values.postgresql.existing.enabled .Values.valkey.enabled .Values.valkey.existing.enabled }}
         - name: backend-config
           secret:
             secretName: {{ include "behind.backendSecretName" . }}
-        {{- end }}
         - name: data
           {{- if .Values.workload.persistence.data.enabled }}
           persistentVolumeClaim:

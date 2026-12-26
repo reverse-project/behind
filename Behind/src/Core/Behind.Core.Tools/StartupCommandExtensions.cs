@@ -50,12 +50,17 @@ public static class StartupCommandExtensions
             {
                 Description = "Keep the configuration files that already exist, so the command can run on every container start"
             };
+            var trackGeneratedBackendConfiguration = new Option<bool>("--track-generated-backend-configuration")
+            {
+                Description = "Create Helm ownership snapshots for newly generated database and caching configuration"
+            };
 
             var create = new Command(
                 "create",
                 "Generate every configuration file with all default values, the secrets and the data protection certificate")
             {
-                dataDirectory, configDirectory, issuer, audience, frontendUrl, emailConfirmation, prompt, force, skipExisting
+                dataDirectory, configDirectory, issuer, audience, frontendUrl, emailConfirmation, prompt, force, skipExisting,
+                trackGeneratedBackendConfiguration
             };
             create.SetAction(arguments =>
             {
@@ -69,7 +74,11 @@ public static class StartupCommandExtensions
                     arguments.GetValue(force),
                     arguments.GetValue(skipExisting),
                     arguments.GetRequiredValue(frontendUrl)
-                ) { Modules = catalog }.Run(Console.Out);
+                )
+                {
+                    Modules = catalog,
+                    TrackGeneratedBackendConfiguration = arguments.GetValue(trackGeneratedBackendConfiguration)
+                }.Run(Console.Out);
             });
 
             root.Add(new Command("startup", "Startup configuration related tools") { create });

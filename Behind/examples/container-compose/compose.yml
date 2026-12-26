@@ -7,9 +7,9 @@ x-behind-config-bind: &behind-config-bind
   selinux: Z
 
 services:
-  core-tools:
-    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/core-tools:${BEHIND_VERSION:-latest}
-    container_name: core-tools
+  web-tools:
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/web-tools:${BEHIND_VERSION:-latest}
+    container_name: web-tools
     restart: "no"
     profiles:
       - init

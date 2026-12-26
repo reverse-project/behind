@@ -2,6 +2,7 @@ using Behind.Common.Database.Modules;
 using Behind.Common.Modules;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using System.Reflection;
 
 namespace Behind.Core.Database;
 
@@ -44,6 +45,21 @@ public sealed class TransferModuleMigration(IModuleMigrator migrator, DbContext 
 
 public static class TransferMigrationProviderExtensions
 {
+    public static IServiceCollection AddTransferModuleMigrationProvider(
+        IServiceCollection services,
+        string name,
+        ModuleDescriptor module,
+        Type contextType,
+        DatabaseProviderOptions provider)
+    {
+        var method = typeof(TransferMigrationProviderExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(candidate =>
+                candidate.Name == nameof(AddTransferModuleMigrationProvider)
+                && candidate.IsGenericMethodDefinition);
+        method.MakeGenericMethod(contextType).Invoke(null, [services, name, module, provider]);
+        return services;
+    }
+
     extension(IServiceCollection services)
     {
         public IServiceCollection AddTransferMigrationProvider<TCore, TVersioning, TMigrator>(

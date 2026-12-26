@@ -1033,8 +1033,11 @@ A fejlesztők (`RawDatabase.Manage`) minden tábla sorait úgy szerkeszthetik, a
 A Behind a kötelező Core modul mellett több modult is képes hostolni. Egy modul sosem hivatkozik másik modulra (a Core-ra sem): csak a `Behind.Common*` projektekre hivatkozik, és egy `ModuleDescriptor`-ral (`Behind.Common.Modules`) írja le magát, benne a `ModuleDatabase`-ével:
 
 - `ConfigurationAssembly`: a modul `IEntityTypeConfiguration<T>` osztályait tartalmazó assembly.
+- `SqliteContext` és `PostgresContext`: szolgáltatóspecifikus migrációs `DbContext` típusok, nem az összevont projektkontextus. Minden támogatott szolgáltatónál a szolgáltatóprojekt konkrét típusát kell megadni; például a Sport esetén `Some(typeof(SportContextSqlite))` és `Some(typeof(SportContextPostgres))`. A nem támogatott szolgáltatók értéke az alapértelmezett `None` marad. Ezek a kontextusok a saját szolgáltatóprojektjük migrációinak forrásai, és a `ModuleDescriptor.MigrationsHistoryTable` táblát használják (`__<kulcs>MigrationsHistory`, például `__sportMigrationsHistory`), külön a Core migrációs előzményeitől. A Tools gazdagépek a leíróból derítik fel a típusokat, a webgazdagép pedig egymástól független átviteli migrációs szolgáltatókat regisztrál.
 - `SoftDeletedEntities`: a gyökérentitások, amelyek megkapják a soft delete lekérdezési szűrőt.
 - `ReadOnlyEntities`: az entitásnevek, amelyeket a nyers adatbázis-szerkesztő nem írhat.
+
+A `ModuleDescriptor.Database` alapértelmezése `None`, ha a modul nem tárol adatbázisban. Ha van ilyen beállítás, a `ModuleDatabase.SqliteContext` és a `PostgresContext` alapértéke külön-külön `None`; csak a támogatott szolgáltatókhoz adjon meg kontextust.
 
 A modulok profilbeállításai a Core felhasználónkénti `UserSettings` kulcs-érték
 tárolóját használják; a modul-előtagos kulcsok kikapcsoláskor is megmaradnak.

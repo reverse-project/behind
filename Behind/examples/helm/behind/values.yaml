@@ -1,0 +1,127 @@
+image:
+  repository: ghcr.io/reverse-project/behind
+  tag: latest
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+  options:
+    web:
+      app: web
+      tools: web-tools
+      migrator: web-database-migrator
+    site-fse:
+      app: sites/fse
+      tools: sites/fse-tools
+      migrator: sites/fse-database-migrator
+    site-rpdothu:
+      app: sites/rpdothu
+      tools: sites/rpdothu-tools
+      migrator: sites/rpdothu-database-migrator
+    site-behinddothu:
+      app: sites/behinddothu
+      tools: sites/behinddothu-tools
+      migrator: sites/behinddothu-database-migrator
+
+podSecurityContext:
+  fsGroup: 1000
+
+containerSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+
+configInit:
+  image: docker.io/library/busybox:1.37
+  imagePullPolicy: IfNotPresent
+
+postgresql:
+  enabled: false
+  image: docker.io/library/postgres:17
+  imagePullPolicy: IfNotPresent
+  database: behind
+  username: behind
+  password: ""
+  existing:
+    enabled: false
+    host: ""
+    port: 5432
+    database: ""
+    username: ""
+    password: ""
+    passwordSecret:
+      name: ""
+      key: password
+    sslMode: Prefer
+  service:
+    port: 5432
+  persistence:
+    enabled: true
+    existingClaim: ""
+    storageClassName: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+  podSecurityContext:
+    fsGroup: 999
+  containerSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+
+valkey:
+  enabled: false
+  image: docker.io/valkey/valkey:8
+  imagePullPolicy: IfNotPresent
+  password: ""
+  existing:
+    enabled: false
+    host: ""
+    port: 6379
+    password: ""
+    passwordSecret:
+      name: ""
+      key: password
+  service:
+    port: 6379
+  persistence:
+    enabled: true
+    existingClaim: ""
+    storageClassName: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 1Gi
+  podSecurityContext:
+    fsGroup: 999
+  containerSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+
+workload:
+  image: web
+  frontendUrl: ""
+  service:
+    type: ClusterIP
+    port: 80
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    host: ""
+    tls:
+      enabled: false
+      secretName: ""
+  persistence:
+    config:
+      enabled: true
+      existingClaim: ""
+      storageClassName: ""
+      accessModes:
+        - ReadWriteOnce
+      size: 1Gi
+    data:
+      enabled: true
+      existingClaim: ""
+      storageClassName: ""
+      accessModes:
+        - ReadWriteOnce
+      size: 10Gi

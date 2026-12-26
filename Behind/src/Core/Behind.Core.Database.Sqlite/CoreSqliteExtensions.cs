@@ -107,5 +107,21 @@ public static class CoreSqliteExtensions
 
             return builder;
         }
+
+        public WebApplicationBuilder RegisterSqliteModule(
+            WebApplicationBuilder builder,
+            ModuleDescriptor module,
+            Type contextType)
+        {
+            TransferMigrationProviderExtensions.AddTransferModuleMigrationProvider(
+                builder.Services, "Microsoft.EntityFrameworkCore.Sqlite", module, contextType, SqliteProviderOptions);
+            database.RegisterProvider<SqliteProvider>(
+                builder.Services,
+                builder.Configuration,
+                services => DatabaseServiceExtensions.AddModuleMigrationDatabase(
+                    services, module, contextType, builder.Configuration, SqliteProviderOptions));
+
+            return builder;
+        }
     }
 }

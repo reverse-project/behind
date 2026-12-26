@@ -16,6 +16,8 @@
         <ProjectReference Include="..\..\Common\Behind.Common.WebApi\Behind.Common.WebApi.csproj" />
         <ProjectReference Include="..\Behind.FanSub.Common\Behind.FanSub.Common.csproj" />
         <ProjectReference Include="..\Behind.FanSub.Database\Behind.FanSub.Database.csproj" />
+        <ProjectReference Include="..\Behind.FanSub.Database.Sqlite\Behind.FanSub.Database.Sqlite.csproj" />
+        <ProjectReference Include="..\Behind.FanSub.Database.Postgres\Behind.FanSub.Database.Postgres.csproj" />
     </ItemGroup>
 
     <ItemGroup>

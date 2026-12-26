@@ -1,7 +1,10 @@
 using Behind.Common.Modules;
 using Behind.Sport.Common;
 using Behind.Sport.Database.Aggregates;
+using Behind.Sport.Database.Postgres;
+using Behind.Sport.Database.Sqlite;
 using Behind.Sport.Domain;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Sport.WebApi;
 
@@ -57,6 +60,8 @@ public static class SportModule
         Frontend = new ModuleFrontend(typeof(SportModule).Assembly),
         Database = new ModuleDatabase(typeof(DisciplineConfiguration).Assembly)
         {
+            SqliteContext = Some(typeof(SportContextSqlite)),
+            PostgresContext = Some(typeof(SportContextPostgres)),
             ContentLocaleEditPolicies = new[]
             {
                 typeof(Discipline), typeof(Position), typeof(StatType), typeof(Season),

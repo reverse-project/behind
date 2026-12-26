@@ -76,13 +76,13 @@ public static class WebApiExtensions
             return builder;
         }
 
-        WebApplicationBuilder AddDatabase()
+        WebApplicationBuilder AddDatabase(DatabaseConfiguration? databaseOverride)
         {
             builder.AddReloadableJsonFile("database.json", false);
 
-            var database = builder.Configuration
-                .GetSection(DatabaseConfiguration.SectionName)
-                .GetOptionAware<DatabaseConfiguration>().GetOrElse(new DatabaseConfiguration());
+            var database = databaseOverride ?? builder.Configuration
+                    .GetSection(DatabaseConfiguration.SectionName)
+                    .GetOptionAware<DatabaseConfiguration>().GetOrElse(new DatabaseConfiguration());
             database.RegisterSqlite(builder);
             database.RegisterPostgres(builder);
 
@@ -357,7 +357,7 @@ public static class WebApiExtensions
             return builder;
         }
 
-        public WebApplicationBuilder AddCore()
+        public WebApplicationBuilder AddCore(DatabaseConfiguration? databaseOverride = null)
         {
             builder.Services.AddModule(CoreModule.Descriptor);
             builder.Services.AddExceptionHandler<BadRequestExceptionHandler>();
@@ -368,7 +368,7 @@ public static class WebApiExtensions
             return builder
                 .AddTypeDescriptors()
                 .AddOpenApi()
-                .AddDatabase()
+                .AddDatabase(databaseOverride)
                 .AddBackend()
                 .AddEmail()
                 .AddServices()

@@ -12,6 +12,7 @@ public static class HostExtensions
         public HostApplicationBuilder AddTools(ModuleCatalog catalog)
         {
             builder.Services.AddSingleton(catalog);
+            builder.Services.AddSingleton<IDatabaseMigratorCommand, DatabaseMigratorCommandRunner>();
             builder.Services.AddHostedService<CommandLineService>();
             builder.Logging.ClearProviders();
             

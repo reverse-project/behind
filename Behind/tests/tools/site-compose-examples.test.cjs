@@ -17,7 +17,7 @@ function service(compose, name) {
 
 test("web Compose initializes configuration before mounting files without creating directories", () => {
     const compose = fs.readFileSync(path.join(examples, "container-compose/compose.yml"), "utf8");
-    const tool = service(compose, "core-tools");
+    const tool = service(compose, "web-tools");
     for (const value of ["profiles:\n      - init", "- startup", "- create", "- --skip-existing",
         "- ./config:/app/config:Z", "- ./data:/app/data:Z"]) {
         assert.ok(tool.includes(value), value);

@@ -1,9 +1,14 @@
 using System.Reflection;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Common.Modules;
 
 public sealed record ModuleDatabase(Assembly ConfigurationAssembly)
 {
+    public Option<Type> SqliteContext { get; init; } = None;
+
+    public Option<Type> PostgresContext { get; init; } = None;
+
     public IReadOnlyList<Type> SoftDeletedEntities { get; init; } = [];
 
     public IReadOnlyList<Type> ContentRestrictedEntities { get; init; } = [];

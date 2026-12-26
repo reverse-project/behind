@@ -1,7 +1,10 @@
 using Behind.Common.Modules;
 using Behind.Quotes.Common;
 using Behind.Quotes.Database.Aggregates;
+using Behind.Quotes.Database.Postgres;
+using Behind.Quotes.Database.Sqlite;
 using Behind.Quotes.Domain;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Quotes.WebApi;
 
@@ -39,6 +42,8 @@ public static class QuotesModule
         Frontend = new ModuleFrontend(typeof(QuotesModule).Assembly),
         Database = new ModuleDatabase(typeof(QuoteConfiguration).Assembly)
         {
+            SqliteContext = Some(typeof(QuotesContextSqlite)),
+            PostgresContext = Some(typeof(QuotesContextPostgres)),
             ContentRestrictedEntities = [typeof(Quote)],
             ContentLocaleEditPolicies = new Dictionary<string, string>
             {

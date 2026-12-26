@@ -42,6 +42,7 @@ Each script logs its progress, publishes Linux x64 and ARM64 images, then pushes
 | [`publish-core-database-migrator-container.sh`](../../../../tools/publish-core-database-migrator-container.sh) | Core database migrator |
 | [`publish-web-container.sh`](../../../../tools/publish-web-container.sh) | Web application |
 | [`publish-web-database-migrator-container.sh`](../../../../tools/publish-web-database-migrator-container.sh) | Web database migrator |
+| [`publish-web-tools-container.sh`](../../../../tools/publish-web-tools-container.sh) | Web Tools host (`web-tools`, used by Compose and the Helm chart) |
 | [`publish-sites-fse-container.sh`](../../../../tools/publish-sites-fse-container.sh) | FSE site |
 | [`publish-sites-fse-database-migrator-container.sh`](../../../../tools/publish-sites-fse-database-migrator-container.sh) | FSE database migrator |
 | [`publish-sites-fse-tools-container.sh`](../../../../tools/publish-sites-fse-tools-container.sh) | FSE Tools CLI |
@@ -64,7 +65,7 @@ bash /path/to/Behind/tools/refresh-site-rpdothu.sh
 bash /path/to/Behind/tools/refresh-site-behinddothu.sh
 ```
 
-The web script uses `core-tools`, `web-database-migrator`, and `web`; each site script uses its corresponding `site-<name>-tools`, `site-<name>-database-migrator`, and `site-<name>` services. Separate Compose examples are provided for [web](../../../../examples/container-compose), [FSE](../../../../examples/container-compose-site-fse), [RP.hu](../../../../examples/container-compose-site-rpdothu), and [Behind.hu](../../../../examples/container-compose-site-behinddothu). For example:
+The web Compose script uses `web-tools`, `web-database-migrator`, and `web`; the Helm chart uses the same dedicated `web-tools` image for web startup. Each site script uses its corresponding `site-<name>-tools`, `site-<name>-database-migrator`, and `site-<name>` services. Separate Compose examples are provided for [web](../../../../examples/container-compose), [FSE](../../../../examples/container-compose-site-fse), [RP.hu](../../../../examples/container-compose-site-rpdothu), and [Behind.hu](../../../../examples/container-compose-site-behinddothu). For example:
 
 ```bash
 cd Behind/examples/container-compose-site-fse

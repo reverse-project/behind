@@ -137,7 +137,7 @@ upgrades before starting the web container:
 
 ```bash
 cd Behind/examples/container-compose
-docker compose --profile init run --rm core-tools
+docker compose --profile init run --rm web-tools
 docker compose --profile init run --rm web-database-migrator
 docker compose up -d web
 ```

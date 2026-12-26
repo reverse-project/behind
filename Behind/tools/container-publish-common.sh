@@ -44,9 +44,9 @@ publish_container() {
 
     cd "$project_dir"
     publish_log "[2/8] Building linux-x64 image"
-    dotnet publish /t:PublishContainer -r linux-x64 -c Release -p:SelfContained=true -p:LocalRegistry=Podman -p:ContainerImageTags=x64
+    dotnet publish /t:PublishContainer -r linux-x64 -c Release -p:SelfContained=true -p:LocalRegistry=Podman -p:ContainerRepository=reverse-project/behind/$image -p:ContainerImageTags=x64
     publish_log "[3/8] Building linux-arm64 image"
-    dotnet publish /t:PublishContainer -r linux-arm64 -c Release -p:SelfContained=true -p:LocalRegistry=Podman -p:ContainerImageTags=arm64
+    dotnet publish /t:PublishContainer -r linux-arm64 -c Release -p:SelfContained=true -p:LocalRegistry=Podman -p:ContainerRepository=reverse-project/behind/$image -p:ContainerImageTags=arm64
     publish_log "[4/8] Creating manifest"
     podman manifest create "$PUBLISH_MANIFEST"
     PUBLISH_MANIFEST_CREATED=true

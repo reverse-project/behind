@@ -97,5 +97,21 @@ public static class CorePostgresExtensions
 
             return builder;
         }
+
+        public WebApplicationBuilder RegisterPostgresModule(
+            WebApplicationBuilder builder,
+            ModuleDescriptor module,
+            Type contextType)
+        {
+            TransferMigrationProviderExtensions.AddTransferModuleMigrationProvider(
+                builder.Services, "Npgsql.EntityFrameworkCore.PostgreSQL", module, contextType, PostgresProviderOptions);
+            database.RegisterProvider<PostgresProvider>(
+                builder.Services,
+                builder.Configuration,
+                services => DatabaseServiceExtensions.AddModuleMigrationDatabase(
+                    services, module, contextType, builder.Configuration, PostgresProviderOptions));
+
+            return builder;
+        }
     }
 }

@@ -2,7 +2,10 @@ using System.Text.Json;
 using Behind.Common.Modules;
 using Behind.Forum.Common;
 using Behind.Forum.Database.Aggregates;
+using Behind.Forum.Database.Postgres;
+using Behind.Forum.Database.Sqlite;
 using Behind.Forum.Domain;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Forum.WebApi;
 
@@ -49,6 +52,8 @@ public static class ForumModule
         Frontend = new ModuleFrontend(typeof(ForumModule).Assembly, ["modules/forum/css/forum.css"]),
         Database = new ModuleDatabase(typeof(ForumBoardConfiguration).Assembly)
         {
+            SqliteContext = Some(typeof(ForumContextSqlite)),
+            PostgresContext = Some(typeof(ForumContextPostgres)),
             ContentRestrictedEntities = [typeof(ForumBoardCategory), typeof(ForumBoard), typeof(ForumPost)],
             ContentLocaleEditPolicies = new Dictionary<string, string>
             {

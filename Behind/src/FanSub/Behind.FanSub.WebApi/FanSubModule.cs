@@ -2,10 +2,13 @@ using System.Text.Json;
 using Behind.Common.Modules;
 using Behind.FanSub.Common;
 using Behind.FanSub.Database.Aggregates;
+using Behind.FanSub.Database.Postgres;
+using Behind.FanSub.Database.Sqlite;
 using Behind.FanSub.Domain;
 using Behind.FanSub.WebApi.ContentLinks;
 using Behind.FanSub.WebApi.Configuration;
 using Behind.FanSub.WebApi.Profile;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.FanSub.WebApi;
 
@@ -163,6 +166,8 @@ public static class FanSubModule
         ],
         Database = new ModuleDatabase(typeof(IntellectualPropertyConfiguration).Assembly)
         {
+            SqliteContext = Some(typeof(FanSubContextSqlite)),
+            PostgresContext = Some(typeof(FanSubContextPostgres)),
             ReadOnlyEntities = [nameof(FanSubWorkSubscription)],
             SoftDeletedEntities =
             [

@@ -40,6 +40,17 @@ postgresql:
   database: behind
   username: behind
   password: ""
+  existing:
+    enabled: false
+    host: ""
+    port: 5432
+    database: ""
+    username: ""
+    password: ""
+    passwordSecret:
+      name: ""
+      key: password
+    sslMode: Prefer
   service:
     port: 5432
   persistence:
@@ -61,6 +72,14 @@ valkey:
   image: docker.io/valkey/valkey:8
   imagePullPolicy: IfNotPresent
   password: ""
+  existing:
+    enabled: false
+    host: ""
+    port: 6379
+    password: ""
+    passwordSecret:
+      name: ""
+      key: password
   service:
     port: 6379
   persistence:

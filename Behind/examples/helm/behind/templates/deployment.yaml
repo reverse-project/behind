@@ -31,6 +31,8 @@ spec:
         app.kubernetes.io/name: {{ include "behind.name" . }}
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: {{ .Values.workload.image }}
+      annotations:
+        checksum/backend-config: {{ include "behind.backendChecksum" . | quote }}
     spec:
       {{- with .Values.image.pullSecrets }}
       imagePullSecrets:
@@ -39,7 +41,7 @@ spec:
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       initContainers:
-        {{- if or .Values.postgresql.enabled .Values.valkey.enabled }}
+        {{- if or .Values.postgresql.enabled .Values.postgresql.existing.enabled .Values.valkey.enabled .Values.valkey.existing.enabled }}
         - name: configure-backends
           image: {{ .Values.configInit.image | quote }}
           imagePullPolicy: {{ .Values.configInit.imagePullPolicy }}
@@ -52,7 +54,7 @@ spec:
               {{- if .Values.postgresql.enabled }}
               cp /backend-config/database.json /app/config/database.json
               {{- end }}
-              {{- if .Values.valkey.enabled }}
+              {{- if or .Values.valkey.enabled .Values.valkey.existing.enabled }}
               cp /backend-config/caching.json /app/config/caching.json
               {{- end }}
           securityContext:
@@ -87,7 +89,7 @@ spec:
               mountPath: /app/config
             - name: data
               mountPath: /app/data
-        {{- if .Values.postgresql.enabled }}
+        {{- if or .Values.postgresql.enabled .Values.postgresql.existing.enabled }}
         - name: wait-for-postgresql
           image: {{ .Values.postgresql.image | quote }}
           imagePullPolicy: {{ .Values.postgresql.imagePullPolicy }}
@@ -96,18 +98,18 @@ spec:
             - -ec
           args:
             - |
-              until pg_isready -h {{ include "behind.suffixedName" (dict "root" . "suffix" "postgresql") | quote }} -p {{ .Values.postgresql.service.port }} -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do
+              until pg_isready -h {{ include "behind.postgresqlHost" . | quote }} -p {{ ternary .Values.postgresql.existing.port .Values.postgresql.service.port .Values.postgresql.existing.enabled }} -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do
                 sleep 2
               done
           env:
             - name: POSTGRES_USER
-              value: {{ .Values.postgresql.username | quote }}
+              value: {{ ternary .Values.postgresql.existing.username .Values.postgresql.username .Values.postgresql.existing.enabled | quote }}
             - name: POSTGRES_DB
-              value: {{ .Values.postgresql.database | quote }}
+              value: {{ ternary .Values.postgresql.existing.database .Values.postgresql.database .Values.postgresql.existing.enabled | quote }}
           securityContext:
             {{- toYaml .Values.postgresql.containerSecurityContext | nindent 12 }}
         {{- end }}
-        {{- if .Values.valkey.enabled }}
+        {{- if or .Values.valkey.enabled .Values.valkey.existing.enabled }}
         - name: wait-for-valkey
           image: {{ .Values.valkey.image | quote }}
           imagePullPolicy: {{ .Values.valkey.imagePullPolicy }}
@@ -116,7 +118,7 @@ spec:
             - -ec
           args:
             - |
-              until valkey-cli --no-auth-warning -h {{ include "behind.suffixedName" (dict "root" . "suffix" "valkey") | quote }} -p {{ .Values.valkey.service.port }} -a "$VALKEY_PASSWORD" ping | grep -q PONG; do
+              until valkey-cli --no-auth-warning -h {{ include "behind.valkeyHost" . | quote }} -p {{ ternary .Values.valkey.existing.port .Values.valkey.service.port .Values.valkey.existing.enabled }} -a "$VALKEY_PASSWORD" ping | grep -q PONG; do
                 sleep 2
               done
           env:
@@ -175,7 +177,7 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
-        {{- if or .Values.postgresql.enabled .Values.valkey.enabled }}
+        {{- if or .Values.postgresql.enabled .Values.postgresql.existing.enabled .Values.valkey.enabled .Values.valkey.existing.enabled }}
         - name: backend-config
           secret:
             secretName: {{ include "behind.backendSecretName" . }}

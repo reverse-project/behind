@@ -67,6 +67,51 @@ on upgrades. Treat the chart's generated Secret as sensitive. Configure
 `postgresql.persistence` and `valkey.persistence` to size or select storage;
 set either persistence `enabled` to `false` only for disposable environments.
 
+To connect to an existing PostgreSQL server instead of installing one, enable
+`postgresql.existing` and supply its address and database credentials. For
+example, use a Kubernetes Secret named `production-postgres-auth` with a
+`password` key:
+
+```sh
+helm upgrade --install behind ./Behind/examples/helm/behind \
+  --set postgresql.existing.enabled=true \
+  --set postgresql.existing.host=postgres.example.com \
+  --set postgresql.existing.database=behind \
+  --set postgresql.existing.username=behind \
+  --set postgresql.existing.passwordSecret.name=production-postgres-auth \
+  --set postgresql.existing.passwordSecret.key=password \
+  --set postgresql.existing.sslMode=Require
+```
+
+The Secret must be in the release namespace, and the Helm identity needs
+permission to read it. The chart creates `database.json` from these settings
+and copies it into the workload config volume before startup and migration.
+No PostgreSQL StatefulSet or database PVC is created for this mode. The
+database must already exist and be reachable from the cluster. Protect the
+chart-generated Secret and config volume because both contain the connection
+string. Changes to the connection settings or source password Secret roll the
+app pod so its init container refreshes `database.json`.
+
+To connect to an existing Valkey server, set
+`valkey.existing.enabled=true`, its host and port, and either a password or a
+same-namespace Kubernetes Secret reference:
+
+```sh
+helm upgrade --install behind ./Behind/examples/helm/behind \
+  --set valkey.existing.enabled=true \
+  --set valkey.existing.host=valkey.example.com \
+  --set valkey.existing.port=6379 \
+  --set valkey.existing.passwordSecret.name=production-valkey-auth \
+  --set valkey.existing.passwordSecret.key=password
+```
+
+The Helm identity needs permission to read the referenced Secret. The chart
+generates `caching.json` with the Redis-compatible provider and copies it into
+the config volume before startup. It does not create a Valkey StatefulSet or
+cache PVC in this mode. Protect the generated Secret and config volume; a
+change to the source password Secret rolls the app pod so it refreshes
+`caching.json`.
+
 ## Configuration and storage
 
 `workload.frontendUrl` is generated from the ingress host and TLS setting when

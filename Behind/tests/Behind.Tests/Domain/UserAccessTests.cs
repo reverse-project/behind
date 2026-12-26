@@ -121,15 +121,15 @@ public class UserAccessTests
             BuiltInAccess.Restrictions.Select(restriction => restriction.Restriction.Name));
         Assert.Equal(
             BuiltInAccess.Restrictions.Count,
-            BuiltInAccess.Restrictions.Select(restriction => restriction.Id).Distinct().Count());
-        Assert.Empty(BuiltInAccess.Restrictions.Select(restriction => restriction.Id).Intersect(BuiltInAccess.Grants.Select(grant => grant.Id)));
+            BuiltInAccessPersistence.Restrictions.Select(restriction => restriction.Id).Distinct().Count());
+        Assert.Empty(BuiltInAccessPersistence.Restrictions.Select(restriction => restriction.Id).Intersect(BuiltInAccessPersistence.Grants.Select(grant => grant.Id)));
     }
 
     [Fact]
     public void IsBuiltIn_RecognisesOnlyTheSeededRoles()
     {
-        Assert.True(BuiltInAccess.IsBuiltIn(BuiltInAccess.Users.Id));
-        Assert.False(BuiltInAccess.IsBuiltIn(Guid.NewGuid()));
+        Assert.True(BuiltInAccessPersistence.IsBuiltIn(BuiltInAccessPersistence.Users.Id));
+        Assert.False(BuiltInAccessPersistence.IsBuiltIn(Guid.NewGuid()));
     }
 
     [Fact]

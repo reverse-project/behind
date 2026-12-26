@@ -8,8 +8,32 @@ namespace Behind.Forum.Database.Commands;
 
 public sealed class ForumBoardCommands(IForumContext context) : VersionedCommands<ForumBoard, ForumBoard>(context)
 {
-    protected override ForumBoard Build(ForumBoard draft) =>
-        draft with { Name = draft.Name.Trim(), Description = draft.Description.Trim() };
+    private Guid? _categoryId;
+    private ForumBoardCategory? _category;
+
+    public async Task<VersionedSaveResult> Save(
+        Guid? id,
+        ForumBoard draft,
+        Guid? categoryId,
+        CancellationToken cancellationToken = default)
+    {
+        _categoryId = categoryId;
+        return id is { } key
+            ? await base.Update(key, draft, cancellationToken)
+            : await base.Create(draft, cancellationToken);
+    }
+
+    protected override ForumBoard Build(ForumBoard draft)
+    {
+        var entity = draft with
+        {
+            Name = draft.Name.Trim(),
+            Description = draft.Description.Trim(),
+            Category = _category.ToOption()
+        };
+        Database.Entry(entity).Property<Guid?>("CategoryId").CurrentValue = _categoryId;
+        return entity;
+    }
 
     protected override Task<Option<string>> Validate(Guid key, ForumBoard draft, CancellationToken cancellationToken) =>
         ValidateDraft(draft, cancellationToken);
@@ -22,11 +46,15 @@ public sealed class ForumBoardCommands(IForumContext context) : VersionedCommand
             return Some("invalid");
         }
 
-        if (draft.CategoryId is { } categoryId
-            && !await context.ForumBoardCategories.LatestOf(context.ForumBoardCategories).OfKey(categoryId)
-                .AnyAsync(cancellationToken))
+        _category = null;
+        if (_categoryId is { } categoryId)
         {
-            return Some("unknownCategory");
+            _category = await context.ForumBoardCategories.LatestOf(context.ForumBoardCategories).OfKey(categoryId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (_category is null)
+            {
+                return Some("unknownCategory");
+            }
         }
 
         return None;
@@ -36,7 +64,7 @@ public sealed class ForumBoardCommands(IForumContext context) : VersionedCommand
     {
         using var scope = context.SoftDelete.IncludeDeleted();
 
-        return await context.ForumPosts.AnyAsync(post => post.BoardId == key, cancellationToken);
+        return await context.ForumPosts.AnyAsync(post => EF.Property<Guid>(post, "BoardId") == key, cancellationToken);
     }
 
 }

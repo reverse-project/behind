@@ -1,5 +1,8 @@
 # Project Overview
 
+Modules use the shared content-link service to associate their visible resources
+with resources from other modules without a direct project dependency.
+
 ## Module configuration fields
 
 Modules can declare non-sensitive `ModuleConfigurationField` entries in their
@@ -9,13 +12,18 @@ the validator. The field's regular default is used by Settings. An optional
 startup-default factory receives the data-directory path and is used only when
 the bundled host generates startup files; Markdown Viewer uses it for its
 `docs` and `docs-site` paths.
+String fields can declare `Choices` for fixed options or `ConnectionStringKeys`
+to select names from the effective `ConnectionStrings` configuration without
+disclosing connection values. Their validators still govern saved values.
 
 ## Shared notifications
 
 Core provides a menu bell, durable per-user read/archive receipts and optional
 encrypted Web Push. Modules publish through Common.Database.Modules
 `IModuleNotifications`, without Core dependencies, and register Common.WebApi
-`IModuleNotificationAccess` for source visibility. Private messages, reports,
+`IModuleNotificationAccess` for source visibility. `RaiseMany` supports
+recipient-specific fanout batches. FanSub uses it for release publication,
+including revisions, but not wiki changes. Private messages, reports,
 registration approval, forum moderation, contact requests and schedule runs are
 wired without changing existing email delivery. Desktop/Android browsers and
 installed iOS web apps can opt in. Push text is generic; live sessions, grants,
@@ -62,9 +70,11 @@ Common.WebApi's `IModuleEmailSender` is implemented by Core `ModuleEmailSender`,
 
 Content locales are part of the existing editors, not a separate administration application. Routes do not contain a locale; the selected locale is sent with content requests. The default comes from the signed-in user's profile, browser cache or site default. Content without a locale is shared with all selected locales; locale-assigned content is filtered for public feeds, widgets and installed modules. Locale choices use the available interface languages. Sites and route aliases have locale-scoped slug uniqueness, with shared slugs reserved across locales. Layouts expose `core.locale-switch` and an optional header switch. For signed-in users, changing the switch also saves the selected interface language to the profile.
 
+Module operations that issue localized media links use `IContentLocaleStore.FindEffectiveContentLocale` so inherited assignments follow the shared resolver. A management request's validated selected locale is not treated as the draft's effective locale.
+
 ## Scheduler
 
-Core hosts a scheduler (`ScheduleService`, a hosted service that ticks every `Backend:Scheduler:TickSeconds`, 60 by default) that runs predefined actions when an enabled schedule's five-field UTC cron expression matches the current minute. Schedules are managed at `#/manage/schedules` (raw cron text with a field calculator and next-run preview, action, parameters, and a Participants tab), and run history at `#/manage/schedules/runs`. Actions implement `Behind.Common.WebApi.IScheduledAction` and are registered as scoped services by Core or modules: Core contributes `core.session-cleanup`, which deletes sessions invalidated more than the configured number of days ago (default 30). Results can be emailed to role members, users and custom addresses according to the schedule's notify setting (never, always, on success, on failure). Configuration lives in `Backend:Scheduler`: `Enabled`, `TickSeconds`, `MaxConcurrentRuns`, `RunTimeoutMinutes`, `MaxCatchUpMinutes`, `PreviewCount`, `MaxPreviewCount`, `ParticipantSearchLimit` and `MaxSessionCleanupAgeDays`. The scheduler is single-instance: it does not take a distributed lock.
+Core hosts a scheduler (`ScheduleService`, a hosted service that ticks every `Backend:Scheduler:TickSeconds`, 60 by default) that runs predefined actions when an enabled schedule's five-field UTC cron expression matches the current minute. Schedules are managed at `#/manage/schedules` (raw cron text with a field calculator and next-run preview, action, parameters, and a Participants tab), and run history at `#/manage/schedules/runs`. Action discovery and schedule data require `Schedule.Read`; creating or changing a schedule and reading action options or participants require `Schedule.Write`; manual runs require `Schedule.Manage`; deleting uses `Schedule.Delete`; restoring or permanently deleting schedules and runs requires `RawDatabase.Manage`. Actions implement `Behind.Common.WebApi.IScheduledAction` and are registered as scoped services by Core or modules: Core contributes `core.session-cleanup`, which deletes sessions invalidated more than the configured number of days ago (default 30). The optional Database Migrator module contributes `database-migrator.incremental`; it starts an incremental copy only when that module is enabled and reports already-running, aborted and failed states. Results can be emailed to role members, users and custom addresses according to the schedule's notify setting (never, always, on success, on failure). Configuration lives in `Backend:Scheduler`: `Enabled`, `TickSeconds`, `MaxConcurrentRuns`, `RunTimeoutMinutes`, `MaxCatchUpMinutes`, `PreviewCount`, `MaxPreviewCount`, `ParticipantSearchLimit` and `MaxSessionCleanupAgeDays`. The scheduler is single-instance: it does not take a distributed lock.
 
 ## Layouts and widgets
 
@@ -268,7 +278,10 @@ A module describes everything the application needs to integrate it in one immut
 | Pages | `Routes` (`#/` path, controller, `Open`) | registered by the frontend router before the route alias fallback |
 | Frontend files and styles | `Frontend` | embedded `Frontend/` files merged into the Core static files, namespaced under `modules/<key>/` |
 | Settings | `ConfigurationFiles`, `ConfigurationFields` | existing module files get Settings tabs; descriptor fields supply defaults and validate updates even when the module is disabled |
+| Profile preferences | `UserSettings` | enabled modules contribute localized finite-choice settings to signed-in profiles |
 | Database | `Database` | entity configurations, soft delete and read-only raw tables of the flattened DbContext |
+
+Settings resolves field and section labels from `settings.fields.<path>` and `settings.sections.<section>` locale keys, replacing colons with dots and preserving case. Missing keys retain the existing labels; disabled modules' frontend locales are unavailable.
 
 `GET /modules` (open, like `/about`) publishes the routes, administration pages and styles to the frontend, and `ModuleCatalog.Create` validates the contributions at startup (key and area patterns, duplicate grant areas, routes and menu item ids, controllers and styles under `modules/<key>/`); `AccessCatalog.From` additionally rejects areas and menu item ids already used by Core and administration pages that need an unknown grant.
 
@@ -491,7 +504,7 @@ Domain objects use `record` types for:
 ## Current Status
 
 ### Versions in Use
-- .NET SDK: 11.0.100
+- .NET SDK: 11.0.101
 - ASP.NET Core and Microsoft.Extensions: 11.0.0
 - Entity Framework Core: 11.0.0-rc.3.26522.148
 - OpenTelemetry: 1.17.0

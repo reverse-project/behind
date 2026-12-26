@@ -8,5 +8,8 @@
   "coverage-gutters.showRulerCoverage": true,
   "coverage-gutters.showGutterCoverage": true,
   "coverage-gutters.ignoredPathGlobs": "**/{node_modules,venv,.venv,vendor,bin,obj}/**",
-  "dotnet-test-explorer.testProjectPath": "Behind/**/*.Tests.csproj"
+  "dotnet-test-explorer.testProjectPath": "Behind/**/*.Tests.csproj",
+  "remote.autoForwardPorts": true,
+  "remote.autoForwardPortsSource": "process",
+  "remote.autoForwardPortsFallback": 0
 }

@@ -29,22 +29,22 @@ public abstract class ListingQueries<TEntity, TListing>(ISportContext context) :
         DeletionState state,
         CancellationToken cancellationToken);
 
-    public async Task<PagedResult<TListing>> List(ListRequest request, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<TListing>> List(SportListRequest request, CancellationToken cancellationToken = default)
     {
         using var scope = Scope(request.State);
-        var matching = InBucket(Matching(request), request.Letter);
+        var matching = InBucket(Matching(request), request.List.Letter);
         var total = await matching.LongCountAsync(cancellationToken);
 
-        var rows = await request.Flipper
+        var rows = await request.List.Flipper
             .Apply(Order(matching).Keyed())
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        return request.Flipper.ToPage(total, await Present(rows, request.State, cancellationToken));
+        return request.List.Flipper.ToPage(total, await Present(rows, request.State, cancellationToken));
     }
 
     public async Task<IReadOnlyList<string>> GetLetters(
-        ListRequest request,
+        SportListRequest request,
         CancellationToken cancellationToken = default)
     {
         using var scope = Scope(request.State);
@@ -63,11 +63,11 @@ public abstract class ListingQueries<TEntity, TListing>(ISportContext context) :
             : Some((await Present(latest, DeletionState.Active, cancellationToken))[0]);
     }
 
-    private IQueryable<TEntity> Matching(ListRequest request) =>
+    private IQueryable<TEntity> Matching(SportListRequest request) =>
         Narrow(
             context.InDeletionState(Set, request.State).LatestOf(Set),
             request.Filter,
-            request.Search.Map(term => term.Trim().ToLowerInvariant()).Where(term => term.Length > 0));
+            request.List.Search.Map(term => term.Trim().ToLowerInvariant()).Where(term => term.Length > 0));
 
     private IQueryable<TEntity> InBucket(IQueryable<TEntity> rows, Option<string> letter) =>
         Label.Match(() => rows, label => rows.InBucket(label, letter));

@@ -1,8 +1,17 @@
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.ContentLinks;
 
 namespace Behind.Core.WebApi.Endpoints;
 
-public sealed record NewsCategoryItem(Guid Id, string Name, Guid? HeaderImageId, string? HeaderImageUrl, bool IsDeleted = false);
+public sealed record NewsCategoryItem(
+    Guid Id,
+    string Name,
+    Guid? HeaderImageId,
+    string? HeaderImageUrl,
+    bool IsDeleted = false)
+{
+    public IReadOnlyList<ContentLinkTargetInfo> Links { get; init; } = [];
+}
 
 public sealed record NewsListItem(
     Guid Id,
@@ -66,6 +75,7 @@ public sealed record NewsDetailResponse(
     DateTimeOffset? EndAt)
 {
     public Guid AuthorId { get; init; }
+    public IReadOnlyList<ContentLinkTargetInfo> Links { get; init; } = [];
 }
 
 public sealed record NewsVersionItem(

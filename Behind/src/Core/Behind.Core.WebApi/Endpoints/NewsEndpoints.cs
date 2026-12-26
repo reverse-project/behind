@@ -2,9 +2,11 @@ using System.ComponentModel.DataAnnotations;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.ContentLinks;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Database;
 using Behind.Core.Domain;
+using Behind.Core.WebApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -29,11 +31,14 @@ public sealed class NewsEndpoints
         DateTimeOffset? EndAt = null,
         bool Publish = false);
 
+    public sealed record SaveNewsLinksRequest(ContentLinkTarget[]? Targets);
+
     [IgnoreETag]
     public static async Task<IResult> List(
         HttpContext httpContext,
         INewsQueries queries,
         INewsCategoryQueries categories,
+        IContentLinks links,
         TimeProvider timeProvider,
         [FromQuery] int? page = null,
         [FromQuery] int? pageSize = null,
@@ -60,10 +65,18 @@ public sealed class NewsEndpoints
 
         var letters = await queries.GetLiveLetters(category.ToOption(), now, httpContext.RequestAborted);
         var active = await categories.ListActive(httpContext.RequestAborted);
+        var linkMap = await links.Resolve(
+            CoreModule.Descriptor.Key,
+            "news-category",
+            active.Select(category => category.Id.Key).ToArray(),
+            httpContext.RequestAborted);
 
         return Results.Json(new PublicNewsListResponse(
             news.ToPageResponse(item => item.ToItem()),
-            active.Select(item => item.ToItem(DeletionState.Active)).ToList(),
+            active.Select(item => item.ToItem(DeletionState.Active) with
+            {
+                Links = linkMap.GetValueOrDefault(item.Id.Key, [])
+            }).ToList(),
             letters));
     }
 
@@ -86,9 +99,10 @@ public sealed class NewsEndpoints
             async query =>
             {
                 var news = await queries.ListManaged(
-                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
-                    query.Search,
-                    query.Letter,
+                    new ListRequest(
+                        Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+                        query.Search,
+                        query.Letter),
                     query.State,
                     httpContext.RequestAborted);
 
@@ -104,13 +118,26 @@ public sealed class NewsEndpoints
         Guid id,
         HttpContext httpContext,
         INewsQueries queries,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IContentLinks? links = null)
     {
         httpContext.Response.Headers.CacheControl = NoCache;
 
         var news = await queries.Find(id, timeProvider.GetUtcNow(), httpContext.RequestAborted);
 
-        return news.Match(() => Results.NotFound(), found => Results.Json(found.ToResponse()));
+        return await news.Match(
+            () => Task.FromResult<IResult>(Results.NotFound()),
+            async found =>
+            {
+                var response = found.ToResponse();
+                if (links is null)
+                {
+                    return Results.Json(response);
+                }
+
+                var linkMap = await links.Resolve(CoreModule.Descriptor.Key, "news", [id], httpContext.RequestAborted);
+                return Results.Json(response with { Links = linkMap.GetValueOrDefault(id, []) });
+            });
     }
 
     [IgnoreETag]
@@ -124,13 +151,59 @@ public sealed class NewsEndpoints
     }
 
     [IgnoreETag]
-    public static async Task<IResult> GetVersion(Guid id, long version, HttpContext httpContext, INewsQueries queries)
+    public static async Task<IResult> GetVersion(
+        Guid id,
+        long version,
+        HttpContext httpContext,
+        INewsQueries queries,
+        IContentLinks? links = null)
     {
         httpContext.Response.Headers.CacheControl = NoStore;
 
         var news = await queries.FindVersion(new VersionedKey<Guid>(id, version), httpContext.RequestAborted);
 
-        return news.Match(() => Results.NotFound(), found => Results.Json(found.ToResponse()));
+        return await news.Match(
+            () => Task.FromResult<IResult>(Results.NotFound()),
+            async found =>
+            {
+                var response = found.ToResponse();
+                if (links is null)
+                {
+                    return Results.Json(response);
+                }
+
+                var linkMap = await links.Resolve(CoreModule.Descriptor.Key, "news", [id], httpContext.RequestAborted);
+                return Results.Json(response with { Links = linkMap.GetValueOrDefault(id, []) });
+            });
+    }
+
+    [IgnoreETag]
+    public static async Task<IResult> SaveLinks(
+        Guid id,
+        SaveNewsLinksRequest request,
+        HttpContext httpContext,
+        INewsQueries queries,
+        IContentLinks links)
+    {
+        if (request.Targets is null
+            || request.Targets.Length > 1
+            || request.Targets.Any(target => target.ModuleKey != "fansub"
+                || target.ResourceKind != "release"
+                || target.Version is null))
+        {
+            return Results.BadRequest();
+        }
+
+        if (!await queries.IsActive(id, httpContext.RequestAborted))
+        {
+            return Results.NotFound();
+        }
+
+        var saved = await links.Replace(
+            new ContentLinkOwner(CoreModule.Descriptor.Key, "news", id),
+            request.Targets,
+            httpContext.RequestAborted);
+        return saved ? Results.NoContent() : Results.Conflict();
     }
 
     [IgnoreETag]

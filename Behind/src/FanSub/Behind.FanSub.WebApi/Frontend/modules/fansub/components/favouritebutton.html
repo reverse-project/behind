@@ -1,0 +1,7 @@
+<!-- ko if: signedIn -->
+<span class="d-inline-block">
+    <button type="button" class="btn btn-outline-primary btn-sm"
+        data-bind="click: toggle, enable: ready() && !busy(), attr: { 'aria-pressed': selected }, text: t(selected() ? 'fansub.favourites.remove' : 'fansub.favourites.add', [t(label)])"></button>
+    <span class="text-danger" role="alert" data-bind="visible: error, text: error"></span>
+</span>
+<!-- /ko -->

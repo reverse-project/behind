@@ -2,6 +2,7 @@ using System.Text;
 using Behind.Common.WebApi.Infrastructure.StaticFiles;
 using Behind.Tests.Helpers;
 using Microsoft.Extensions.FileProviders;
+using NSubstitute;
 
 namespace Behind.Tests.CommonWebApi.StaticFiles;
 
@@ -27,6 +28,40 @@ public class MinifyingFileProviderTests
         var second = provider.GetFileInfo("MODELS/SESSION.JS");
         Assert.True(first.Exists);
         Assert.Same(first, second);
+    }
+
+    [Fact]
+    public void GetFileInfo_WithoutPhysicalPathOrDirectoryListing_ReusesSnapshot()
+    {
+        var file = Substitute.For<IFileInfo>();
+        file.Exists.Returns(true);
+        file.Name.Returns("app.js");
+        file.Length.Returns(Encoding.UTF8.GetByteCount(Script));
+        file.CreateReadStream().Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(Script)));
+        var inner = Substitute.For<IFileProvider>();
+        inner.GetFileInfo(Arg.Any<string>()).Returns(file);
+        inner.GetDirectoryContents(Arg.Any<string>()).Returns(NotFoundDirectoryContents.Singleton);
+        var provider = new MinifyingFileProvider(inner, ContentMinifiers.Default);
+
+        var first = provider.GetFileInfo("unlisted/app.js");
+        var second = provider.GetFileInfo("unlisted/app.js");
+
+        Assert.Same(first, second);
+        Assert.DoesNotContain("comment", ReadAll(first));
+    }
+
+    [Fact]
+    public void GetFileInfo_Directory_IsReturnedWithoutMinification()
+    {
+        var directory = Substitute.For<IFileInfo>();
+        directory.Exists.Returns(true);
+        directory.IsDirectory.Returns(true);
+        var inner = Substitute.For<IFileProvider>();
+        inner.GetFileInfo("scripts").Returns(directory);
+        var provider = new MinifyingFileProvider(inner, ContentMinifiers.Default);
+
+        Assert.Same(directory, provider.GetFileInfo("scripts"));
+        directory.DidNotReceive().CreateReadStream();
     }
 
     [Fact]

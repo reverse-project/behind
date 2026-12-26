@@ -3,6 +3,7 @@ using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Common.WebApi;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Database.Queries;
 using Behind.Core.Domain;
 using Microsoft.AspNetCore.Http;
@@ -86,7 +87,11 @@ public sealed class CoreNotificationAccess(
                     async currentRun =>
                     {
                         var schedule = await new ScheduleQueries(context).Find(
-                            currentRun.ScheduleId, DeletionState.Active, cancellationToken);
+                            context.Entry(currentRun)
+                                .Property<Guid>(ScheduleRunConfiguration.ScheduleIdProperty)
+                                .CurrentValue,
+                            DeletionState.Active,
+                            cancellationToken);
                         return await schedule.Match(
                             () => Task.FromResult(false),
                             async current => (await new ScheduleParticipantQueries(context).UserIds(

@@ -1,0 +1,78 @@
+<section class="container-fluid behind-full fansub-registration-review">
+    <h2 data-bind="t: 'fansub.registrationReview.title'">Team registration moderation</h2>
+    <p class="alert alert-warning" data-bind="visible: !canModerate(), t: 'fansub.registrationReview.denied'">Team registration moderation permission is required.</p>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p class="text-success" role="status" data-bind="visible: notice, text: notice"></p>
+    <p data-bind="visible: loading, t: 'content.loading'">Loading...</p>
+    <!-- ko if: canModerate -->
+    <section>
+    <form class="d-flex flex-wrap gap-3 align-items-end" data-bind="submit: find">
+        <label><span data-bind="t: 'fansub.registrationReview.status'">Status</span>
+            <select class="form-select" data-bind="value: status, enable: !busy()">
+                <option value="Pending" data-bind="t: 'fansub.registrationReview.statusPending'">Pending</option>
+                <option value="Approved" data-bind="t: 'fansub.registrationReview.statusApproved'">Approved</option>
+                <option value="Rejected" data-bind="t: 'fansub.registrationReview.statusRejected'">Rejected</option>
+                <option value="" data-bind="t: 'fansub.registrationReview.all'">All statuses</option>
+            </select>
+        </label>
+        <label><span data-bind="t: 'fansub.registrationReview.search'">Search by team name or short code</span>
+            <input class="form-control" type="search" data-bind="textInput: search">
+        </label>
+        <button type="submit" class="btn btn-primary" data-bind="enable: !loading() && !busy(), t: 'fansub.editor.search'">Search</button>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { load(requests().page); }, enable: !loading() && !busy(), t: 'fansub.editor.reload'">Reload</button>
+    </form>
+    <p class="mt-3" data-bind="visible: !loading() && !requests().items.length, t: 'fansub.registrationReview.empty'">No matching requests.</p>
+    <ul class="list-group mt-3" data-bind="foreach: requests().items">
+        <li class="list-group-item d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-link p-0" data-bind="click: $parent.select, enable: !$parent.loading() && !$parent.busy(), text: teamFullName + ' (' + teamShortCode + ')'"></button>
+            <span data-bind="text: $parent.statusName(status)"></span>
+        </li>
+    </ul>
+    <nav class="fansub-flex gap-2 mt-3" data-bind="visible: requests().pageCount > 1, attr: { 'aria-label': t('fansub.registrationReview.pages') }">
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { load(requests().page - 1); }, enable: !loading() && !busy() && requests().page > 1, t: 'fansub.reader.previous'">Previous</button>
+        <span data-bind="text: requests().page + ' / ' + requests().pageCount"></span>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { load(requests().page + 1); }, enable: !loading() && !busy() && requests().page < requests().pageCount, t: 'fansub.reader.next'">Next</button>
+    </nav>
+    </section>
+    <!-- ko if: selected -->
+    <section class="mt-4">
+        <h2 class="h4" data-bind="text: selected().teamFullName + ' (' + selected().teamShortCode + ')'"></h2>
+        <p><strong data-bind="t: 'fansub.registrationReview.status'">Status</strong>: <span data-bind="text: statusName(selected().status)"></span></p>
+        <p><strong data-bind="t: 'fansub.registrationReview.profileVersion'">Submitted profile version</strong>: <span data-bind="text: selected().teamVersion"></span></p>
+        <p><strong data-bind="t: 'fansub.registrationReview.submitter'">Submitted by</strong>: <a data-bind="attr: { href: '#/user/' + encodeURIComponent(selected().submittedBy) }, text: selected().submittedBy"></a></p>
+        <h3 class="h5" data-bind="t: 'fansub.registrationReview.description'">Description</h3>
+        <p class="text-break" style="white-space: pre-wrap" data-bind="text: selected().teamDescription"></p>
+        <h3 class="h5" data-bind="t: 'fansub.registrationReview.members'">Members</h3>
+        <ul data-bind="foreach: selected().teamMembers">
+            <li>
+                <span data-bind="text: typeof $data === 'string' ? $data : $data.name"></span>
+                <span class="badge ms-1" data-bind="css: { 'text-bg-success': $parent.memberStatusAt($parent.selected(), $index()) === 'Active', 'text-bg-secondary': $parent.memberStatusAt($parent.selected(), $index()) === 'Inactive' }, text: $parent.memberStatusText($parent.memberStatusAt($parent.selected(), $index()))"></span>
+            </li>
+        </ul>
+        <!-- ko if: website(selected().teamWebsiteUrl) -->
+        <p><a target="_blank" rel="noopener noreferrer" data-bind="attr: { href: website(selected().teamWebsiteUrl) }, text: selected().teamWebsiteUrl"></a></p>
+        <!-- /ko -->
+        <!-- ko if: selected().reviewedBy -->
+        <p><strong data-bind="t: 'fansub.registrationReview.reviewer'">Reviewed by</strong>: <a data-bind="attr: { href: '#/user/' + encodeURIComponent(selected().reviewedBy) }, text: selected().reviewedBy"></a></p>
+        <!-- /ko -->
+        <!-- ko if: selected().reviewedAt -->
+        <p><strong data-bind="t: 'fansub.registrationReview.reviewedAt'">Reviewed at</strong>: <time data-bind="attr: { datetime: selected().reviewedAt }, text: selected().reviewedAt"></time></p>
+        <!-- /ko -->
+        <!-- ko if: selected().decisionNote -->
+        <p><strong data-bind="t: 'fansub.registrationReview.decisionNote'">Decision note</strong>: <span class="text-break" data-bind="text: selected().decisionNote"></span></p>
+        <!-- /ko -->
+        <p class="form-text" data-bind="t: 'fansub.registrationReview.currentHelp'">If the team profile has changed, queue its current version for review. Approval of the new request is required before it becomes public.</p>
+        <button type="button" class="btn btn-outline-primary" data-bind="click: requestCurrentProfileReview, enable: !loading() && !busy() && !error(), t: 'fansub.registrationReview.currentButton'">Review current profile version</button>
+        <!-- ko if: selected().status === 'Pending' -->
+        <label class="d-block"><span data-bind="t: 'fansub.registrationReview.note'">Optional note</span>
+            <textarea class="form-control" maxlength="2000" data-bind="textInput: note, enable: !loading() && !busy()"></textarea>
+        </label>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <button type="button" class="btn btn-success" data-bind="click: function () { review(1); }, enable: !loading() && !busy() && !error(), t: 'fansub.review.approve'">Approve</button>
+            <button type="button" class="btn btn-danger" data-bind="click: function () { review(2); }, enable: !loading() && !busy() && !error(), t: 'fansub.review.reject'">Reject</button>
+        </div>
+        <!-- /ko -->
+    </section>
+    <!-- /ko -->
+    <!-- /ko -->
+</section>

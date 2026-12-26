@@ -1,6 +1,8 @@
 ---
 name: add-management-page
 description: 'Add or change a management page in the Behind embedded frontend (users, roles, sites, news, articles, galleries, downloads, menus, ...) with soft delete, hard delete and restore. USE FOR: new admin/management UI, new frontend views, viewmodels, models, components, routes and frontend tests.'
+dependencies:
+  - ../../../AGENTS.md
 ---
 
 # Add a management page

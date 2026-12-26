@@ -15,6 +15,50 @@ a közzétett portokat, a TESTCONTAINERS_HOST_OVERRIDE értéke elérhető motor
 legyen. A kifejezett felülírások megmaradnak. Lásd a
 [gyökér tesztútmutatót](../../../../README.md#build-and-test).
 
+### SDK-választás az ügynökkörnyezetekben
+
+A tároló [global.json](../../../../global.json) fájlja a 11.0.101 SDK-t vagy
+újabb kompatibilis SDK-t igényel. A telepített SDK-k közül választ, nem tölt
+le újat. Kizárólag 11.0.100 SDK-val a projekt nem fordítható és nem tesztelhető.
+Az SDK-ellenőrzéseket és teszteket a tároló gyökeréből vagy annak `Behind`
+alkönyvtárából futtassa, hogy a választás megtalálja ezt a fájlt. A hibás
+környezetben ellenőrizze a `command -v dotnet`, `dotnet --list-sdks` és
+`dotnet --version` eredményét, ne csak a saját munkaállomásán.
+
+A [Copilot beállítási workflow](../../../../.github/workflows/copilot-setup-steps.yml)
+a `global.json` alapján telepíti az SDK-t a GitHub Actions-alapú Copilot
+kódolási és kódellenőrzési munkamenetek előtt. Az ilyen munkamenetek csak az
+alapértelmezett ágba történő beolvasztás után használják. Nem állítja be a
+Copilot felhőbeli sandboxait vagy a CodeRabbitet. A devcontainer a 11.0.101
+SDK-képet rögzíti; meglévő konténer frissítéséhez húzza le a képet és építse
+újra a konténert.
+
+CodeRabbit kódolási feladatokhoz a
+[Coding environments](https://docs.coderabbit.ai/code/environments) felületen
+állítson be **Custom** környezet-előkészítést, rendelje hozzá a tárolót, és
+építse újra a környezet pillanatképét. Például:
+
+```bash
+set -euo pipefail
+installer="$(mktemp)"
+trap 'rm -f "$installer"' EXIT
+curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$installer"
+bash "$installer" --version 11.0.101 --install-dir "$HOME/.dotnet"
+"$HOME/.dotnet/dotnet" --version
+```
+
+A feladat indítási utasításaiban írja elő a `"$HOME/.dotnet/dotnet"` közvetlen
+használatát, vagy minden parancshéjban exportálja a
+`DOTNET_ROOT="$HOME/.dotnet"` értéket, és tegye ezt a könyvtárat a `PATH` elejére.
+Nem feltételezhető, hogy az előkészítő script exportjai a későbbi ügynökhéjakban
+is megmaradnak. A `global.json` módosításakor frissítse a telepítő verzióját is.
+A CodeRabbit szolgáltatói kódellenőrző környezete különbözik a kódolási
+környezetektől; ha az ellenőrző futtató nem tartalmazza a szükséges SDK-t és
+nem kínál eszközlánc-beállítást, használjon támogatott egyéni környezetet vagy
+jelezze a korlátozást a CodeRabbitnek, ne csökkentse a tároló SDK-követelményét.
+A teljes integrációs tesztkészlethez a fent leírt Docker-kompatibilis motor
+is szükséges.
+
 ### Gyorsítótárazás
 
 A Core modult használó gazdaalkalmazások regisztrálják a `HybridCache`
@@ -98,7 +142,7 @@ a webes konténer indítása előtt:
 
 ```bash
 cd Behind/examples/container-compose
-docker compose --profile init run --rm core-tools
+docker compose --profile init run --rm web-tools
 docker compose --profile init run --rm web-database-migrator
 docker compose up -d web
 ```
@@ -238,7 +282,7 @@ dotnet test tests/Behind.Tests/Behind.Tests.csproj \
 dotnet test tests/Behind.Tests/Behind.Tests.csproj
 ```
 
-A lefedettséget alapértelmezés szerint a `coverlet.msbuild` gyűjti, a generált kódot (EF Core migrációk, az `obj/` alatti Roslyn source generator kimenet, valamint a `[GeneratedCode]`/`[CompilerGenerated]` attribútumú típusok) pedig automatikusan kizárja. A teljes tesztkészlet futtatása legalább 95% összesített áglefedettséget követel meg; a szűrt futtatásokra ez a küszöb nem vonatkozik. A lefedettség beállításait lásd a [Behind.Tests.csproj](../../../tests/Behind.Tests/Behind.Tests.csproj) fájlban.
+A lefedettséget alapértelmezés szerint a `coverlet.msbuild` gyűjti, a generált kódot (EF Core migrációk, az `obj/` alatti Roslyn source generator kimenet, valamint a `[GeneratedCode]`/`[CompilerGenerated]` attribútumú típusok) pedig automatikusan kizárja. A teljes tesztkészlet futtatása legalább 90% összesített áglefedettséget követel meg; a szűrt futtatásokra ez a küszöb nem vonatkozik. A lefedettség beállításait lásd a [Behind.Tests.csproj](../../../tests/Behind.Tests/Behind.Tests.csproj) fájlban.
 
 **Megjegyzés:** Ha a Test Explorer lefedettségi nézete elavult generált fájlokat mutat, zárja be és nyissa meg újra a VS Code-ot, vagy futtassa a `dotnet clean` parancsot a build gyorsítótár törléséhez.
 
@@ -691,13 +735,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-dotnet@v3
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '11.0.x'
-      - run: dotnet restore
-      - run: dotnet build Behind.slnx
-      - run: dotnet test tests/Behind.Tests/Behind.Tests.csproj
+          global-json-file: global.json
+      - run: dotnet restore Behind/Behind.slnx
+      - run: dotnet build Behind/Behind.slnx --no-restore
+      - run: dotnet test Behind/tests/Behind.Tests/Behind.Tests.csproj --no-build
 ```
 
 ## Dokumentáció

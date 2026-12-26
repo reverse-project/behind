@@ -130,7 +130,7 @@ public class ArticleEndpointsTests
     public async Task Manage_ReportsDraftOrPublishedAndNewerDrafts()
     {
         var queries = Substitute.For<IArticleQueries>();
-        queries.ListManaged(default!, default, default, default, default).ReturnsForAnyArgs(Page(
+        queries.ListManaged(default!, default, default).ReturnsForAnyArgs(Page(
             Managed(),
             Managed(Some(1L)),
             Managed(Some(1L), latest: 3)));
@@ -150,12 +150,13 @@ public class ArticleEndpointsTests
     public async Task Manage_PassesTheSearchLetterAndPaging()
     {
         var queries = Substitute.For<IArticleQueries>();
-        queries.ListManaged(default!, default, default, default, default).ReturnsForAnyArgs(Page<IArticleQueries.ManagedArticleListing>());
+        queries.ListManaged(default!, default, default).ReturnsForAnyArgs(Page<IArticleQueries.ManagedArticleListing>());
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         await ArticleEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), 2, 5, " setup ", "s");
 
-        await queries.Received(1).ListManaged(new Flipper(2, 5), Some("setup"), Some("S"), DeletionState.Active, Arg.Any<CancellationToken>());
+        await queries.Received(1).ListManaged(
+            new ListRequest(new Flipper(2, 5), Some("setup"), Some("S")), DeletionState.Active, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -178,14 +179,14 @@ public class ArticleEndpointsTests
         var result = await ArticleEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), deleted: true);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
-        await queries.DidNotReceiveWithAnyArgs().ListManaged(default!, default, default, default, default);
+        await queries.DidNotReceiveWithAnyArgs().ListManaged(default!, default, default);
     }
 
     [Fact]
     public async Task Manage_DeletedArticles_AreListedForHoldersOfTheGrantAndMarkedDeleted()
     {
         var queries = Substitute.For<IArticleQueries>();
-        queries.ListManaged(default!, default, default, default, default).ReturnsForAnyArgs(Page(Managed()));
+        queries.ListManaged(default!, default, default).ReturnsForAnyArgs(Page(Managed()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         var result = await ArticleEndpoints.Manage(
@@ -195,7 +196,8 @@ public class ArticleEndpointsTests
             deleted: true);
 
         Assert.True(Assert.Single(Assert.IsType<JsonHttpResult<ArticleManageResponse>>(result).Value!.Articles.Items).IsDeleted);
-        await queries.Received(1).ListManaged(Arg.Any<Flipper>(), None, None, DeletionState.Deleted, Arg.Any<CancellationToken>());
+        await queries.Received(1).ListManaged(
+            Arg.Any<ListRequest>(), DeletionState.Deleted, Arg.Any<CancellationToken>());
     }
 
     [Fact]

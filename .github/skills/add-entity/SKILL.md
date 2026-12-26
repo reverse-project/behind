@@ -1,6 +1,8 @@
 ---
 name: add-entity
 description: 'Add a new persisted entity (or start using an entity somewhere new) in Behind end to end: VersionedKey<Guid> id, audit-based created/updated times, audit label resolution, soft delete/hard delete/restore, commands, queries, migration, endpoints, tests, changelog. USE FOR: new domain entities, new aggregates, new management resources like Sites, News, Articles, Galleries, Downloads, Menus.'
+dependencies:
+  - ../../../AGENTS.md
 ---
 
 # Add a new entity
@@ -12,7 +14,7 @@ invalidation and test PostgreSQL/Valkey transactions and rollback.
 Load `csharp-code-standards` first. Reference implementations: `Site`, `News`, `Download` (commit `e0f7485` shows a full feature, 73 files) and `Article`.
 
 ## Checklist
-1. **Domain** (`src/Core/Behind.Core.Domain`): immutable record. `Id` is `VersionedKey<Guid>` (Key + Version, composite key). A save inserts the next version and never updates a row (`ISiteCommands.Create`/`SaveVersion` pattern, version conflict result like `SiteSaveResult.VersionConflict`). Add `GrantName`/`BuiltInAccess`/`BuiltInMenus` entries when the page needs access control or a menu item.
+1. **Domain** (`src/Core/Behind.Core.Domain`): immutable record containing business fields only, without database IDs, version keys or foreign-key ID fields. Store the `VersionedKey<Guid>` composite persistence key (Key + Version) and relationship keys as EF shadow properties; resolve optional associations to `Option<DomainType>` in queries and commands. A save inserts the next version and never updates a row (`ISiteCommands.Create`/`SaveVersion` pattern, version conflict result like `SiteSaveResult.VersionConflict`). Add `GrantName`/`BuiltInAccess`/`BuiltInMenus` entries when the page needs access control or a menu item.
 2. **No own timestamps**: never add created/updated columns. Created and latest Updated come from the audit log (`AuditTimeExtensions`, `AuditTimes`). Responses read them from there.
 3. **Database** (`src/Core/Behind.Core.Database`): aggregate configuration in `Aggregates/`, `AbstractCoreContext<Entity>.cs` partial, `I<Entity>Commands`, `I<Entity>Queries`, `Commands/`, `Queries/`, `<Entity>QueryExtensions`, `<Entity>SaveResult`. Register in `AbstractCoreContext`.
 4. **Soft delete, hard delete, restore** (see `AbstractCoreContextRestore`, `AbstractCoreContextHardDelete`): delete soft-deletes, developers can list deleted records, restore them and delete them permanently.

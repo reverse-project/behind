@@ -13,6 +13,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Behind.Common.Database.Modules;
+using Behind.Common.WebApi;
+using Behind.Common.Modules;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.CoreWebApi;
@@ -22,6 +25,97 @@ public sealed class ReportResolutionTests : IDisposable
     private readonly TestDbContextFactory _factory = new();
 
     public void Dispose() => _factory.Dispose();
+
+    [Fact]
+    public async Task ReportDeleteRestoreAndHardDeleteManageTheConversationLifecycle()
+    {
+        await using var context = _factory.CreateAuditedContext(AuditActor.Anonymous);
+        var reporter = await DatabaseSeedHelper.SeedHumanUserAsync(context, "lifecycle-reporter@example.test");
+        var target = await DatabaseSeedHelper.SeedHumanUserAsync(context, "lifecycle-target@example.test");
+        var conversations = new PrivateMessageStore(context);
+        var conversationId = await conversations.CreateReport(reporter, "User report", "reason");
+        var reports = new ReportStore(context);
+        var id = Guid.NewGuid();
+        await reports.Save(new(new(id, 1), reporter, conversationId, target.ToString(), "reason",
+            "", Guid.Empty, null, "", "open", null, "", "", ""), default);
+        var identity = Substitute.For<IModuleIdentity>();
+        identity.UserId(Arg.Any<HttpContext>()).Returns(Some(reporter));
+        var http = new DefaultHttpContext();
+        var dispatcher = new ReportEmailDispatcher(context, reports, Substitute.For<IModuleEmailSender>(),
+            TimeProvider.System, Substitute.For<ILogger<ReportEmailDispatcher>>());
+        Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ReportEndpoints.Retry(id, http, identity, reports, dispatcher)).StatusCode);
+
+        http.Request.Path = "/reports/delete";
+        Assert.IsType<NoContent>(await ReportEndpoints.Delete(id, http, identity, reports, conversations, context));
+        Assert.False((await reports.Find(id, true, default)).IsNone());
+        Assert.False((await conversations.Find(reporter, conversationId)).IsNone());
+        http.Request.Path = "/reports/restore";
+        Assert.IsType<NoContent>(await ReportEndpoints.Delete(id, http, identity, reports, conversations, context));
+        Assert.False((await reports.Find(id, false, default)).IsNone());
+        http.Request.Path = "/reports/delete";
+        Assert.IsType<NoContent>(await ReportEndpoints.Delete(id, http, identity, reports, conversations, context));
+        http.Request.Path = "/reports/hard/delete";
+        Assert.IsType<NoContent>(await ReportEndpoints.Delete(id, http, identity, reports, conversations, context));
+        Assert.True((await reports.Find(id, true, default)).IsNone());
+        Assert.True((await conversations.Find(reporter, conversationId)).IsNone());
+    }
+
+    [Fact]
+    public async Task ReportReadAndLifecycleGuardsCoverAuthenticationAndMissingRecords()
+    {
+        await using var context = _factory.CreateAuditedContext(AuditActor.Anonymous);
+        var reports = new ReportStore(context);
+        var messages = new PrivateMessageStore(context);
+        var missingId = Guid.NewGuid();
+        var unauthenticated = Substitute.For<IModuleIdentity>();
+        unauthenticated.UserId(Arg.Any<HttpContext>())
+            .Returns(None);
+        var authenticated = Substitute.For<IModuleIdentity>();
+        authenticated.UserId(Arg.Any<HttpContext>())
+            .Returns(Some(Guid.NewGuid()));
+        var users = Substitute.For<IModuleUsers>();
+        var authorization = Substitute.For<Microsoft.AspNetCore.Authorization.IAuthorizationService>();
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), Arg.Any<string>())
+            .Returns(Microsoft.AspNetCore.Authorization.AuthorizationResult.Failed());
+
+        Assert.Equal(401, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ReportEndpoints.Get(missingId, new DefaultHttpContext(), unauthenticated,
+                reports, users, authorization, context)).StatusCode);
+        Assert.Equal(401, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ReportEndpoints.List(new DefaultHttpContext(), unauthenticated,
+                reports, users, authorization, context)).StatusCode);
+        Assert.Equal(401, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ReportEndpoints.Conversation(missingId, new DefaultHttpContext(),
+                unauthenticated, reports, messages)).StatusCode);
+        Assert.Equal(401, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ReportEndpoints.Retry(missingId, new DefaultHttpContext(),
+                unauthenticated, reports,
+                new ReportEmailDispatcher(context, reports, Substitute.For<Behind.Common.WebApi.IModuleEmailSender>(),
+                    TimeProvider.System, Substitute.For<ILogger<ReportEmailDispatcher>>()))).StatusCode);
+        Assert.Equal(401, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ReportEndpoints.Delete(missingId, new DefaultHttpContext(),
+                unauthenticated, reports, messages, context)).StatusCode);
+
+        Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ReportEndpoints.Get(missingId, new DefaultHttpContext(), authenticated,
+                reports, users, authorization, context)).StatusCode);
+        Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ReportEndpoints.Conversation(missingId, new DefaultHttpContext(),
+                authenticated, reports, messages)).StatusCode);
+        Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ReportEndpoints.Retry(missingId, new DefaultHttpContext(),
+                authenticated, reports,
+                new ReportEmailDispatcher(context, reports, Substitute.For<Behind.Common.WebApi.IModuleEmailSender>(),
+                    TimeProvider.System, Substitute.For<ILogger<ReportEmailDispatcher>>()))).StatusCode);
+        Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await ReportEndpoints.Delete(missingId, new DefaultHttpContext(),
+                authenticated, reports, messages, context)).StatusCode);
+        Assert.IsType<ForbidHttpResult>(await ReportEndpoints.Get(missingId, new DefaultHttpContext(),
+            authenticated, reports, users, authorization, context, deleted: true));
+        Assert.IsType<ForbidHttpResult>(await ReportEndpoints.List(new DefaultHttpContext(),
+            authenticated, reports, users, authorization, context, deleted: true));
+    }
 
     [Theory]
     [InlineData(false)]

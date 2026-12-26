@@ -21,8 +21,8 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         await using var seed = _factory.CreateContext();
         var id = await DatabaseSeedHelper.SeedWallOfShameEntryAsync(
             seed,
-            userId: DomainConstants.SystemUserId,
-            givenById: DomainConstants.SystemUserId);
+            userId: BuiltInEntityIds.SystemUserId,
+            givenById: BuiltInEntityIds.SystemUserId);
 
         await using var ctx = _factory.CreateContext();
         var result = await ((IRepository<WallOfShameEntry, Guid>)ctx).TryFindAsync(id);
@@ -39,7 +39,7 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         var id = await DatabaseSeedHelper.SeedWallOfShameEntryAsync(
             seed,
             userId: userId,
-            givenById: DomainConstants.SystemUserId);
+            givenById: BuiltInEntityIds.SystemUserId);
 
         await using var ctx = _factory.CreateContext();
         var result = await ((IRepository<WallOfShameEntry, Guid>)ctx).TryFindAsync(id);
@@ -57,8 +57,8 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         await using var seed = _factory.CreateContext();
         var id = await DatabaseSeedHelper.SeedWallOfShameEntryAsync(
             seed,
-            userId: DomainConstants.SystemUserId,
-            givenById: DomainConstants.SystemUserId);
+            userId: BuiltInEntityIds.SystemUserId,
+            givenById: BuiltInEntityIds.SystemUserId);
 
         await using var ctx = _factory.CreateContext();
         var result = await ((IRepository<WallOfShameEntry, Guid>)ctx).TryFindAsync(id);
@@ -74,7 +74,7 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         var adminId = await DatabaseSeedHelper.SeedHumanUserAsync(seed, "admin@test.com");
         var id = await DatabaseSeedHelper.SeedWallOfShameEntryAsync(
             seed,
-            userId: DomainConstants.SystemUserId,
+            userId: BuiltInEntityIds.SystemUserId,
             givenById: adminId);
 
         await using var ctx = _factory.CreateContext();
@@ -98,8 +98,8 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         await using var seed = _factory.CreateContext();
         var id = await DatabaseSeedHelper.SeedWallOfShameEntryAsync(
             seed,
-            userId: DomainConstants.SystemUserId,
-            givenById: DomainConstants.SystemUserId,
+            userId: BuiltInEntityIds.SystemUserId,
+            givenById: BuiltInEntityIds.SystemUserId,
             expiresAt: expiry);
 
         await using var ctx = _factory.CreateContext();
@@ -123,8 +123,8 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         await using var seed = _factory.CreateContext();
         var id = await DatabaseSeedHelper.SeedWallOfShameEntryAsync(
             seed,
-            userId: DomainConstants.SystemUserId,
-            givenById: DomainConstants.SystemUserId);
+            userId: BuiltInEntityIds.SystemUserId,
+            givenById: BuiltInEntityIds.SystemUserId);
 
         await using var ctx = _factory.CreateContext();
         var result = await ((IRepository<WallOfShameEntry, Guid>)ctx).TryFindAsync(id);
@@ -147,8 +147,8 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         await using var seed = _factory.CreateContext();
         var id = await DatabaseSeedHelper.SeedWallOfShameEntryAsync(
             seed,
-            userId: DomainConstants.SystemUserId,
-            givenById: DomainConstants.SystemUserId,
+            userId: BuiltInEntityIds.SystemUserId,
+            givenById: BuiltInEntityIds.SystemUserId,
             reason: "flooding");
 
         await using var ctx = _factory.CreateContext();
@@ -187,8 +187,8 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
             var entry = new WallOfShameEntry(new Reason("spamming"));
             var repo = (IRepository<WallOfShameEntry, Guid>)ctx;
             await repo.AddAsync(entry);
-            ctx.Entry(entry).Property("UserId").CurrentValue = DomainConstants.SystemUserId;
-            ctx.Entry(entry).Property("GivenById").CurrentValue = DomainConstants.SystemUserId;
+            ctx.Entry(entry).Property("UserId").CurrentValue = BuiltInEntityIds.SystemUserId;
+            ctx.Entry(entry).Property("GivenById").CurrentValue = BuiltInEntityIds.SystemUserId;
             id = ctx.Entry(entry).Property<Guid>("Id").CurrentValue;
             await ctx.SaveChangesAsync();
         }
@@ -217,8 +217,8 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
 
         var entry = new WallOfShameEntry(new Reason("test"));
         await ctx.WallOfShameEntries.AddAsync(entry);
-        ctx.Entry(entry).Property("UserId").CurrentValue = DomainConstants.SystemUserId;
-        ctx.Entry(entry).Property("GivenById").CurrentValue = DomainConstants.SystemUserId;
+        ctx.Entry(entry).Property("UserId").CurrentValue = BuiltInEntityIds.SystemUserId;
+        ctx.Entry(entry).Property("GivenById").CurrentValue = BuiltInEntityIds.SystemUserId;
 
         var key = ((IRepository<WallOfShameEntry, Guid>)ctx).GetKey(entry);
         Assert.NotEqual(Guid.Empty, key);
@@ -236,8 +236,8 @@ public sealed class WallOfShameEntryRepositoryTests : IDisposable
         {
             id = await DatabaseSeedHelper.SeedWallOfShameEntryAsync(
                 seed,
-                userId: DomainConstants.SystemUserId,
-                givenById: DomainConstants.SystemUserId);
+                userId: BuiltInEntityIds.SystemUserId,
+                givenById: BuiltInEntityIds.SystemUserId);
         }
 
         await using (var ctx = _factory.CreateContext())

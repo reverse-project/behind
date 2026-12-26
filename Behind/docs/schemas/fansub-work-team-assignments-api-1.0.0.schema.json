@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub work-team assignment API 1.0.0",
+  "oneOf": [
+    { "$ref": "#/$defs/assignRequest" },
+    { "$ref": "#/$defs/removeRequest" },
+    { "$ref": "#/$defs/assignmentsResponse" },
+    { "$ref": "#/$defs/choicesResponse" },
+    { "$ref": "#/$defs/savedResponse" },
+    { "$ref": "#/$defs/conflictResponse" }
+  ],
+  "$defs": {
+    "assignRequest": {
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "format": "uuid" },
+        "expectedTeamVersion": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["teamId", "expectedTeamVersion"],
+      "additionalProperties": false
+    },
+    "removeRequest": {
+      "type": "object",
+      "properties": {
+        "expectedVersion": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["expectedVersion"],
+      "additionalProperties": false
+    },
+    "assignment": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "workId": { "type": "string", "format": "uuid" },
+        "teamId": { "type": "string", "format": "uuid" },
+        "teamVersion": { "type": "integer", "minimum": 1 },
+        "teamFullName": { "type": "string" },
+        "teamShortCode": { "type": "string" },
+        "teamIsDeleted": { "type": "boolean" }
+      },
+      "required": [
+        "id", "version", "workId", "teamId", "teamVersion",
+        "teamFullName", "teamShortCode", "teamIsDeleted"
+      ],
+      "additionalProperties": false
+    },
+    "assignmentsResponse": {
+      "type": "object",
+      "properties": {
+        "items": { "$ref": "#/$defs/assignmentPage" }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "assignmentPage": {
+      "type": "object",
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "page": { "type": "integer", "minimum": 1 },
+        "pageCount": { "type": "integer", "minimum": 0 },
+        "pageSize": { "type": "integer", "minimum": 1 },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/assignment" } }
+      },
+      "required": ["total", "page", "pageCount", "pageSize", "items"],
+      "additionalProperties": false
+    },
+    "teamChoice": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "fullName": { "type": "string" },
+        "shortCode": { "type": "string" }
+      },
+      "required": ["id", "version", "fullName", "shortCode"],
+      "additionalProperties": false
+    },
+    "page": {
+      "type": "object",
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "page": { "type": "integer", "minimum": 1 },
+        "pageCount": { "type": "integer", "minimum": 0 },
+        "pageSize": { "type": "integer", "minimum": 1 },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/teamChoice" } }
+      },
+      "required": ["total", "page", "pageCount", "pageSize", "items"],
+      "additionalProperties": false
+    },
+    "choicesResponse": {
+      "type": "object",
+      "properties": {
+        "items": { "$ref": "#/$defs/page" }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "savedResponse": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["id", "version"],
+      "additionalProperties": false
+    },
+    "conflictResponse": {
+      "type": "object",
+      "properties": {
+        "reason": { "type": "string", "minLength": 1 }
+      },
+      "required": ["reason"],
+      "additionalProperties": false
+    }
+  }
+}

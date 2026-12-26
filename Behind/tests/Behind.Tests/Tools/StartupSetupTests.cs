@@ -2,21 +2,35 @@ using System.CommandLine;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Behind.Common.Configuration;
+using Behind.Common.Database.Modules;
 using Behind.Common.Converters;
 using Behind.Common.Logging;
 using Behind.Common.Modules;
 using Behind.Common.WebApi.Infrastructure.StaticFiles;
 using Behind.Common.Security;
 using Behind.Core.Common.Configuration;
+using Behind.Core.Database;
 using Behind.Core.Tools;
 using Behind.Core.WebApi;
 using Behind.Core.WebApi.Settings;
+using Behind.FanSub.Common;
+using Behind.FanSub.Database;
+using Behind.FanSub.Database.Postgres;
+using Behind.FanSub.Database.Sqlite;
+using Behind.FanSub.Domain;
+using Behind.FanSub.WebApi;
 using Behind.Forum.Common;
 using Behind.MarkdownViewer.Common;
 using Behind.Web;
+using Behind.Web.Database.Migrator;
 using Behind.Web.Tools;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Tests.Tools;
@@ -47,6 +61,7 @@ public sealed class StartupSetupTests : IDisposable
     private string ForumPath => Path.Combine(ConfigDirectory, "forum.json");
 
     private string MarkdownViewerPath => Path.Combine(ConfigDirectory, "markdownviewer.json");
+    private string DatabaseMigratorPath => Path.Combine(ConfigDirectory, "databasemigrator.json");
 
     private string CertificatePath => Path.Combine(DataDirectory, "dataprotection.pfx");
 
@@ -94,6 +109,9 @@ public sealed class StartupSetupTests : IDisposable
         Assert.True(File.Exists(AppSettingsPath));
         Assert.True(File.Exists(ForumPath));
         Assert.True(File.Exists(MarkdownViewerPath));
+        Assert.True(File.Exists(DatabaseMigratorPath));
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, ".helm-database.json")));
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, ".helm-caching.json")));
         using var certificate = CertificatePath.LoadCertificate(Password);
         Assert.True(certificate.HasPrivateKey);
         Assert.True(Directory.Exists(Path.Combine(DataDirectory, "DataProtection-Keys")));
@@ -208,7 +226,9 @@ public sealed class StartupSetupTests : IDisposable
                     {
                         CoreModule.Descriptor,
                         Behind.Contact.WebApi.ContactModule.Descriptor,
+                        Behind.FanSub.WebApi.FanSubModule.Descriptor,
                         Behind.Forum.WebApi.ForumModule.Descriptor,
+                        Behind.DatabaseMigrator.WebApi.DatabaseMigratorModule.Descriptor,
                         Behind.MarkdownViewer.WebApi.MarkdownViewerModule.Descriptor,
                         Behind.Quotes.WebApi.QuotesModule.Descriptor,
                         Behind.Sport.WebApi.SportModule.Descriptor
@@ -219,6 +239,19 @@ public sealed class StartupSetupTests : IDisposable
         ];
 
         Assert.Equal(expected, Directory.GetFiles(ConfigDirectory).Select(Path.GetFileName).Order());
+    }
+
+    [Fact]
+    public void Run_GeneratesDatabaseMigratorConfigurationFromItsModuleDescriptor()
+    {
+        Request().Run(TextWriter.Null);
+
+        var configuration = Load(DatabaseMigratorPath);
+        Assert.Equal("SourceConnection", configuration["DatabaseMigrator:SourceKey"]);
+        Assert.Equal("TargetConnection", configuration["DatabaseMigrator:TargetKey"]);
+        Assert.Equal("Sqlite", configuration["DatabaseMigrator:SourceProvider"]);
+        Assert.Equal("Sqlite", configuration["DatabaseMigrator:TargetProvider"]);
+        Assert.Equal("False", configuration["DatabaseMigrator:IncrementalEnabled"]);
     }
 
     [Fact]
@@ -237,6 +270,74 @@ public sealed class StartupSetupTests : IDisposable
     }
 
     [Fact]
+    public async Task WebHost_RegistersMigratorsForItsDatabaseModules()
+    {
+        Request().Run(TextWriter.Null);
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = ConfigDirectory });
+        builder.AddWeb();
+        await using var application = builder.Build();
+        await using var scope = application.Services.CreateAsyncScope();
+
+        Assert.Equal(
+            ["contact", "fansub", "forum", "quotes", "sport"],
+            scope.ServiceProvider.GetServices<IModuleMigrator>().Select(migrator => migrator.Module).Order());
+    }
+
+    [Fact]
+    public async Task WebMigrator_AppliesFanSubMigrationsToTheHostDatabase()
+    {
+        Request().Run(TextWriter.Null);
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = ConfigDirectory });
+        builder.AddWebMigrator();
+        using var host = builder.Build();
+        await using var scope = host.Services.CreateAsyncScope();
+        var core = scope.ServiceProvider.GetRequiredService<ICoreDatabaseMigrator>();
+        var module = Assert.Single(
+            scope.ServiceProvider.GetServices<IModuleMigrator>(),
+            migrator => migrator.Module == FanSubModuleNames.Key);
+        var context = scope.ServiceProvider.GetRequiredService<AbstractCoreContext>();
+        var moduleContext = scope.ServiceProvider.GetRequiredService<FanSubContextSqlite>();
+
+        Assert.Same(context, scope.ServiceProvider.GetRequiredService<IFanSubContext>());
+        Assert.Equal(context.Database.GetConnectionString(), moduleContext.Database.GetConnectionString());
+        Assert.Contains(FanSubModule.Descriptor.MigrationsHistoryTable,
+            moduleContext.GetService<IHistoryRepository>().GetCreateScript());
+
+        await core.MigrateAsync();
+        await module.MigrateAsync();
+        await module.MigrateAsync();
+
+        Assert.Empty(await module.PendingMigrationsAsync());
+        Assert.Equal(0, await context.Set<Work>().CountAsync());
+    }
+
+    [Fact]
+    public async Task WebMigrator_RegistersThePostgresFanSubMigrationProvider()
+    {
+        Request().Run(TextWriter.Null);
+        var database = JsonNode.Parse(File.ReadAllText(DatabasePath))!;
+        database["Database"]!["Provider"] = "Postgres";
+        database["ConnectionStrings"]!["DefaultConnection"] = "Host=localhost;Database=behind;Username=test;Password=test";
+        File.WriteAllText(DatabasePath, database.ToJsonString());
+
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = ConfigDirectory });
+        builder.AddWebMigrator();
+        using var host = builder.Build();
+        await using var scope = host.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AbstractCoreContext>();
+        var moduleContext = scope.ServiceProvider.GetRequiredService<FanSubContextPostgres>();
+        var module = Assert.Single(
+            scope.ServiceProvider.GetServices<IModuleMigrator>(),
+            migrator => migrator.Module == FanSubModuleNames.Key);
+
+        Assert.Same(context, scope.ServiceProvider.GetRequiredService<IFanSubContext>());
+        Assert.Equal(context.Database.GetConnectionString(), moduleContext.Database.GetConnectionString());
+        Assert.Contains(FanSubModule.Descriptor.MigrationsHistoryTable,
+            moduleContext.GetService<IHistoryRepository>().GetCreateScript());
+        Assert.NotEmpty(module.MigrationsAsync(context.Database.GetConnectionString()!));
+    }
+
+    [Fact]
     public void Run_BackendFileBindsToTheDefaultsOfEveryBackendSection()
     {
         Request().Run(new StringWriter());
@@ -245,6 +346,8 @@ public sealed class StartupSetupTests : IDisposable
         var optionalModules = new[]
         {
             Behind.Contact.WebApi.ContactModule.Descriptor,
+            Behind.DatabaseMigrator.WebApi.DatabaseMigratorModule.Descriptor,
+            Behind.FanSub.WebApi.FanSubModule.Descriptor,
             Behind.Forum.WebApi.ForumModule.Descriptor,
             Behind.MarkdownViewer.WebApi.MarkdownViewerModule.Descriptor,
             Behind.Quotes.WebApi.QuotesModule.Descriptor,
@@ -603,6 +706,183 @@ public sealed class StartupSetupTests : IDisposable
 
         Assert.Equal(0, exitCode);
         Assert.Equal("https://example.com/", Load(FrontendPath)["Frontend:Url"]);
+    }
+
+    [Fact]
+    public void Command_Create_TracksOnlyGeneratedBackendConfiguration()
+    {
+        var root = new RootCommand().AddStartupCommands(WebToolsModules.Catalog);
+
+        int exitCode = root.Parse([
+            "startup", "create",
+            "--data-directory", DataDirectory,
+            "--config-directory", ConfigDirectory,
+            "--track-generated-backend-configuration"
+        ]).Invoke();
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(File.ReadAllBytes(DatabasePath), File.ReadAllBytes(Path.Combine(ConfigDirectory, ".helm-database.json")));
+        Assert.Equal(File.ReadAllBytes(CachingPath), File.ReadAllBytes(Path.Combine(ConfigDirectory, ".helm-caching.json")));
+        Assert.Equal(2, Directory.GetFiles(ConfigDirectory, ".helm-*").Length);
+        Assert.Empty(Directory.GetFiles(ConfigDirectory, "*.tmp"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Run_TrackingDoesNotClaimExistingOrReplacedConfiguration(bool force)
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(DatabasePath, "custom database");
+        File.WriteAllText(CachingPath, "custom caching");
+
+        (Request(force: force, skipExisting: !force) with { TrackGeneratedBackendConfiguration = true })
+            .Run(TextWriter.Null);
+
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, ".helm-database.json")));
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, ".helm-caching.json")));
+        if (!force)
+        {
+            Assert.Equal("custom database", File.ReadAllText(DatabasePath));
+            Assert.Equal("custom caching", File.ReadAllText(CachingPath));
+        }
+    }
+
+    [Theory]
+    [InlineData("database.json")]
+    [InlineData("caching.json")]
+    public void Run_TrackingRetriesMatchingSnapshotWithoutReplacingIt(string file)
+    {
+        var request = Request(skipExisting: true) with { TrackGeneratedBackendConfiguration = true };
+        var path = Path.Combine(ConfigDirectory, file);
+        var snapshot = Path.Combine(ConfigDirectory, $".helm-{file}");
+        Directory.CreateDirectory(ConfigDirectory);
+        var content = request.Plan.Single(step => step.Artifact.ConfigurationPath == path).Artifact.Render().Content;
+        File.WriteAllText(snapshot, content);
+
+        request.Run(TextWriter.Null);
+
+        Assert.Equal(File.ReadAllBytes(snapshot), File.ReadAllBytes(path));
+        Assert.Equal(content, File.ReadAllText(snapshot));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{")]
+    [InlineData("custom snapshot")]
+    public void Execute_TrackingRejectsIncompleteOrDifferentSnapshot(string existing)
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        var snapshot = Path.Combine(ConfigDirectory, ".helm-database.json");
+        File.WriteAllText(snapshot, existing);
+        var artifact = new StartupArtifact(DatabasePath, [DatabasePath], () => new StartupRendering("""{"value":"é"}""", []));
+
+        Assert.Throws<IOException>(() =>
+            new StartupPlanStep(artifact, StartupArtifactAction.Generate).Execute(TextWriter.Null, true));
+
+        Assert.Equal(existing, File.ReadAllText(snapshot));
+        Assert.False(File.Exists(DatabasePath));
+    }
+
+    [Fact]
+    public void Execute_TrackingDoesNotOverwriteTargetCreatedAfterPlanning()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(DatabasePath, "custom database");
+        var artifact = new StartupArtifact(DatabasePath, [DatabasePath], () => new StartupRendering("{}", []));
+
+        Assert.Throws<IOException>(() =>
+            new StartupPlanStep(artifact, StartupArtifactAction.Generate).Execute(TextWriter.Null, true));
+
+        Assert.Equal("custom database", File.ReadAllText(DatabasePath));
+        Assert.Equal("{}", File.ReadAllText(Path.Combine(ConfigDirectory, ".helm-database.json")));
+        Assert.Empty(Directory.GetFiles(ConfigDirectory, "*.tmp"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Run_TrackingPreservesSnapshotsForSkippedOrReplacedFiles(bool force)
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(DatabasePath, "custom database");
+        var snapshot = Path.Combine(ConfigDirectory, ".helm-database.json");
+        File.WriteAllText(snapshot, "previous snapshot");
+
+        (Request(force: force, skipExisting: !force) with { TrackGeneratedBackendConfiguration = true })
+            .Run(TextWriter.Null);
+
+        Assert.Equal("previous snapshot", File.ReadAllText(snapshot));
+        if (!force)
+        {
+            Assert.Equal("custom database", File.ReadAllText(DatabasePath));
+        }
+    }
+
+    [Fact]
+    public void Execute_TrackingRejectsSnapshotDirectory()
+    {
+        var snapshot = Path.Combine(ConfigDirectory, ".helm-database.json");
+        Directory.CreateDirectory(snapshot);
+        var artifact = new StartupArtifact(DatabasePath, [DatabasePath], () => new StartupRendering("{}", []));
+
+        var error = Record.Exception(() =>
+            new StartupPlanStep(artifact, StartupArtifactAction.Generate).Execute(TextWriter.Null, true));
+
+        Assert.True(error is IOException or UnauthorizedAccessException);
+        Assert.True(Directory.Exists(snapshot));
+        Assert.False(File.Exists(DatabasePath));
+        Assert.Empty(Directory.GetFiles(ConfigDirectory, "*.tmp"));
+    }
+
+    [Fact]
+    public void Execute_TrackingRejectsSnapshotSymbolicLink()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(ConfigDirectory);
+        var existing = Path.Combine(ConfigDirectory, "existing.json");
+        var snapshot = Path.Combine(ConfigDirectory, ".helm-database.json");
+        File.WriteAllText(existing, "{}");
+        File.CreateSymbolicLink(snapshot, existing);
+        var artifact = new StartupArtifact(DatabasePath, [DatabasePath], () => new StartupRendering("{}", []));
+
+        Assert.Throws<IOException>(() =>
+            new StartupPlanStep(artifact, StartupArtifactAction.Generate).Execute(TextWriter.Null, true));
+
+        Assert.Equal("{}", File.ReadAllText(existing));
+        Assert.False(File.Exists(DatabasePath));
+    }
+
+    [Fact]
+    public void Run_TrackingSkipsPartialTargetWithoutClaimingIt()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(DatabasePath, "{");
+
+        (Request(skipExisting: true) with { TrackGeneratedBackendConfiguration = true }).Run(TextWriter.Null);
+
+        Assert.Equal("{", File.ReadAllText(DatabasePath));
+        Assert.False(File.Exists(Path.Combine(ConfigDirectory, ".helm-database.json")));
+        Assert.Equal(File.ReadAllBytes(CachingPath), File.ReadAllBytes(Path.Combine(ConfigDirectory, ".helm-caching.json")));
+    }
+
+    [Fact]
+    public void Run_TrackingPreservesPartialTargetAndCompletedSnapshotOnRetry()
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        File.WriteAllText(DatabasePath, "{");
+        var snapshot = Path.Combine(ConfigDirectory, ".helm-database.json");
+        File.WriteAllText(snapshot, """{"complete":true}""");
+
+        (Request(skipExisting: true) with { TrackGeneratedBackendConfiguration = true }).Run(TextWriter.Null);
+
+        Assert.Equal("{", File.ReadAllText(DatabasePath));
+        Assert.Equal("""{"complete":true}""", File.ReadAllText(snapshot));
+        Assert.NotEqual(File.ReadAllBytes(DatabasePath), File.ReadAllBytes(snapshot));
     }
 
     [Fact]
@@ -1287,15 +1567,15 @@ public sealed class StartupSetupTests : IDisposable
         var exampleJson = File.ReadAllText(Path.Combine(ConfigDirectory, "example.json"));
         using var document = JsonDocument.Parse(exampleJson);
         JsonProperty example = Assert.Single(document.RootElement.EnumerateObject());
-        Assert.True(string.Equals("Example", example.Name, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Example", example.Name, ignoreCase: true);
         JsonProperty nested = Assert.Single(example.Value.EnumerateObject());
-        Assert.True(string.Equals("Nested", nested.Name, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Nested", nested.Name, ignoreCase: true);
         JsonProperty[] values = nested.Value.EnumerateObject().ToArray();
         Assert.Equal(2, values.Length);
-        JsonProperty first = Assert.Single(values.Where(property =>
-            string.Equals("First", property.Name, StringComparison.OrdinalIgnoreCase)));
-        JsonProperty second = Assert.Single(values.Where(property =>
-            string.Equals("Second", property.Name, StringComparison.OrdinalIgnoreCase)));
+        JsonProperty first = Assert.Single(values, property =>
+            string.Equals("First", property.Name, StringComparison.OrdinalIgnoreCase));
+        JsonProperty second = Assert.Single(values, property =>
+            string.Equals("Second", property.Name, StringComparison.OrdinalIgnoreCase));
         Assert.Equal(1, first.Value.GetInt32());
         Assert.Equal(2, second.Value.GetInt32());
         Assert.True(Load(Path.Combine(ConfigDirectory, "other.json")).GetValue<bool>("Other:Enabled"));

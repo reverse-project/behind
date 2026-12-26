@@ -4,7 +4,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/container-common.sh"
 
 refresh_arguments() {
     if (( $# > 3 )) || [[ ${3:-} != "" && ${3:-} != "--skip-login" ]]; then
-        printf '[refresh] ERROR: usage: %s [registry] [repository-prefix]\n' "$0" >&2
+        printf '[refresh] ERROR: usage: %s [registry] [repository-prefix] [--skip-login]\n' "$0" >&2
         return 1
     fi
     REFRESH_REGISTRY=${1:-ghcr.io}

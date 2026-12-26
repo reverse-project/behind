@@ -1,5 +1,59 @@
 # Database Architecture
 
+Core stores module-neutral content associations in `ContentLinks`. Single-link
+mutations preserve other associations, including currently invisible targets.
+
+## FanSub catalog links
+
+The FanSub provider migrations add `FanSubCatalogLinks` with a versioned key
+and shadow owner scope and ID. Existing catalog data is preserved. Link reads
+and writes check the live IP/work/unit or IP/work/group owner chain. Public IP
+and group link reads require a visible owner; work and unit link reads also require a visible published release.
+Links are informational and do not own files or authorize downloads. See the
+[API contract](../specs/fansub-catalog-links-api-1.0.0.md).
+An owner cannot be permanently deleted while any link history refers to it.
+Restore a deleted owner to remove its links before permanently deleting it.
+
+`FanSubWorks` stores an informational status and immutable JSON translation
+progress per version. Provider migrations default historical works to Active
+and an empty array. Counts may be unknown and do not control publication.
+`FanSubWorkGroups.TotalUnits` stores each volume or season's optional total in
+every version; existing rows migrate to null. Public progress counts distinct
+units with visible published releases and does not use legacy manual counts.
+
+## Cross-provider database transfers
+
+The administration migrator selects source and target providers independently
+of the running application's provider. Register both provider-specific module
+migration contexts in each web host. Cross-provider transfers automatically
+align the latest migrations only when the source has the complete migration
+history known to the running application; older histories need explicit
+`MigrationEquivalences` or must be upgraded first. A missing source column on
+the target stops the transfer. Full transfers replace target rows, so back up
+both databases and stop concurrent writes first. Schema alignment runs before
+the data-copy transaction.
+Changing an incremental mapping's sequence column requires explicitly resetting
+that table's saved checkpoint before resuming.
+
+## Database migrator exclusions
+
+`databasemigrator.json` can explicitly list `ExcludedMigrationHistories` and
+`ExcludedTables` under `DatabaseMigrator` for modules whose data must not be
+copied. List the module history and every owned table separately; neither list
+implies the other. Excluded tables are left untouched on the target, and cannot
+be used in incremental mappings. Unknown histories still fail unless explicitly
+excluded. Core and versioning histories cannot be excluded. These settings
+produce an incomplete copy and default to empty lists.
+
+Full copies delete child tables before parents and insert parents before
+children. They stop before copying if target tables have circular foreign-key
+dependencies, or an uncopied target table references a table being replaced.
+Source tables must correspond to target tables, not views.
+The supported legacy `ServiceUsers` table is an exception: its current records
+are copied to `ServiceUserVersions`, with corresponding `ActiveVersions`
+entries. Existing conflicting version entries fail the copy. Older versions
+that the legacy table did not retain cannot be reconstructed.
+
 ## Notification persistence
 
 `Notification`, `NotificationReceipt`, `WebPushSubscription` and `WebPushDelivery`
@@ -12,6 +66,10 @@ publish inside the content save transaction. Device endpoints and encryption
 keys are sensitive in raw editing and audit labels; inbox data is never cached.
 Background checks scope and restore per-user age/locale filters before delivery.
 See [notification contract](../specs/notifications-1.0.0.md).
+FanSub work subscriptions use an append-only versioned table. Each release
+publication, including a revision, stages recipient-specific notifications in
+the release transaction through `IModuleNotifications.RaiseMany`; wiki changes
+do not.
 
 ## Service identities
 
@@ -93,6 +151,8 @@ Optional content-locale assignments are persisted with the shared database and p
 
 `ContentLocales` stores versioned `ContentLocale` records (`Id`, `EntityType`, `EntityId`, nullable `Locale`). The named `ContentLocale` EF filter uses the common `IContentLocaleContext`, `IContentLocaleStore` and `ContentLocaleScope` contracts. Null assignments make roots neutral and children inherit the effective parent locale. Module edit policies are declared through `ModuleDatabase.ContentLocaleEditPolicies`; ownership-sensitive checks use `IContentLocalePermission`. Raw editing and audit labels include the new entity.
 
+`IContentLocaleStore.FindEffectiveContentLocale` resolves the effective locale using the same parent and visibility graph as `ContentLocaleScope`. Its outer `Option` is empty when the entity is absent from the scope; a present entity's inner `Option` is empty when it is unlocalized.
+
 ## Scheduled site messages
 
 Core's `Messages` table stores immutable `(Key, Version)` versions with `Name`, `Title`, `Content`, `Level`, nullable `StartsAt` and nullable `EndsAt`. Schedule bounds are UTC ticks, using the existing `DateTimeOffsetConverter`; creation/update times and deletion state come only from the audit log. `AddMessages` migrations exist for SQLite and PostgreSQL and are applied through the existing Core migration chain, also for flattened site databases. Run the application database migrator before starting the updated host. The raw editor discovers all columns automatically and audit labels resolve the message name.
@@ -126,6 +186,11 @@ Scheduled content with equal start times is ordered by audit creation time befor
 Core adds nullable `Users.ProfilePictureId`, migrated for both providers. Picture metadata uses the existing versioned VFS; content is stored below `Backend:DataDirectory` from `backend.json` as `vfs/Users/<user id>/<file id>`. Uploads are attached to the session user immediately. Replaced/removed images are no longer served by the profile endpoint; existing browser caches may retain previously downloaded bytes.
 
 This document covers the database layer design, Entity Framework Core patterns, repository implementation, and data access strategies.
+
+FanSub work-group versions have a nullable `CoverImageId` shadow column. The
+SQLite and PostgreSQL `AddWorkGroupCovers` migrations preserve existing versions
+with null covers; images use group-scoped VFS metadata. Apply the module
+migrations before starting the updated host.
 
 ## Overview
 
@@ -781,7 +846,7 @@ Three tables hold the second factor of a user, each a plain entity with a genera
 
 ## User settings
 
-The `UserSettings` table (migration `AddUserSettings`) holds simple per-user key/value pairs: `UserId` (foreign key to `Users`, cascade delete), `Key` (max 64) and `Value` (max 256), with the primary key `UserId` + `Key`. It is a shared-type join table like `UserGrants`, not an audited entity, so it is read and written through `IUserSettingQueries` / `IUserSettingCommands` and has no audit label. The only key so far is `locale` (`UserSettingKeys.Locale`).
+The `UserSettings` table (migration `AddUserSettings`) holds simple per-user key/value pairs: `UserId` (foreign key to `Users`, cascade delete), `Key` (max 64) and `Value` (max 256), with the primary key `UserId` + `Key`. It is a shared-type join table like `UserGrants`, not an audited entity, so it is read and written through `IUserSettingQueries` / `IUserSettingCommands` and has no audit label. Core provides the `locale` key (`UserSettingKeys.Locale`); enabled modules additionally expose descriptor-defined finite choices. FanSub contributes `fansub.reader.mode` and `fansub.reader.fit`, for example. Disabling a module hides its preferences but does not delete saved values.
 
 ## Versioned Sites
 
@@ -960,8 +1025,14 @@ Developers (`RawDatabase.Manage`) can edit the rows of every table as they are s
 Behind can host more modules next to the required Core module. A module never references another module (nor Core): it only references the `Behind.Common*` projects and describes itself with a `ModuleDescriptor` (`Behind.Common.Modules`), including its `ModuleDatabase`:
 
 - `ConfigurationAssembly`: the assembly holding the module `IEntityTypeConfiguration<T>` classes.
+- `SqliteContext` and `PostgresContext`: provider-specific migration `DbContext` types, not the flattened project context. Set each supported provider to its concrete provider-project type; for example, Sport uses `Some(typeof(SportContextSqlite))` and `Some(typeof(SportContextPostgres))`. Unsupported providers keep the default `None`. These contexts source migrations from their provider projects and use `ModuleDescriptor.MigrationsHistoryTable` (`__<key>MigrationsHistory`, e.g. `__sportMigrationsHistory`), separate from Core's migration history. Tools discover the types from the descriptor, while the web host registers independent transfer migration providers.
 - `SoftDeletedEntities`: the root entities that get the soft delete query filter.
 - `ReadOnlyEntities`: the entity names the raw database editor must not write.
+
+`ModuleDescriptor.Database` itself defaults to `None` for modules without persistence. When present, `ModuleDatabase.SqliteContext` and `PostgresContext` each default to `None`; set only the providers the module supports.
+
+Module profile preferences reuse the Core `UserSettings` per-user key/value
+store; module-prefixed keys remain stored when their module is disabled.
 
 The database is flattened in the project: one database and one DbContext per provider. The project context derives from `AbstractCoreContext` (the Core context, which is required and always loaded), implements the context interfaces of every module (`INotesContext` with its `DbSet`s) and receives the `ModuleCatalog` in its constructor (`AbstractCoreContext(options, modules)`), so `OnModelCreating` applies the entity configurations and the soft delete of every module. A module context is only ever exposed as an interface: a module registers `services.AddModuleContext<INotesContext>()`, which resolves the project context through `IUnitOfWork` and fails fast when the project context does not implement the interface.
 

@@ -6,7 +6,7 @@ namespace Behind.Core.Database.Auditing;
 
 public sealed record AuditActor(Option<Guid> UserId, Option<Guid> BehalfOfId)
 {
-    public static AuditActor Autonomous { get; } = new(Some(DomainConstants.SystemUserId), None);
+    public static AuditActor Autonomous { get; } = new(Some(BuiltInEntityIds.SystemUserId), None);
 
     public static AuditActor Anonymous { get; } = new(None, None);
 

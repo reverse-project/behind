@@ -6,7 +6,7 @@ You find it under **Administration > Raw database** (`#/manage/raw-database`). I
 
 ## Tables
 
-The page opens with an overview of every table: its name, entity, number of rows and number of columns. Click a table (or **Open**) to see its rows and use **All tables** to go back. You can also choose a table in the **Table** list. The list shows every table of the database with its number of rows: the tables of all entities (users, roles, sites, news, articles, galleries, downloads, menus, files, sessions, ...), their join tables (for example the roles of a user) and the version tables. A new entity shows up here automatically.
+On larger screens, the table list appears beside the selected table's rows, showing each table's name, entity, row and column counts, and read-only status. On smaller screens, choose a table from the compact **Table** selector. Use **All tables** to clear the selection. The list includes all entities (users, roles, sites, news, articles, galleries, downloads, menus, files, sessions, ...), their join tables (for example the roles of a user) and the version tables. A new entity shows up here automatically.
 
 The **AuditLogEntries** table is read-only: you can look at it but not change it.
 

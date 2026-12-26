@@ -18,7 +18,7 @@ public sealed class NewsCategoryQueriesTests : IDisposable
     {
         await using var ctx = _bed.Read();
 
-        return await new NewsCategoryQueries(ctx).List(flipper, search, letter, state);
+        return await new NewsCategoryQueries(ctx).List(new ListRequest(flipper, search, letter), state);
     }
 
     private static IReadOnlyList<string> Names(PagedResult<INewsCategoryQueries.NewsCategoryListing> page) =>

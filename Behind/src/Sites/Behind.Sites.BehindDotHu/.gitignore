@@ -1,0 +1,3 @@
+*.json
+!Properties/launchSettings.json
+data/**

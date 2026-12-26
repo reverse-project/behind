@@ -2,6 +2,7 @@ using Behind.Common;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.Middleware;
 using Microsoft.AspNetCore.Http;

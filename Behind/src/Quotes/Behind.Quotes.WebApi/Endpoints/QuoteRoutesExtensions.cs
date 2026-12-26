@@ -27,7 +27,7 @@ public static class QuoteRoutesExtensions
 
             application.MapPost("/quotes", QuoteEndpoints.Create)
                 .RequireAuthorization(QuotesModuleNames.WriteGrant)
-                .AddEndpointFilter<DataAnnotationValidationFilter<QuoteEndpoints.SaveQuoteRequest>>()
+                .AddEndpointFilter<DataAnnotationValidationFilter<SaveQuoteRequest>>()
                 .Produces<QuoteSavedResponse>()
                 .Produces(400)
                 .Produces(401)
@@ -37,7 +37,7 @@ public static class QuoteRoutesExtensions
 
             application.MapPost("/quotes/{id:guid}", QuoteEndpoints.Update)
                 .RequireAuthorization(QuotesModuleNames.WriteGrant)
-                .AddEndpointFilter<DataAnnotationValidationFilter<QuoteEndpoints.SaveQuoteRequest>>()
+                .AddEndpointFilter<DataAnnotationValidationFilter<SaveQuoteRequest>>()
                 .Produces<QuoteSavedResponse>()
                 .Produces(400)
                 .Produces(401)

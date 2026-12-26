@@ -9,12 +9,13 @@ namespace Behind.Core.Database.Queries;
 public sealed class ScheduleQueries(AbstractCoreContext context) : IScheduleQueries
 {
     public async Task<PagedResult<IScheduleQueries.ScheduleListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Matching(search, state).InBucket(schedule => schedule.Name, letter);
         var total = await matching.LongCountAsync(cancellationToken);
@@ -69,11 +70,11 @@ public sealed class ScheduleQueries(AbstractCoreContext context) : IScheduleQuer
         .ToList();
 
     private static IScheduleQueries.ScheduleListing ToListing(ScheduleRow row) =>
-        new(new VersionedKey<Guid>(row.Key, row.Version), row.Name, row.Cron, row.Action, row.Enabled, row.Notify);
+        new(row.Key.AtVersion(row.Version), row.Name, row.Cron, row.Action, row.Enabled, row.Notify);
 
     private static IScheduleQueries.ScheduleDetails ToDetails(ScheduleRow row) =>
         new(
-            new VersionedKey<Guid>(row.Key, row.Version),
+            row.Key.AtVersion(row.Version),
             row.Name,
             row.Cron,
             row.Action,

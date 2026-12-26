@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#25282c">
+    <title>Behind</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="manifest" href="/site.webmanifest">
+    <link rel="stylesheet" href="css/bootstrap.min.css">
+    <link rel="stylesheet" href="css/fontawesome.min.css">
+    <link rel="stylesheet" href="css/solid.min.css">
+    <link rel="stylesheet" href="css/quill.snow.min.css">
+    <link rel="stylesheet" href="css/app.css">
+    <link rel="stylesheet" href="css/behinddothu.css">
+    <script defer src="js/skin.js"></script>
+    <script src="libraries/require.min.js" data-main="bootloader.js"></script>
+</head>
+<body class="d-flex flex-column min-vh-100">
+<button type="button" class="bh-skip-link" data-bind="t: 'app.skipToContent'"></button>
+<header id="header-container" class="behind-page-header">
+    <nav class="navbar navbar-expand-lg bh-navbar" aria-label="Fő navigáció">
+        <div class="container">
+            <a class="navbar-brand bh-brand" href="#/">
+                <img class="bh-brand-logo" src="/favicon.svg" alt="">
+                <span class="visually-hidden" data-bind="text: title">Behind</span>
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navigation" aria-controls="navigation" aria-expanded="false" aria-label="Navigáció átváltása" data-bind="tAttr: { 'aria-label': 'app.toggleNavigation' }">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navigation">
+                <menu-items params="items: links, variant: 'navbar', hover: true"></menu-items>
+                <ul class="navbar-nav ms-auto mb-2 mb-lg-0 bh-account">
+                    <li class="nav-item py-2" data-bind="visible: localeSwitch"><locale-switch class="d-flex align-items-center" params="view: localeSwitchView"></locale-switch></li>
+                    <li class="nav-item" data-bind="if: isSignedIn"><notification-bell></notification-bell></li>
+                    <li class="nav-item dropdown" data-bind="visible: isSignedIn">
+                        <button type="button" class="nav-link dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" data-bind="text: label"></button>
+                        <div class="dropdown-menu dropdown-menu-end">
+                            <menu-items params="items: userItems, variant: 'dropdown'"></menu-items>
+                            <hr class="dropdown-divider">
+                            <button type="button" class="dropdown-item" data-bind="click: signOut, t: 'app.signOut'">Kijelentkezés</button>
+                        </div>
+                    </li>
+                    <li class="nav-item" data-bind="visible: !isSignedIn() && canSignIn()"><a class="nav-link" href="#/sign-in" data-bind="t: 'app.signIn'">Bejelentkezés</a></li>
+                    <li class="nav-item" data-bind="visible: !isSignedIn() && canSignUp()"><a class="nav-link" href="#/sign-up" data-bind="t: 'app.signUp'">Regisztráció</a></li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+    <div class="alert alert-warning rounded-0 mb-0 border-0 border-bottom d-none" role="alert" data-bind="css: { 'd-none': !isImpersonating() }">
+        <div class="container d-flex flex-wrap align-items-center gap-2">
+            <span data-bind="t: { key: 'app.impersonating', args: [label] }"></span>
+            <button type="button" class="btn btn-sm btn-warning ms-md-auto" data-bind="click: stopImpersonating, t: 'app.stopImpersonating'">Megszemélyesítés leállítása</button>
+        </div>
+    </div>
+</header>
+<main id="main-container" class="container my-4 behind-main flex-grow-1" tabindex="-1">
+    <div id="page-loading" class="d-flex justify-content-center align-items-center py-5" role="status">
+        <div class="spinner-border text-primary">
+            <span class="visually-hidden">Betöltés...</span>
+        </div>
+    </div>
+</main>
+<footer id="footer-container" class="behind-page-footer mt-auto">
+    <div class="bh-footer">
+        <div class="container">
+            <div class="bh-footer-top">
+                <a class="bh-footer-brand" href="#/"><img class="bh-brand-logo" src="/favicon.svg" alt=""><span class="visually-hidden" data-bind="text: name">Behind</span></a>
+                <menu-nav params="name: 'footer'"></menu-nav>
+            </div>
+            <div class="bh-footer-bottom d-flex flex-wrap align-items-center gap-3">
+                <span data-bind="visible: hasCopyright, text: copyright"></span>
+                <a href="#/changelog" data-bind="visible: hasVersion, text: label, tAttr: { title: 'app.changelog' }" title="Változások"></a>
+                <a href="#/licenses" data-bind="t: 'app.licenses', tAttr: { title: 'app.licenses' }" title="Licencek">Licencek</a>
+                <button type="button" class="btn btn-outline-light btn-sm ms-auto behind-scroll-top" title="Vissza az oldal tetejére" aria-label="Vissza az oldal tetejére" data-bind="click: scrollToTop, tAttr: { title: 'app.backToTop', 'aria-label': 'app.backToTop' }"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+            </div>
+        </div>
+    </div>
+</footer>
+<noscript><div class="alert alert-warning m-3" role="alert">Az oldal használatához JavaScript szükséges.</div></noscript>
+</body>
+</html>

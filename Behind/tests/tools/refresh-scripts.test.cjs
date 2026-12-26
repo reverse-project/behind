@@ -8,8 +8,8 @@ const { test } = require("node:test");
 const tools = path.resolve(__dirname, "../../tools");
 const deployments = {
     "refresh-web.sh": [
-        ["core-tools", "web-database-migrator", "web"],
-        ["core-tools", "web-database-migrator", "web"]
+        ["web-tools", "web-database-migrator", "web"],
+        ["web-tools", "web-database-migrator", "web"]
     ],
     "refresh-site-fse.sh": [
         ["sites/fse-tools", "sites/fse-database-migrator", "sites/fse"],
@@ -18,6 +18,10 @@ const deployments = {
     "refresh-site-rpdothu.sh": [
         ["sites/rpdothu-tools", "sites/rpdothu-database-migrator", "sites/rpdothu"],
         ["site-rpdothu-tools", "site-rpdothu-database-migrator", "site-rpdothu"]
+    ],
+    "refresh-site-behinddothu.sh": [
+        ["sites/behinddothu-tools", "sites/behinddothu-database-migrator", "sites/behinddothu"],
+        ["site-behinddothu-tools", "site-behinddothu-database-migrator", "site-behinddothu"]
     ]
 };
 const defaultRepository = "ghcr.io/reverse-project/behind";
@@ -37,10 +41,10 @@ if [[ "$1" == compose && "\${2:-}" == --profile && "\${4:-}" == config ]]; then
     while read -r service image; do
         if [[ "$service" == "$MISMATCH_SERVICE" ]]; then image=wrong; fi
         printf '  %s:\\n    image: "%s/%s:latest"\\n' "$service" "$BEHIND_REPOSITORY" "$image"
-        if [[ "$service" == core-tools && "$DUPLICATE_IMAGE" == 1 ]]; then
+        if [[ "$service" == web-tools && "$DUPLICATE_IMAGE" == 1 ]]; then
             printf '    image: ignored\\n'
         fi
-        if [[ "$service" == core-tools && "$LARGE_CONFIG" == 1 ]]; then
+        if [[ "$service" == web-tools && "$LARGE_CONFIG" == 1 ]]; then
             printf '%*s\\n' 131072 ''
         fi
     done <<'SERVICES'
@@ -112,17 +116,17 @@ test("refresh-all logs in once and refreshes all deployments in order", () => {
         "podman login registry.example:5000",
         ...Object.values(deployments).flatMap(([images, services]) => deploymentCommands(images, services, customRepository))
     ]);
-    assert.match(result.stdout, /\[3\/3\] Running refresh-site-rpdothu.sh/);
-    assert.match(result.stdout, /Refreshed all 3 deployments/);
+    assert.match(result.stdout, /\[4\/4\] Running refresh-site-behinddothu.sh/);
+    assert.match(result.stdout, /Refreshed all 4 deployments/);
 });
 
 test("errors stop refresh before subsequent operations", () => {
     for (const failure of [
         "podman login",
-        "podman pull ghcr.io/reverse-project/behind/core-tools:latest",
+        "podman pull ghcr.io/reverse-project/behind/web-tools:latest",
         "podman pull ghcr.io/reverse-project/behind/web-database-migrator:latest",
         "podman pull ghcr.io/reverse-project/behind/web:latest",
-        "run --rm core-tools",
+        "run --rm web-tools",
         "run --rm web-database-migrator",
         "up -d --force-recreate --no-deps web"
     ]) {

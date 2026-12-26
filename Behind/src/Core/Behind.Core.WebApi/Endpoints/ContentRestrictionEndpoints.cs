@@ -6,6 +6,7 @@ using Behind.Common.WebApi;
 using Behind.Common.WebApi.Filters;
 using Behind.Common.WebApi.Middleware;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Domain;
 using Microsoft.AspNetCore.Builder;
@@ -18,13 +19,13 @@ using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;
 
+public sealed record ContentRestrictionSaveRequest(
+    [property: Required, MaxLength(200)] string EntityType,
+    Guid EntityId,
+    [property: Range(0, ContentAgePolicy.MaximumAge)] int MinimumAge);
+
 public static partial class ContentRestrictionEndpoints
 {
-    public sealed record SaveRequest(
-        [property: Required, MaxLength(200)] string EntityType,
-        Guid EntityId,
-        [property: Range(0, ContentAgePolicy.MaximumAge)] int MinimumAge);
-
     [IgnoreETag]
     public static async Task<IResult> Browse(
         string entityType,
@@ -60,7 +61,9 @@ public static partial class ContentRestrictionEndpoints
             .Select(item => new
             {
                 Id = EF.Property<Guid>(item, VersionedColumns.Key),
-                item.EntityType, item.EntityId, item.MinimumAge
+                item.EntityType,
+                EntityId = EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty),
+                item.MinimumAge
             })
             .ToListAsync(httpContext.RequestAborted);
         var labels = await context.ResolveAuditLabelsAsync(
@@ -103,8 +106,11 @@ public static partial class ContentRestrictionEndpoints
             return Results.NotFound();
         }
 
+        var entityId = context.Entry(restriction)
+            .Property<Guid>(ContentRestrictionConfiguration.EntityIdProperty).CurrentValue;
         if (await context.ContentRestrictions.AnyAsync(item =>
-                item.EntityType == restriction.EntityType && item.EntityId == restriction.EntityId,
+                item.EntityType == restriction.EntityType
+                && EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty) == entityId,
                 httpContext.RequestAborted))
         {
             return Results.Conflict();
@@ -140,14 +146,15 @@ public static partial class ContentRestrictionEndpoints
         }
 
         var minimumAge = await context.ContentRestrictions.LatestOf(context.ContentRestrictions)
-            .Where(item => item.EntityType == entityType && item.EntityId == id)
+            .Where(item => item.EntityType == entityType
+                           && EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty) == id)
             .Select(item => (int?)item.MinimumAge).SingleOrDefaultAsync(httpContext.RequestAborted);
         return Results.Json(new { MinimumAge = minimumAge ?? 0, Enabled = configuration.CurrentValue.Enabled });
     }
 
     [IgnoreETag]
     public static async Task<IResult> Save(
-        SaveRequest request, HttpContext httpContext, AbstractCoreContext context,
+        ContentRestrictionSaveRequest request, HttpContext httpContext, AbstractCoreContext context,
         IAuthorizationService authorization, IEnumerable<IContentLocalePermission> permissions)
     {
         if (request.MinimumAge is < 0 or > ContentAgePolicy.MaximumAge)
@@ -164,7 +171,8 @@ public static partial class ContentRestrictionEndpoints
         return await ContentAgeOptionEndpoints.ExecuteMutation(context, httpContext.RequestAborted, async () =>
         {
             var previous = await context.ContentRestrictions
-                .Where(item => item.EntityType == request.EntityType && item.EntityId == request.EntityId)
+                .Where(item => item.EntityType == request.EntityType
+                               && EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty) == request.EntityId)
                 .OrderByDescending(item => EF.Property<long>(item, VersionedColumns.Version))
                 .Select(item => new
                 {
@@ -179,10 +187,11 @@ public static partial class ContentRestrictionEndpoints
             }
             var key = previous?.Key ?? Guid.NewGuid();
             var version = (previous?.Version ?? 0) + 1;
-            var restriction = new ContentRestriction(new VersionedKey<Guid>(key, version),
-                request.EntityType, request.EntityId, request.MinimumAge);
+            var restriction = new ContentRestriction(request.EntityType, request.MinimumAge);
             context.ContentRestrictions.Add(restriction);
             context.Entry(restriction).StampVersionedKey(key, version);
+            context.Entry(restriction).Property<Guid>(ContentRestrictionConfiguration.EntityIdProperty).CurrentValue =
+                request.EntityId;
             await context.SaveChangesAsync(httpContext.RequestAborted);
             return Results.NoContent();
         });

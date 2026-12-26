@@ -14,7 +14,12 @@ public sealed class UserProfiles(AbstractCoreContext context, IModuleFiles files
         IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
     {
         var users = await context.Users.Where(user => ids.Contains(EF.Property<Guid>(user, "Id")))
-            .Select(user => new { Id = EF.Property<Guid>(user, "Id"), user.DisplayName, user.ProfilePictureId })
+            .Select(user => new
+            {
+                Id = EF.Property<Guid>(user, "Id"),
+                user.DisplayName,
+                ProfilePictureId = EF.Property<Guid?>(user, "ProfilePictureId")
+            })
             .AsNoTracking().ToListAsync(cancellationToken);
 
         var services = await context.ServiceUsers.Where(user => ids.Contains(EF.Property<Guid>(user, "Id")))
@@ -25,6 +30,35 @@ public sealed class UserProfiles(AbstractCoreContext context, IModuleFiles files
                 user.Id, user.Id.ToUserLabel(user.DisplayName), user.ProfilePictureId.ToOption()))
             .Concat(services.Select(user => new IModuleUsers.Profile(user.Id, user.Id.ToUserLabel(user.Name), None)))
             .ToList();
+    }
+
+    public async Task<IReadOnlyList<IModuleUsers.PublicAccountLabel>> SearchPublicLabels(
+        string query,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var term = query.Trim();
+        if (term.Length is < 2 or > 100)
+        {
+            return [];
+        }
+
+        var users = await context.Users
+            .Where(user => user.DisplayName.ToLower().Contains(term.ToLower()))
+            .OrderBy(user => user.DisplayName.ToLower())
+            .ThenBy(user => EF.Property<Guid>(user, "Id"))
+            .Take(Math.Clamp(limit, 1, 20))
+            .Select(user => new
+            {
+                Id = EF.Property<Guid>(user, "Id"),
+                user.DisplayName
+            })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        return users.Select(user => new IModuleUsers.PublicAccountLabel(
+            user.Id,
+            user.Id.ToUserLabel(user.DisplayName))).ToList();
     }
 
     public sealed record Details(Option<DateOnly> Birthday, bool HideEmail, bool IsChild = false);
@@ -123,7 +157,7 @@ public sealed class UserProfiles(AbstractCoreContext context, IModuleFiles files
             .Select(user => new
             {
                 user.DisplayName,
-                user.ProfilePictureId,
+                ProfilePictureId = EF.Property<Guid?>(user, "ProfilePictureId"),
                 PrimaryEmail = user.HideEmail ? null : context.Emails
                     .Where(email => EF.Property<Guid>(email, "UserId") == userId)
                     .OrderBy(email => EF.Property<Guid>(email, "Id"))
@@ -213,7 +247,7 @@ public sealed class UserProfiles(AbstractCoreContext context, IModuleFiles files
                     picture => files.Attach(FileType, userId, [picture], cancellationToken));
 
                 var tracked = await context.Users.SingleAsync(value => EF.Property<Guid>(value, "Id") == userId, cancellationToken);
-                context.Entry(tracked).Property(value => value.ProfilePictureId).CurrentValue = pictureId.ToNullable();
+                context.Entry(tracked).Property<Guid?>("ProfilePictureId").CurrentValue = pictureId.ToNullable();
                 await context.SaveChangesAsync(cancellationToken);
 
                 return true;
@@ -221,5 +255,5 @@ public sealed class UserProfiles(AbstractCoreContext context, IModuleFiles files
     }
 
     public Task<bool> IsCurrentPicture(Guid pictureId, CancellationToken cancellationToken) =>
-        context.Users.AnyAsync(user => user.ProfilePictureId == pictureId, cancellationToken);
+        context.Users.AnyAsync(user => EF.Property<Guid?>(user, "ProfilePictureId") == pictureId, cancellationToken);
 }

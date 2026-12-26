@@ -35,9 +35,9 @@ public class ModuleAccessEndpointsTests
                     "test-agent"),
                 ActorId)));
         _access.GetUserAccess(ActorId, Arg.Any<CancellationToken>())
-            .Returns(new UserAccess([Granted(WithNotes, BuiltInAccess.Administrators.Id)], [], []));
+            .Returns(new UserAccess([Granted(WithNotes, BuiltInAccessPersistence.Administrators.Id)], [], []));
         _access.GetUserAccess(TargetId, Arg.Any<CancellationToken>())
-            .Returns(new UserAccess([Granted(WithNotes, BuiltInAccess.Users.Id)], [], []));
+            .Returns(new UserAccess([Granted(WithNotes, BuiltInAccessPersistence.Users.Id)], [], []));
         _users.TryFindUser(TargetId, DeletionState.Active, Now, Arg.Any<CancellationToken>())
             .Returns(Some(new IUserManagementQueries.ManagedUser(
                 TargetId,
@@ -47,13 +47,13 @@ public class ModuleAccessEndpointsTests
                 None)));
         _roles.ListRoles(Arg.Any<CancellationToken>()).Returns(
         [
-            new IRoleQueries.RoleResult(BuiltInAccess.Users.Id, Granted(WithNotes, BuiltInAccess.Users.Id)),
-            new IRoleQueries.RoleResult(BuiltInAccess.Administrators.Id, Granted(WithNotes, BuiltInAccess.Administrators.Id))
+            new IRoleQueries.RoleResult(BuiltInAccessPersistence.Users.Id, Granted(WithNotes, BuiltInAccessPersistence.Users.Id)),
+            new IRoleQueries.RoleResult(BuiltInAccessPersistence.Administrators.Id, Granted(WithNotes, BuiltInAccessPersistence.Administrators.Id))
         ]);
     }
 
     private static Role Granted(AccessCatalog catalog, Guid roleId) =>
-        catalog.FindRole(roleId).Match(
+        BuiltInAccessPersistence.FindRole(catalog, roleId).Match(
             () => throw new InvalidOperationException(),
             role => role.Role with { Grants = Some<IEnumerable<Grant>>(role.Grants.Select(grant => grant.Grant).ToList()) });
 
@@ -91,7 +91,7 @@ public class ModuleAccessEndpointsTests
     {
         var result = await UserAccessEndpoints.Set(
             TargetId,
-            new UserAccessEndpoints.UserAccessRequest([BuiltInAccess.Users.Id], ["Notes.Write"], []),
+            new UserAccessEndpoints.UserAccessRequest([BuiltInAccessPersistence.Users.Id], ["Notes.Write"], []),
             SignedIn(),
             Gate(WithNotes),
             _access,
@@ -111,7 +111,7 @@ public class ModuleAccessEndpointsTests
     {
         var result = await UserAccessEndpoints.Set(
             TargetId,
-            new UserAccessEndpoints.UserAccessRequest([BuiltInAccess.Users.Id], ["Notes.Write"], []),
+            new UserAccessEndpoints.UserAccessRequest([BuiltInAccessPersistence.Users.Id], ["Notes.Write"], []),
             SignedIn(),
             Gate(AccessCatalog.Core),
             _access,
@@ -124,7 +124,7 @@ public class ModuleAccessEndpointsTests
     [Fact]
     public async Task Roles_OfferTheGrantsOfTheModules()
     {
-        _roles.PageRoles(Arg.Any<Flipper>(), Arg.Any<Option<string>>(), Arg.Any<Option<string>>(), DeletionState.Active, Arg.Any<CancellationToken>())
+        _roles.PageRoles(Arg.Any<ListRequest>(), DeletionState.Active, Arg.Any<CancellationToken>())
             .Returns(new PagedResult<IRoleQueries.RoleResult>(0, 1, 1, 10, None));
         _roles.GetLetters(Arg.Any<Option<string>>(), DeletionState.Active, Arg.Any<CancellationToken>()).Returns([]);
 

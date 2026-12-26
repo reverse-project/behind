@@ -4,10 +4,14 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Behind.Common.WebApi.Filters;
 using Behind.Core.Common.Configuration;
+using Behind.Core.Database;
+using Behind.Core.Database.Auditing;
+using Behind.Core.WebApi.Auditing;
 using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi.MagicLinks;
 using Behind.Core.WebApi.Settings;
 using Behind.Core.WebApi.WebPush;
+using Behind.Tests.Helpers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -22,6 +26,7 @@ namespace Behind.Tests.CoreWebApi.Endpoints;
 public sealed class SettingsEndpointsHttpTests : IAsyncLifetime
 {
     private readonly string _directory = Directory.CreateTempSubdirectory().FullName;
+    private readonly TestDbContextFactory _database = new();
     private WebApplication _application = null!;
     private HttpClient _client = null!;
 
@@ -47,20 +52,26 @@ public sealed class SettingsEndpointsHttpTests : IAsyncLifetime
         builder.Services.AddSingleton<IMagicLinkSettingsStore>(new MagicLinkSettingsStore(None));
         builder.Services.AddSingleton<IMagicLinkSettingsPersister, NoOpMagicLinkSettingsPersister>();
         builder.Services.AddSingleton<MagicLinkSecretRotator>();
+        builder.Services.AddScoped<AbstractCoreContext>(_ => _database.CreateAuditedContext(AuditActor.Anonymous));
+        builder.Services.AddSingleton<IAuditActorProvider>(new FixedAuditActorProvider(AuditActor.Anonymous));
 
         _application = builder.Build();
         _application.MapGet("/settings", SettingsEndpoints.Get);
         _application.MapGet("/settings/{file}/logging", SettingsEndpoints.GetLogging);
         _application.MapGet("/settings/{file}/opentelemetry", SettingsEndpoints.GetOpenTelemetry);
         _application.MapGet("/settings/forwarded-headers", SettingsEndpoints.GetForwardedHeaders);
-        _application.MapPut("/settings/forwarded-headers", SettingsEndpoints.UpdateForwardedHeaders);
+        _application.MapPut("/settings/forwarded-headers", SettingsEndpoints.UpdateForwardedHeaders)
+            .AddEndpointFilter<SettingsAuditFilter>();
         _application.MapGet("/settings/email", SettingsEndpoints.GetEmail);
         _application.MapPut("/settings/email", SettingsEndpoints.UpdateEmail)
-            .AddEndpointFilter<DataAnnotationValidationFilter<EmailSettingsRequest>>();
+            .AddEndpointFilter<DataAnnotationValidationFilter<EmailSettingsRequest>>()
+            .AddEndpointFilter<SettingsAuditFilter>();
         _application.MapPut("/settings/{file}", SettingsEndpoints.Update)
-            .AddEndpointFilter<DataAnnotationValidationFilter<SettingsUpdateRequest>>();
+            .AddEndpointFilter<DataAnnotationValidationFilter<SettingsUpdateRequest>>()
+            .AddEndpointFilter<SettingsAuditFilter>();
         _application.MapPost("/settings/{file}/generate", SettingsEndpoints.Generate)
-            .AddEndpointFilter<DataAnnotationValidationFilter<SettingsActionRequest>>();
+            .AddEndpointFilter<DataAnnotationValidationFilter<SettingsActionRequest>>()
+            .AddEndpointFilter<SettingsAuditFilter>();
         await _application.StartAsync();
 
         var address = _application.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!
@@ -72,6 +83,7 @@ public sealed class SettingsEndpointsHttpTests : IAsyncLifetime
     {
         _client.Dispose();
         await _application.DisposeAsync();
+        _database.Dispose();
         Directory.Delete(_directory, true);
     }
 

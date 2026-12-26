@@ -1,0 +1,16 @@
+<section class="mt-4">
+    <h2 class="h4" data-bind="t: 'fansub.catalog.releases'">Published translations</h2>
+    <p data-bind="visible: loading, t: 'content.loading'">Loading...</p>
+    <p class="alert alert-warning" role="alert" data-bind="visible: error, text: error"></p>
+    <p data-bind="visible: !loading() && !error() && !pages().items.length, t: 'fansub.catalog.noReleases'">No published translations found.</p>
+    <ul data-bind="foreach: pages().items">
+        <li><a data-bind="attr: { href: '#/fansub/reader/' + encodeURIComponent(id) }, text: workName + ' - ' + workUnitName + ' (' + locale + ')'"></a></li>
+    </ul>
+    <!-- ko if: pages().pageCount > 1 -->
+    <nav class="d-flex gap-2">
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: previous, enable: !loading() && pages().page > 1, t: 'fansub.reader.previous'">Previous</button>
+        <span data-bind="t: { key: 'fansub.reader.page', args: [pages().page, pages().pageCount] }"></span>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: next, enable: !loading() && pages().page < pages().pageCount, t: 'fansub.reader.next'">Next</button>
+    </nav>
+    <!-- /ko -->
+</section>

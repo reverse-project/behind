@@ -9,6 +9,9 @@ const tools = path.resolve(__dirname, "../../tools");
 const images = {
     "publish-core-database-migrator-container.sh": "core-database-migrator",
     "publish-core-tools-container.sh": "core-tools",
+    "publish-sites-behinddothu-container.sh": "sites/behinddothu",
+    "publish-sites-behinddothu-database-migrator-container.sh": "sites/behinddothu-database-migrator",
+    "publish-sites-behinddothu-tools-container.sh": "sites/behinddothu-tools",
     "publish-sites-fse-container.sh": "sites/fse",
     "publish-sites-fse-database-migrator-container.sh": "sites/fse-database-migrator",
     "publish-sites-fse-tools-container.sh": "sites/fse-tools",
@@ -16,12 +19,15 @@ const images = {
     "publish-sites-rpdothu-database-migrator-container.sh": "sites/rpdothu-database-migrator",
     "publish-sites-rpdothu-tools-container.sh": "sites/rpdothu-tools",
     "publish-web-container.sh": "web",
-    "publish-web-database-migrator-container.sh": "web-database-migrator"
+    "publish-web-database-migrator-container.sh": "web-database-migrator",
+    "publish-web-tools-container.sh": "web-tools"
 };
 const defaultRepository = "ghcr.io/reverse-project/behind";
 const customRepository = "registry.example:5000/example/behind";
 const toolsProjects = {
     "publish-core-tools-container.sh": "Behind.Web.Tools",
+    "publish-web-tools-container.sh": "Behind.Web.Tools",
+    "publish-sites-behinddothu-tools-container.sh": "Behind.Sites.BehindDotHu.Tools",
     "publish-sites-fse-tools-container.sh": "Behind.Sites.FSE.Tools",
     "publish-sites-rpdothu-tools-container.sh": "Behind.Sites.RPDotHu.Tools"
 };
@@ -87,11 +93,22 @@ test("individual publish scripts use default and custom repositories", () => {
             assert.equal(commands.filter(command => command.startsWith("dotnet publish ")).length, 2);
             assert.ok(commands.filter(command => command.startsWith("dotnet publish ")).every(command => command.includes("-p:SelfContained=true")));
             assert.ok(commands.filter(command => command.startsWith("dotnet publish ")).every(command => command.includes("-p:LocalRegistry=Podman")));
+            assert.ok(commands.filter(command => command.startsWith("dotnet publish ")).every(command =>
+                command.includes(`-p:ContainerRepository=reverse-project/behind/${image}`)));
             assert.equal(commands.filter(command => command.startsWith("podman manifest push ")).length, 2);
             assert.match(result.stdout, /\[8\/8\] Removing local manifest/);
             assert.match(result.stdout, /Published .* \(latest, 1\.2\.3\)/);
         }
     }
+});
+
+test("web Compose and Helm workloads use their dedicated tools image", () => {
+    const values = fs.readFileSync(path.resolve(__dirname, "../../examples/helm/behind/values.yaml"), "utf8");
+    assert.match(values, /web:\s*\n\s+app: web\s*\n\s+tools: web-tools/);
+    const compose = fs.readFileSync(path.resolve(__dirname, "../../examples/container-compose/compose.yml"), "utf8");
+    assert.ok(compose.includes(
+        "  web-tools:\n    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/web-tools:${BEHIND_VERSION:-latest}\n    container_name: web-tools"));
+    assert.doesNotMatch(compose, /^  core-tools:/m);
 });
 
 test("publish-all forwards the repository", () => {
@@ -105,8 +122,8 @@ test("publish-all forwards the repository", () => {
             assertImageCommands(commands, image, repository);
         }
         assert.equal(commands.filter(command => command.startsWith("podman manifest push ")).length, 2 * Object.keys(images).length);
-        assert.match(result.stdout, /\[1\/10\] Running/);
-        assert.match(result.stdout, /Published all 10 images/);
+        assert.match(result.stdout, /\[1\/14\] Running/);
+        assert.match(result.stdout, /Published all 14 images/);
     }
 });
 

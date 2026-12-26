@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub team account management API 1.0.0",
+  "oneOf": [
+    { "$ref": "#/$defs/assignRequest" },
+    { "$ref": "#/$defs/removeRequest" },
+    { "$ref": "#/$defs/accountChoices" },
+    { "$ref": "#/$defs/accountLinksResponse" },
+    { "$ref": "#/$defs/savedResponse" },
+    { "$ref": "#/$defs/conflictResponse" }
+  ],
+  "$defs": {
+    "assignRequest": {
+      "type": "object",
+      "properties": {
+        "teamVersion": { "type": "integer", "minimum": 1 },
+        "memberIndex": { "type": "integer", "minimum": 0 },
+        "accountId": { "type": "string", "format": "uuid" }
+      },
+      "required": ["teamVersion", "memberIndex", "accountId"],
+      "additionalProperties": false
+    },
+    "removeRequest": {
+      "type": "object",
+      "properties": {
+        "teamVersion": { "type": "integer", "minimum": 1 },
+        "expectedVersion": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["teamVersion", "expectedVersion"],
+      "additionalProperties": false
+    },
+    "accountChoice": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "label": { "type": "string" }
+      },
+      "required": ["id", "label"],
+      "additionalProperties": false
+    },
+    "accountChoices": {
+      "type": "object",
+      "properties": {
+        "accounts": { "type": "array", "items": { "$ref": "#/$defs/accountChoice" }, "maxItems": 20 }
+      },
+      "required": ["accounts"],
+      "additionalProperties": false
+    },
+    "accountLink": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "teamId": { "type": "string", "format": "uuid" },
+        "teamVersion": { "type": "integer", "minimum": 1 },
+        "memberIndex": { "type": "integer", "minimum": 0 },
+        "memberName": { "type": "string" },
+        "accountId": { "type": "string", "format": "uuid" },
+        "requestedBy": { "type": "string", "format": "uuid" },
+        "status": { "type": "integer", "enum": [0, 1, 2, 3, 4] },
+        "reviewedBy": { "type": ["string", "null"], "format": "uuid" },
+        "reviewedAt": { "type": ["string", "null"], "format": "date-time" },
+        "decisionNote": { "type": ["string", "null"] },
+        "removalRequestedBy": { "type": ["string", "null"], "format": "uuid" },
+        "removalRequestedAt": { "type": ["string", "null"], "format": "date-time" },
+        "accountLabel": { "type": ["string", "null"] }
+      },
+      "required": [
+        "id", "version", "teamId", "teamVersion", "memberIndex", "memberName",
+        "accountId", "requestedBy", "status"
+      ],
+      "additionalProperties": false
+    },
+    "page": {
+      "type": "object",
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "page": { "type": "integer", "minimum": 1 },
+        "pageCount": { "type": "integer", "minimum": 0 },
+        "pageSize": { "type": "integer", "minimum": 1 },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/accountLink" } }
+      },
+      "required": ["total", "page", "pageCount", "pageSize", "items"],
+      "additionalProperties": false
+    },
+    "accountLinksResponse": {
+      "type": "object",
+      "properties": {
+        "links": { "$ref": "#/$defs/page" }
+      },
+      "required": ["links"],
+      "additionalProperties": false
+    },
+    "savedResponse": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["id", "version"],
+      "additionalProperties": false
+    },
+    "conflictResponse": {
+      "type": "object",
+      "properties": {
+        "reason": { "type": "string", "minLength": 1 }
+      },
+      "required": ["reason"],
+      "additionalProperties": false
+    }
+  }
+}

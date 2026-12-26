@@ -10,12 +10,13 @@ namespace Behind.Core.Database.Queries;
 public sealed class MenuQueries(AbstractCoreContext context) : IMenuQueries
 {
     public async Task<PagedResult<IMenuQueries.MenuListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Matching(search, state).InBucket(menu => menu.Title, letter);
         var total = await matching.LongCountAsync(cancellationToken);
@@ -128,7 +129,7 @@ public sealed class MenuQueries(AbstractCoreContext context) : IMenuQueries
                 menu.Title));
 
     private static IMenuQueries.MenuListing ToListing(MenuRow row, IReadOnlyDictionary<Guid, long> counts) =>
-        new(new VersionedKey<Guid>(row.Key, row.Version), row.Name, row.Title, counts.GetValueOrDefault(row.Key));
+        new(row.Key.AtVersion(row.Version), row.Name, row.Title, counts.GetValueOrDefault(row.Key));
 
     private IDisposable Scope(DeletionState state) =>
         context.SoftDelete.IncludeDeleted(state == DeletionState.Deleted);

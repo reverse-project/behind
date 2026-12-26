@@ -132,6 +132,41 @@ public sealed class RawDatabaseCatalogTests : IDisposable
         Assert.Equal(new[] { "Key", "Version" }, raw.KeyColumns.Select(key => key.Name));
     }
 
+    [Theory]
+    [InlineData("Users", "PendingParentId")]
+    [InlineData("Users", "PendingLinkRequestId")]
+    [InlineData("Notifications", "RecipientId")]
+    [InlineData("NotificationReceipts", "NotificationId")]
+    [InlineData("WebPushSubscriptions", "UserId")]
+    [InlineData("WebPushSubscriptions", "SessionId")]
+    [InlineData("WebPushDeliveries", "NotificationId")]
+    [InlineData("PrivateConversations", "SenderId")]
+    [InlineData("PrivateConversationRecipients", "ConversationId")]
+    [InlineData("PrivateConversationRecipients", "RecipientId")]
+    [InlineData("PrivateMessages", "ConversationId")]
+    [InlineData("PrivateMessages", "AuthorId")]
+    [InlineData("PrivateMessages", "ReplyToId")]
+    [InlineData("PrivateMessages", "PrivateRecipientId")]
+    [InlineData("PrivateMailboxes", "ConversationId")]
+    [InlineData("PrivateMailboxes", "UserId")]
+    [InlineData("PrivateMessageReads", "MessageId")]
+    [InlineData("PrivateMessageReads", "UserId")]
+    [InlineData("PrivateUserBlocks", "UserId")]
+    [InlineData("PrivateUserBlocks", "BlockedUserId")]
+    [InlineData("UserReports", "ReporterId")]
+    [InlineData("UserReports", "ConversationId")]
+    [InlineData("UserReports", "TargetIds")]
+    [InlineData("UserReports", "SourceId")]
+    [InlineData("UserReports", "SourceAuthorId")]
+    [InlineData("ReportEmailDeliveries", "ReportId")]
+    [InlineData("ReportEmailDeliveries", "UserId")]
+    public void ShadowPropertiesRetainSensitiveMetadata(string name, string column)
+    {
+        using var context = _factory.CreateContext();
+        var table = context.FindRawTable(name).Match(() => throw new InvalidOperationException(), found => found);
+        Assert.True(table.FindColumn(column).Match(() => false, found => found.IsSensitive));
+    }
+
     [Fact]
     public void RawTables_ListThePasskeysOfTheUsers()
     {

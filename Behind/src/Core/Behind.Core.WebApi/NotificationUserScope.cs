@@ -2,6 +2,7 @@ using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -41,14 +42,16 @@ public sealed class NotificationUserScope : IDisposable
                 var age = ContentAgePolicy.Age(birthday, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime));
                 var hidden = await context.ContentRestrictions.LatestOf(context.ContentRestrictions)
                     .Where(item => item.MinimumAge > 0 && item.MinimumAge > age)
-                    .Select(item => item.EntityId).Distinct().ToArrayAsync(cancellationToken);
+                    .Select(item => EF.Property<Guid>(item, ContentRestrictionConfiguration.EntityIdProperty))
+                    .Distinct().ToArrayAsync(cancellationToken);
                 context.HiddenContentIds = await context.InheritContentRestrictions(hidden, cancellationToken);
             }
 
             var preferences = await userSettings.GetAll(userId, cancellationToken);
             var locale = preferences.GetValueOrDefault(UserSettingKeys.Locale);
             var assignments = await context.ContentLocales.LatestOf(context.ContentLocales)
-                .Select(item => new ContentLocaleItem(item.EntityType, item.EntityId, item.Locale))
+                .Select(item => new ContentLocaleItem(
+                    item.EntityType, EF.Property<Guid>(item, ContentLocaleConfiguration.EntityIdProperty), item.Locale))
                 .ToListAsync(cancellationToken);
             context.HiddenLocaleContentKeys = await context.HiddenForContentLocale(assignments, locale, cancellationToken);
             context.IncludeAllContentLocales = false;

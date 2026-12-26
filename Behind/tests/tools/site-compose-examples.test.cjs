@@ -17,7 +17,7 @@ function service(compose, name) {
 
 test("web Compose initializes configuration before mounting files without creating directories", () => {
     const compose = fs.readFileSync(path.join(examples, "container-compose/compose.yml"), "utf8");
-    const tool = service(compose, "core-tools");
+    const tool = service(compose, "web-tools");
     for (const value of ["profiles:\n      - init", "- startup", "- create", "- --skip-existing",
         "- ./config:/app/config:Z", "- ./data:/app/data:Z"]) {
         assert.ok(tool.includes(value), value);
@@ -35,7 +35,11 @@ test("web Compose initializes configuration before mounting files without creati
     }
 });
 
-for (const [site, port] of [["fse", 8081], ["rpdothu", 8082]]) {
+for (const [site, port, extraFiles] of [
+    ["fse", 8081, []],
+    ["rpdothu", 8082, []],
+    ["behinddothu", 8083, ["databasemigrator.json", "forum.json", "markdownviewer.json", "fansub.json"]]
+]) {
     test(`${site} Compose example matches refresh and initializes isolated configuration`, () => {
         const directory = path.join(examples, `container-compose-site-${site}`);
         const compose = fs.readFileSync(path.join(directory, "compose.yml"), "utf8");
@@ -58,12 +62,12 @@ for (const [site, port] of [["fse", 8081], ["rpdothu", 8082]]) {
             assert.ok(migrator.includes(`target: /app/${name}`));
         }
         assert.equal((migrator.match(/create_host_path: false/g) || []).length, 2);
-        for (const name of configurationFiles) {
+        for (const name of [...configurationFiles, ...extraFiles]) {
             assert.ok(app.includes(`source: ./config/${name}`));
             assert.ok(app.includes(`target: /app/${name}`));
         }
         assert.ok(app.includes("create_host_path: false"));
-        assert.equal((app.match(/bind: \*config-bind/g) || []).length, configurationFiles.length - 1);
+        assert.equal((app.match(/bind: \*config-bind/g) || []).length, configurationFiles.length + extraFiles.length - 1);
         assert.ok(app.includes("- ./data:/app/data:Z"));
         assert.ok(migrator.includes("- ./data:/app/data:Z"));
         assert.ok(fs.existsSync(path.join(directory, "config/.gitkeep")));

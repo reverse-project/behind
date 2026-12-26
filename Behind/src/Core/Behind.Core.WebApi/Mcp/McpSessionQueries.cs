@@ -1,5 +1,6 @@
 using Behind.Common;
 using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Database.Queries;
 using Behind.Core.Domain;
 using Microsoft.AspNetCore.Http;
@@ -25,10 +26,10 @@ public sealed class McpSessionQueries(SessionQueries sessions, IHttpContextAcces
             () => sessions.TryFindByIdWithUserId(id, cancellationToken),
             identity => Task.FromResult(Some<(Session, Guid)>((identity.Session, identity.ServiceUser.Id))));
 
-    public Task<Option<ISessionQueries.SessionActor>> TryFindActor(Guid id, CancellationToken cancellationToken = default) =>
+    public Task<Option<SessionActor>> TryFindActor(Guid id, CancellationToken cancellationToken = default) =>
         Identity(id).Match(
             () => sessions.TryFindActor(id, cancellationToken),
-            identity => Task.FromResult(Some(new ISessionQueries.SessionActor(identity.ServiceUser.Id, None))));
+            identity => Task.FromResult(Some(new SessionActor(identity.ServiceUser.Id, None))));
 
     public Task<ISessionQueries.UserSessions> GetUserSessions(
         Guid userId, DateTimeOffset now, Flipper active, Flipper ended, CancellationToken cancellationToken = default) =>

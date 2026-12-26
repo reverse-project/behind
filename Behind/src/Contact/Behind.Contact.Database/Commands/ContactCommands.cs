@@ -1,4 +1,3 @@
-using System.Data;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
@@ -14,8 +13,7 @@ public sealed class ContactFormCommands(IContactContext context) : VersionedComm
 
     public async Task<VersionedSaveResult> UpdateExpected(Guid key, long version, ContactForm draft, CancellationToken cancellationToken)
     {
-        await using var transaction = await context.Context.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable, cancellationToken);
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
         var latest = await context.ContactForms.LatestVersionAsync(key, cancellationToken);
         if (latest == 0)
         {
@@ -42,6 +40,55 @@ public sealed class ContactRequestCommands(IContactContext context, IModuleNotif
 {
     protected override ContactRequest Build(ContactRequest draft) => draft;
 
+    public Task<VersionedSaveResult> Create(Guid formId, ContactRequest draft, CancellationToken cancellationToken = default) =>
+        Create(formId, draft, null, cancellationToken);
+
+    public async Task<VersionedSaveResult> Create(
+        Guid formId,
+        ContactRequest draft,
+        Guid? readBy,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await DatabaseTransactions.BeginSerializable(context, cancellationToken);
+        const string savepoint = "contact_request_create";
+        await transaction.CreateSavepointAsync(savepoint, cancellationToken);
+        var tracked = context.Context.ChangeTracker.Entries()
+            .Select(entry => entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
+        try
+        {
+            var id = new VersionedKey<Guid>(Guid.CreateVersion7(), 1);
+            await context.ContactRequests.AddAsync(draft, cancellationToken);
+            var entry = context.Context.Entry(draft);
+            entry.StampVersionedKey(id.Key, id.Version);
+            entry.Property<Guid>("FormId").CurrentValue = formId;
+            entry.Property<Guid?>("ReadBy").CurrentValue = readBy;
+            try
+            {
+                await context.Context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                await transaction.RollbackToSavepointAsync(savepoint);
+                context.Context.ChangeTracker.Clear();
+                return new VersionedSaveResult.VersionConflict();
+            }
+            await Saved(id, draft, cancellationToken);
+            await transaction.ReleaseSavepointAsync(savepoint, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new VersionedSaveResult.Saved(id);
+        }
+        catch
+        {
+            await transaction.RollbackToSavepointAsync(savepoint);
+            foreach (var entry in context.Context.ChangeTracker.Entries()
+                         .Where(entry => !tracked.Contains(entry.Entity)).ToArray())
+            {
+                entry.State = EntityState.Detached;
+            }
+            throw;
+        }
+    }
+
     protected override async Task Saved(VersionedKey<Guid> id, ContactRequest draft, CancellationToken cancellationToken)
     {
         if (id.Version == 1)
@@ -53,10 +100,26 @@ public sealed class ContactRequestCommands(IContactContext context, IModuleNotif
         }
     }
 
-    public async Task SaveExpected(Guid key, long version, ContactRequest draft, CancellationToken cancellationToken)
+    public async Task SaveExpected(
+        Guid key,
+        long version,
+        ContactRequest draft,
+        Guid? readBy,
+        bool updateReadBy,
+        CancellationToken cancellationToken)
     {
+        var latest = await context.ContactRequests.LatestOf(context.ContactRequests).OfKey(key)
+            .Select(request => new
+            {
+                FormId = EF.Property<Guid>(request, "FormId"),
+                ReadBy = EF.Property<Guid?>(request, "ReadBy")
+            })
+            .FirstAsync(cancellationToken);
         await context.ContactRequests.AddAsync(draft, cancellationToken);
-        context.Context.Entry(draft).StampVersionedKey(key, version + 1);
+        var entry = context.Context.Entry(draft);
+        entry.StampVersionedKey(key, version + 1);
+        entry.Property<Guid>("FormId").CurrentValue = latest.FormId;
+        entry.Property<Guid?>("ReadBy").CurrentValue = updateReadBy ? readBy : latest.ReadBy;
         await context.Context.SaveChangesAsync(cancellationToken);
     }
 

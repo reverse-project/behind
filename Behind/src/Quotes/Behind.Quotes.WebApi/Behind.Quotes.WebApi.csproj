@@ -15,6 +15,8 @@
       <ProjectReference Include="..\..\Common\Behind.Common.WebApi\Behind.Common.WebApi.csproj" />
       <ProjectReference Include="..\Behind.Quotes.Common\Behind.Quotes.Common.csproj" />
       <ProjectReference Include="..\Behind.Quotes.Database\Behind.Quotes.Database.csproj" />
+      <ProjectReference Include="..\Behind.Quotes.Database.Sqlite\Behind.Quotes.Database.Sqlite.csproj" />
+      <ProjectReference Include="..\Behind.Quotes.Database.Postgres\Behind.Quotes.Database.Postgres.csproj" />
     </ItemGroup>
 
     <ItemGroup>

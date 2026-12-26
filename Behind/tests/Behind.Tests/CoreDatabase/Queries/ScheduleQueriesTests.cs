@@ -18,7 +18,8 @@ public sealed class ScheduleQueriesTests : IDisposable
         Option<string> search = default,
         Option<string> letter = default,
         DeletionState state = DeletionState.Active) =>
-        _bed.WithScheduleQueriesAsync(queries => queries.List(new Flipper(1, 10), search, letter, state));
+        _bed.WithScheduleQueriesAsync(queries =>
+            queries.List(new ListRequest(new Flipper(1, 10), search, letter), state));
 
     [Fact]
     public async Task List_ReturnsTheLatestVersionsOrderedByNameAndSearchesNameAndAction()

@@ -18,42 +18,46 @@ public static class ForumRoutesExtensions
             var forum = application.MapGroup("/forum").WithTags("Forum");
             forum.MapGet("/boards", ForumEndpoints.Boards)
                 .WithSummary("List forum boards; deleted records require developer permission.")
-                .Produces<ForumEndpoints.BoardPage>();
+                .Produces<BoardPage>();
             forum.MapGet("/manage/boards", ForumEndpoints.Boards)
                 .RequireAuthorization(ForumNames.Manage)
-                .Produces<ForumEndpoints.BoardPage>();
+                .Produces<BoardPage>();
             forum.MapGet("/categories", ForumEndpoints.Categories)
                 .WithSummary("List active forum board categories.")
-                .Produces<IReadOnlyList<ForumEndpoints.BoardCategoryResponse>>();
+                .Produces<IReadOnlyList<BoardCategoryResponse>>();
             forum.MapGet("/manage/categories", ForumEndpoints.ManageCategories)
                 .WithSummary("List forum board categories; deleted records require developer permission.")
-                .Produces<ForumEndpoints.BoardCategoryPage>().RequireAuthorization(ForumNames.Manage);
+                .Produces<BoardCategoryPage>().RequireAuthorization(ForumNames.Manage);
             forum.MapGet("/posts", ForumEndpoints.Posts)
                 .WithSummary("List published topics or replies in an active board.")
-                .Produces<ForumEndpoints.PostPage>();
+                .Produces<PostPage>();
             forum.MapGet("/widgets/posts", ForumEndpoints.LatestWidgetPosts)
                 .WithSummary("List the latest published forum posts.")
-                .Produces<ForumEndpoints.PostPage>();
+                .Produces<PostPage>();
             forum.MapGet("/posts/{id:guid}", ForumEndpoints.GetPost)
                 .WithSummary("Read a currently published forum message.")
-                .Produces<ForumEndpoints.PostResponse>().Produces(404);
+                .Produces<PostResponse>().Produces(404);
             forum.MapPost("/posts", ForumEndpoints.CreatePost)
                 .WithSummary("Submit a topic or reply using the current moderation rules.")
-                .Produces<ForumEndpoints.PostSavedResponse>(201).Produces(400).Produces(401).Produces(403).Produces(409)
+                .Produces<PostSavedResponse>(201).Produces(400).Produces(401).Produces(403).Produces(409)
                 .RequireAuthorization(ForumNames.Read)
-                .AddEndpointFilter<DataAnnotationValidationFilter<ForumEndpoints.PostRequest>>();
+                .AddEndpointFilter<DataAnnotationValidationFilter<PostRequest>>();
             forum.MapPost("/posts/{id:guid}", ForumEndpoints.UpdatePost)
                 .WithSummary("Edit an owned forum message or moderate it.")
                 .Produces<VersionedSavedResponse>().Produces(401).Produces(403).Produces(404)
                 .RequireAuthorization(ForumNames.Read)
-                .AddEndpointFilter<DataAnnotationValidationFilter<ForumEndpoints.PostRequest>>();
+                .AddEndpointFilter<DataAnnotationValidationFilter<PostRequest>>();
             forum.MapPost("/posts/{id:guid}/delete", ForumEndpoints.DeletePost)
                 .WithSummary("Delete an owned forum message or moderate it.")
                 .Produces(204).Produces(401).Produces(403).Produces(404).RequireAuthorization(ForumNames.Read);
+            forum.MapPost("/posts/{id:guid}/links", ForumEndpoints.SaveTopicLinks)
+                .WithSummary("Set links for a published forum topic.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409)
+                .RequireAuthorization(ForumNames.Manage);
             forum.MapGet("/settings", ForumEndpoints.Settings)
                 .WithSummary("Read the current forum moderation settings.").Produces<ForumSettings>();
             forum.MapGet("/manage/posts", ForumEndpoints.ManagePosts)
-                .WithSummary("List messages for moderator review.").Produces<ForumEndpoints.PostPage>()
+                .WithSummary("List messages for moderator review.").Produces<PostPage>()
                 .RequireAuthorization(ForumNames.Moderate);
             forum.MapPost("/posts/{id:guid}/review", ForumEndpoints.Review)
                 .WithSummary("Publish, reject or hold a forum message.")
@@ -61,16 +65,16 @@ public static class ForumRoutesExtensions
                 .RequireAuthorization(ForumNames.Moderate);
             forum.MapPost("/boards", ForumEndpoints.SaveBoard).RequireAuthorization(ForumNames.Manage)
                 .WithSummary("Create a forum board.").Produces<VersionedSavedResponse>()
-                .AddEndpointFilter<DataAnnotationValidationFilter<ForumEndpoints.BoardRequest>>();
+                .AddEndpointFilter<DataAnnotationValidationFilter<BoardRequest>>();
             forum.MapPost("/boards/{id:guid}", ForumEndpoints.SaveBoard).RequireAuthorization(ForumNames.Manage)
                 .WithSummary("Save a new version of a forum board.").Produces<VersionedSavedResponse>()
-                .AddEndpointFilter<DataAnnotationValidationFilter<ForumEndpoints.BoardRequest>>();
+                .AddEndpointFilter<DataAnnotationValidationFilter<BoardRequest>>();
             forum.MapPost("/categories", ForumEndpoints.SaveCategory).RequireAuthorization(ForumNames.Manage)
                 .WithSummary("Create a forum board category.").Produces<VersionedSavedResponse>()
-                .AddEndpointFilter<DataAnnotationValidationFilter<ForumEndpoints.BoardCategoryRequest>>();
+                .AddEndpointFilter<DataAnnotationValidationFilter<BoardCategoryRequest>>();
             forum.MapPost("/categories/{id:guid}", ForumEndpoints.SaveCategory).RequireAuthorization(ForumNames.Manage)
                 .WithSummary("Save a new version of a forum board category.").Produces<VersionedSavedResponse>()
-                .AddEndpointFilter<DataAnnotationValidationFilter<ForumEndpoints.BoardCategoryRequest>>();
+                .AddEndpointFilter<DataAnnotationValidationFilter<BoardCategoryRequest>>();
             forum.MapPost("/categories/{id:guid}/delete", ForumEndpoints.DeleteCategory)
                 .WithSummary("Soft-delete an unassigned forum board category.")
                 .Produces(204).Produces(404).Produces(409).RequireAuthorization(ForumNames.Manage);

@@ -1,6 +1,7 @@
 using System.Data;
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -52,7 +53,7 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
             .Select(message => new
             {
                 Id = EF.Property<Guid>(message, VersionedColumns.Key),
-                message.ConversationId
+                ConversationId = EF.Property<Guid>(message, PrivateMessagingProperties.ConversationId)
             })
             .ToArrayAsync(cancellationToken);
         var visible = new HashSet<Guid>();
@@ -206,19 +207,19 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         }
 
         var id = Guid.NewGuid();
-        await Add(new PrivateConversation(new(id, 1), viewer, subject.Trim(), true, isSystem, isReport), id, 1, cancellationToken);
+        await Add(new PrivateConversation(subject.Trim(), true, isSystem, isReport), id, 1, viewer, cancellationToken);
         foreach (var recipient in publicUsers.Select(x => (x, false, false))
                      .Concat(publicRoles.Select(x => (x, true, false)))
                      .Concat(hiddenUsers.Select(x => (x, false, true)))
                      .Concat(hiddenRoles.Select(x => (x, true, true))))
         {
             var recipientId = Guid.NewGuid();
-            await Add(new PrivateConversationRecipient(new(recipientId, 1), id, recipient.x, recipient.Item2, recipient.Item3),
-                recipientId, 1, cancellationToken);
+            await Add(new PrivateConversationRecipient(recipient.Item2, recipient.Item3),
+                recipientId, 1, id, recipient.x, cancellationToken);
         }
 
         var messageId = Guid.NewGuid();
-        await Add(new PrivateMessage(new(messageId, 1), id, viewer, content, null, null, true), messageId, 1, cancellationToken);
+        await Add(new PrivateMessage(content, true), messageId, 1, id, viewer, null, null, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
         await new PrivateMessageEmailStore(context).Enqueue(messageId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -277,8 +278,8 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         foreach (var recipient in additions)
         {
             var recipientId = Guid.NewGuid();
-            await Add(new PrivateConversationRecipient(new(recipientId, 1), id, recipient.RecipientId,
-                recipient.IsRole, recipient.IsHidden), recipientId, 1, cancellationToken);
+            await Add(new PrivateConversationRecipient(recipient.IsRole, recipient.IsHidden),
+                recipientId, 1, id, recipient.RecipientId, cancellationToken);
         }
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -295,9 +296,9 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         }
 
         var id = Guid.NewGuid();
-        await Add(new PrivateConversation(new(id, 1), viewer, subject.Trim(), false, false, true), id, 1, cancellationToken);
+        await Add(new PrivateConversation(subject.Trim(), false, false, true), id, 1, viewer, cancellationToken);
         var messageId = Guid.NewGuid();
-        await Add(new PrivateMessage(new(messageId, 1), id, viewer, content, null, null, true), messageId, 1, cancellationToken);
+        await Add(new PrivateMessage(content, true), messageId, 1, id, viewer, null, null, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
         return id;
     }
@@ -314,8 +315,7 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         }
 
         var id = Guid.NewGuid();
-        await Add(new PrivateMessage(new(id, 1), conversationId, authorId, content, null, null, false),
-            id, 1, cancellationToken);
+        await Add(new PrivateMessage(content, false), id, 1, conversationId, authorId, null, null, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
         await new PrivateMessageEmailStore(context).Enqueue(id, cancellationToken);
     }
@@ -330,13 +330,22 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         }
 
         var conversations = await context.PrivateConversations.OfKey(conversationId).ToListAsync(cancellationToken);
-        var messages = await context.PrivateMessages.Where(x => x.ConversationId == conversationId).ToListAsync(cancellationToken);
+        var messages = await context.PrivateMessages
+            .Where(x => EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId) == conversationId)
+            .ToListAsync(cancellationToken);
         var messageIds = messages.Select(x => context.Entry(x).VersionedId.Key).Distinct().ToArray();
-        var reads = await context.PrivateMessageReads.Where(x => messageIds.Contains(x.MessageId)).ToListAsync(cancellationToken);
-        var recipients = await context.PrivateConversationRecipients.Where(x => x.ConversationId == conversationId).ToListAsync(cancellationToken);
-        var mailboxes = await context.PrivateMailboxes.Where(x => x.ConversationId == conversationId).ToListAsync(cancellationToken);
+        var reads = await context.PrivateMessageReads
+            .Where(x => messageIds.Contains(EF.Property<Guid>(x, PrivateMessagingProperties.MessageId)))
+            .ToListAsync(cancellationToken);
+        var recipients = await context.PrivateConversationRecipients
+            .Where(x => EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId) == conversationId)
+            .ToListAsync(cancellationToken);
+        var mailboxes = await context.PrivateMailboxes
+            .Where(x => EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId) == conversationId)
+            .ToListAsync(cancellationToken);
         var notifications = await context.Set<PrivateMessageEmailDelivery>()
-            .Where(delivery => delivery.ConversationId == conversationId).ToListAsync(cancellationToken);
+            .Where(delivery => EF.Property<Guid>(delivery, PrivateMessageEmailDeliveryConfiguration.ConversationIdProperty)
+                               == conversationId).ToListAsync(cancellationToken);
         foreach (var notification in notifications)
         {
             context.HardDelete(notification);
@@ -369,7 +378,7 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         CancellationToken cancellationToken = default)
     {
         var conversationId = await context.PrivateMessages.LatestOf(context.PrivateMessages).AsNoTracking().OfKey(messageId)
-            .Select(x => (Guid?)x.ConversationId).SingleOrDefaultAsync(cancellationToken);
+            .Select(x => (Guid?)EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId)).SingleOrDefaultAsync(cancellationToken);
         if (conversationId is null)
         {
             return None;
@@ -425,8 +434,8 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         }
 
         var messageId = Guid.NewGuid();
-        await Add(new PrivateMessage(new(messageId, 1), id, viewer, content, replyToId.ToNullable(), audience.ToNullable(), false),
-            messageId, 1, cancellationToken);
+        await Add(new PrivateMessage(content, false), messageId, 1, id, viewer,
+            replyToId.ToNullable(), audience.ToNullable(), cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
         await new PrivateMessageEmailStore(context).Enqueue(messageId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -454,7 +463,7 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
             foreach (var message in VisibleMessages(snapshot).Where(x => x.AuthorId != viewer && !snapshot.ReadIds.Contains(x.Id)))
             {
                 var readId = Guid.NewGuid();
-                await Add(new PrivateMessageRead(new(readId, 1), message.Id, viewer), readId, 1, cancellationToken);
+                await Add(new PrivateMessageRead(), readId, 1, message.Id, viewer, cancellationToken);
             }
         }
         else
@@ -493,8 +502,8 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
     {
         var term = (search ?? "").Trim().ToLowerInvariant();
         var query = context.Users.AsNoTracking().Where(user =>
-            EF.Property<Guid>(user, "Id") != DomainConstants.SystemUserId
-            && EF.Property<Guid>(user, "Id") != DomainConstants.GuestUserId
+            EF.Property<Guid>(user, "Id") != BuiltInEntityIds.SystemUserId
+            && EF.Property<Guid>(user, "Id") != BuiltInEntityIds.GuestUserId
             && (viewer == null || EF.Property<Guid>(user, "Id") != viewer));
 
         var users = await query.Where(x => x.DisplayName.ToLower().Contains(term))
@@ -531,7 +540,7 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         {
             var id = current?.Id ?? Guid.NewGuid();
             var version = (current?.Version ?? 0) + 1;
-            await Add(new PrivateUserBlock(new(id, version), viewer, userId, active), id, version, cancellationToken);
+            await Add(new PrivateUserBlock(active), id, version, viewer, userId, cancellationToken);
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -549,10 +558,12 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
                            select EF.Property<Guid>(role, "Id")).ToListAsync(cancellationToken);
         var policyViewer = new PrivateMessagingViewer(viewer, roles.ToHashSet(), systemModerator, reportModerator);
         var recipientConversationIds = context.PrivateConversationRecipients.LatestOf(context.PrivateConversationRecipients).AsNoTracking()
-            .Where(x => !x.IsRole && x.RecipientId == viewer || x.IsRole && roles.Contains(x.RecipientId))
-            .Select(x => x.ConversationId);
+            .Where(x => !x.IsRole && EF.Property<Guid>(x, PrivateMessagingProperties.RecipientId) == viewer
+                        || x.IsRole && roles.Contains(EF.Property<Guid>(x, PrivateMessagingProperties.RecipientId)))
+            .Select(x => EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId));
         var query = context.PrivateConversations.LatestOf(context.PrivateConversations).AsNoTracking().Where(x =>
-            x.SenderId == viewer || x.IsSystem && systemModerator || x.IsReport && reportModerator
+            EF.Property<Guid>(x, PrivateMessagingProperties.SenderId) == viewer
+            || x.IsSystem && systemModerator || x.IsReport && reportModerator
             || recipientConversationIds.Contains(EF.Property<Guid>(x, "Key")));
         if (id is not null)
         {
@@ -560,16 +571,22 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
         }
 
         var conversations = await query.Select(x => new ConversationRow(
-            EF.Property<Guid>(x, "Key"), EF.Property<long>(x, "Version"), x.SenderId, x.Subject, true, x.IsSystem, x.IsReport))
+            EF.Property<Guid>(x, VersionedColumns.Key), EF.Property<long>(x, VersionedColumns.Version),
+            EF.Property<Guid>(x, PrivateMessagingProperties.SenderId), x.Subject, true, x.IsSystem, x.IsReport))
             .ToListAsync(cancellationToken);
         var conversationIds = conversations.Select(x => x.Id).ToArray();
         var allRecipients = await context.PrivateConversationRecipients.LatestOf(context.PrivateConversationRecipients).AsNoTracking()
-            .Where(x => conversationIds.Contains(x.ConversationId))
-            .Select(x => new RecipientRow(x.ConversationId, x.RecipientId, x.IsRole, x.IsHidden)).ToListAsync(cancellationToken);
+            .Where(x => conversationIds.Contains(EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId)))
+            .Select(x => new RecipientRow(
+                EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId),
+                EF.Property<Guid>(x, PrivateMessagingProperties.RecipientId), x.IsRole, x.IsHidden))
+            .ToListAsync(cancellationToken);
         var mailboxes = await context.PrivateMailboxes.LatestOf(context.PrivateMailboxes).AsNoTracking()
-            .Where(x => x.UserId == viewer && conversationIds.Contains(x.ConversationId))
+            .Where(x => EF.Property<Guid>(x, PrivateMessagingProperties.UserId) == viewer
+                        && conversationIds.Contains(EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId)))
             .Select(x => new MailboxRow(EF.Property<Guid>(x, "Key"), EF.Property<long>(x, "Version"),
-                x.ConversationId, x.UserId, x.Deleted, x.Left)).ToListAsync(cancellationToken);
+                EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId),
+                EF.Property<Guid>(x, PrivateMessagingProperties.UserId), x.Deleted, x.Left)).ToListAsync(cancellationToken);
         var recipientsByConversation = allRecipients.ToLookup(x => x.ConversationId);
         var mailboxByConversation = mailboxes.ToDictionary(x => x.ConversationId);
         var permitted = conversations.Where(c =>
@@ -580,13 +597,20 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
                    && PrivateMessagingVisibility.CanReadConversation(ToPolicy(c), ToPolicy(recipients), policyViewer);
         }).ToList();
         var ids = permitted.Select(x => x.Id).ToArray();
-        var messages = await context.PrivateMessages.LatestOf(context.PrivateMessages).AsNoTracking().Where(x => ids.Contains(x.ConversationId))
-            .Select(x => new MessageRow(EF.Property<Guid>(x, "Key"), EF.Property<long>(x, "Version"), x.ConversationId, x.AuthorId, includeContent ? x.Content : string.Empty,
-                x.ReplyToId, x.PrivateRecipientId, x.IsInitial)).ToListAsync(cancellationToken);
+        var messages = await context.PrivateMessages.LatestOf(context.PrivateMessages).AsNoTracking()
+            .Where(x => ids.Contains(EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId)))
+            .Select(x => new MessageRow(EF.Property<Guid>(x, VersionedColumns.Key), EF.Property<long>(x, VersionedColumns.Version),
+                EF.Property<Guid>(x, PrivateMessagingProperties.ConversationId),
+                EF.Property<Guid>(x, PrivateMessagingProperties.AuthorId), includeContent ? x.Content : string.Empty,
+                EF.Property<Guid?>(x, PrivateMessagingProperties.ReplyToId),
+                EF.Property<Guid?>(x, PrivateMessagingProperties.PrivateRecipientId), x.IsInitial))
+            .ToListAsync(cancellationToken);
         var messageIds = messages.Select(x => x.Id).ToArray();
         var readIds = (await context.PrivateMessageReads.LatestOf(context.PrivateMessageReads).AsNoTracking()
-            .Where(x => x.UserId == viewer && messageIds.Contains(x.MessageId))
-            .Select(x => x.MessageId).ToListAsync(cancellationToken)).ToHashSet();
+            .Where(x => EF.Property<Guid>(x, PrivateMessagingProperties.UserId) == viewer
+                        && messageIds.Contains(EF.Property<Guid>(x, PrivateMessagingProperties.MessageId)))
+            .Select(x => EF.Property<Guid>(x, PrivateMessagingProperties.MessageId))
+            .ToListAsync(cancellationToken)).ToHashSet();
         var messagesByConversation = messages.ToLookup(x => x.ConversationId);
         return permitted.Select(c => new Snapshot(c, recipientsByConversation[c.Id].ToArray(),
             messagesByConversation[c.Id].ToArray(), mailboxByConversation.GetValueOrDefault(c.Id),
@@ -642,8 +666,8 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
     {
         var id = snapshot.Mailbox?.Id ?? Guid.NewGuid();
         var version = (snapshot.Mailbox?.Version ?? 0) + 1;
-        await Add(new PrivateMailbox(new(id, version), snapshot.Conversation.Id, snapshot.Viewer.UserId, deleted, left),
-            id, version, cancellationToken);
+        await Add(new PrivateMailbox(deleted, left), id, version,
+            snapshot.Conversation.Id, snapshot.Viewer.UserId, cancellationToken);
     }
 
     private async Task<bool> IsBlocked(Guid user, Guid other, CancellationToken cancellationToken) =>
@@ -663,8 +687,9 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
 
     private Task<List<BlockRow>> BlockRows(CancellationToken cancellationToken) =>
         context.PrivateUserBlocks.LatestOf(context.PrivateUserBlocks).AsNoTracking()
-            .Select(x => new BlockRow(EF.Property<Guid>(x, "Key"), EF.Property<long>(x, "Version"),
-                x.UserId, x.BlockedUserId, x.Active)).ToListAsync(cancellationToken);
+            .Select(x => new BlockRow(EF.Property<Guid>(x, VersionedColumns.Key), EF.Property<long>(x, VersionedColumns.Version),
+                EF.Property<Guid>(x, PrivateMessagingProperties.UserId),
+                EF.Property<Guid>(x, PrivateMessagingProperties.BlockedUserId), x.Active)).ToListAsync(cancellationToken);
 
     private async Task<Dictionary<Guid, string>> Users(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
         (await context.Users.AsNoTracking().Where(x => ids.Contains(EF.Property<Guid>(x, "Id")))
@@ -680,6 +705,60 @@ public sealed class PrivateMessageStore(AbstractCoreContext context) : IReportCo
     {
         await context.Set<TEntity>().AddAsync(entity, cancellationToken);
         context.Entry(entity).StampVersionedKey(id, version);
+    }
+
+    private async Task Add(
+        PrivateConversation entity, Guid id, long version, Guid senderId, CancellationToken cancellationToken)
+    {
+        await Add<PrivateConversation>(entity, id, version, cancellationToken);
+        context.Entry(entity).Property<Guid>(PrivateMessagingProperties.SenderId).CurrentValue = senderId;
+    }
+
+    private async Task Add(
+        PrivateConversationRecipient entity, Guid id, long version, Guid conversationId, Guid recipientId,
+        CancellationToken cancellationToken)
+    {
+        await Add<PrivateConversationRecipient>(entity, id, version, cancellationToken);
+        context.Entry(entity).Property<Guid>(PrivateMessagingProperties.ConversationId).CurrentValue = conversationId;
+        context.Entry(entity).Property<Guid>(PrivateMessagingProperties.RecipientId).CurrentValue = recipientId;
+    }
+
+    private async Task Add(
+        PrivateMessage entity, Guid id, long version, Guid conversationId, Guid authorId,
+        Guid? replyToId, Guid? privateRecipientId, CancellationToken cancellationToken)
+    {
+        await Add<PrivateMessage>(entity, id, version, cancellationToken);
+        context.Entry(entity).Property<Guid>(PrivateMessagingProperties.ConversationId).CurrentValue = conversationId;
+        context.Entry(entity).Property<Guid>(PrivateMessagingProperties.AuthorId).CurrentValue = authorId;
+        context.Entry(entity).Property<Guid?>(PrivateMessagingProperties.ReplyToId).CurrentValue = replyToId;
+        context.Entry(entity).Property<Guid?>(PrivateMessagingProperties.PrivateRecipientId).CurrentValue = privateRecipientId;
+    }
+
+    private async Task Add(
+        PrivateMailbox entity, Guid id, long version, Guid conversationId, Guid userId,
+        CancellationToken cancellationToken)
+    {
+        await Add<PrivateMailbox>(entity, id, version, cancellationToken);
+        context.Entry(entity).Property<Guid>(PrivateMessagingProperties.ConversationId).CurrentValue = conversationId;
+        context.Entry(entity).Property<Guid>(PrivateMessagingProperties.UserId).CurrentValue = userId;
+    }
+
+    private async Task Add(
+        PrivateMessageRead entity, Guid id, long version, Guid messageId, Guid userId,
+        CancellationToken cancellationToken)
+    {
+        await Add<PrivateMessageRead>(entity, id, version, cancellationToken);
+        context.Entry(entity).Property<Guid>(PrivateMessagingProperties.MessageId).CurrentValue = messageId;
+        context.Entry(entity).Property<Guid>(PrivateMessagingProperties.UserId).CurrentValue = userId;
+    }
+
+    private async Task Add(
+        PrivateUserBlock entity, Guid id, long version, Guid userId, Guid blockedUserId,
+        CancellationToken cancellationToken)
+    {
+        await Add<PrivateUserBlock>(entity, id, version, cancellationToken);
+        context.Entry(entity).Property<Guid>(PrivateMessagingProperties.UserId).CurrentValue = userId;
+        context.Entry(entity).Property<Guid>(PrivateMessagingProperties.BlockedUserId).CurrentValue = blockedUserId;
     }
 
     private static bool ValidContent(string content) =>

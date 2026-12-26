@@ -1,0 +1,18 @@
+@baseUrl = http://localhost:5000
+@ipId = 11111111-1111-1111-1111-111111111111
+@token = replace-me
+
+### Public list of people who like a visible IP
+GET {{baseUrl}}/fansub/catalog/intellectual-properties/{{ipId}}/likers?page=1&pageSize=20
+
+### Read your favourite state (kind: ip, work, or unit)
+GET {{baseUrl}}/fansub/favourites/ip/{{ipId}}
+Authorization: Bearer {{token}}
+
+### Add a favourite
+PUT {{baseUrl}}/fansub/favourites/ip/{{ipId}}
+Authorization: Bearer {{token}}
+
+### Remove a favourite
+DELETE {{baseUrl}}/fansub/favourites/ip/{{ipId}}
+Authorization: Bearer {{token}}

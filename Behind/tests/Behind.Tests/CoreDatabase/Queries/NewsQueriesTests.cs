@@ -40,7 +40,7 @@ public sealed class NewsQueriesTests : IDisposable
     {
         await using var ctx = _bed.Read();
 
-        return await new NewsQueries(ctx).ListManaged(flipper ?? FirstPage, search, letter, state);
+        return await new NewsQueries(ctx).ListManaged(new ListRequest(flipper ?? FirstPage, search, letter), state);
     }
 
     private static IReadOnlyList<string> Titles(PagedResult<INewsQueries.NewsListing> page) =>

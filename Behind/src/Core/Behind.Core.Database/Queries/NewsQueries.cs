@@ -19,6 +19,49 @@ public sealed class NewsQueries(AbstractCoreContext context) : INewsQueries
         return rows.Select(row => ToListing(row, lookups)).ToArray();
     }
 
+    public async Task<IReadOnlyList<INewsQueries.NewsListing>> ResolvePublic(
+        IReadOnlyCollection<Guid> ids,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await Live(None, now)
+            .Where(news => ids.Contains(EF.Property<Guid>(news, VersionedColumns.Key)))
+            .ToRows()
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        var lookups = await context.LookupsAsync(rows, cancellationToken);
+        return rows.Select(row => ToListing(row, lookups)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<INewsQueries.NewsListing>> SearchPublic(
+        string query,
+        int limit,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        var term = query.Trim().ToLowerInvariant();
+        if (term.Length == 0 || limit <= 0)
+        {
+            return [];
+        }
+
+        var rows = await context.OrderByCreation(
+                Live(None, now).Where(news => news.Title.ToLower().Contains(term)),
+                newestFirst: true,
+                overriddenBy: StartOf)
+            .Take(Math.Clamp(limit, 1, 50))
+            .ToRows()
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        var lookups = await context.LookupsAsync(rows, cancellationToken);
+        return rows.Select(row => ToListing(row, lookups)).ToArray();
+    }
+
     public async Task<PagedResult<INewsQueries.NewsListing>> List(
         Flipper flipper,
         Option<Guid> category,
@@ -58,12 +101,13 @@ public sealed class NewsQueries(AbstractCoreContext context) : INewsQueries
         await Live(category, now).LettersAsync(news => news.Title, cancellationToken);
 
     public async Task<PagedResult<INewsQueries.ManagedNewsListing>> ListManaged(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Latest(search, state).InBucket(news => news.Title, letter);
         var total = await matching.LongCountAsync(cancellationToken);
@@ -126,6 +170,11 @@ public sealed class NewsQueries(AbstractCoreContext context) : INewsQueries
 
         return await ToDetail(rows, cancellationToken);
     }
+
+    public Task<bool> IsActive(Guid id, CancellationToken cancellationToken = default) =>
+        context.ActiveNews()
+            .OfKey(id)
+            .AnyAsync(cancellationToken);
 
     public async Task<Option<INewsQueries.NewsHistory>> FindHistory(
         Guid id,

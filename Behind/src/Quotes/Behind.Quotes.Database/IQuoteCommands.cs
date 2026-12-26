@@ -1,11 +1,10 @@
 using Behind.Common.Database;
+using Behind.Quotes.Domain;
 
 namespace Behind.Quotes.Database;
 
 public interface IQuoteCommands
 {
-    public sealed record QuoteDraft(string Text, string Author);
-
     Task<QuoteSaveResult> Create(QuoteDraft draft, CancellationToken cancellationToken = default);
 
     Task<QuoteSaveResult> Update(Guid quoteId, QuoteDraft draft, CancellationToken cancellationToken = default);

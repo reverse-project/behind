@@ -43,6 +43,8 @@ public sealed class PublicProfileFrontendTests
         Assert.Contains("window.confirm", model);
         Assert.DoesNotContain("html:", view);
         Assert.Contains("with: moderation", view);
+        Assert.Contains("profiles.sections(id)", model);
+        Assert.Contains("foreach: $root.sections", view);
         Assert.Contains("foreach: emails", view);
         Assert.Contains("confirmedAt", view);
         Assert.Contains("foreach: bans", view);

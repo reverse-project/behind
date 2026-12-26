@@ -2,15 +2,18 @@ using System.Data;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Storage;
+using Behind.Core.Database.Aggregates;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.Database.Commands;
 
 public sealed class VfsCommands(AbstractCoreContext context, IContentStore store) : IVfsCommands
 {
-    private sealed record Move(VfsFile From, VfsFile To);
+    private sealed record Move(VfsFileVersion From, VfsFileVersion To);
 
     public async Task<Guid> Add(IVfsCommands.Upload upload, CancellationToken cancellationToken = default)
     {
@@ -26,8 +29,9 @@ public sealed class VfsCommands(AbstractCoreContext context, IContentStore store
 
         await store.Write(storageKey, upload.Content, cancellationToken);
 
-        await context.VfsFiles.AddAsync(file, cancellationToken);
-        context.Entry(file).StampVersionedKey(key, VersionedColumns.FirstVersion);
+        context.AddVfsFile(file);
+        var entry = context.Entry(file);
+        entry.StampVersionedKey(key, VersionedColumns.FirstVersion);
         await context.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
         {
@@ -59,14 +63,14 @@ public sealed class VfsCommands(AbstractCoreContext context, IContentStore store
         }
         var moves = (await context.VfsFiles.InSameKindAs(type).OfKeys(keys).ToFilesAsync(cancellationToken))
             .Latest()
-            .Where(file => file.ParentId is null)
+            .Where(file => file.ParentId.IsNone())
             .Select(file => new Move(
                 file,
                 file with
                 {
-                    Id = new VersionedKey<Guid>(file.Id.Key, file.Id.Version + 1),
-                    Type = type,
-                    ParentId = parentId
+                    Id = file.Id.Key.AtVersion(file.Id.Version + 1),
+                    File = file.File with { Type = type },
+                    ParentId = Some(parentId)
                 }))
             .ToList();
 
@@ -77,8 +81,9 @@ public sealed class VfsCommands(AbstractCoreContext context, IContentStore store
 
         foreach (var move in moves)
         {
-            await context.VfsFiles.AddAsync(move.To, cancellationToken);
-            context.Entry(move.To).StampVersionedKey(move.To.Id.Key, move.To.Id.Version);
+            context.AddVfsFile(move.To.File, move.To.ParentId);
+            var entry = context.Entry(move.To.File);
+            entry.StampVersionedKey(move.To.Id.Key, move.To.Id.Version);
         }
         await context.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
@@ -183,9 +188,46 @@ public sealed class VfsCommands(AbstractCoreContext context, IContentStore store
         return matches;
     }
 
+    public async Task<bool> DeleteUnscopedFile(
+        string type, Guid key, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(type);
+        if (key == Guid.Empty)
+        {
+            throw new ArgumentException("An unscoped VFS file key is required.", nameof(key));
+        }
+        if (context.Database.CurrentTransaction is { } current
+            && current.GetDbTransaction().IsolationLevel != IsolationLevel.Serializable)
+        {
+            throw new InvalidOperationException("Unscoped VFS deletion requires a serializable transaction.");
+        }
+
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+        await VfsFileLock.Acquire(context, key, cancellationToken);
+        var source = context.VfsFiles.IgnoreQueryFilters();
+        var matches = await source.LatestOf(source).OfKey(key)
+            .AnyAsync(file => file.Type == type
+                              && EF.Property<Guid?>(file, VfsFileConfiguration.ParentIdProperty) == null,
+                cancellationToken);
+        if (matches)
+        {
+            var files = await context.VfsFiles.IgnoreQueryFilters().OfKey(key).ToListAsync(cancellationToken);
+            context.VfsFiles.RemoveRange(files);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        return matches;
+    }
+
     private IQueryable<VfsFile> LatestScoped(string type, Guid parentId)
     {
         var source = context.VfsFiles.IgnoreQueryFilters();
-        return source.LatestOf(source).Where(file => file.Type == type && file.ParentId == parentId);
+        return source.LatestOf(source).Where(file => file.Type == type
+            && EF.Property<Guid?>(file, VfsFileConfiguration.ParentIdProperty) == parentId);
     }
 }

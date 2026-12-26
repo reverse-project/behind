@@ -22,6 +22,10 @@
     <Project Path="src/Core/Behind.Core.Tools/Behind.Core.Tools.csproj" />
     <Project Path="src/Core/Behind.Core.WebApi/Behind.Core.WebApi.csproj" />
   </Folder>
+  <Folder Name="/src/DatabaseMigrator/">
+    <Project Path="src/DatabaseMigrator/Behind.DatabaseMigrator.Domain/Behind.DatabaseMigrator.Domain.csproj" />
+    <Project Path="src/DatabaseMigrator/Behind.DatabaseMigrator.WebApi/Behind.DatabaseMigrator.WebApi.csproj" />
+  </Folder>
   <Folder Name="/src/MarkdownViewer/">
     <Project Path="src/MarkdownViewer/Behind.MarkdownViewer.Common/Behind.MarkdownViewer.Common.csproj" />
     <Project Path="src/MarkdownViewer/Behind.MarkdownViewer.Domain/Behind.MarkdownViewer.Domain.csproj" />
@@ -34,6 +38,14 @@
     <Project Path="src/Forum/Behind.Forum.Database.Sqlite/Behind.Forum.Database.Sqlite.csproj" />
     <Project Path="src/Forum/Behind.Forum.Database.Postgres/Behind.Forum.Database.Postgres.csproj" />
     <Project Path="src/Forum/Behind.Forum.WebApi/Behind.Forum.WebApi.csproj" />
+  </Folder>
+  <Folder Name="/src/FanSub/">
+    <Project Path="src/FanSub/Behind.FanSub.Common/Behind.FanSub.Common.csproj" />
+    <Project Path="src/FanSub/Behind.FanSub.Domain/Behind.FanSub.Domain.csproj" />
+    <Project Path="src/FanSub/Behind.FanSub.Database/Behind.FanSub.Database.csproj" />
+    <Project Path="src/FanSub/Behind.FanSub.Database.Sqlite/Behind.FanSub.Database.Sqlite.csproj" />
+    <Project Path="src/FanSub/Behind.FanSub.Database.Postgres/Behind.FanSub.Database.Postgres.csproj" />
+    <Project Path="src/FanSub/Behind.FanSub.WebApi/Behind.FanSub.WebApi.csproj" />
   </Folder>
   <Folder Name="/src/Quotes/">
     <Project Path="src/Quotes/Behind.Quotes.Common/Behind.Quotes.Common.csproj" />
@@ -66,6 +78,11 @@
     <Project Path="tests/Behind.Tests/Behind.Tests.csproj" />
   </Folder>
   <Folder Name="/src/Sites/">
+    <Project Path="src/Sites/Behind.Sites.BehindDotHu/Behind.Sites.BehindDotHu.csproj" />
+    <Project Path="src/Sites/Behind.Sites.BehindDotHu.Database.Migrator/Behind.Sites.BehindDotHu.Database.Migrator.csproj" />
+    <Project Path="src/Sites/Behind.Sites.BehindDotHu.Database.Postgres/Behind.Sites.BehindDotHu.Database.Postgres.csproj" />
+    <Project Path="src/Sites/Behind.Sites.BehindDotHu.Database.Sqlite/Behind.Sites.BehindDotHu.Database.Sqlite.csproj" />
+    <Project Path="src/Sites/Behind.Sites.BehindDotHu.Tools/Behind.Sites.BehindDotHu.Tools.csproj" />
     <Project Path="src/Sites/Behind.Sites.FSE.Tools/Behind.Sites.FSE.Tools.csproj" />
     <Project Path="src/Sites/Behind.Sites.FSE.Database.Migrator/Behind.Sites.FSE.Database.Migrator.csproj" />
     <Project Path="src/Sites/Behind.Sites.FSE.Database.Postgres/Behind.Sites.FSE.Database.Postgres.csproj" />

@@ -1,0 +1,72 @@
+@baseUrl = http://localhost:5001
+@ipId = 00000000-0000-0000-0000-000000000001
+@ipVersion = 1
+@imageId = 00000000-0000-0000-0000-000000000002
+@workId = 00000000-0000-0000-0000-000000000003
+
+### Create a light novel
+POST {{baseUrl}}/fansub/manage/intellectual-properties/{{ipId}}/works
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Example light novel",
+  "description": "",
+  "kind": 5,
+  "status": 0
+}
+
+### Create a volume with a known chapter total
+POST {{baseUrl}}/fansub/manage/works/{{workId}}/groups
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "name": "Volume 1", "position": 1, "totalUnits": 12 }
+
+### Update work metadata (omitted status and progress remain unchanged)
+POST {{baseUrl}}/fansub/manage/intellectual-properties/{{ipId}}/works/{{workId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "name": "Example light novel", "description": "", "kind": 5, "expectedVersion": 1 }
+
+### Read the signed-in reader's saved preferences
+GET {{baseUrl}}/profile/settings
+Authorization: Bearer {{accessToken}}
+
+### Fit published reader pages to the screen
+PUT {{baseUrl}}/profile/settings/fansub.reader.fit
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "value": "screen" }
+
+### Clear the fit preference and return to the default width
+PUT {{baseUrl}}/profile/settings/fansub.reader.fit
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "value": "" }
+
+### Public IP catalog destination (requires a currently published release)
+GET {{baseUrl}}/fansub/catalog/intellectual-properties/{{ipId}}
+Authorization: Bearer {{accessToken}}
+
+### Teams and credits from visible published releases of this work
+GET {{baseUrl}}/fansub/catalog/intellectual-properties/{{ipId}}/works/{{workId}}/contributors
+Authorization: Bearer {{accessToken}}
+
+### Serve the current public header image
+GET {{baseUrl}}/fansub/catalog/intellectual-properties/{{ipId}}/header-images/{{imageId}}
+Authorization: Bearer {{accessToken}}
+
+### Select a visible IP for the header widget
+GET {{baseUrl}}/fansub/widgets/header
+Authorization: Bearer {{accessToken}}
+
+### Upload or replace an IP header image
+POST {{baseUrl}}/fansub/manage/intellectual-properties/{{ipId}}/header-image?expectedVersion={{ipVersion}}&fileName=header.png
+Authorization: Bearer {{accessToken}}
+Content-Type: image/png
+
+< ./header.png

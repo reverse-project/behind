@@ -17,6 +17,12 @@ define(["ko", "models/session", "models/news", "models/newsmeta", "models/pager"
         self.categoryName = ko.observable("");
         self.imageUrl = ko.observable(null);
         self.isHighlighted = ko.observable(false);
+        self.releaseLink = ko.observable(null);
+        self.thankers = ko.observableArray([]);
+        self.thankerCount = ko.observable(0);
+        self.hasThanked = ko.observable(false);
+        self.thanksBusy = ko.observable(false);
+        self.thanksMessage = ko.observable("");
 
         self.busy = ko.observable(false);
         self.commentsEnabled = ko.observable(true);
@@ -26,6 +32,9 @@ define(["ko", "models/session", "models/news", "models/newsmeta", "models/pager"
         self.comments = ko.observableArray([]);
         self.pager = createPager(function () {
             return self.refreshComments();
+        });
+        self.thanksPager = createPager(function () {
+            return self.refreshThanks();
         });
 
         self.found = ko.pureComputed(function () {
@@ -46,6 +55,14 @@ define(["ko", "models/session", "models/news", "models/newsmeta", "models/pager"
 
         self.hasCommentMessage = ko.pureComputed(function () {
             return self.commentMessage() !== "";
+        });
+
+        self.hasReleaseLink = ko.pureComputed(function () {
+            return self.releaseLink() !== null;
+        });
+
+        self.canThank = ko.pureComputed(function () {
+            return self.isSignedIn() && self.hasReleaseLink() && !self.hasThanked() && !self.thanksBusy();
         });
 
         self.hasComments = ko.pureComputed(function () {
@@ -133,6 +150,63 @@ define(["ko", "models/session", "models/news", "models/newsmeta", "models/pager"
                 });
         };
 
+        self.refreshThanks = function () {
+            self.thanksBusy(true);
+            return news.thanks(newsId, { page: self.thanksPager.page(), pageSize: 20 })
+                .then(function (result) {
+                    if (!result.ok) {
+                        self.thanksMessage(result.message);
+                        self.thankers([]);
+                        self.thankerCount(0);
+                        return;
+                    }
+
+                    if (self.thanksPager.isOutOfRange(result.data.thankers)) {
+                        self.thanksPager.clampIfOutOfRange(result.data.thankers);
+                        return self.refreshThanks();
+                    }
+
+                    self.releaseLink(result.data.release);
+                    self.hasThanked(result.data.hasThanked);
+                    self.thankerCount(result.data.thankers.total);
+                    self.thankers(result.data.thankers.items.map(function (item) {
+                        return {
+                            displayName: item.displayName,
+                            href: user.href(item.userId)
+                        };
+                    }));
+                    self.thanksPager.update(result.data.thankers);
+                    self.thanksMessage("");
+                })
+                .finally(function () {
+                    self.thanksBusy(false);
+                });
+        };
+
+        self.thank = function () {
+            if (!self.canThank()) {
+                return Promise.resolve();
+            }
+
+            self.thanksBusy(true);
+            self.thanksMessage("");
+            return news.thank(newsId)
+                .then(function (result) {
+                    if (!result.ok) {
+                        self.thanksMessage(result.message);
+                        return result;
+                    }
+
+                    return self.refreshThanks().then(function () {
+                        self.thanksMessage(result.message);
+                        return result;
+                    });
+                })
+                .finally(function () {
+                    self.thanksBusy(false);
+                });
+        };
+
         self.perform = function (action) {
             self.busy(true);
 
@@ -178,6 +252,9 @@ define(["ko", "models/session", "models/news", "models/newsmeta", "models/pager"
                     }
 
                     var category = result.data.category;
+                    self.releaseLink((result.data.links || []).find(function (link) {
+                        return link.target.moduleKey === "fansub" && link.target.resourceKind === "release";
+                    }) || null);
 
                     self.isHighlighted(result.data.isHighlighted);
                     self.title(result.data.title);
@@ -192,7 +269,10 @@ define(["ko", "models/session", "models/news", "models/newsmeta", "models/pager"
                     return comments.settings().then(function (settings) {
                         self.commentsEnabled(settings.news);
 
-                        return settings.news ? self.refreshComments() : undefined;
+                        return Promise.all([
+                            self.refreshThanks(),
+                            settings.news ? self.refreshComments() : undefined
+                        ]);
                     });
                 })
                 .finally(function () {

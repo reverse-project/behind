@@ -1,6 +1,8 @@
 ---
 name: update-licenses
 description: 'Keep the Behind Licenses page up to date when a NuGet package (incl. transitive) or frontend library, css or webfont is added, removed or upgraded. USE FOR: any change to Directory.Packages.props or Frontend/libraries, css, webfonts.'
+dependencies:
+  - ../../../AGENTS.md
 ---
 
 # Update the Licenses page

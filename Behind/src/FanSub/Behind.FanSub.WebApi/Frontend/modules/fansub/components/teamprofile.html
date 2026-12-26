@@ -1,0 +1,72 @@
+<main class="fansub-team-profile container-xl py-4">
+    <p class="alert alert-info" role="status" data-bind="visible: loading, t: 'content.loading'">Loading...</p>
+    <p class="alert alert-warning" role="alert" data-bind="visible: error, text: error"></p>
+    <!-- ko if: team -->
+    <header class="fansub-team-profile__header">
+        <div class="fansub-team-profile__identity">
+            <div class="fansub-team-profile__artwork">
+                <span class="fansub-team-profile__monogram" aria-hidden="true" data-bind="text: team().shortCode"></span>
+                <!-- ko if: team().logoImageUrl -->
+                <fansub-authenticated-image params="src: team().logoImageUrl, alt: team().name, className: 'fansub-team-profile__logo'"></fansub-authenticated-image>
+                <!-- /ko -->
+            </div>
+            <div>
+                <p class="fansub-team-card__code" data-bind="text: team().shortCode"></p>
+                <h1 class="fansub-catalog-index__title" data-bind="text: team().name"></h1>
+                <p class="fansub-team-profile__description" data-bind="text: team().description"></p>
+                <a class="btn btn-outline-primary" data-bind="visible: websiteHref(team().websiteUrl), attr: { href: websiteHref(team().websiteUrl) }, t: 'fansub.teamCatalog.website'" target="_blank" rel="noopener noreferrer">Visit team website</a>
+            </div>
+        </div>
+        <div class="fansub-team-profile__actions">
+            <a class="btn btn-outline-primary" href="#/fansub/teams" data-bind="t: 'fansub.teamProfile.backToTeams'">All teams</a>
+            <a class="btn btn-primary" data-bind="attr: { href: '#/fansub/teams/' + encodeURIComponent(team().id) + '/catalog' }, t: 'fansub.teamCatalog.viewTranslations'">Browse translations</a>
+        </div>
+    </header>
+    <div class="row g-4">
+        <aside class="col-lg-4">
+            <section class="card fansub-team-profile__members">
+                <div class="card-body">
+                    <h2 class="h4" data-bind="t: 'fansub.teamProfile.members'">Team members</h2>
+                    <p class="text-body-secondary" data-bind="visible: !team().members.length, t: 'fansub.teamProfile.noMembers'">No members are listed.</p>
+                    <ul class="list-group list-group-flush" data-bind="foreach: team().members">
+                        <li class="list-group-item px-0">
+                            <!-- ko if: profileUrl -->
+                            <a data-bind="text: name, attr: { href: profileUrl }"></a>
+                            <!-- /ko -->
+                            <!-- ko ifnot: profileUrl -->
+                            <span data-bind="text: name"></span>
+                            <!-- /ko -->
+                            <span class="badge ms-2" data-bind="css: { 'text-bg-success': status === 'Active' || status === 0, 'text-bg-secondary': status === 'Inactive' || status === 1 }, text: $parent.memberStatusText(status)"></span>
+                        </li>
+                    </ul>
+                </div>
+            </section>
+        </aside>
+        <section class="col-lg-8" aria-labelledby="team-works-title">
+            <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2">
+                <h2 id="team-works-title" class="h3" data-bind="t: { key: 'fansub.teamProfile.works', args: [team().workCount] }">Works</h2>
+                <span class="small text-body-secondary" data-bind="t: { key: 'fansub.teamProfile.releaseCount', args: [team().releaseCount] }"></span>
+            </div>
+            <p class="alert alert-info" role="status" data-bind="visible: worksLoading, t: 'content.loading'">Loading...</p>
+            <p class="alert alert-warning" role="alert" data-bind="visible: worksError, text: worksError"></p>
+            <p class="text-body-secondary" data-bind="visible: !worksLoading() && !worksError() && !pages().items.length, t: 'fansub.teamProfile.noWorks'">No published works are available.</p>
+            <div class="fansub-team-profile__works" role="list" data-bind="foreach: pages().items">
+                <article class="card fansub-team-profile__work" role="listitem">
+                    <a class="fansub-team-profile__work-link" data-bind="attr: { href: $parent.workHref(id) }">
+                        <!-- ko if: coverImageUrl -->
+                        <fansub-authenticated-image params="src: coverImageUrl, alt: '', className: 'fansub-team-profile__work-cover'"></fansub-authenticated-image>
+                        <!-- /ko -->
+                        <span class="fansub-team-profile__work-title" data-bind="text: name"></span>
+                    </a>
+                    <p class="small text-body-secondary mb-0" data-bind="visible: description, text: description"></p>
+                </article>
+            </div>
+            <nav class="fansub-catalog-index__pagination" aria-label="Team work pages" data-bind="visible: pages().pageCount > 1, tAttr: { 'aria-label': 'fansub.teamProfile.pages' }">
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: previous, enable: !worksLoading() && pages().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                <span class="fansub-catalog-index__page" data-bind="t: { key: 'fansub.reader.page', args: [pages().page, pages().pageCount] }"></span>
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: next, enable: !worksLoading() && pages().page < pages().pageCount, t: 'fansub.reader.next'">Next</button>
+            </nav>
+        </section>
+    </div>
+    <!-- /ko -->
+</main>

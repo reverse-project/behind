@@ -42,6 +42,8 @@ public static class CoreSqliteExtensions
         public WebApplicationBuilder RegisterSqlite<TContext>(WebApplicationBuilder builder)
             where TContext : AbstractCoreContext
         {
+            builder.Services.AddTransferMigrationProvider<CoreContextSqlite, VersioningContextSqlite, SqliteCoreDatabaseMigrator>(
+                "Microsoft.EntityFrameworkCore.Sqlite", SqliteProviderOptions);
             database.RegisterProvider<SqliteProvider>(
                 builder.Services,
                 builder.Configuration,
@@ -84,6 +86,40 @@ public static class CoreSqliteExtensions
                     module,
                     builder.Configuration,
                     SqliteProviderOptions));
+
+            return builder;
+        }
+
+        public WebApplicationBuilder RegisterSqliteModule<TContext>(
+            WebApplicationBuilder builder,
+            ModuleDescriptor module)
+            where TContext : DbContext
+        {
+            builder.Services.AddTransferModuleMigrationProvider<TContext>(
+                "Microsoft.EntityFrameworkCore.Sqlite", module, SqliteProviderOptions);
+            database.RegisterProvider<SqliteProvider>(
+                builder.Services,
+                builder.Configuration,
+                services => services.AddModuleMigrationDatabase<TContext>(
+                    module,
+                    builder.Configuration,
+                    SqliteProviderOptions));
+
+            return builder;
+        }
+
+        public WebApplicationBuilder RegisterSqliteModule(
+            WebApplicationBuilder builder,
+            ModuleDescriptor module,
+            Type contextType)
+        {
+            TransferMigrationProviderExtensions.AddTransferModuleMigrationProvider(
+                builder.Services, "Microsoft.EntityFrameworkCore.Sqlite", module, contextType, SqliteProviderOptions);
+            database.RegisterProvider<SqliteProvider>(
+                builder.Services,
+                builder.Configuration,
+                services => DatabaseServiceExtensions.AddModuleMigrationDatabase(
+                    services, module, contextType, builder.Configuration, SqliteProviderOptions));
 
             return builder;
         }

@@ -21,12 +21,12 @@ public sealed class TeamQueries(ISportContext context) : ListingQueries<Team, Te
         var memberships = Context.ActiveLatest(Context.PlayerSeasons);
 
         return rows
-            .Narrowed(filter.Discipline, id => team => team.DisciplineId == id)
+            .Narrowed(filter.Discipline, id => team => EF.Property<Guid>(team, "DisciplineId") == id)
             .Narrowed(
                 filter.Season,
                 season => team => memberships.Any(membership =>
-                    membership.SeasonId == season
-                    && membership.TeamId == EF.Property<Guid>(team, VersionedColumns.Key)))
+                    EF.Property<Guid>(membership, "SeasonId") == season
+                    && EF.Property<Guid>(membership, "TeamId") == EF.Property<Guid>(team, VersionedColumns.Key)))
             .Narrowed(
                 term,
                 text => team => team.Name.ToLower().Contains(text)
@@ -40,20 +40,30 @@ public sealed class TeamQueries(ISportContext context) : ListingQueries<Team, Te
         DeletionState state,
         CancellationToken cancellationToken)
     {
-        var disciplines = await Lookups.Disciplines(rows.Select(row => row.Entity.DisciplineId), cancellationToken);
+        var keys = rows.Select(row => row.Key).ToArray();
+        var relations = await Context.Teams.LatestOf(Context.Teams)
+            .Where(team => keys.Contains(EF.Property<Guid>(team, VersionedColumns.Key)))
+            .Select(team => new
+            {
+                Key = EF.Property<Guid>(team, VersionedColumns.Key),
+                DisciplineId = EF.Property<Guid>(team, "DisciplineId"),
+                LogoId = EF.Property<Guid?>(team, "LogoId")
+            })
+            .ToDictionaryAsync(row => row.Key, cancellationToken);
+        var disciplines = await Lookups.Disciplines(relations.Values.Select(row => row.DisciplineId), cancellationToken);
 
         return rows
             .Select(row => new TeamListing(
                 row.Key,
-                row.Entity.DisciplineId,
-                disciplines.Find(row.Entity.DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
+                relations[row.Key].DisciplineId,
+                disciplines.Find(relations[row.Key].DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
                 row.Entity.Name,
                 row.Entity.ShortName,
                 row.Entity.City,
                 row.Entity.Country,
                 row.Entity.FoundedYear,
                 row.Entity.Description,
-                row.Entity.LogoId,
+                relations[row.Key].LogoId,
                 state == DeletionState.Deleted))
             .ToList();
     }

@@ -3,6 +3,7 @@ using System.Text;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
@@ -22,8 +23,7 @@ public sealed class NotificationStore(AbstractCoreContext context) : IModuleNoti
             return entry.Key;
         }
 
-        context.Notifications.Add(entry.Entity);
-        context.Entry(entry.Entity).StampVersionedKey(entry.Key, 1);
+        Add(entry);
         try
         {
             await context.SaveChangesAsync(cancellationToken);
@@ -92,17 +92,20 @@ public sealed class NotificationStore(AbstractCoreContext context) : IModuleNoti
     public async Task<IReadOnlyList<Row>> Candidates(Guid userId, CancellationToken cancellationToken = default)
     {
         var rows = await context.Notifications.LatestOf(context.Notifications).AsNoTracking()
-            .Where(item => item.RecipientId == null || item.RecipientId == userId)
+            .Where(item => EF.Property<Guid?>(item, NotificationConfiguration.RecipientIdProperty) == null
+                           || EF.Property<Guid?>(item, NotificationConfiguration.RecipientIdProperty) == userId)
             .Select(item => new
             {
                 Id = EF.Property<Guid>(item, VersionedColumns.Key),
-                item.ModuleKey, item.EventKey, item.TitleKey, item.Link, item.RecipientId, item.RequiredGrant
+                item.ModuleKey, item.EventKey, item.TitleKey, item.Link,
+                RecipientId = EF.Property<Guid?>(item, NotificationConfiguration.RecipientIdProperty),
+                item.RequiredGrant
             }).ToListAsync(cancellationToken);
         var receipts = await context.NotificationReceipts.LatestOf(context.NotificationReceipts).AsNoTracking()
-            .Where(item => item.UserId == userId)
+            .Where(item => EF.Property<Guid>(item, NotificationReceiptConfiguration.UserIdProperty) == userId)
             .Select(item => new
             {
-                item.NotificationId,
+                NotificationId = EF.Property<Guid>(item, NotificationReceiptConfiguration.NotificationIdProperty),
                 Version = EF.Property<long>(item, VersionedColumns.Version),
                 item.IsRead, item.IsArchived
             }).ToListAsync(cancellationToken);
@@ -131,11 +134,14 @@ public sealed class NotificationStore(AbstractCoreContext context) : IModuleNoti
             return false;
         }
 
-        var entity = new NotificationReceipt(new(key, latest + 1), row.Id, userId,
+        var entity = new NotificationReceipt(
             action == "read" || row.IsRead,
             action == "archive" || action != "restore" && row.IsArchived);
         context.NotificationReceipts.Add(entity);
-        context.Entry(entity).StampVersionedKey(key, latest + 1);
+        var entityEntry = context.Entry(entity);
+        entityEntry.StampVersionedKey(key, latest + 1);
+        entityEntry.Property<Guid>(NotificationReceiptConfiguration.NotificationIdProperty).CurrentValue = row.Id;
+        entityEntry.Property<Guid>(NotificationReceiptConfiguration.UserIdProperty).CurrentValue = userId;
         try
         {
             await context.SaveChangesAsync(cancellationToken);
@@ -160,7 +166,7 @@ public sealed class NotificationStore(AbstractCoreContext context) : IModuleNoti
         return new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16));
     }
 
-    private sealed record Entry(Guid Key, Notification Entity);
+    private sealed record Entry(Guid Key, Notification Entity, Guid? RecipientId);
 
     private static Entry Prepare(ModuleNotification notification)
     {
@@ -176,9 +182,10 @@ public sealed class NotificationStore(AbstractCoreContext context) : IModuleNoti
 
         var recipient = notification.RecipientId.Match(() => (Guid?)null, id => id);
         var key = Key("notification", notification.ModuleKey, notification.EventKey, recipient?.ToString("D") ?? "");
-        var entity = new Notification(new(key, 1), notification.ModuleKey, notification.EventKey,
-            notification.TitleKey, notification.Link, recipient, notification.RequiredGrant.Match(() => (string?)null, value => value));
-        return new Entry(key, entity);
+        var entity = new Notification(notification.ModuleKey, notification.EventKey,
+            notification.TitleKey, notification.Link,
+            notification.RequiredGrant.Match(() => (string?)null, value => value));
+        return new Entry(key, entity, recipient);
     }
 
     private async Task<Entry[]> AddMissing(Entry[] entries, CancellationToken cancellationToken)
@@ -193,12 +200,12 @@ public sealed class NotificationStore(AbstractCoreContext context) : IModuleNoti
             .Where(item => keys.Contains(EF.Property<Guid>(item, VersionedColumns.Key)))
             .Select(item => EF.Property<Guid>(item, VersionedColumns.Key))
             .ToArrayAsync(cancellationToken);
-        var known = existing.Concat(context.Notifications.Local.Select(item => item.Id.Key)).ToHashSet();
+        var known = existing.Concat(context.Notifications.Local.Select(item =>
+            context.Entry(item).Property<Guid>(VersionedColumns.Key).CurrentValue)).ToHashSet();
         var added = entries.Where(entry => !known.Contains(entry.Key)).ToArray();
         foreach (var entry in added)
         {
-            context.Notifications.Add(entry.Entity);
-            context.Entry(entry.Entity).StampVersionedKey(entry.Key, 1);
+            Add(entry);
         }
 
         return added;
@@ -244,5 +251,13 @@ public sealed class NotificationStore(AbstractCoreContext context) : IModuleNoti
         {
             entry.State = EntityState.Detached;
         }
+    }
+
+    private void Add(Entry entry)
+    {
+        context.Notifications.Add(entry.Entity);
+        var entity = context.Entry(entry.Entity);
+        entity.StampVersionedKey(entry.Key, 1);
+        entity.Property<Guid?>(NotificationConfiguration.RecipientIdProperty).CurrentValue = entry.RecipientId;
     }
 }

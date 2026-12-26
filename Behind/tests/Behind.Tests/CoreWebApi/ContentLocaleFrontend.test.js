@@ -164,6 +164,11 @@ async function main() {
     assert.equal(rawRequests[2].data, exactJson);
     assert.equal(rawRequests[2].headers.Authorization, "Bearer new");
     assert.equal((await rawHttp.getJsonText("/documents/one")).data, exactJson);
+    for (const url of ["/fansub/catalog/teams?page=1", "/fansub/catalog/filter-choices",
+        "/fansub/catalog/intellectual-properties"]) {
+        await rawHttp.get(url);
+        assert.equal(rawRequests.at(-1).headers.Authorization, "Bearer new");
+    }
 
     const calls = [];
     let router;
@@ -183,7 +188,8 @@ async function main() {
         setAttribute(name, value) { this.src = value; },
         closest() { return null; }
     };
-    const document = { documentElement: { setAttribute() {} }, querySelectorAll: selector => selector === "a[href^='#/']" ? links : [image] };
+    const mediaElements = [image];
+    const document = { documentElement: { setAttribute() {} }, querySelectorAll: selector => selector === "a[href^='#/']" ? links : mediaElements };
     const realSammy = load("libraries/sammy.min.js", { jquery: $ }, { window, document, history: window.history, location: window.location });
     function Sammy(configure) {
         router = realSammy(configure);
@@ -224,6 +230,65 @@ async function main() {
     assert.equal(contentLocale.current(), "en-US");
     assert.equal(calls[calls.length - 1].name, "controllers/newsarticle");
     assert.equal(calls[calls.length - 1].locale, "en-US");
+
+    const imageWrites = [];
+    let activeScope = null;
+    document.createElement = function (tag) {
+        return {
+            tagName: tag.toUpperCase(),
+            attributes: {},
+            children: [],
+            setAttribute(name, value) {
+                this.attributes[name] = value;
+                if (tag === "img" && name === "src") {
+                    imageWrites.push(value);
+                }
+            },
+            getAttribute(name) { return this.attributes[name]; },
+            appendChild(child) { this.children.push(child); },
+            closest(selector) { return selector === "[data-content-locale]" ? activeScope : null; }
+        };
+    };
+    ko.bindingHandlers = {};
+    ko.ignoreDependencies = callback => callback();
+    const carousel = load("bindings/carousel.js", {
+        ko, bootstrap: {}, "models/i18n": { t: key => key }, "models/contentlocale": contentLocale
+    }, { document, window });
+    const host = { closest: () => activeScope };
+    const slides = [{ imageUrl: "/carousels/images/one", caption: "" }];
+    const root = carousel.build({ slides }, "carousel", host);
+    const carouselImage = root.children[0].children[0].children[0];
+    assert.deepEqual(imageWrites, ["/carousels/images/one?contentLocale=en-US"]);
+    mediaElements.push(carouselImage);
+    contentLocale.current("hu-HU");
+    assert.equal(carouselImage.getAttribute("src"), "/carousels/images/one?contentLocale=hu-HU");
+    contentLocale.current("en-US");
+    assert.equal(carouselImage.getAttribute("src"), "/carousels/images/one?contentLocale=en-US");
+
+    activeScope = { getAttribute: () => "hu-HU" };
+    imageWrites.length = 0;
+    const scopedRoot = carousel.build({ slides }, "scoped-carousel", host);
+    const scopedImage = scopedRoot.children[0].children[0].children[0];
+    assert.deepEqual(imageWrites, ["/carousels/images/one?contentLocale=hu-HU"]);
+    mediaElements.push(scopedImage);
+    contentLocale.current("hu-HU");
+    contentLocale.current("en-US");
+    assert.equal(scopedImage.getAttribute("src"), "/carousels/images/one?contentLocale=hu-HU");
+    activeScope = null;
+    mediaElements.splice(1);
+
+    contentLocale.trackMedia({ imageUrl: "/carousels/images/pending" });
+    imageWrites.length = 0;
+    carousel.build({ slides: [{ imageUrl: "/carousels/images/pending", caption: "" }] }, "pending-carousel", host);
+    assert.deepEqual(imageWrites, ["/carousels/images/pending"]);
+    contentLocale.clearMedia();
+    imageWrites.length = 0;
+    carousel.build({ slides: [{ imageUrl: "/carousels/images/one?contentLocale=hu-HU", caption: "" }] }, "explicit-carousel", host);
+    assert.deepEqual(imageWrites, ["/carousels/images/one?contentLocale=hu-HU"]);
+    imageWrites.length = 0;
+    carousel.build({ slides }, "standalone-carousel");
+    assert.deepEqual(imageWrites, ["/carousels/images/one?contentLocale=en-US"]);
+
     function dispatch(hash) {
         window.location.hash = hash;
         assert.ok(router.lookupRoute("get", hash));
@@ -433,6 +498,7 @@ async function main() {
     scopeComputeds[0]();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(batchRequests.length, 2);
+    console.log("Content locale frontend tests completed");
 }
 
 main().catch(error => {

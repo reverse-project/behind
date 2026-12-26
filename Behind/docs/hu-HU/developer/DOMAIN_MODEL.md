@@ -1,15 +1,22 @@
 # Tartományi modell tervezése
 
+A `ContentLink` modul, erőforrástípus és azonosító alapján azonosít tulajdonost
+és célt; a cél láthatóságát modulok közötti idegen kulcs helyett szolgáltató dönti el.
+
 ## Alkalmazáson belüli értesítések
 
 A `ModuleNotification` idempotens moduleseményt, fordítási címet, biztonságos
 hivatkozást és opcionális címzett-/jogcsoportot ír le. A `Notification` tárolja;
 a `NotificationReceipt` felhasználónkénti, megfigyelt verziós olvasási és
 archiválási állapot. Egyik sem tárol üzenettörzset vagy saját módosítási időt.
+Az `IModuleNotifications.RaiseMany` értesítési köteget publikál címzettenkénti
+FanSub-értesítésekhez is, ugyanazokkal az idempotens eseménykulcsokkal.
 A `WebPushSubscription` a titkosított eszközvégpontot emberi felhasználóhoz és
 regisztráló munkamenethez köti; a `WebPushDelivery` a listától független,
 korlátozott küldési próbálkozásokat követi. A láthatóság aktuális, nem mentett
 jogosultság. Lásd az [értesítési szerződést](../specs/notifications-1.0.0.md).
+A `FanSubWorkSubscription` felhasználónként tárolja egy mű feliratkozási
+állapotát; verziói csak bővülnek, és a kedvencektől függetlenek.
 
 ## Szolgáltatásfelhasználók
 
@@ -41,6 +48,8 @@ A telepített modulkatalógus határozza meg, mely modulentitások tartoznak az 
 A tartalom nyelve opcionális láthatósági metaadat. A nyelv nélküli tartalom minden kiválasztott nyelven megjelenik; nyelvválasztás nélkül csak a nyelv nélküli tartalom látható. A nyelvhez rendelt tartalom kizárólag a kiválasztott nyelven, a megosztott tartalom mellett jelenik meg. Így csak az eltérő tartalmat kell nyelvenként megadni. A felületi nyelv módosítása önmagában nem rendeli át a tartalmat. A slug az oldalt és útvonalálnevet nyelven belül azonosítja, a megosztott slug azonban minden nyelven foglalt. A jogosultság, közzététel, időzítés, korhatár és törlési állapot továbbra is a nyelvi láthatóság mellett érvényesül.
 
 A `ContentLocale` az entitás logikai kulcsához tartozó verziózott hozzárendelés. Null hozzárendeléssel a gyökér nyelv nélkülivé válik; a saját hozzárendelés nélküli gyermek a szülő tényleges nyelvét örökli. A `SiteLayout.Locale` az elrendezés tartalmi nyelvét választja ki, a `LayoutWidget.ShowLocaleSwitch` az opcionális fejlécvezérlőt kapcsolja be.
+
+Az `IContentLocaleStore.FindEffectiveContentLocale` metódust kell használni, ha egy műveletnek a közvetlen helyett az effektív hozzárendelésre van szüksége. A közös öröklési feloldót használja, és megkülönbözteti a hatókörből hiányzó entitást a jelen lévő, effektív nyelv nélküli entitástól.
 
 A `ContentRestriction` egy tartalmi entitáshoz számként tárolt korhatárt rendel, nem egy választható érték azonosítóját. Az új pozitív korhatárok szerkeszthető megjelenített nevű, verziózott `ContentAgeOption` rekordok közül választhatók; a nulla korlátozásmentes hozzáférést jelent. Egy érték átnevezése vagy eltávolítása megőrzi a meglévő számszerű korlátozásokat.
 
@@ -518,6 +527,10 @@ A `Behind.Quotes.Domain.Quote(VersionedKey<Guid> Id, string Text, string Author)
 A `Behind.Sport.Domain` a megváltoztathatatlan `Discipline`, `Position`, `StatType` (`StatScope`: `Player` vagy `Team`), `Season`, `Team` (opcionális `LogoId`), `Player` (pozíció, születési dátum, nemzetiség, magasság, testsúly, `Side` és életrajz), `PlayerSeason` (játékos, szezon, csapat, mezszám és az adott szezon képe) és `Stat` (szezon, statisztikatípus, alany és érték) rekordokat tartalmazza, mindegyik `VersionedKey<Guid>` azonosítóval. Egy játékosnak szezononként egy `PlayerSeason`-ja van, így a különböző szezonoknak különböző képe és csapata lehet. A modul hozzáférési területe a `Sport` (`Sport.Read`, `Sport.Write`, `Sport.Delete`, `Sport.Manage`).
 
 ## Grantek és a hozzáférési katalógus
+
+A `ModuleUserSetting` egy modul-előtagos profilbeállítást, fordítható nevet,
+alapértéket és véges fordítható választékot ír le. A katalógus elutasítja az
+ismétlődő kulcsokat, a hibás választékot és azon kívüli alapértékeket.
 
 A Core grant-területek (`GrantArea`, `GrantAction`) és a beépített szerepkörök (`BuiltInAccess`) a hozzáférési modell Core-része. A modulok a `ModuleDescriptor` segítségével adnak hozzá grant-területeket; az `AccessCatalog` (`AccessCatalog.Core` vagy `AccessCatalog.From(moduleCatalog)`) a teljes, változtathatatlan nézet, amelyet minden fogyasztó használ: a létrehozandó grantek, korlátozások és beépített szerepkörök (`catalog.Grants`/`Restrictions`/`Roles`), `IsKnownGrant`, `IsDeveloperGrant`, `GrantsDeveloperAccess`, `IsValid(selection)`, `IsBuiltIn(roleId)` és `FindRole(roleId)` (a beépített szerepkörök visszaállítási alapértékei tartalmazzák a modulok granteit). A modulok grant-azonosítói determinisztikusak (`Guid.FromName("61000000", "<Area>.<Action>")`), így minden telepítés ugyanazokat az azonosítókat hozza létre. Éles kódban soha ne olvassa a `BuiltInAccess.Grants`, `Roles` vagy `GrantNames` tagokat: ezek csak a Core-t írják le.
 

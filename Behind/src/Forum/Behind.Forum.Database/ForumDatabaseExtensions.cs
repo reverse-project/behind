@@ -13,8 +13,10 @@ public static class ForumDatabaseExtensions
         public IServiceCollection AddForumDatabase() =>
             services.AddModuleContext<IForumContext>()
             .AddScoped<IVersionedCommands<ForumBoardCategory>, ForumBoardCategoryCommands>()
-            .AddScoped<IVersionedCommands<ForumBoard>, ForumBoardCommands>()
-                .AddScoped<IVersionedCommands<ForumPost>, ForumPostCommands>()
+            .AddScoped<ForumBoardCommands>()
+            .AddScoped<IVersionedCommands<ForumBoard>>(provider => provider.GetRequiredService<ForumBoardCommands>())
+            .AddScoped<ForumPostCommands>()
+            .AddScoped<IVersionedCommands<ForumPost>>(provider => provider.GetRequiredService<ForumPostCommands>())
                 .AddScoped<IVersionedCommands<ForumUserModeration>, ForumUserModerationCommands>()
                 .AddScoped<ForumQueries>()
                 .AddScoped<IAuditLabelSource, ForumAuditLabelSource>();

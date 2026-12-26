@@ -8,9 +8,7 @@ public interface IRouteAliasQueries
     public sealed record RouteAliasListing(VersionedKey<Guid> Id, string Alias, string Target);
 
     Task<PagedResult<RouteAliasListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default);
 

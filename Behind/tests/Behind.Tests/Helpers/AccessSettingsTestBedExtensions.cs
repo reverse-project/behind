@@ -18,7 +18,7 @@ public static class AccessSettingsTestBedExtensions
         public async Task EnsureRolesAsync()
         {
             await using var ctx = bed.Write();
-            await ctx.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+            await ctx.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
         }
 
         public async Task<TResult> WithAccessSettingsCommandsAsync<TResult>(

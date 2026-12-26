@@ -1,5 +1,8 @@
 # Projekt áttekintés
 
+A modulok a közös tartalomhivatkozási szolgáltatással kapcsolják látható
+erőforrásaikat más modulokhoz közvetlen projektfüggőség nélkül.
+
 ## Modulkonfigurációs mezők
 
 A modul a leírójában nem érzékeny `ModuleConfigurationField` mezőket
@@ -10,6 +13,10 @@ alapértékét a Beállítások használja. Az opcionális indítási alapérté
 megkapja az adatkönyvtár útvonalát, és csak a gazdagép indítási fájljainak
 generálásakor használatos; a Markdown Viewer így adja meg a `docs` és
 `docs-site` útvonalakat.
+A szöveges mezők a `Choices` segítségével rögzített lehetőségeket, a
+`ConnectionStringKeys` segítségével pedig a tényleges `ConnectionStrings`
+konfiguráció kapcsolatait választhatják ki az értékek felfedése nélkül.
+A mentett értékeket továbbra is a mezők ellenőrzői szabályozzák.
 
 ## Közös értesítések
 
@@ -17,6 +24,9 @@ A Core menüharangot, felhasználónkénti tartós olvasási/archiválási álla
 és opcionális titkosított Web Push-t biztosít. A modulok a Common.Database.Modules
 `IModuleNotifications` felületével publikálnak Core-függőség nélkül; a
 Common.WebApi `IModuleNotificationAccess` ellenőrzi a forrás láthatóságát.
+A `RaiseMany` támogatja a címzettenkénti értesítések kötegelt publikálását.
+A FanSub ezt a kiadások és új változataik közzétételekor használja, a wiki
+módosításakor nem.
 A privát üzenetek, jelentések, regisztráció, fórummoderáció, kapcsolatkérelmek
 és ütemezett futások bekötöttek; a meglévő e-mail-kézbesítés változatlan.
 Asztali/Android-böngésző és telepített iOS webalkalmazás feliratkozhat.
@@ -67,9 +77,11 @@ Az interaktív modulwidgetek harmadik `widget` elhelyezési argumentumot is foga
 
 A tartalom nyelve a meglévő szerkesztők része, nem külön adminisztrációs alkalmazás. Az útvonalak nem tartalmaznak nyelvet; a kiválasztott nyelvet a tartalomkérések kapják meg. Az alapértelmezés a bejelentkezett felhasználó profiljából, a böngésző gyorsítótárából vagy a webhely alapértelmezéséből származik. A nyelv nélküli tartalom minden kiválasztott nyelvvel megosztott; a nyelvhez rendelt tartalom nyelve szerint szűrődik a nyilvános adatfolyamokban, widgetekben és telepített modulokban. A választék a felület elérhető nyelveit használja. Az oldalak és útvonalálnevek slug-egyedisége nyelvhez kötött, a megosztott slug minden nyelven foglalt. Az elrendezésekben `core.locale-switch` és opcionális fejlécváltó érhető el. Bejelentkezett felhasználónál a váltó a profil felületi nyelvét is elmenti.
 
+A lokalizált médiahivatkozást létrehozó modulműveletek az `IContentLocaleStore.FindEffectiveContentLocale` metódust használják, így az örökölt hozzárendeléseket is a közös feloldó kezeli. A kezelői kérés érvényesített kiválasztott nyelve nem tekinthető a piszkozat effektív nyelvének.
+
 ## Ütemező
 
-A Core egy ütemezőt futtat (`ScheduleService`, háttérszolgáltatás, amely `Backend:Scheduler:TickSeconds` másodpercenként, alapértelmezetten 60 másodpercenként fut), amely előre definiált műveleteket indít, ha egy engedélyezett ütemezés ötmezős UTC cron kifejezése illeszkedik az aktuális percre. Az ütemezések a `#/manage/schedules` oldalon kezelhetők (nyers cron szöveg mezőkalkulátorral és következő futások előnézetével, művelet, paraméterek és Résztvevők fül), a futási előzmények a `#/manage/schedules/runs` oldalon láthatók. A műveletek a `Behind.Common.WebApi.IScheduledAction` interfészt valósítják meg, és a Core vagy a modulok scoped szolgáltatásként regisztrálják: a Core a `core.session-cleanup` műveletet adja, amely törli a beállított napnál (alapértelmezetten 30) régebben érvénytelenített munkameneteket. Az eredmény e-mailben elküldhető szerepkörök tagjainak, felhasználóknak és egyéni címeknek az ütemezés értesítési beállítása szerint (soha, mindig, sikernél, hibánál). A beállítások a `Backend:Scheduler` szakaszban vannak: `Enabled`, `TickSeconds`, `MaxConcurrentRuns`, `RunTimeoutMinutes`, `MaxCatchUpMinutes`, `PreviewCount`, `MaxPreviewCount`, `ParticipantSearchLimit` és `MaxSessionCleanupAgeDays`. Az ütemező egypéldányos: nem használ elosztott zárolást.
+A Core egy ütemezőt futtat (`ScheduleService`, háttérszolgáltatás, amely `Backend:Scheduler:TickSeconds` másodpercenként, alapértelmezetten 60 másodpercenként fut), amely előre definiált műveleteket indít, ha egy engedélyezett ütemezés ötmezős UTC cron kifejezése illeszkedik az aktuális percre. Az ütemezések a `#/manage/schedules` oldalon kezelhetők (nyers cron szöveg mezőkalkulátorral és következő futások előnézetével, művelet, paraméterek és Résztvevők fül), a futási előzmények a `#/manage/schedules/runs` oldalon láthatók. A műveletek és ütemezési adatok olvasásához `Schedule.Read` kell; ütemezés létrehozásához vagy módosításához, műveleti opciók vagy résztvevők lekérdezéséhez `Schedule.Write` kell; kézi futtatáshoz `Schedule.Manage`; törléshez `Schedule.Delete`; visszaállításhoz vagy végleges törléshez `RawDatabase.Manage`. A műveletek a `Behind.Common.WebApi.IScheduledAction` interfészt valósítják meg, és a Core vagy a modulok scoped szolgáltatásként regisztrálják: a Core a `core.session-cleanup` műveletet adja, amely törli a beállított napnál (alapértelmezetten 30) régebben érvénytelenített munkameneteket. Az opcionális Adatbázis-migrátor modul hozzáadja a `database-migrator.incremental` műveletet; ez csak akkor indít növekményes másolást, ha a modul engedélyezett, és jelzi a már futó, megszakított és hibás állapotokat. Az eredmény e-mailben elküldhető szerepkörök tagjainak, felhasználóknak és egyéni címeknek az ütemezés értesítési beállítása szerint (soha, mindig, sikernél, hibánál). A beállítások a `Backend:Scheduler` szakaszban vannak: `Enabled`, `TickSeconds`, `MaxConcurrentRuns`, `RunTimeoutMinutes`, `MaxCatchUpMinutes`, `PreviewCount`, `MaxPreviewCount`, `ParticipantSearchLimit` és `MaxSessionCleanupAgeDays`. Az ütemező egypéldányos: nem használ elosztott zárolást.
 
 ## Elrendezések és widgetek
 
@@ -271,7 +283,10 @@ A modul egyetlen megváltoztathatatlan `ModuleDescriptor` objektumban (`Behind.C
 | Oldalak | `Routes` (`#/` útvonal, vezérlő, `Open`) | a frontend útválasztó regisztrálja őket az útvonal-alias tartalék előtt |
 | Frontend-fájlok és stílusok | `Frontend` | beágyazott `Frontend/` fájlok, amelyek összeolvadnak a Core statikus fájljaival, a `modules/<key>/` alatti névtérben |
 | Beállítások | `ConfigurationFiles`, `ConfigurationFields` | a meglévő modulfájlok fület kapnak a Beállítások oldalon; a leíró mezői adják az alapértékeket és ellenőrzik a módosításokat akkor is, ha a modul le van tiltva |
+| Profilbeállítások | `UserSettings` | a bekapcsolt modulok fordítható, véges választékú beállításokat adnak a bejelentkezett felhasználó profiljához |
 | Adatbázis | `Database` | az egybeolvasztott DbContext entitáskonfigurációi, soft delete-je és csak olvasható nyers táblái |
+
+A Beállítások a mezők és szakaszok címkéit a `settings.fields.<path>` és `settings.sections.<section>` nyelvi kulcsokból olvassa; a kettőspontokat pontokra cseréli, a kis- és nagybetűket megőrzi. Hiányzó kulcs esetén a meglévő címkét használja; a letiltott modulok frontend-fordításai nem érhetők el.
 
 A `GET /modules` (nyílt, akárcsak az `/about`) közzéteszi az útvonalakat, az adminisztrációs oldalakat és a stílusokat a frontend számára, a `ModuleCatalog.Create` pedig indításkor ellenőrzi a hozzájárulásokat (kulcs- és területminták, ismétlődő hozzáférési területek, útvonalak és menüelem-azonosítók, a `modules/<key>/` alatti vezérlők és stílusok); az `AccessCatalog.From` emellett elutasítja a Core által már használt területeket és menüelem-azonosítókat, valamint az ismeretlen hozzáférést igénylő adminisztrációs oldalakat.
 
@@ -493,7 +508,7 @@ A domain objektumok `record` típusokat használnak a következőkért:
 ## Jelenlegi állapot
 
 ### Használt verziók
-- .NET SDK: 11.0.100
+- .NET SDK: 11.0.101
 - ASP.NET Core és Microsoft.Extensions: 11.0.0
 - Entity Framework Core: 11.0.0-rc.3.26522.148
 - OpenTelemetry: 1.17.0

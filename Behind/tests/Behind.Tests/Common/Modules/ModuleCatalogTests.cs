@@ -74,6 +74,26 @@ public class ModuleCatalogTests
         Assert.Contains(problems, problem => problem.Contains("Service contribution"));
     }
 
+    [Fact]
+    public void Create_ValidatesUserSettingKeysOptionsAndDefaults()
+    {
+        var good = new ModuleUserSetting("blog.layout", "blog.layout", "list",
+            [new("list", "blog.list"), new("grid", "blog.grid")]);
+        Assert.Empty(Problems(Module() with { UserSettings = [good] }));
+
+        var invalid = good with
+        {
+            Key = "other.layout",
+            DefaultValue = "missing",
+            Options = [new("list", "blog.list"), new("list", "blog.list")]
+        };
+        var problems = Problems(Module() with { UserSettings = [invalid, good, good] });
+        Assert.Contains(problems, problem => problem.Contains("module-prefixed key"));
+        Assert.Contains(problems, problem => problem.Contains("valid default"));
+        Assert.Contains(problems, problem => problem.Contains("User setting option 'list'"));
+        Assert.Contains(problems, problem => problem.Contains("User setting key 'blog.layout'"));
+    }
+
     private sealed record TestContribution(Type ServiceType) : IModuleServiceContribution;
 
     [Theory]

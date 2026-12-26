@@ -54,6 +54,18 @@ public sealed class ModuleAvailabilityTests
     }
 
     [Theory]
+    [InlineData("/notes/123")]
+    [InlineData("https://example.test/notes/123")]
+    [InlineData("#notes/123")]
+    public void NonHashRoutesRemainEnabledWhenAModuleIsDisabled(string url)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Backend:Modules:notes"] = "false" }).Build();
+
+        Assert.True(new ModuleAvailability(configuration).IsRouteEnabled(Catalog, url));
+    }
+
+    [Theory]
     [InlineData("/notes/images/123", true)]
     [InlineData("/modules/notes/models/feed.js", false)]
     [InlineData("/modules/notes/locales/en-US.json", false)]

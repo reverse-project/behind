@@ -9,6 +9,8 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../Common/Behind.Common.WebApi/Behind.Common.WebApi.csproj" />
     <ProjectReference Include="../Behind.Forum.Database/Behind.Forum.Database.csproj" />
+    <ProjectReference Include="../Behind.Forum.Database.Sqlite/Behind.Forum.Database.Sqlite.csproj" />
+    <ProjectReference Include="../Behind.Forum.Database.Postgres/Behind.Forum.Database.Postgres.csproj" />
     <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" />
     <EmbeddedResource Include="Frontend/**/*" />
   </ItemGroup>

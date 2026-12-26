@@ -70,7 +70,7 @@ public class RoleManagementEndpointsTests
 
     private void RolesPage(DeletionState state, params IRoleQueries.RoleResult[] roles)
     {
-        _roles.PageRoles(Arg.Any<Flipper>(), Arg.Any<Option<string>>(), Arg.Any<Option<string>>(), state, Arg.Any<CancellationToken>())
+        _roles.PageRoles(Arg.Any<ListRequest>(), state, Arg.Any<CancellationToken>())
             .Returns(Page(roles));
         _roles.GetLetters(Arg.Any<Option<string>>(), state, Arg.Any<CancellationToken>()).Returns(["A", "S"]);
     }
@@ -97,8 +97,8 @@ public class RoleManagementEndpointsTests
     {
         RolesPage(
             DeletionState.Active,
-            new IRoleQueries.RoleResult(BuiltInAccess.Administrators.Id, ActorRoles(BuiltInAccess.Administrators)),
-            new IRoleQueries.RoleResult(BuiltInAccess.Developers.Id, ActorRoles(BuiltInAccess.Developers)),
+            new IRoleQueries.RoleResult(BuiltInAccessPersistence.Administrators.Id, ActorRoles(BuiltInAccess.Administrators)),
+            new IRoleQueries.RoleResult(BuiltInAccessPersistence.Developers.Id, ActorRoles(BuiltInAccess.Developers)),
             new IRoleQueries.RoleResult(CustomRoleId, Custom(["User.Read"], ["User.Read"])));
         var context = SignedIn();
 
@@ -127,9 +127,7 @@ public class RoleManagementEndpointsTests
         await RoleManagementEndpoints.Get(SignedIn(), _gate, _roles, new FakeAuthorizationService(), 2, 500, " sup ", "s");
 
         await _roles.Received(1).PageRoles(
-            new Flipper(2, RoleManagementEndpoints.MaxPageSize),
-            Some("sup"),
-            Some("S"),
+            new ListRequest(new Flipper(2, RoleManagementEndpoints.MaxPageSize), Some("sup"), Some("S")),
             DeletionState.Active,
             Arg.Any<CancellationToken>());
     }
@@ -364,10 +362,10 @@ public class RoleManagementEndpointsTests
     [Fact]
     public async Task SetAccess_RoleHoldingGrantsTheActorLacks_IsForbidden()
     {
-        RoleExists(BuiltInAccess.Developers.Id, ActorRoles(BuiltInAccess.Developers));
+        RoleExists(BuiltInAccessPersistence.Developers.Id, ActorRoles(BuiltInAccess.Developers));
 
         var result = await RoleManagementEndpoints.SetAccess(
-            BuiltInAccess.Developers.Id,
+            BuiltInAccessPersistence.Developers.Id,
             new RoleManagementEndpoints.AccessRequest([], ["Session.Read"]),
             SignedIn(),
             _gate,
@@ -423,9 +421,9 @@ public class RoleManagementEndpointsTests
     [Fact]
     public async Task Delete_BuiltInRole_IsForbidden()
     {
-        RoleExists(BuiltInAccess.Users.Id, ActorRoles(BuiltInAccess.Users));
+        RoleExists(BuiltInAccessPersistence.Users.Id, ActorRoles(BuiltInAccess.Users));
 
-        var result = await RoleManagementEndpoints.Delete(BuiltInAccess.Users.Id, SignedIn(), _gate, _roles, _roleCommands);
+        var result = await RoleManagementEndpoints.Delete(BuiltInAccessPersistence.Users.Id, SignedIn(), _gate, _roles, _roleCommands);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
         await _roleCommands.DidNotReceiveWithAnyArgs().Delete(default, default);
@@ -566,10 +564,10 @@ public class RoleManagementEndpointsTests
     public async Task SetDeveloper_DeveloperOnBuiltInRole_IsForbidden()
     {
         SignedInAs(ActorRoles(BuiltInAccess.Developers));
-        RoleExists(BuiltInAccess.Users.Id, ActorRoles(BuiltInAccess.Users));
+        RoleExists(BuiltInAccessPersistence.Users.Id, ActorRoles(BuiltInAccess.Users));
 
         var result = await RoleManagementEndpoints.SetDeveloper(
-            BuiltInAccess.Users.Id,
+            BuiltInAccessPersistence.Users.Id,
             new RoleManagementEndpoints.DeveloperRoleRequest(true),
             SignedIn(),
             _gate,
@@ -637,7 +635,7 @@ public class RoleManagementEndpointsTests
         SignedInAs(ActorRoles(BuiltInAccess.Developers));
         RolesPage(
             DeletionState.Active,
-            new IRoleQueries.RoleResult(BuiltInAccess.Developers.Id, ActorRoles(BuiltInAccess.Developers)),
+            new IRoleQueries.RoleResult(BuiltInAccessPersistence.Developers.Id, ActorRoles(BuiltInAccess.Developers)),
             new IRoleQueries.RoleResult(CustomRoleId, Custom([])));
 
         var result = await RoleManagementEndpoints.Get(SignedIn(), _gate, _roles, new FakeAuthorizationService());
@@ -653,10 +651,10 @@ public class RoleManagementEndpointsTests
     public async Task ResetGrants_BuiltInRole_RestoresTheDefaultGrantsAndKeepsTheRestrictions()
     {
         SignedInAs(ActorRoles(BuiltInAccess.Developers));
-        RoleExists(BuiltInAccess.Users.Id, Custom(["AuditLog.Read"], ["User.Manage"]));
+        RoleExists(BuiltInAccessPersistence.Users.Id, Custom(["AuditLog.Read"], ["User.Manage"]));
 
         var result = await RoleManagementEndpoints.ResetGrants(
-            BuiltInAccess.Users.Id,
+            BuiltInAccessPersistence.Users.Id,
             SignedIn(),
             _gate,
             _roles,
@@ -664,7 +662,7 @@ public class RoleManagementEndpointsTests
 
         Assert.IsType<NoContent>(result);
         await _accessCommands.Received(1).SetRoleAccess(
-            BuiltInAccess.Users.Id,
+            BuiltInAccessPersistence.Users.Id,
             Arg.Is<AccessSelection>(selection =>
                 selection.Grants.Order().SequenceEqual(BuiltInAccess.Users.Grants.Select(grant => grant.Grant.Name).Order())
                 && selection.Restrictions.SequenceEqual(new[] { "User.Manage" })),
@@ -685,10 +683,10 @@ public class RoleManagementEndpointsTests
     [Fact]
     public async Task ResetGrants_UnknownRole_ReturnsNotFound()
     {
-        _roles.GetRoleById(BuiltInAccess.Users.Id, Arg.Any<CancellationToken>()).Returns(None);
+        _roles.GetRoleById(BuiltInAccessPersistence.Users.Id, Arg.Any<CancellationToken>()).Returns(None);
 
         var result = await RoleManagementEndpoints.ResetGrants(
-            BuiltInAccess.Users.Id,
+            BuiltInAccessPersistence.Users.Id,
             SignedIn(),
             _gate,
             _roles,
@@ -701,10 +699,10 @@ public class RoleManagementEndpointsTests
     public async Task ResetGrants_AdministratorAddingGrantsTheyLack_IsForbidden()
     {
         SignedInAs(Custom(["Role.Manage"]));
-        RoleExists(BuiltInAccess.Users.Id, Custom([]));
+        RoleExists(BuiltInAccessPersistence.Users.Id, Custom([]));
 
         var result = await RoleManagementEndpoints.ResetGrants(
-            BuiltInAccess.Users.Id,
+            BuiltInAccessPersistence.Users.Id,
             SignedIn(),
             _gate,
             _roles,
@@ -721,10 +719,10 @@ public class RoleManagementEndpointsTests
     public async Task ResetGrants_HolderOfTheEmptiedDevelopersRole_CannotRestoreUnheldGrants()
     {
         SignedInAs(EmptiedDevelopers());
-        RoleExists(BuiltInAccess.Developers.Id, EmptiedDevelopers());
+        RoleExists(BuiltInAccessPersistence.Developers.Id, EmptiedDevelopers());
 
         var result = await RoleManagementEndpoints.ResetGrants(
-            BuiltInAccess.Developers.Id,
+            BuiltInAccessPersistence.Developers.Id,
             SignedIn(),
             _gate,
             _roles,
@@ -737,10 +735,10 @@ public class RoleManagementEndpointsTests
     [Fact]
     public async Task ResetGrants_AdministratorOnTheDevelopersRole_IsForbidden()
     {
-        RoleExists(BuiltInAccess.Developers.Id, EmptiedDevelopers());
+        RoleExists(BuiltInAccessPersistence.Developers.Id, EmptiedDevelopers());
 
         var result = await RoleManagementEndpoints.ResetGrants(
-            BuiltInAccess.Developers.Id,
+            BuiltInAccessPersistence.Developers.Id,
             SignedIn(),
             _gate,
             _roles,
@@ -755,7 +753,7 @@ public class RoleManagementEndpointsTests
         SignedInAs(EmptiedDevelopers());
         RolesPage(
             DeletionState.Active,
-            new IRoleQueries.RoleResult(BuiltInAccess.Developers.Id, EmptiedDevelopers()),
+            new IRoleQueries.RoleResult(BuiltInAccessPersistence.Developers.Id, EmptiedDevelopers()),
             new IRoleQueries.RoleResult(CustomRoleId, Custom([])));
 
         var result = await RoleManagementEndpoints.Get(SignedIn(), _gate, _roles, new FakeAuthorizationService());
@@ -768,10 +766,10 @@ public class RoleManagementEndpointsTests
     private Task<IResult> SetOwnRoleAccess(string[] grants)
     {
         SignedInAs(ActorRoles(BuiltInAccess.Developers));
-        RoleExists(BuiltInAccess.Developers.Id, ActorRoles(BuiltInAccess.Developers));
+        RoleExists(BuiltInAccessPersistence.Developers.Id, ActorRoles(BuiltInAccess.Developers));
 
         return RoleManagementEndpoints.SetAccess(
-            BuiltInAccess.Developers.Id,
+            BuiltInAccessPersistence.Developers.Id,
             new RoleManagementEndpoints.AccessRequest(grants, []),
             SignedIn(),
             _gate,

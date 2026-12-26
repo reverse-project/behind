@@ -160,6 +160,7 @@ public class FseSiteTests
     [InlineData("--bs-list-group-bg: #ffffff")]
     [InlineData("--bs-card-bg: #ffffff")]
     [InlineData("--bs-table-bg: #ffffff")]
+    [InlineData("--bs-table-color: var(--fse-text)")]
     [InlineData(".btn-outline-secondary")]
     [InlineData(".form-switch .form-check-input:not(:checked)")]
     public void Skin_KeepsTextReadable(string marker)
@@ -220,24 +221,6 @@ public class FseSiteTests
         Assert.Contains(references, reference => reference!.EndsWith("Behind.Sport.WebApi.csproj"));
         Assert.Contains("AddSport()", extensions);
         Assert.Contains("UseSport()", extensions);
-    }
-
-    [Fact]
-    public void Migrator_UsesTheDatabaseAndDataDirectoryOfTheSite()
-    {
-        var directory = Path.Combine(SolutionDirectory().FullName, "src", "Sites", "Behind.Sites.FSE.Database.Migrator");
-        var configuration = new ConfigurationBuilder()
-            .SetBasePath(directory)
-            .AddJsonFile("database.json", optional: false, reloadOnChange: false)
-            .AddJsonFile("backend.json", optional: false, reloadOnChange: false)
-            .Build();
-        var dataDirectory = configuration.GetSection(BackendConfiguration.SectionName).Get<BackendConfiguration>()?.DataDirectory;
-
-        Assert.NotNull(dataDirectory);
-        Assert.Equal("fse", Path.GetFileName(dataDirectory));
-        Assert.Equal(
-            $"Data Source={Path.Combine(dataDirectory, "fse.db")}",
-            configuration.GetConnectionString(StartupSetupRequest.ConnectionStringName));
     }
 
     [Fact]

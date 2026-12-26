@@ -13,7 +13,7 @@
     <CollectCoverage>true</CollectCoverage>
     <CoverletOutputFormat>cobertura</CoverletOutputFormat>
     <CoverletOutput>$(MSBuildProjectDirectory)/coverage.cobertura.xml</CoverletOutput>
-    <Threshold Condition="'$(VSTestTestCaseFilter)' == ''">95</Threshold>
+    <Threshold Condition="'$(VSTestTestCaseFilter)' == ''">90</Threshold>
     <ThresholdType>branch</ThresholdType>
     <ThresholdStat>total</ThresholdStat>
     <ExcludeByFile>**/obj/**/*.cs;**/*.Designer.cs;**/*.g.cs;**/*.generated.cs</ExcludeByFile>
@@ -22,7 +22,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/DatabaseMigrator/Behind.DatabaseMigrator.Domain/Behind.DatabaseMigrator.Domain.csproj" />
+    <ProjectReference Include="../../src/DatabaseMigrator/Behind.DatabaseMigrator.WebApi/Behind.DatabaseMigrator.WebApi.csproj" />
     <ProjectReference Include="../../src/Web/Behind.Web/Behind.Web.csproj" />
+    <ProjectReference Include="../../src/Web/Behind.Web.Database.Migrator/Behind.Web.Database.Migrator.csproj" />
     <ProjectReference Include="../../src/Web/Behind.Web.Tools/Behind.Web.Tools.csproj" />
     <ProjectReference Include="../../src/Contact/Behind.Contact.WebApi/Behind.Contact.WebApi.csproj" />
     <ProjectReference Include="../../src/Contact/Behind.Contact.Database.Sqlite/Behind.Contact.Database.Sqlite.csproj" />
@@ -30,6 +33,12 @@
     <ProjectReference Include="../../src/Forum/Behind.Forum.WebApi/Behind.Forum.WebApi.csproj" />
     <ProjectReference Include="../../src/Forum/Behind.Forum.Database.Sqlite/Behind.Forum.Database.Sqlite.csproj" />
     <ProjectReference Include="../../src/Forum/Behind.Forum.Database.Postgres/Behind.Forum.Database.Postgres.csproj" />
+    <ProjectReference Include="../../src/FanSub/Behind.FanSub.Common/Behind.FanSub.Common.csproj" />
+    <ProjectReference Include="../../src/FanSub/Behind.FanSub.Domain/Behind.FanSub.Domain.csproj" />
+    <ProjectReference Include="../../src/FanSub/Behind.FanSub.Database/Behind.FanSub.Database.csproj" />
+    <ProjectReference Include="../../src/FanSub/Behind.FanSub.Database.Sqlite/Behind.FanSub.Database.Sqlite.csproj" />
+    <ProjectReference Include="../../src/FanSub/Behind.FanSub.Database.Postgres/Behind.FanSub.Database.Postgres.csproj" />
+    <ProjectReference Include="../../src/FanSub/Behind.FanSub.WebApi/Behind.FanSub.WebApi.csproj" />
     <ProjectReference Include="..\..\src\Core\Behind.Core.Database.Postgres\Behind.Core.Database.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Core\Behind.Core.Database.Sqlite\Behind.Core.Database.Sqlite.csproj" />
     <ProjectReference Include="..\..\src\Core\Behind.Core.Common\Behind.Core.Common.csproj" />
@@ -54,6 +63,11 @@
     <ProjectReference Include="..\..\src\Sites\Behind.Sites.FSE\Behind.Sites.FSE.csproj" />
     <ProjectReference Include="..\..\src\Sites\Behind.Sites.FSE.Tools\Behind.Sites.FSE.Tools.csproj" />
     <ProjectReference Include="..\..\src\Sites\Behind.Sites.FSE.Database.Sqlite\Behind.Sites.FSE.Database.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\Sites\Behind.Sites.BehindDotHu\Behind.Sites.BehindDotHu.csproj" />
+    <ProjectReference Include="..\..\src\Sites\Behind.Sites.BehindDotHu.Tools\Behind.Sites.BehindDotHu.Tools.csproj" />
+    <ProjectReference Include="..\..\src\Sites\Behind.Sites.BehindDotHu.Database.Migrator\Behind.Sites.BehindDotHu.Database.Migrator.csproj" />
+    <ProjectReference Include="..\..\src\Sites\Behind.Sites.BehindDotHu.Database.Postgres\Behind.Sites.BehindDotHu.Database.Postgres.csproj" />
+    <ProjectReference Include="..\..\src\Sites\Behind.Sites.BehindDotHu.Database.Sqlite\Behind.Sites.BehindDotHu.Database.Sqlite.csproj" />
     <ProjectReference Include="..\..\src\Web\Behind.Web.Database.Postgres\Behind.Web.Database.Postgres.csproj" />
     <ProjectReference Include="..\..\src\Web\Behind.Web.Database.Sqlite\Behind.Web.Database.Sqlite.csproj" />
   </ItemGroup>

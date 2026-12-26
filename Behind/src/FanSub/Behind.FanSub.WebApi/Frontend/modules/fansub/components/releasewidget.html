@@ -1,0 +1,15 @@
+<ul class="list-group list-group-flush" data-bind="foreach: items">
+    <li class="list-group-item">
+        <a class="d-block" data-bind="attr: { href: href }">
+            <strong class="d-block" data-bind="text: intellectualPropertyName"></strong>
+            <span data-bind="text: workName"></span>
+            <span> · </span>
+            <span data-bind="text: workUnitName"></span>
+            <span class="badge text-bg-secondary ms-2" data-bind="text: locale"></span>
+        </a>
+        <!-- ko if: createdAt -->
+        <time class="small text-body-secondary" data-bind="attr: { datetime: createdAt }, text: $component.date(createdAt)"></time>
+        <!-- /ko -->
+    </li>
+</ul>
+<p class="text-body-secondary mb-0" data-bind="visible: !items().length, text: $component.t('widgets.fansubReleasesEmpty')"></p>

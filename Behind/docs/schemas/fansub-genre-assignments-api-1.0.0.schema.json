@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub genre-assignment management HTTP API 1.0.0",
+  "$defs": {
+    "managedGenresResponse": {
+      "type": "object",
+      "properties": {
+        "genres": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1 },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "version": { "type": "integer", "minimum": 1 },
+                  "name": { "type": "string" },
+                  "isDeleted": { "type": "boolean" },
+                  "lifecycleToken": { "type": "integer", "minimum": 0 }
+                },
+                "required": ["id", "version", "name", "isDeleted", "lifecycleToken"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["genres"],
+      "additionalProperties": false
+    },
+    "lifecycleRequest": {
+      "type": "object",
+      "properties": {
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "expectedLifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["expectedVersion", "expectedLifecycleToken"],
+      "additionalProperties": false
+    },
+    "lifecycleSnapshot": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "integer", "minimum": 1 },
+        "isDeleted": { "type": "boolean" },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["version", "isDeleted", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "assignmentListResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1 },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "version": { "type": "integer", "minimum": 1 },
+                  "ownerId": { "type": "string", "format": "uuid" },
+                  "genreId": { "type": "string", "format": "uuid" },
+                  "genreName": { "type": "string" },
+                  "isDeleted": { "type": "boolean" },
+                  "lifecycleToken": { "type": "integer", "minimum": 0 }
+                },
+                "required": ["id", "version", "ownerId", "genreId", "genreName", "isDeleted", "lifecycleToken"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "effectiveGenresResponse": {
+      "type": "object",
+      "properties": {
+        "genres": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1 },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "version": { "type": "integer", "minimum": 1 },
+                  "name": { "type": "string" },
+                  "isDeleted": { "const": false }
+                },
+                "required": ["id", "version", "name", "isDeleted"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["genres"],
+      "additionalProperties": false
+    },
+    "versionedSavedResponse": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["id", "version"],
+      "additionalProperties": false
+    },
+    "conflictResponse": {
+      "type": "object",
+      "properties": {
+        "reason": { "type": "string" }
+      },
+      "required": ["reason"],
+      "additionalProperties": false
+    }
+  }
+}

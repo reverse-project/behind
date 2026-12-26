@@ -1,5 +1,33 @@
 [
   {
+    "version": "1.0.5",
+    "date": "2026-12-17",
+    "changes": [
+      { "type": "fixed", "text": "Carousel images load directly in the active content locale without canceling an initial unlocalized request." },
+      { "type": "fixed", "text": "Helm deployments configure external PostgreSQL correctly and preserve backend configuration and generated defaults across interrupted reconciliation." },
+      { "type": "changed", "text": "Web Compose and the Helm chart use a separately published Web Tools image for startup configuration." },
+      { "type": "changed", "text": "GitHub Actions-hosted Copilot sessions install the repository-required .NET SDK before starting, and the development container pins SDK 11.0.101." },
+      { "type": "changed", "text": "Developer guides, user manuals and FanSub API documentation are aligned with the current configuration, module integration and release workflows." },
+      { "type": "changed", "text": "Full test suite runs enforce a 90% minimum total branch coverage threshold without blocking filtered runs." },
+      { "type": "fixed", "text": "Test execution serializes xUnit collections and assemblies so PostgreSQL and cache container integrations no longer compete for Podman resources." },
+      { "type": "fixed", "text": "SQLite VFS file locking holds key-specific write locks for transaction lifetimes, including files without metadata." },
+      { "type": "added", "text": "FanSub offers localized, responsive catalog, reader, wiki and administration interfaces with searchable and paginated lists; named breadcrumbs and guarded navigation; work, volume, season, chapter and episode browsing with cover artwork and filler filters; translation progress and language selectors; age restrictions, official links and contributor credits; linked public team profiles with descriptions, member lists and translated works, logos and moderated registrations; translation drafts, release review, previews, archives and wiki cross-links; and homepage widgets for featured artwork and the newest published catalog releases. Team registration, account-link and release review submissions and decisions generate notifications, and work subscriptions alert readers to publications and revisions. Account-link moderators can review requests and removals. Reader page navigation returns to the top of the image while respecting manual scrolling and view removal. Assigned teams display their short codes in work management. Team upload access remains valid across profile updates while the linked roster member remains active and present, and ends when membership is revoked; upload errors and historical approvals explain how to restore access. Translation part searches support Unicode case-insensitive matching. Genre assignments support deletion and restoration, and localized draft previews retain their content locale. Eligible moderators can approve and publish pending releases directly. Team language searches include existing regional release locales, and versioned lifecycle mutations reject weaker ambient transactions. Target searches and profile sections respect read permissions, and reader preferences can only be changed while the module is enabled." },
+      { "type": "fixed", "text": "The custom homepage supports application routes such as #/news as well as published site slugs." },
+      { "type": "changed", "text": "The raw database editor shows a table sidebar beside the row editor on larger screens and a compact table selector on smaller screens." },
+      { "type": "fixed", "text": "News category lists support more than 100 categories, and editing categories preserves associations to inaccessible content." },
+      { "type": "fixed", "text": "Site widgets support items without images and display FanSub header artwork using the viewer's access and content locale." },
+      { "type": "fixed", "text": "Eligible FanSub moderators retain direct publication access when their approved team membership continues across profile updates." },
+      { "type": "fixed", "text": "Navigation menus wrap cleanly when many links are present." },
+      { "type": "added", "text": "Settings changes appear in the audit log with the acting user, configuration file and changed field names, without recording values." },
+      { "type": "fixed", "text": "SQLite audit timestamps from content age option migration are repaired so the entries appear in date-filtered audit logs." },
+      { "type": "added", "text": "Administration database migrator supports full and incremental copying between SQLite and PostgreSQL, with safe sequence tracking, accurate progress, localized status, scheduled cancellation and Settings selectors." },
+      { "type": "fixed", "text": "Forum post queries apply the requested topic filter in public and management modes while keeping unfiltered management listings complete." },
+      { "type": "fixed", "text": "Menu editing enforces the name length limit, and schedules accept repeated participants after normalization." },
+      { "type": "fixed", "text": "Settings displays module-provided translations for configuration field and section labels, falling back to existing labels when unavailable." },
+      { "type": "changed", "text": "The GitHub repository is now identified as the active development repository, and security reporting guidance is available for supported v1.x releases." }
+    ]
+  },
+  {
     "version": "1.0.4",
     "date": "2026-12-06",
     "changes": [

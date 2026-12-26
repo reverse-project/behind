@@ -7,6 +7,8 @@ namespace Behind.Core.Database.Aggregates;
 
 public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notification>
 {
+    public const string RecipientIdProperty = "RecipientId";
+
     public void Configure(EntityTypeBuilder<Notification> builder)
     {
         builder.ToTable("Notifications");
@@ -16,17 +18,23 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
         builder.Property(item => item.TitleKey).HasMaxLength(Notification.TitleKeyMaxLength).IsRequired();
         builder.Property(item => item.Link).HasMaxLength(Notification.LinkMaxLength).IsRequired();
         builder.Property(item => item.RequiredGrant).HasMaxLength(Notification.RequiredGrantMaxLength);
-        builder.HasIndex(item => item.RecipientId);
+        builder.Property<Guid?>(RecipientIdProperty).IsRequired(false).IsSensible();
+        builder.HasIndex(RecipientIdProperty);
     }
 }
 
 public sealed class NotificationReceiptConfiguration : IEntityTypeConfiguration<NotificationReceipt>
 {
+    public const string NotificationIdProperty = "NotificationId";
+    public const string UserIdProperty = "UserId";
+
     public void Configure(EntityTypeBuilder<NotificationReceipt> builder)
     {
         builder.ToTable("NotificationReceipts");
         builder.HasVersionedKey();
-        builder.HasIndex(nameof(NotificationReceipt.NotificationId), nameof(NotificationReceipt.UserId), VersionedColumns.Version).IsUnique();
-        builder.HasIndex(item => item.UserId);
+        builder.Property<Guid>(NotificationIdProperty).IsRequired().IsSensible();
+        builder.Property<Guid>(UserIdProperty).IsRequired().IsSensible();
+        builder.HasIndex(NotificationIdProperty, UserIdProperty, VersionedColumns.Version).IsUnique();
+        builder.HasIndex(UserIdProperty);
     }
 }

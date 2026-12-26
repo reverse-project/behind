@@ -26,7 +26,7 @@ For **Page header** widgets, **Hamburger button position** chooses **Site defaul
 
 Widgets may share grid cells. Set **Overlap previous section (px)** to move a section upward by 0–2000 pixels; the first section has no preceding section, so its offset is ignored. **Layer** (-100 to 100) controls stacking separately for sections and for widgets within each section: larger numbers appear in front, and ties follow the list order. Section layers take precedence over widget layers across sections. The preview shows placement with placeholder heights, so actual overlap depends on the rendered content. On small screens sections with overlapping widgets retain their grid; other sections stack widgets in their configured order. Section offsets remain active on small screens.
 
-Add latest news, articles or downloads, horizontal/vertical menus (by menu name), custom rich text or HTML, chat, a scheduled [Message](./managing-messages.md) (choose it in the widget's **Message** list; it shows a dismissible notice while it is live), or installed module widgets such as Forum posts/statistics. Unsafe HTML and scripts are removed; HTML editing is not a way to run JavaScript. Widget data respects the original content access rules.
+Add latest news, articles or downloads, horizontal/vertical menus (by menu name), custom rich text or HTML, chat, a scheduled [Message](./managing-messages.md) (choose it in the widget's **Message** list; it shows a dismissible notice while it is live), or installed module widgets such as Forum posts/statistics and FanSub's **Featured translation** and **Latest FanSub releases**. The FanSub widgets follow the viewer's FanSub access and content locale. Unsafe HTML and scripts are removed; HTML editing is not a way to run JavaScript. Widget data respects the original content access rules.
 
 Widgets use Bootstrap cards by default, with list and statistics styling where applicable. Site themes can customize their colors; the site content itself keeps its existing appearance.
 
@@ -120,7 +120,7 @@ A live site is served at `#/<slug>`. If the slug is the same as a built-in page 
 
 ### Custom index
 
-The site administrator can name one slug as the **custom index** in `frontend.json` (`Frontend:Sites:IndexSlug`). While a site with that slug is live, the start page `#/` shows that site instead of the built-in welcome page. The site is still served at its own address too. The editor shows a **Custom index** badge on the live version and on the Sites list, and tells you when the slug you typed is the custom index. Without the setting, or while no site with that slug is live, `#/` shows the welcome page.
+The site administrator can name one slug as the **custom index** in `frontend.json` (`Frontend:Sites:IndexSlug`). While a site with that slug is live, the start page `#/` shows that site instead of the built-in welcome page. The site is still served at its own address too. The editor shows a **Custom index** badge on the live version and on the Sites list, and tells you when the slug you typed is the custom index. Alternatively, set an application route such as `#/news` to show that page at `#/` without changing the address. Normal access and language rules apply. Without the setting, or while no site with that slug is live, `#/` shows the welcome page.
 
 An address with no live site shows "This page does not exist."
 

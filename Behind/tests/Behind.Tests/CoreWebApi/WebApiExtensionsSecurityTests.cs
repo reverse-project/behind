@@ -142,7 +142,7 @@ public sealed class WebApiExtensionsSecurityTests : IDisposable
             {
                 await seed.EnsureBuiltInUsersAsync();
             }
-            await db.EnsureBuiltInRolesAsync(scope.ServiceProvider.GetRequiredService<AccessCatalog>());
+            await db.EnsureBuiltInRolesAsync(scope.ServiceProvider.GetRequiredService<BuiltInAccessCatalog>());
             var adult = new HumanUser("Adult", [new Email("adult@example.test")], None);
             var child = new HumanUser("Child", [new Email("child@example.test")], None);
             db.Users.AddRange(adult, child);

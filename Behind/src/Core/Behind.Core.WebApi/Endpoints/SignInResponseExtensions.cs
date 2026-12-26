@@ -10,7 +10,7 @@ public static class SignInResponseExtensions
     {
         public bool HasConfirmedEmail => user.Emails.Any(email => email.ConfirmedAt is not null);
 
-        public HumanUser ToHumanUser() => new() { DisplayName = user.DisplayName, Emails = user.Emails.ToList(), PersistedId = user.Id };
+        public HumanUser ToHumanUser() => new() { DisplayName = user.DisplayName, Emails = user.Emails.ToList() };
 
         public SignInEndpoints.SignInResponse ToSignInResponse(
             AccessToken accessToken,

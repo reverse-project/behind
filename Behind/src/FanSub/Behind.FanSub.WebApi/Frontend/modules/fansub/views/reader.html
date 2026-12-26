@@ -1,0 +1,76 @@
+<main class="fansub-reader container-fluid behind-full" dir="ltr" tabindex="0" data-bind="tAttr: { 'aria-label': 'fansub.reader.title' }, event: { keydown: onKeyDown, wheel: cancelPendingScroll, pointerdown: cancelPendingScroll }">
+    <p class="text-body-secondary" data-bind="visible: loading, t: 'content.loading'">Loading...</p>
+    <div class="alert alert-warning" role="alert" data-bind="visible: error, text: error"></div>
+    <div class="alert alert-info" role="status" data-bind="visible: notice, text: notice"></div>
+    <section data-bind="visible: release">
+        <header class="fansub-reader__header mb-3">
+            <h1 class="h2 mb-1" data-bind="text: release() && release().workName"></h1>
+            <p class="text-body-secondary mb-0" data-bind="text: release() && release().workUnitName"></p>
+            <!-- ko if: release -->
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                <fansub-favourite-button params="kind: 'ip', targetId: release().intellectualPropertyId, label: 'fansub.favourites.property'"></fansub-favourite-button>
+                <fansub-favourite-button params="kind: 'work', targetId: release().workId, label: 'fansub.favourites.work'"></fansub-favourite-button>
+                <fansub-subscription-button params="workId: release().workId"></fansub-subscription-button>
+                <fansub-favourite-button params="kind: 'unit', targetId: release().workUnitId, label: 'fansub.favourites.unit'"></fansub-favourite-button>
+            </div>
+            <!-- /ko -->
+        </header>
+
+        <!-- ko if: hasPages -->
+        <div class="fansub-reader__controls d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+            <div class="btn-group" role="group" data-bind="tAttr: { 'aria-label': 'fansub.reader.mode' }">
+                <button class="btn btn-outline-primary" type="button" data-bind="click: function () { setMode('single'); }, css: { active: mode() === 'single' }, enable: preferenceReady() && !savingPreference() && !layoutBusy(), attr: { 'aria-pressed': mode() === 'single' }">
+                    <span data-bind="t: 'fansub.reader.singlePage'">One image</span>
+                </button>
+                <button class="btn btn-outline-primary" type="button" data-bind="click: function () { setMode('spread'); }, css: { active: mode() === 'spread' }, enable: preferenceReady() && !savingPreference() && !layoutBusy(), attr: { 'aria-pressed': mode() === 'spread' }">
+                    <span data-bind="t: 'fansub.reader.spread'">Two portrait pages</span>
+                </button>
+            </div>
+            <button class="btn btn-outline-primary" type="button" data-bind="click: toggleFitScreen, css: { active: fitScreen }, enable: preferenceReady() && !savingPreference(), attr: { 'aria-pressed': fitScreen }, t: 'fansub.reader.fitScreen'">Fit to screen</button>
+            <span class="small text-body-secondary" data-bind="visible: savingPreference, t: 'fansub.reader.savingPreference'">Saving preference...</span>
+        </div>
+
+        <p data-bind="visible: layoutBusy, t: 'content.loading'">Loading...</p>
+        <div class="fansub-reader__stage" data-bind="css: { 'fansub-reader__stage--single': pageCount() === 1, 'fansub-reader__stage--fit': fitScreen }, event: { touchstart: onTouchStart, touchend: onTouchEnd }">
+            <!-- ko if: showBlankLeft -->
+            <div class="fansub-reader__blank" aria-hidden="true"></div>
+            <!-- /ko -->
+            <!-- ko if: leftPage -->
+            <figure class="fansub-reader__page" data-bind="with: leftPage">
+                <fansub-authenticated-image params="src: imageUrl, alt: fileName, deniedKey: 'fansub.reader.imageDenied', unavailableKey: 'fansub.reader.imageError', onLoad: $parent.onPageImageLoad"></fansub-authenticated-image>
+            </figure>
+            <!-- /ko -->
+            <!-- ko if: rightPage -->
+            <figure class="fansub-reader__page" data-bind="with: rightPage">
+                <fansub-authenticated-image params="src: imageUrl, alt: fileName, deniedKey: 'fansub.reader.imageDenied', unavailableKey: 'fansub.reader.imageError', onLoad: $parent.onPageImageLoad"></fansub-authenticated-image>
+            </figure>
+            <!-- /ko -->
+        </div>
+
+        <!-- ko if: hasPages -->
+        <nav class="d-flex justify-content-between align-items-center gap-3 mt-3">
+            <button class="btn btn-outline-secondary" type="button" data-bind="click: previous, enable: hasPrevious() && !layoutBusy()">
+                <span aria-hidden="true">&larr;</span>
+                <span data-bind="t: 'fansub.reader.previous'">Previous</span>
+            </button>
+            <span class="small text-body-secondary text-center" data-bind="text: pageLabel"></span>
+            <button class="btn btn-outline-secondary" type="button" data-bind="click: next, enable: hasNext() && !layoutBusy()">
+                <span data-bind="t: 'fansub.reader.next'">Next</span>
+                <span aria-hidden="true">&rarr;</span>
+            </button>
+        </nav>
+        <!-- /ko -->
+        <fansub-release-archive params="releaseId: release().id"></fansub-release-archive>
+        <!-- /ko -->
+        <h2 class="h4 mt-3" data-bind="visible: deliveries().length, t: 'fansub.delivery.title'">Files and links</h2>
+        <fansub-delivery-list params="items: deliveries"></fansub-delivery-list>
+        <!-- ko if: release -->
+        <fansub-catalog-links params="ownerKind: 'work', ownerId: release().workId, title: 'fansub.catalogLinks.workTitle'"></fansub-catalog-links>
+        <p class="text-danger" role="alert" data-bind="visible: groupLinksError, text: groupLinksError"></p>
+        <!-- ko if: groupId -->
+        <fansub-catalog-links params="ownerKind: 'group', ownerId: groupId(), title: 'fansub.catalogLinks.groupTitle', hideEmpty: true"></fansub-catalog-links>
+        <!-- /ko -->
+        <fansub-catalog-links params="ownerKind: 'unit', ownerId: release().workUnitId, title: 'fansub.catalogLinks.unitTitle'"></fansub-catalog-links>
+        <!-- /ko -->
+    </section>
+</main>

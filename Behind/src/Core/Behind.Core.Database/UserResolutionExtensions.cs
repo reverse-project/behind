@@ -1,5 +1,6 @@
 using Behind.Common;
 using Behind.Core.Domain;
+using Behind.Core.Database.DataTransferObjects;
 using Microsoft.EntityFrameworkCore;
 using static Behind.Common.FunctionalExtensions;
 
@@ -13,17 +14,16 @@ public static class UserResolutionExtensions
         {
             var emailList = emails.ToList();
 
-            return userId == DomainConstants.SystemUserId
+            return userId == BuiltInEntityIds.SystemUserId
                 ? new SystemUser(None)
-                : userId == DomainConstants.GuestUserId
+                : userId == BuiltInEntityIds.GuestUserId
                     ? new GuestUser(None)
                     : displayName.Match<User>(
                         () => new UnknownUser(userId),
                         value => new HumanUser
                         {
                             DisplayName = value,
-                            Emails = emailList.Select(email => new Email(email)).ToList(),
-                            PersistedId = userId
+                            Emails = emailList.Select(email => new Email(email)).ToList()
                         });
         }
 

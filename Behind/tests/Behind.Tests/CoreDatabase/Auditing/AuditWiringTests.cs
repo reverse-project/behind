@@ -66,7 +66,7 @@ public sealed class AuditWiringTests : IDisposable
             .SingleAsync();
 
         Assert.IsType<AuditLogEntry.Created>(audit.Action);
-        Assert.Equal(DomainConstants.SystemUserId, audit.UserId);
+        Assert.Equal(BuiltInEntityIds.SystemUserId, audit.UserId);
     }
 
     [Fact]

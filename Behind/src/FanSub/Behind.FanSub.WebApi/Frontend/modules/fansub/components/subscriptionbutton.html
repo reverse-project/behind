@@ -1,0 +1,9 @@
+<!-- ko if: signedIn -->
+<span class="d-inline-block">
+    <button type="button" class="btn btn-outline-primary btn-sm"
+        data-bind="click: toggle, enable: ready() && !busy(), attr: { 'aria-pressed': subscribed }, text: t(subscribed() ? 'fansub.subscriptions.unsubscribe' : 'fansub.subscriptions.subscribe')"></button>
+    <span class="text-danger" role="alert" data-bind="visible: error, text: error"></span>
+    <button type="button" class="btn btn-outline-secondary btn-sm"
+        data-bind="visible: error() && !ready(), click: refresh, text: t('fansub.subscriptions.retry')"></button>
+</span>
+<!-- /ko -->

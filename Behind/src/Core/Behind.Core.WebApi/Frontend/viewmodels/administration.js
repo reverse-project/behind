@@ -103,9 +103,18 @@ define(["ko", "models/session", "models/i18n", "models/modules"], function (ko, 
         var self = this;
 
         self.pages = ko.pureComputed(function () {
+            var seen = new Set();
             return corePages.concat(modulePages())
                 .filter(function (page) {
                     return page.allowed();
+                })
+                .filter(function (page) {
+                    var key = page.href + "\0" + page.name;
+                    if (seen.has(key)) {
+                        return false;
+                    }
+                    seen.add(key);
+                    return true;
                 })
                 .map(function (page) {
                     return { name: i18n.t(page.name), icon: page.icon, href: page.href };

@@ -14,6 +14,8 @@
     </PropertyGroup>
 
     <ItemGroup>
+      <ProjectReference Include="../../Sport/Behind.Sport.Database.Sqlite/Behind.Sport.Database.Sqlite.csproj" />
+      <ProjectReference Include="../../Sport/Behind.Sport.Database.Postgres/Behind.Sport.Database.Postgres.csproj" />
       <ProjectReference Include="..\..\Core\Behind.Core.WebApi\Behind.Core.WebApi.csproj" />
       <ProjectReference Include="..\..\Sport\Behind.Sport.WebApi\Behind.Sport.WebApi.csproj" />
       <ProjectReference Include="..\Behind.Sites.FSE.Database.Postgres\Behind.Sites.FSE.Database.Postgres.csproj" />

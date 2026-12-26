@@ -1,4 +1,7 @@
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
+using Behind.Core.Database.Commands;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Tests.Helpers;
 using Behind.Core.Database.Postgres;
 using Behind.Core.Database.Sqlite;
@@ -9,7 +12,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 using static Behind.Tests.Helpers.ScheduleTestBedExtensions;
 
 namespace Behind.Tests.CoreDatabase;
@@ -61,7 +63,7 @@ public sealed class ScheduleMigrationTests
     {
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
-        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.")).Build();
         await postgres.StartAsync();
         await using var context = new CoreContextPostgres(
@@ -76,23 +78,54 @@ public sealed class ScheduleMigrationTests
         await migrator.MigrateAsync("20261115232216_AddSchedules");
         var scheduleId = Guid.NewGuid();
         var now = new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.FromHours(2));
-        context.Schedules.Add(new Schedule(new VersionedKey<Guid>(scheduleId, 1), "Existing schedule", Cron(),
-            "test.action", ScheduleParameters.Empty, true, ScheduleNotification.Never, ScheduleParticipants.Empty));
-        context.ScheduleRuns.Add(new ScheduleRun(new VersionedKey<Guid>(Guid.NewGuid(), 1), scheduleId,
-            "Existing schedule", "test.action", now, now, null, ScheduleRunStatus.Running, "", null,
-            ScheduleRunEmail.NotRequested, 0));
+        var schedule = new Schedule("Existing schedule", Cron(), "test.action", ScheduleParameters.Empty,
+            true, ScheduleNotification.Never);
+        context.Schedules.Add(schedule);
+        context.Entry(schedule).Property<ScheduleParticipants>("Participants").CurrentValue = ScheduleParticipants.Empty;
+        context.Entry(schedule).StampVersionedKey(scheduleId, 1);
+        var runEntity = new ScheduleRun("Existing schedule", "test.action", now, now, null,
+            ScheduleRunStatus.Running, "", null, ScheduleRunEmail.NotRequested, 0);
+        context.ScheduleRuns.Add(runEntity);
+        context.Entry(runEntity).StampVersionedKey(Guid.NewGuid(), 1);
+        context.Entry(runEntity).Property<Guid>(ScheduleRunConfiguration.ScheduleIdProperty).CurrentValue = scheduleId;
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 
         Assert.Equal("Existing schedule role", (await context.Roles.SingleAsync()).Name);
         Assert.Equal("Existing schedule", (await context.Schedules.SingleAsync()).Name);
-        var run = await context.ScheduleRuns.SingleAsync();
-        Assert.Equal(scheduleId, run.ScheduleId);
-        Assert.Equal(now.ToUniversalTime(), run.StartedAt);
+        var runRow = await context.ScheduleRuns.SingleAsync();
+        Assert.Equal(scheduleId, context.Entry(runRow).Property<Guid>(ScheduleRunConfiguration.ScheduleIdProperty).CurrentValue);
+        Assert.Equal(now.ToUniversalTime(), runRow.StartedAt);
 
         await migrator.MigrateAsync("20261115232216_AddSchedules");
         Assert.Single(await context.Schedules.ToListAsync());
         Assert.Single(await context.ScheduleRuns.ToListAsync());
         Assert.Single(await context.Roles.ToListAsync());
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Postgres_CreateNormalizesDuplicateParticipantsBeforeValidation()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]
+            ?? throw new InvalidOperationException("Postgres:Image must be configured.")).Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options;
+        var participant = new ScheduleParticipant(ScheduleParticipantKind.Email, "ops@example.test");
+        Guid key;
+        await using (var context = new CoreContextPostgres(options))
+        {
+            await context.Database.EnsureCreatedAsync();
+            var result = await new ScheduleCommands(context).Create(
+                ScheduleDraft(participants: Enumerable.Repeat(participant, 2000).ToArray()));
+            key = Assert.IsType<VersionedSaveResult.Saved>(result).Id.Key;
+        }
+
+        await using var read = new CoreContextPostgres(options);
+        var stored = await read.Schedules.OfKey(key).SingleAsync();
+        var participants = read.Entry(stored).Property<ScheduleParticipants>("Participants").CurrentValue;
+        Assert.Equal(participant, Assert.Single(participants.Items));
     }
 }

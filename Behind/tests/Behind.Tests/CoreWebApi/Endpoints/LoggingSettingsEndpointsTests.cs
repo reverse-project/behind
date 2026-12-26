@@ -58,7 +58,7 @@ public sealed class LoggingSettingsEndpointsTests : IDisposable
     public async Task Get_ListsTheAppSettingsFileWithTheLoggingEditorAndAllowedHosts()
     {
         var response = Assert.IsType<JsonHttpResult<SettingsResponse>>(
-            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), CancellationToken.None)).Value!;
+            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), CancellationToken.None)).Value!;
 
         var entry = response.Files.Single();
         Assert.Equal("appsettings.json", entry.Name);
@@ -85,7 +85,7 @@ public sealed class LoggingSettingsEndpointsTests : IDisposable
             """{"Serilog":{"WriteTo":[{"Name":"Custom","Args":{"apiKey":"my-secret-value","other":{"Password":"another-secret"}}}]}}""");
 
         var response = Assert.IsType<JsonHttpResult<SettingsResponse>>(
-            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), CancellationToken.None)).Value!;
+            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), CancellationToken.None)).Value!;
         var fields = Assert.Single(response.Files).Fields;
         Assert.All(new[] { "Serilog:Using", "Serilog:Enrich", "Serilog:WriteTo", "Serilog:AuditTo", "Serilog:Filter", "Serilog:Destructure" }, path =>
             Assert.Equal("array", Assert.Single(fields, field => field.Path == path).Type));
@@ -101,7 +101,7 @@ public sealed class LoggingSettingsEndpointsTests : IDisposable
     {
         var before = File.ReadAllText(PathOf("appsettings.json"));
         var response = Assert.IsType<JsonHttpResult<SettingsResponse>>(
-            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), CancellationToken.None)).Value!;
+            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), CancellationToken.None)).Value!;
         var fields = Assert.Single(response.Files).Fields;
 
         Assert.Contains("Serilog.Sinks.Console", Assert.Single(fields, field => field.Path == "Serilog:Using").Value);
@@ -116,7 +116,7 @@ public sealed class LoggingSettingsEndpointsTests : IDisposable
     {
         File.WriteAllText(PathOf("appsettings.json"), """{"Serilog":{"WriteTo":{"Console":{"Name":"Console"}}}}""");
         var response = Assert.IsType<JsonHttpResult<SettingsResponse>>(
-            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), CancellationToken.None)).Value!;
+            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), CancellationToken.None)).Value!;
         var fields = Assert.Single(response.Files).Fields;
         Assert.DoesNotContain(fields, field => field.Path == "Serilog:WriteTo");
         Assert.Equal("Console", Assert.Single(fields, field => field.Path == "Serilog:WriteTo:Console:Name").Value);
@@ -128,7 +128,7 @@ public sealed class LoggingSettingsEndpointsTests : IDisposable
         File.WriteAllText(PathOf("appsettings.json"),
             """{"Serilog":{"WriteTo":[{"Name":"Remove"},{"Name":"Custom","Args":{"apiKey":"my-secret-value","other":{"Password":"another-secret"},"token":12345678,"custom":{"value":7}}}]}}""");
         var response = Assert.IsType<JsonHttpResult<SettingsResponse>>(
-            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), CancellationToken.None)).Value!;
+            await SettingsEndpoints.Get(Catalog, TestLocales.Embedded, Security(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), CancellationToken.None)).Value!;
         var field = Assert.Single(Assert.Single(response.Files).Fields, field => field.Path == "Serilog:WriteTo");
         Assert.DoesNotContain("12345678", field.Value);
         var entries = JsonNode.Parse(field.Value)!.AsArray();

@@ -27,7 +27,6 @@ public sealed class AccessSettingsQueriesTests : IDisposable
 
         var current = await _bed.WithAccessSettingsQueriesAsync(queries => queries.Current());
 
-        Assert.Equal(new VersionedKey<Guid>(AccessSettings.SingletonKey, 2), current.Id);
         Assert.Equal("Second", current.RestrictionMessage);
         Assert.True(current.ModeratedSignUp);
         Assert.True(current.RestrictionEnabled);

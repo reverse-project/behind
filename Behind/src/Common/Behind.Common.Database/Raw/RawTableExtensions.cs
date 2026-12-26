@@ -116,7 +116,7 @@ public static class RawTableExtensions
                 mapping.TypeMapping.ProviderType.ToKind(),
                 column.IsNullable,
                 table.PrimaryKey!.Columns.Contains(column),
-                column.PropertyMappings.Any(property => property.Property.PropertyInfo?.IsSensible == true));
+                column.PropertyMappings.Any(property => property.Property.IsSensible()));
         }
     }
 

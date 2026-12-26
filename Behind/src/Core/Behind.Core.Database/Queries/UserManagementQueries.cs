@@ -9,13 +9,14 @@ namespace Behind.Core.Database.Queries;
 public sealed class UserManagementQueries(AbstractCoreContext context) : IUserManagementQueries
 {
     public async Task<PagedResult<IUserManagementQueries.ManagedUser>> ListUsers(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Matching(search, state).InBucket(user => user.Label, letter);
         var total = await matching.LongCountAsync(cancellationToken);
@@ -71,8 +72,8 @@ public sealed class UserManagementQueries(AbstractCoreContext context) : IUserMa
     {
         return context.Users
             .InDeletionState(context, AbstractCoreContext.DeletionRecorded, state)
-            .Where(user => EF.Property<Guid>(user, "Id") != DomainConstants.SystemUserId
-                           && EF.Property<Guid>(user, "Id") != DomainConstants.GuestUserId)
+            .Where(user => EF.Property<Guid>(user, "Id") != BuiltInEntityIds.SystemUserId
+                           && EF.Property<Guid>(user, "Id") != BuiltInEntityIds.GuestUserId)
             .Select(user => new LabeledUser
             {
                 Id = EF.Property<Guid>(user, "Id"),

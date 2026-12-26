@@ -6,6 +6,8 @@ This manual describes what you can do in the Behind web application today.
 
 - **[Notifications](./notifications.md)** - menu bell, read/archive inbox and optional browser/mobile Web Push.
 
+- **[FanSub](./managing-fansub.md)** - community translation catalog, teams, reader, favorites, subscriptions and administration.
+
 - **[Private messaging and reports](./private-messaging.md)** - private conversations, recipients, groups, blocks and misconduct reports.
 
 - **[Contact](./managing-contact.md)** - submitting contact requests and using contact form widgets.

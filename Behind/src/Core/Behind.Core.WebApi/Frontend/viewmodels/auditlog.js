@@ -81,6 +81,7 @@ define(["ko", "models/auth", "models/session", "models/pager", "models/i18n", "m
             changes: item.changes.map(function (change) {
                 return {
                     property: change.property,
+                    nameOnly: item.entityName === "ConfigurationFile" && change.oldValue === null && change.newValue === null,
                     oldValue: shown(change.oldValue),
                     newValue: shown(change.newValue)
                 };

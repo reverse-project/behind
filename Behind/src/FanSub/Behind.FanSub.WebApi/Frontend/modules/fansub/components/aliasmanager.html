@@ -1,0 +1,51 @@
+<main class="container-fluid behind-full">
+    <h1 data-bind="t: 'fansub.aliases.manage'">Manage aliases</h1>
+    <a class="btn btn-outline-secondary" data-bind="attr: { href: backUrl }, click: canLeave, t: ownerScope === 0 ? 'fansub.works.back' : 'fansub.units.back'">Back</a>
+    <p data-bind="t: ownerScope === 0 ? 'fansub.aliases.propertyOwner' : 'fansub.aliases.workOwner'">Owner</p>
+    <p class="fw-bold" data-bind="visible: propertyName || workName, text: workName ? (propertyName ? propertyName + ' - ' : '') + workName : propertyName"></p>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p class="alert alert-success" role="status" data-bind="visible: notice, text: notice"></p>
+    <section class="mt-3">
+        <label><span data-bind="t: 'fansub.aliases.search'">Search aliases</span>
+            <input type="search" class="form-control" maxlength="200" data-bind="textInput: search, enable: !busy()"></label>
+        <button type="button" class="btn btn-primary" data-bind="click: find, enable: !busy(), t: 'fansub.editor.search'">Search</button>
+        <!-- ko if: lifecycleEnabled -->
+        <button type="button" class="btn btn-outline-secondary ms-2"
+            data-bind="click: toggleDeleted, enable: !busy() && canRestore(), text: t(showDeleted() ? 'fansub.properties.showActive' : 'fansub.properties.showDeleted')">Show deleted</button>
+        <!-- /ko -->
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: find, enable: !busy(), t: 'fansub.editor.reload'">Reload</button>
+        <p data-bind="visible: ready() && !items().items.length, t: 'fansub.aliases.empty'">No aliases found.</p>
+        <ul data-bind="foreach: items().items">
+            <li>
+                <strong data-bind="text: name"></strong>
+                <!-- ko if: $parent.showDeleted -->
+                <span class="badge text-bg-warning" data-bind="t: 'fansub.properties.deleted'">Deleted</span>
+                <!-- /ko -->
+                <!-- ko ifnot: $parent.showDeleted -->
+                <button type="button" class="btn btn-outline-secondary" data-bind="click: $parent.select, enable: !$parent.busy(), t: 'fansub.catalogUi.edit'">Edit</button>
+                <!-- ko if: $parent.canDelete -->
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'delete'); }, enable: !$parent.busy(), t: 'fansub.properties.delete'">Delete</button>
+                <!-- /ko -->
+                <!-- /ko -->
+                <!-- ko if: $parent.showDeleted -->
+                <!-- ko if: $parent.canRestore -->
+                <button type="button" class="btn btn-outline-primary" data-bind="click: function () { $parent.lifecycle($data, 'restore'); }, enable: !$parent.busy(), t: 'fansub.properties.restore'">Restore</button>
+                <button type="button" class="btn btn-outline-danger" data-bind="click: function () { $parent.lifecycle($data, 'hard/delete'); }, enable: !$parent.busy(), t: 'fansub.properties.hardDelete'">Delete permanently</button>
+                <!-- /ko -->
+                <!-- /ko -->
+            </li>
+        </ul>
+        <nav class="fansub-flex gap-2" data-bind="visible: items().pageCount > 1">
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page - 1); }, enable: !busy() && items().page > 1, t: 'fansub.reader.previous'">Previous</button>
+            <span data-bind="text: items().page + ' / ' + items().pageCount"></span>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { go(items().page + 1); }, enable: !busy() && items().page < items().pageCount, t: 'fansub.reader.next'">Next</button>
+        </nav>
+    </section>
+    <button type="button" class="btn btn-outline-primary mt-3" data-bind="click: newAlias, visible: !showDeleted(), enable: !busy() && ready(), t: 'fansub.aliases.new'">New alias</button>
+    <section class="mt-3" data-bind="visible: !showDeleted()">
+        <h2 class="h4" data-bind="text: selected() ? selected().name : t('fansub.aliases.new')"></h2>
+        <label class="d-block"><span data-bind="t: 'fansub.properties.name'">Name</span>
+            <input class="form-control" maxlength="200" data-bind="textInput: name, enable: !busy() && ready() && canWrite()"></label>
+        <button type="button" class="btn btn-primary mt-3" data-bind="click: save, enable: !busy() && ready() && canWrite() && name().trim(), t: 'fansub.properties.save'">Save</button>
+    </section>
+</main>

@@ -40,4 +40,15 @@ public class WidgetEndpointsTests
         Assert.DoesNotContain("<script", result.Value.Content);
     }
 
+    [Fact]
+    public void SanitizeAcceptsEmptyAndMaximumLengthButRejectsLargerInput()
+    {
+        Assert.Equal("", Assert.IsType<Ok<WidgetEndpoints.HtmlResponse>>(
+            WidgetEndpoints.Sanitize(new(null))).Value!.Content);
+        var maximum = new string('a', 100000);
+        Assert.Equal(maximum, Assert.IsType<Ok<WidgetEndpoints.HtmlResponse>>(
+            WidgetEndpoints.Sanitize(new(maximum))).Value!.Content);
+        Assert.IsType<BadRequest>(WidgetEndpoints.Sanitize(new(maximum + "a")));
+    }
+
 }

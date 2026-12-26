@@ -1,0 +1,23 @@
+<section class="mt-4 fansub-public-links" data-bind="visible: !hideEmpty || loading() || error() || items().total">
+    <h2 data-bind="css: { h4: !hideEmpty, h6: hideEmpty }, t: title">Informational links</h2>
+    <p data-bind="visible: loading, t: 'content.loading'">Loading...</p>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p data-bind="visible: !loading() && !error() && !items().total, t: 'fansub.catalogLinks.empty'">No links available.</p>
+    <ul data-bind="foreach: items().items">
+        <li>
+            <!-- ko if: $parent.href(url) -->
+            <a target="_blank" rel="noopener noreferrer" data-bind="text: label, attr: { href: $parent.href(url) }"></a>
+            <!-- /ko -->
+            <!-- ko ifnot: $parent.href(url) -->
+            <span data-bind="text: label"></span> <span data-bind="t: 'fansub.catalogLinks.invalidUrl'"></span>
+            <!-- /ko -->
+            <span class="text-body-secondary ms-1" data-bind="text: $parent.kindName(kind)"></span>
+        </li>
+    </ul>
+    <!-- ko if: items().pageCount > 1 -->
+    <nav class="d-flex gap-2">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bind="click: function () { load(items().page - 1); }, enable: !loading() && items().page > 1, t: 'fansub.reader.previous'">Previous</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bind="click: function () { load(items().page + 1); }, enable: !loading() && items().page < items().pageCount, t: 'fansub.reader.next'">Next</button>
+    </nav>
+    <!-- /ko -->
+</section>

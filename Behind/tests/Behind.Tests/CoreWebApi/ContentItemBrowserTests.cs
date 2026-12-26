@@ -1,5 +1,6 @@
 using Behind.Common.Database;
 using Behind.Core.Database;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.WebApi.Endpoints;
 using Behind.Core.Common.Configuration;
 using System.Text.Json;
@@ -49,9 +50,10 @@ public sealed class ContentItemBrowserTests : IDisposable
 
         void AddRule(Guid target)
         {
-            var rule = new ContentRestriction(nameof(NewsCategory), target, 18);
+            var rule = new ContentRestriction(nameof(NewsCategory), 18);
             context.ContentRestrictions.Add(rule);
             context.Entry(rule).StampVersionedKey(Guid.NewGuid(), 1);
+            context.Entry(rule).Property<Guid>(ContentRestrictionConfiguration.EntityIdProperty).CurrentValue = target;
         }
     }
 
@@ -119,11 +121,11 @@ public sealed class ContentItemBrowserTests : IDisposable
         await using var context = _factory.CreateContext();
         var file = new VfsFile(VfsTypes.News, "photo.png", "image/png", 1);
         var blank = new VfsFile(VfsTypes.News, " ", "image/png", 1);
-        context.VfsFiles.Add(file);
+        context.AddVfsFile(file);
         var fileId = Guid.NewGuid();
         var blankId = Guid.NewGuid();
         context.Entry(file).StampVersionedKey(fileId, 1);
-        context.VfsFiles.Add(blank);
+        context.AddVfsFile(blank);
         context.Entry(blank).StampVersionedKey(blankId, 1);
         await context.SaveChangesAsync();
 

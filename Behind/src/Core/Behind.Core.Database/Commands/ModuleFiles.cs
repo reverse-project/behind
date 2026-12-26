@@ -1,6 +1,8 @@
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
+using Behind.Core.Database.Aggregates;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -26,6 +28,9 @@ public sealed class ModuleFiles(AbstractCoreContext context, IVfsCommands comman
     public Task<bool> DeleteScopedFile(string type, Guid parentId, Guid key, CancellationToken cancellationToken = default) =>
         commands.DeleteScopedFile(type, parentId, key, cancellationToken);
 
+    public Task<bool> DeleteUnscopedFile(string type, Guid key, CancellationToken cancellationToken = default) =>
+        commands.DeleteUnscopedFile(type, key, cancellationToken);
+
     public Task<bool> Exists(string type, Guid key, CancellationToken cancellationToken = default) =>
         context.VfsFiles.InTypes([type]).OfKey(key).AnyAsync(cancellationToken);
 
@@ -44,7 +49,8 @@ public sealed class ModuleFiles(AbstractCoreContext context, IVfsCommands comman
     {
         var source = context.VfsFiles;
         var scoped = source.LatestOf(source)
-            .Where(file => file.Type == type && file.ParentId == parentId);
+            .Where(file => file.Type == type
+                           && EF.Property<Guid?>(file, VfsFileConfiguration.ParentIdProperty) == parentId);
         var total = await scoped.LongCountAsync(cancellationToken);
         var files = await flipper.Apply(scoped.OrderBy(file => file.FileName)
                 .ThenBy(file => EF.Property<Guid>(file, VersionedColumns.Key)))
@@ -61,7 +67,8 @@ public sealed class ModuleFiles(AbstractCoreContext context, IVfsCommands comman
     {
         var source = context.VfsFiles;
         var files = await source.OfKey(key).LatestOf(source)
-            .Where(file => file.Type == type && file.ParentId == parentId)
+            .Where(file => file.Type == type
+                           && EF.Property<Guid?>(file, VfsFileConfiguration.ParentIdProperty) == parentId)
             .ToFilesAsync(cancellationToken);
         return files.Head().Map(Metadata);
     }
@@ -83,6 +90,6 @@ public sealed class ModuleFiles(AbstractCoreContext context, IVfsCommands comman
         (await queries.OpenScoped(type, parentId, key, maximumBytes, cancellationToken))
         .Map(content => new IModuleFiles.FileContent(content.File.ContentType, content.Bytes));
 
-    private static IModuleFiles.FileMetadata Metadata(VfsFile file) =>
+    private static IModuleFiles.FileMetadata Metadata(VfsFileVersion file) =>
         new(file.Id.Key, file.Id.Version, file.FileName, file.ContentType, file.Length);
 }

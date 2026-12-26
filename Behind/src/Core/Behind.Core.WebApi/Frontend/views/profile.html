@@ -74,6 +74,12 @@
             <select id="profile-locale" class="form-select" data-bind="options: locales, optionsValue: 'code', optionsText: 'name', value: locale, event: { change: changeLocale }, enable: !busy()"></select>
             <div class="form-text" data-bind="t: 'profile.languageHelp'">Changes are saved as soon as you select a language.</div>
         </div>
+        <div class="mt-4" data-bind="visible: isSignedIn, foreach: moduleSettings">
+            <div class="mb-3">
+                <label class="form-label" data-bind="attr: { for: 'profile-setting-' + key }, t: name"></label>
+                <select class="form-select" data-bind="attr: { id: 'profile-setting-' + key }, options: options, optionsValue: 'value', optionsText: 'label', value: value, event: { change: $parent.changeModuleSetting }, enable: $parent.moduleSettingsReady() && !$parent.busy()"></select>
+            </div>
+        </div>
     </div>
     <p class="mt-3" role="status" data-bind="visible: hasMessage, text: message"></p>
 </section>

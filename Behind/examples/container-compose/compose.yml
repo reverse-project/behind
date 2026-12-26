@@ -7,9 +7,9 @@ x-behind-config-bind: &behind-config-bind
   selinux: Z
 
 services:
-  core-tools:
-    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/core-tools:latest
-    container_name: core-tools
+  web-tools:
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/web-tools:${BEHIND_VERSION:-latest}
+    container_name: web-tools
     restart: "no"
     profiles:
       - init
@@ -29,7 +29,7 @@ services:
       - ./data:/app/data:Z
 
   web-database-migrator:
-    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/web-database-migrator:latest
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/web-database-migrator:${BEHIND_VERSION:-latest}
     container_name: web-database-migrator
     restart: "no"
     <<: *behind-user
@@ -50,7 +50,7 @@ services:
       - ./data:/app/data:Z
 
   web:
-    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/web:latest
+    image: ${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}/web:${BEHIND_VERSION:-latest}
     container_name: web
     restart: always
     <<: *behind-user

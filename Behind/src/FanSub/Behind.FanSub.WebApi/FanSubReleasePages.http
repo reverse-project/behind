@@ -1,0 +1,109 @@
+@baseUrl = http://localhost:5001
+@teamId = 00000000-0000-0000-0000-000000000001
+@releaseId = 00000000-0000-0000-0000-000000000002
+@releaseVersion = 1
+@pageId1 = 00000000-0000-0000-0000-000000000003
+@pageId2 = 00000000-0000-0000-0000-000000000004
+@pageVersion1 = 1
+@pageVersion2 = 1
+@publishedPageId = 00000000-0000-0000-0000-000000000005
+@archiveFileId = 00000000-0000-0000-0000-000000000006
+@staleArchiveFileId = 00000000-0000-0000-0000-000000000007
+
+### Read the latest published release and ordered page URLs
+GET {{baseUrl}}/fansub/reader/releases/{{releaseId}}
+Authorization: Bearer {{accessToken}}
+
+### Read one image from the currently published version
+GET {{baseUrl}}/fansub/pages/images/{{publishedPageId}}
+Authorization: Bearer {{accessToken}}
+
+### Download the archive for the currently published release
+GET {{baseUrl}}/fansub/downloads/{{archiveFileId}}
+Authorization: Bearer {{accessToken}}
+
+### Download the current archive using the release ID
+GET {{baseUrl}}/fansub/reader/releases/{{releaseId}}/archive
+Authorization: Bearer {{accessToken}}
+
+### A stale or unpublished archive ID returns 404
+GET {{baseUrl}}/fansub/downloads/{{staleArchiveFileId}}
+Authorization: Bearer {{accessToken}}
+
+### Upload one page image
+POST {{baseUrl}}/fansub/teams/{{teamId}}/releases/{{releaseId}}/pages?releaseVersion={{releaseVersion}}&fileName=001.png
+Authorization: Bearer {{accessToken}}
+Content-Type: image/png
+
+< ./001.png
+
+### Import page images from a ZIP archive
+POST {{baseUrl}}/fansub/teams/{{teamId}}/releases/{{releaseId}}/pages/import?releaseVersion={{releaseVersion}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/zip
+
+< ./release-pages.zip
+
+### Legacy-compatible reorder using page IDs only
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages/reorder
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "releaseVersion": {{releaseVersion}},
+  "pageIds": ["{{pageId2}}", "{{pageId1}}"]
+}
+
+### Exact-version reorder using every observed page version
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages/reorder/versioned
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "releaseVersion": {{releaseVersion}},
+  "pages": [
+    { "id": "{{pageId2}}", "expectedVersion": {{pageVersion2}} },
+    { "id": "{{pageId1}}", "expectedVersion": {{pageVersion1}} }
+  ]
+}
+
+### Legacy-compatible page delete using the release version only
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages/{{pageId1}}/delete
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "releaseVersion": {{releaseVersion}}
+}
+
+### Exact-version page delete using the observed page version
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages/{{pageId1}}/delete/versioned
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "releaseVersion": {{releaseVersion}},
+  "expectedPageVersion": {{pageVersion1}}
+}
+
+### Restore a soft-deleted draft page
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages/{{pageId1}}/restore
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "releaseVersion": {{releaseVersion}}
+}
+
+### Permanently delete a removed page
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/pages/{{pageId1}}/hard/delete
+Authorization: Bearer {{accessToken}}
+
+### Publish the exact release version after its submission is approved
+POST {{baseUrl}}/fansub/manage/releases/{{releaseId}}/publish
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{releaseVersion}}
+}

@@ -16,7 +16,7 @@ public sealed record SiteDraft(
 
 public static class SiteDraftExtensions
 {
-    extension(SiteEndpoints.SaveSiteRequest request)
+    extension(SaveSiteRequest request)
     {
         public Option<SiteDraft> ToDraft()
         {
@@ -39,7 +39,7 @@ public static class SiteDraftExtensions
         }
     }
 
-    extension(SiteEndpoints.SaveSiteSectionRequest section)
+    extension(SaveSiteSectionRequest section)
     {
         private Option<ISiteCommands.SiteSectionDraft> ToDraft()
         {

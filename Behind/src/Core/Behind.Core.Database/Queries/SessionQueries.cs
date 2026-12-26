@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Behind.Common;
 using Behind.Common.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 using Behind.Core.Common.Configuration;
 using Microsoft.Extensions.Options;
@@ -45,7 +46,7 @@ public sealed class SessionQueries(AbstractCoreContext context, IOptions<Securit
         return session.Map(s => (s, userId.Value));
     }
 
-    public async Task<Option<ISessionQueries.SessionActor>> TryFindActor(
+    public async Task<Option<SessionActor>> TryFindActor(
         Guid id,
         CancellationToken cancellationToken = default)
     {
@@ -95,10 +96,12 @@ public sealed class SessionQueries(AbstractCoreContext context, IOptions<Securit
 
         return row is null
             ? None
-            : Some(new ISessionQueries.SessionActor(
+            : Some(new SessionActor(
                 row.UserId,
                 row.ImpersonatorId.HasValue ? Some(row.ImpersonatorId.Value) : None,
-                isRestrictedAdult));
+                isRestrictedAdult,
+                row.FamilyPrimaryUserId.HasValue ? Some(row.FamilyPrimaryUserId.Value) : None,
+                row.FamilyManagerUserId.HasValue ? Some(row.FamilyManagerUserId.Value) : None));
     }
 
     public async Task<ISessionQueries.UserSessions> GetUserSessions(

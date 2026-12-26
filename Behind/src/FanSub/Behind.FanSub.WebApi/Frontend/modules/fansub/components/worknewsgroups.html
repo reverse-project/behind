@@ -1,0 +1,35 @@
+<section class="card card-body mt-3">
+    <h3 class="h5" data-bind="t: 'fansub.workNews.title'">News groups</h3>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p class="text-success" role="status" data-bind="visible: notice, text: notice"></p>
+    <p data-bind="visible: busy, t: 'content.loading'">Loading...</p>
+    <button type="button" class="btn btn-outline-secondary" data-bind="visible: !ready() && !busy(), click: load, disable: parentBusy, t: 'fansub.workNews.retry'">Retry</button>
+    <p data-bind="visible: ready() && !groups().length, t: 'fansub.workNews.empty'">No linked news groups.</p>
+    <ul class="list-group" data-bind="foreach: groups">
+        <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+            <a class="me-auto" data-bind="text: title, attr: { href: url }"></a>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.unlink, disable: $parent.busy() || $parent.parentBusy(), t: 'fansub.workNews.unlink'">Unlink</button>
+        </li>
+    </ul>
+    <label class="d-block mt-3"><span data-bind="t: 'fansub.workNews.choose'">Choose a news group</span>
+        <select class="form-select" data-bind="options: categories, optionsText: 'name', optionsValue: 'id', optionsCaption: t('fansub.workNews.choose'), value: categoryId, enable: ready() && !busy() && !parentBusy() && !imageFile()"></select></label>
+    <button type="button" class="btn btn-outline-primary mt-2" data-bind="click: link, enable: selectedCategory() && !isLinked(selectedCategory()) && ready() && !busy() && !parentBusy(), t: 'fansub.workNews.link'">Link group</button>
+    <!-- ko if: canWriteNews -->
+    <div class="mt-3">
+        <label class="d-block"><span data-bind="t: 'fansub.workNews.newName'">New news group name</span>
+            <input class="form-control" maxlength="200" data-bind="textInput: newName, enable: ready() && !busy() && !parentBusy()"></label>
+        <button type="button" class="btn btn-outline-primary mt-2" data-bind="click: create, enable: newName().trim() && !imageFile() && ready() && !busy() && !parentBusy(), t: 'fansub.workNews.create'">Create and link group</button>
+    </div>
+    <!-- ko if: selectedCategory() && isLinked(selectedCategory()) -->
+    <div class="mt-3">
+        <p class="form-text" data-bind="t: 'fansub.workNews.sharedHeader'">The header belongs to the news group and changes everywhere it is used.</p>
+        <img class="img-thumbnail d-block mb-2" style="max-height: 10rem" alt="" data-bind="visible: selectedCategory().headerImageUrl, attr: { src: selectedCategory().headerImageUrl }">
+        <label class="d-block"><span data-bind="t: 'fansub.workNews.image'">News group header image</span>
+            <input type="file" class="form-control" accept="image/png,image/jpeg,image/gif,image/webp" data-bind="event: { change: chooseImage }, enable: ready() && !busy() && !parentBusy()"></label>
+        <p data-bind="visible: imageFile, text: imageFile() ? imageFile().name : ''"></p>
+        <button type="button" class="btn btn-outline-secondary mt-2" data-bind="click: clearImage, enable: imageFile() && !busy(), t: 'fansub.covers.clear'">Clear selection</button>
+        <button type="button" class="btn btn-outline-primary mt-2" data-bind="click: uploadImage, enable: imageFile() && ready() && !busy() && !parentBusy(), t: 'fansub.workNews.upload'">Upload header</button>
+    </div>
+    <!-- /ko -->
+    <!-- /ko -->
+</section>

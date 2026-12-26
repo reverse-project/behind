@@ -32,6 +32,23 @@ public sealed class LayoutsFrontendTests
     }
 
     [Fact]
+    public void SiteWidgetItemsRenderOptionalImagesAlongsideTheirLinks()
+    {
+        var template = Read("components/sitewidget.html");
+
+        Assert.Contains("<!-- ko if: $data.imageUrl -->", template);
+        Assert.Contains("attr: { src: $data.imageUrl }", template);
+        Assert.Contains("attr: { href: href }", template);
+        Assert.Contains("text: title", template);
+        var nonMessage = template.IndexOf("<!-- ko ifnot: type === 'core.message' -->", StringComparison.Ordinal);
+        var moduleComponent = template.IndexOf("data-bind=\"component: moduleComponent\"", StringComparison.Ordinal);
+        Assert.True(nonMessage >= 0);
+        Assert.True(moduleComponent > nonMessage);
+        Assert.DoesNotContain("data-bind=\"component: moduleComponent\"",
+            template[..nonMessage], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void VerticalMenuWidgets_RenderChildrenWithTheirOwnHierarchicalVariant()
     {
         Assert.Contains("? 'vertical' : 'nav'", Read("components/sitewidget.html"));

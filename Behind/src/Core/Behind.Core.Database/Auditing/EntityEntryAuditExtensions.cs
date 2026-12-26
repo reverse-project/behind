@@ -82,7 +82,7 @@ public static class EntityEntryAuditExtensions
                 : property.Name;
 
         private PropertyDifference ToDifference(object? oldValue, object? newValue) =>
-            property.PropertyInfo?.IsSensible == true
+            property.IsSensible()
                 ? new PropertyDifference(property.QualifiedName, MaskedValue, MaskedValue)
                 : new PropertyDifference(property.QualifiedName, oldValue, newValue);
     }

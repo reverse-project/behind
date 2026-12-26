@@ -5,11 +5,11 @@ public class SiteTests
     private static readonly DateTimeOffset Now = new(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void NewSite_IsAnUnpublishedDraftWithoutAnIdentity()
+    public void NewSite_IsAnUnpublishedDraft()
     {
         var site = new Site("About", "about", "<p/>", Now);
 
-        Assert.Equal(new VersionedKey<Guid>(Guid.Empty), site.Id);
+        Assert.Null(typeof(Site).GetProperty("Id"));
         Assert.Equal(None, site.PublishedAt);
         Assert.True(site.IsDraft);
         Assert.Equal(Now, site.CreatedAt);
@@ -20,14 +20,6 @@ public class SiteTests
     public void NewSite_CanHideItsTitle()
     {
         Assert.True(new Site("Home", "home", "<p/>", Now, true).HideTitle);
-    }
-
-    [Fact]
-    public void WithId_ReplacesTheVersionedKey()
-    {
-        var id = new VersionedKey<Guid>(Guid.NewGuid(), 3);
-
-        Assert.Equal(id, new Site("About", "about", "<p/>", Now).WithId(id).Id);
     }
 
     [Fact]

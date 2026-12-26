@@ -31,7 +31,7 @@ public sealed class CachingSettingsEndpointsTests : IDisposable
     private async Task<SettingsFileResponse> Listed()
     {
         var result = Assert.IsType<JsonHttpResult<SettingsResponse>>(await SettingsEndpoints.Get(
-            Catalog, TestLocales.Embedded, Security(), CancellationToken.None));
+            Catalog, TestLocales.Embedded, Security(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), CancellationToken.None));
         return Assert.Single(result.Value!.Files);
     }
 

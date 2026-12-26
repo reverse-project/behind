@@ -20,8 +20,7 @@ define(["ko", "models/session", "models/rawdatabase", "models/pager", "models/i1
             entityName: table.entityName,
             isReadOnly: table.isReadOnly,
             rows: table.rows,
-            columns: table.columns,
-            label: i18n.t("rawDatabase.tableLabel", [table.name, table.rows])
+            columns: table.columns
         };
     };
 
@@ -137,9 +136,6 @@ define(["ko", "models/session", "models/rawdatabase", "models/pager", "models/i1
             return self.refreshRows();
         });
 
-        self.caption = ko.pureComputed(function () {
-            return i18n.t("rawDatabase.chooseTable");
-        });
         self.hasMessage = ko.pureComputed(function () {
             return self.message() !== "";
         });

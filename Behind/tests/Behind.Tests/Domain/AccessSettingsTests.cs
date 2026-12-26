@@ -25,7 +25,7 @@ public class AccessSettingsTests
     {
         var settings = new AccessSettings(true, "Users", "Hello", true);
 
-        Assert.Equal(new VersionedKey<Guid>(Guid.Empty), settings.Id);
+        Assert.Null(typeof(AccessSettings).GetProperty("Id"));
         Assert.True(settings.RestrictionEnabled);
         Assert.Equal("Hello", settings.RestrictionMessage);
         Assert.True(settings.ModeratedSignUp);

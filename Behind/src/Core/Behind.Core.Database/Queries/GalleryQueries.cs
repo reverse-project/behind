@@ -33,12 +33,13 @@ public sealed class GalleryQueries(AbstractCoreContext context) : IGalleryQuerie
     }
 
     public async Task<PagedResult<IGalleryQueries.ManagedGalleryListing>> ListManaged(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default)
     {
+        var flipper = request.Flipper;
+        var search = request.Search;
+        var letter = request.Letter;
         using var scope = Scope(state);
         var matching = Latest(search, state).InBucket(gallery => gallery.Title, letter);
         var total = await matching.LongCountAsync(cancellationToken);

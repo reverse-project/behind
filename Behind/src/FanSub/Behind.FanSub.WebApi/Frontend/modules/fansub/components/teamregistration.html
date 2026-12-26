@@ -1,0 +1,52 @@
+<main class="container fansub-registration">
+    <h1 data-bind="t: 'fansub.teamRegistration.title'">Register a translation team</h1>
+    <p data-bind="t: 'fansub.teamRegistration.intro'">Submit your team profile for moderation. The review is attached to the exact profile version you submit.</p>
+    <p data-bind="t: 'fansub.teamRegistration.logoHelp'">Team logos are not included in this form; a moderator can add one later.</p>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p class="alert alert-success" role="status" data-bind="visible: notice, text: notice"></p>
+    <p data-bind="visible: busy, t: 'fansub.teamRegistration.busy'">Submitting...</p>
+    <p data-bind="visible: !isSignedIn()">
+        <span data-bind="t: 'fansub.teamRegistration.signInRequired'">Sign in to submit a team registration.</span>
+        <a href="#/sign-in" data-bind="t: 'app.signIn'">Sign in</a>
+    </p>
+    <!-- ko if: submitted -->
+    <dl class="row">
+        <dt class="col-sm-4" data-bind="t: 'fansub.teamRegistration.teamVersion'">Submitted profile version</dt>
+        <dd class="col-sm-8" data-bind="text: submitted().teamVersion"></dd>
+        <dt class="col-sm-4" data-bind="t: 'fansub.teamRegistration.request'">Registration request</dt>
+        <dd class="col-sm-8 text-break" data-bind="text: submitted().requestId"></dd>
+        <dt class="col-sm-4" data-bind="t: 'fansub.teamRegistration.requestVersion'">Request version</dt>
+        <dd class="col-sm-8" data-bind="text: submitted().requestVersion"></dd>
+    </dl>
+    <!-- /ko -->
+    <form class="fansub-registration__form" data-bind="submit: submit, visible: canSubmit">
+        <fieldset data-bind="disable: busy()">
+            <label class="d-block mb-3"><span data-bind="t: 'fansub.teamRegistration.fullName'">Team name</span>
+                <input class="form-control" required maxlength="200" data-bind="textInput: fullName"></label>
+            <label class="d-block mb-3"><span data-bind="t: 'fansub.teamRegistration.shortCode'">Short code</span>
+                <input class="form-control" required maxlength="32" pattern="[A-Za-z0-9_-]+" data-bind="textInput: shortCode"></label>
+            <section class="mb-3">
+                <h2 class="h5" data-bind="t: 'fansub.teamRegistration.members'">Roster names (optional)</h2>
+                <ul data-bind="foreach: members">
+                    <li>
+                        <span data-bind="text: typeof $data === 'string' ? $data : $data.name"></span>
+                        <!-- ko ifnot: typeof $data === 'string' -->
+                        <label class="d-inline-flex align-items-center gap-1 ms-2">
+                            <span data-bind="t: 'fansub.teams.memberStatus'">Status</span>
+                            <select class="form-select form-select-sm" data-bind="options: $parent.memberStatusOptions, optionsText: 'label', optionsValue: 'value', value: status"></select>
+                        </label>
+                        <!-- /ko -->
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: $parent.removeMember, t: 'fansub.editor.remove'">Remove</button></li>
+                </ul>
+                <label class="d-block"><span data-bind="t: 'fansub.teamRegistration.memberName'">Member name</span>
+                    <input class="form-control" maxlength="120" data-bind="textInput: newMember"></label>
+                <button type="button" class="btn btn-outline-secondary mt-2" data-bind="click: addMember, t: 'fansub.teamRegistration.addMember'">Add member</button>
+            </section>
+            <label class="d-block mb-3"><span data-bind="t: 'fansub.teamRegistration.description'">Description</span>
+                <textarea class="form-control" required maxlength="2000" rows="4" data-bind="textInput: description"></textarea></label>
+            <label class="d-block mb-3"><span data-bind="t: 'fansub.teamRegistration.website'">Website URL (optional)</span>
+                <input type="url" class="form-control" maxlength="2048" data-bind="textInput: websiteUrl"></label>
+            <button type="submit" class="btn btn-primary" data-bind="enable: canSubmit, t: 'fansub.teamRegistration.submit'">Submit for review</button>
+        </fieldset>
+    </form>
+</main>

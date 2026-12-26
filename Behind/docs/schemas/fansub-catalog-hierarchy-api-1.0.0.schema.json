@@ -1,0 +1,361 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FanSub catalog hierarchy HTTP API 1.0.0",
+  "anyOf": [
+    { "$ref": "#/$defs/intellectualProperties" },
+    { "$ref": "#/$defs/works" },
+    { "$ref": "#/$defs/catalogAliases" },
+    { "$ref": "#/$defs/workRelationships" },
+    { "$ref": "#/$defs/lifecycleSnapshot" },
+    { "$ref": "#/$defs/observedLifecycleRequest" },
+    { "$ref": "#/$defs/groups" },
+    { "$ref": "#/$defs/createWork" },
+    { "$ref": "#/$defs/updateWork" },
+    { "$ref": "#/$defs/createGroup" },
+    { "$ref": "#/$defs/updateGroup" },
+    { "$ref": "#/$defs/assignGroup" },
+    { "$ref": "#/$defs/createUnit" },
+    { "$ref": "#/$defs/updateUnit" },
+    { "$ref": "#/$defs/units" }
+  ],
+  "$defs": {
+    "lifecycleSnapshot": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "integer", "minimum": 1 },
+        "isDeleted": { "type": "boolean" },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["version", "isDeleted", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "observedLifecycleRequest": {
+      "type": "object",
+      "properties": {
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "expectedLifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["expectedVersion", "expectedLifecycleToken"],
+      "additionalProperties": false
+    },
+    "intellectualProperties": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/intellectualProperty" } }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "intellectualProperty": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "name": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 8000 },
+        "isDeleted": { "type": "boolean" },
+        "coverImageUrl": { "type": ["string", "null"], "format": "uri-reference" },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "version", "name", "description", "isDeleted", "coverImageUrl", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "works": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/work" } }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "work": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "intellectualPropertyId": { "type": "string", "format": "uuid" },
+        "intellectualPropertyName": { "type": "string" },
+        "name": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 8000 },
+        "kind": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "isDeleted": { "type": "boolean" },
+        "coverImageUrl": { "type": ["string", "null"], "format": "uri-reference" },
+        "status": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "translationProgress": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "locale": { "type": "string", "minLength": 1, "maxLength": 16 },
+              "completedUnits": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+              "totalUnits": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+              "completedGroups": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+              "totalGroups": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 }
+            },
+            "required": ["locale", "completedUnits", "totalUnits", "completedGroups", "totalGroups"],
+            "additionalProperties": false
+          }
+        },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "version", "intellectualPropertyId", "intellectualPropertyName", "name",
+        "description", "kind", "isDeleted", "coverImageUrl", "status", "translationProgress", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "catalogAliases": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/catalogAlias" } }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "catalogAlias": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "ownerId": { "type": "string", "format": "uuid" },
+        "ownerScope": { "type": "integer", "minimum": 0, "maximum": 1 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "isDeleted": { "type": "boolean" },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "version", "ownerId", "ownerScope", "name", "isDeleted", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "workRelationships": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/workRelationship" } }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "workRelationship": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "sourceWorkId": { "type": "string", "format": "uuid" },
+        "sourceWorkName": { "type": "string" },
+        "targetWorkId": { "type": "string", "format": "uuid" },
+        "targetWorkName": { "type": "string" },
+        "kind": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "isDeleted": { "type": "boolean" },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "version", "sourceWorkId", "sourceWorkName", "targetWorkId",
+        "targetWorkName", "kind", "isDeleted", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "progress": {
+      "type": "object",
+      "properties": {
+        "locale": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "completedUnits": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+        "totalUnits": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+        "completedGroups": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+        "totalGroups": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 }
+      },
+      "required": ["locale"],
+      "additionalProperties": false
+    },
+    "createWork": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 8000 },
+        "kind": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "status": { "type": ["integer", "null"], "minimum": 0, "maximum": 3 },
+        "translationProgress": { "type": ["array", "null"], "items": { "$ref": "#/$defs/progress" } }
+      },
+      "required": ["name", "description", "kind"],
+      "additionalProperties": false
+    },
+    "updateWork": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 8000 },
+        "kind": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "status": { "type": ["integer", "null"], "minimum": 0, "maximum": 3 },
+        "translationProgress": { "type": ["array", "null"], "items": { "$ref": "#/$defs/progress" } }
+      },
+      "required": ["name", "description", "kind", "expectedVersion"],
+      "additionalProperties": false
+    },
+    "group": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "workId": { "type": "string", "format": "uuid" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "position": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "totalUnits": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+        "coverImageUrl": { "type": ["string", "null"], "format": "uri-reference" },
+        "hasFiller": { "type": "boolean" },
+        "hasNonFiller": { "type": "boolean" },
+        "isDeleted": { "type": "boolean" },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "version", "workId", "name", "position", "totalUnits", "coverImageUrl",
+        "hasFiller", "hasNonFiller", "isDeleted", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "groups": {
+      "type": "object",
+      "properties": {
+        "workKind": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "items": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1 },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/group" } }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["workKind", "items"],
+      "additionalProperties": false
+    },
+    "createGroup": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "position": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "totalUnits": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 }
+      },
+      "required": ["name", "position"],
+      "additionalProperties": false
+    },
+    "updateGroup": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "position": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "totalUnits": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 }
+      },
+      "required": ["name", "position", "expectedVersion"],
+      "additionalProperties": false
+    },
+    "unit": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "workId": { "type": "string", "format": "uuid" },
+        "workName": { "type": "string" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "position": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "isDeleted": { "type": "boolean" },
+        "groupId": { "type": ["string", "null"], "format": "uuid" },
+        "groupName": { "type": ["string", "null"] },
+        "isFiller": { "type": "boolean" },
+        "lifecycleToken": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "version", "workId", "workName", "name", "position", "isDeleted", "groupId", "groupName", "isFiller", "lifecycleToken"],
+      "additionalProperties": false
+    },
+    "units": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "object",
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "page": { "type": "integer", "minimum": 1 },
+            "pageCount": { "type": "integer", "minimum": 0 },
+            "pageSize": { "type": "integer", "minimum": 1 },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/unit" } }
+          },
+          "required": ["total", "page", "pageCount", "pageSize", "items"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["items"],
+      "additionalProperties": false
+    },
+    "createUnit": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "position": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "isFiller": { "type": ["boolean", "null"] }
+      },
+      "required": ["name", "position"],
+      "additionalProperties": false
+    },
+    "updateUnit": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "position": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "isFiller": { "type": ["boolean", "null"] }
+      },
+      "required": ["name", "position", "expectedVersion"],
+      "additionalProperties": false
+    },
+    "assignGroup": {
+      "type": "object",
+      "properties": {
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "groupId": { "type": ["string", "null"], "format": "uuid" }
+      },
+      "required": ["expectedVersion", "groupId"],
+      "additionalProperties": false
+    }
+  }
+}

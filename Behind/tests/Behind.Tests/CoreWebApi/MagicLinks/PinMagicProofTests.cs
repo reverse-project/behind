@@ -21,6 +21,113 @@ namespace Behind.Tests.CoreWebApi.MagicLinks;
 
 public sealed class PinMagicProofTests
 {
+    [Theory]
+    [InlineData("missing-user", StatusCodes.Status400BadRequest)]
+    [InlineData("unconfirmed-email", StatusCodes.Status400BadRequest)]
+    [InlineData("missing-settings", StatusCodes.Status400BadRequest)]
+    [InlineData("missing-jwt", StatusCodes.Status400BadRequest)]
+    [InlineData("missing-frontend", StatusCodes.Status400BadRequest)]
+    [InlineData("cooldown", StatusCodes.Status429TooManyRequests)]
+    [InlineData("queue-full", StatusCodes.Status503ServiceUnavailable)]
+    public async Task RequestRejectsUnavailablePrerequisitesAndReportsQueueFailure(string scenario, int expected)
+    {
+        using var factory = new TestDbContextFactory();
+        await using var db = factory.CreateContext();
+        var now = DateTimeOffset.UtcNow;
+        var parent = new HumanUser("Parent", [new Email("parent@example.test", now)], None);
+        var child = new HumanUser { DisplayName = "Child" };
+        db.Subaccounts.Add(new Subaccount(parent, child, true));
+        await db.SaveChangesAsync();
+        var parentId = db.GetKey(parent);
+        var childId = db.GetKey(child);
+        var sessionId = Guid.NewGuid();
+        var sessions = Substitute.For<ISessionQueries>();
+        sessions.TryFindByIdWithUserId(sessionId, Arg.Any<CancellationToken>())
+            .Returns(Some<(Session, Guid)>((new ValidSession(AccessToken.Create(parent),
+                RefreshToken.Create(parent), "127.0.0.1", "test"), parentId)));
+        var http = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("session_id", sessionId.ToString())], "test"))
+        };
+        var manager = Substitute.For<UserManager<ApplicationUser>>(
+            Substitute.For<IUserStore<ApplicationUser>>(), null, null, null, null, null, null, null, null);
+        if (scenario != "missing-user")
+        {
+            manager.FindByIdAsync(parentId.ToString()).Returns(new ApplicationUser
+            {
+                Id = parentId,
+                Emails = scenario == "unconfirmed-email" ? [new Email("parent@example.test")] : parent.Emails
+            });
+        }
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Frontend:Url"] = scenario == "missing-frontend" ? null : "https://example.test/"
+        }).Build();
+        var settings = new MagicLinkSettings(Uuid.CreateVersion7(now), None);
+        var store = new MagicLinkSettingsStore(scenario == "missing-settings" ? None : Some(settings));
+        var security = Options.Create(new SecurityConfiguration(false, None,
+            scenario == "missing-jwt" ? None : Some(new JwtSettings("issuer", "audience", new string('k', 64))), None));
+        var queries = Substitute.For<IMagicLinkQueries>();
+        queries.HasIssuedSince(parentId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(scenario == "cooldown");
+        var commands = Substitute.For<IMagicLinkCommands>();
+        var queue = Substitute.For<IMagicLinkMailQueue>();
+
+        var result = await PinMagicProof.Request(childId, new("remove"), http, sessions, db, manager,
+            config, store, security, commands, queries, queue, new FixedTimeProvider(now));
+
+        Assert.Equal(expected, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+        Assert.Equal("no-store", http.Response.Headers.CacheControl.ToString());
+        await commands.Received(scenario == "queue-full" ? 1 : 0)
+            .Issue(parentId, Arg.Any<MagicLink>(), Arg.Any<CancellationToken>());
+        queue.Received(scenario == "queue-full" ? 1 : 0).TryEnqueue(Arg.Any<MagicLinkMail>());
+    }
+
+    [Fact]
+    public async Task CreatingProofForChildIsForbidden()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var db = factory.CreateContext();
+        var parent = new HumanUser("Parent", [new Email("parent@example.test")], None);
+        var child = new HumanUser { DisplayName = "Child" };
+        db.Subaccounts.Add(new Subaccount(parent, child, true));
+        await db.SaveChangesAsync();
+        var parentId = db.GetKey(parent);
+        var sessionId = Guid.NewGuid();
+        var sessions = Substitute.For<ISessionQueries>();
+        sessions.TryFindByIdWithUserId(sessionId, Arg.Any<CancellationToken>())
+            .Returns(Some<(Session, Guid)>((new ValidSession(AccessToken.Create(parent),
+                RefreshToken.Create(parent), "127.0.0.1", "test"), parentId)));
+        var http = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("session_id", sessionId.ToString())], "test"))
+        };
+        var manager = Substitute.For<UserManager<ApplicationUser>>(
+            Substitute.For<IUserStore<ApplicationUser>>(), null, null, null, null, null, null, null, null);
+        var commands = Substitute.For<IMagicLinkCommands>();
+
+        var result = await PinMagicProof.Request(db.GetKey(child), new("create"), http, sessions, db, manager,
+            new ConfigurationBuilder().Build(), new MagicLinkSettingsStore(None),
+            Options.Create(new SecurityConfiguration()), commands, Substitute.For<IMagicLinkQueries>(),
+            Substitute.For<IMagicLinkMailQueue>(), TimeProvider.System);
+
+        Assert.IsType<ForbidHttpResult>(result);
+        await manager.DidNotReceive().FindByIdAsync(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task ConsumingProofIsDisabledWhenMagicLinksAreDisabled()
+    {
+        var options = Substitute.For<IOptionsSnapshot<AccountsConfiguration>>();
+        options.Value.Returns(new AccountsConfiguration { MagicLink = false });
+        using var services = new ServiceCollection()
+            .AddSingleton(options)
+            .BuildServiceProvider();
+        var http = new DefaultHttpContext { RequestServices = services };
+
+        Assert.False(await PinMagicProof.Consume("token", Guid.NewGuid(), Guid.NewGuid(), PinProofOperation.Change, http));
+    }
+
     [Fact]
     public async Task SwitchedAdultCanSetFirstPinWithScopedEmailProof()
     {
@@ -37,7 +144,10 @@ public sealed class PinMagicProofTests
         var sessions = Substitute.For<ISessionQueries>();
         sessions.TryFindByIdWithUserId(sessionId, Arg.Any<CancellationToken>())
             .Returns(Some<(Session, Guid)>((new ValidSession(AccessToken.Create(adult),
-                RefreshToken.Create(adult), "127.0.0.1", "test") { FamilyPrimaryUserId = Some(childId) }, adultId)));
+                RefreshToken.Create(adult), "127.0.0.1", "test")
+                { FamilyPrimaryUser = Some<User>(new UnknownUser(childId)) }, adultId)));
+        sessions.TryFindActor(sessionId, Arg.Any<CancellationToken>())
+            .Returns(Some(new SessionActor(adultId, None, false, Some(childId))));
         var manager = Substitute.For<UserManager<ApplicationUser>>(
             Substitute.For<IUserStore<ApplicationUser>>(), null, null, null, null, null, null, null, null);
         manager.FindByIdAsync(adultId.ToString()).Returns(new ApplicationUser { Id = adultId, Emails = adult.Emails });

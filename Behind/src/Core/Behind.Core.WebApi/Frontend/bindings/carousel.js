@@ -1,4 +1,4 @@
-define(["ko", "bootstrap", "models/i18n"], function (ko, bootstrap, i18n) {
+define(["ko", "bootstrap", "models/i18n", "models/contentlocale"], function (ko, bootstrap, i18n, contentLocale) {
     var counter = 0;
 
     var element = function (tag, className, attributes) {
@@ -41,12 +41,12 @@ define(["ko", "bootstrap", "models/i18n"], function (ko, bootstrap, i18n) {
         });
     };
 
-    var slideOf = function (slide, index) {
+    var slideOf = function (slide, index, locale) {
         var item = element("div", index === 0 ? "carousel-item active" : "carousel-item");
         var image = element("img", "d-block w-100 behind-carousel-image", {
-            src: slide.imageUrl,
             alt: slide.caption
         });
+        image.setAttribute("src", contentLocale.prepareMedia(image, slide.imageUrl, locale));
         var frame = slide.linkUrl
             ? element("a", "d-block", { href: slide.linkUrl, rel: "noopener noreferrer" })
             : item;
@@ -69,7 +69,7 @@ define(["ko", "bootstrap", "models/i18n"], function (ko, bootstrap, i18n) {
         return item;
     };
 
-    var build = function (data, id) {
+    var build = function (data, id, host) {
         var root = element("div", "carousel slide behind-carousel", {
             id: id,
             role: "region",
@@ -77,9 +77,12 @@ define(["ko", "bootstrap", "models/i18n"], function (ko, bootstrap, i18n) {
             "aria-label": i18n.t("carousel.label")
         });
         var inner = element("div", "carousel-inner");
+        var locale = ko.ignoreDependencies(function () {
+            return contentLocale.localeOf(host);
+        });
 
         data.slides.forEach(function (slide, index) {
-            inner.appendChild(slideOf(slide, index));
+            inner.appendChild(slideOf(slide, index, locale));
         });
 
         if (data.slides.length > 1) {
@@ -141,7 +144,7 @@ define(["ko", "bootstrap", "models/i18n"], function (ko, bootstrap, i18n) {
                     return;
                 }
 
-                var root = build(data, "behind-carousel-" + (++counter));
+                var root = build(data, "behind-carousel-" + (++counter), host);
 
                 host.appendChild(root);
                 instance = start(root, data);

@@ -18,7 +18,7 @@ public sealed class MenuQueriesTests : IDisposable
     {
         await using var ctx = _bed.Read();
 
-        return await new MenuQueries(ctx).List(flipper ?? new Flipper(1, 10), search, letter, state);
+        return await new MenuQueries(ctx).List(new ListRequest(flipper ?? new Flipper(1, 10), search, letter), state);
     }
 
     private static IReadOnlyList<string> Titles(PagedResult<IMenuQueries.MenuListing> page) =>
@@ -228,7 +228,7 @@ public sealed class MenuQueriesTests : IDisposable
         var editor = await _bed.SeedUserWithRolesAsync("editor@test.com", editors);
         await using (var ctx = _bed.Write())
         {
-            await new Behind.Core.Database.Commands.RoleCommands(ctx, AccessCatalog.Core).Delete(editors);
+            await new Behind.Core.Database.Commands.RoleCommands(ctx, BuiltInAccessPersistence.Core).Delete(editors);
         }
 
         Assert.Empty(TitlesOf(await _bed.ResolveMenusAsync(editor, "footer")));

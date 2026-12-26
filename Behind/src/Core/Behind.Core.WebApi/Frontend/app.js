@@ -296,10 +296,9 @@ define(["jquery", "jquery-migrate", "ko", "sammy", "models/accounts", "models/au
                 var value = element.getAttribute(name);
                 var previous = media.get(element);
                 if (!previous || value !== previous.applied) {
-                    previous = { source: value };
+                    previous = { source: contentLocale.mediaSource(element, value) };
                 }
-                var scope = element.closest("[data-content-locale]");
-                var locale = scope ? scope.getAttribute("data-content-locale") || null : contentLocale.current();
+                var locale = contentLocale.localeOf(element);
                 var localized = contentLocale.media(previous.source, locale);
                 previous.applied = localized;
                 media.set(element, previous);

@@ -12,6 +12,10 @@ using Behind.Forum.Database;
 using Behind.Forum.Database.Sqlite;
 using Behind.Forum.Database.Postgres;
 using Behind.Forum.WebApi;
+using Behind.FanSub.WebApi;
+using Behind.FanSub.Database;
+using Behind.FanSub.Database.Sqlite;
+using Behind.FanSub.Database.Postgres;
 using Behind.MarkdownViewer.WebApi;
 using Behind.Quotes.Database;
 using Behind.Quotes.Database.Postgres;
@@ -44,7 +48,9 @@ public static class HostApplicationBuilderExtensions
                 .AddModule(QuotesModule.Descriptor)
                 .AddQuotesDatabase()
                 .AddModule(SportModule.Descriptor)
-                .AddSportDatabase();
+                .AddSportDatabase()
+                .AddModule(FanSubModule.Descriptor)
+                .AddFanSubDatabase();
 
             return builder.AddMigrator((database, host) =>
             {
@@ -57,6 +63,8 @@ public static class HostApplicationBuilderExtensions
                 database.RegisterPostgresModule<QuotesContextPostgres>(host, QuotesModule.Descriptor);
                 database.RegisterSqliteModule<SportContextSqlite>(host, SportModule.Descriptor);
                 database.RegisterPostgresModule<SportContextPostgres>(host, SportModule.Descriptor);
+                database.RegisterSqliteModule<FanSubContextSqlite>(host, FanSubModule.Descriptor);
+                database.RegisterPostgresModule<FanSubContextPostgres>(host, FanSubModule.Descriptor);
 
                 return host;
             });

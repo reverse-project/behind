@@ -15,13 +15,30 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
 [Trait("Category", "Integration")]
 public sealed class DatabaseSecurityPostgresIntegrationTests
 {
+    [Fact]
+    public async Task ModuleMutationsRespectCallerOwnedTransaction()
+    {
+        using var configuration = new ConfigurationManager();
+        configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
+        var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
+        await postgres.StartAsync();
+        var catalog = ModuleCatalog.Create([Behind.Contact.WebApi.ContactModule.Descriptor, QuotesModule.Descriptor,
+            Behind.Sport.WebApi.SportModule.Descriptor, Behind.Forum.WebApi.ForumModule.Descriptor]).GetOrElse(ModuleCatalog.Empty);
+        var options = new DbContextOptionsBuilder<WebContextPostgres>().UseNpgsql(postgres.GetConnectionString())
+            .AddInterceptors(Auditing()).Options;
+        await using var context = new WebContextPostgres(options, catalog);
+        await context.Database.EnsureCreatedAsync();
+
+        await Behind.Tests.Contact.ContactBackendTests.VerifyCallerOwnedTransaction(context, context, context);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -30,7 +47,7 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         await using var context = new CoreContextPostgres(new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -71,7 +88,7 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         await using var context = new CoreContextPostgres(new DbContextOptionsBuilder<CoreContextPostgres>()
             .UseNpgsql(postgres.GetConnectionString())
@@ -112,7 +129,7 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString())
             .AddInterceptors(Auditing()).Options;
@@ -166,7 +183,7 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"] ?? throw new InvalidOperationException("Postgres image required.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         var catalog = ModuleCatalog.Create([QuotesModule.Descriptor, Behind.Sport.WebApi.SportModule.Descriptor, Behind.Forum.WebApi.ForumModule.Descriptor]).GetOrElse(ModuleCatalog.Empty);
         var options = new DbContextOptionsBuilder<WebContextPostgres>().UseNpgsql(postgres.GetConnectionString())
@@ -208,9 +225,9 @@ public sealed class DatabaseSecurityPostgresIntegrationTests
     private static AuditSaveChangesInterceptor Auditing() =>
         new(() => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System);
 
-    private sealed class GenericQuotes(IModuleContext context) : VersionedCommands<Quote, IQuoteCommands.QuoteDraft>(context)
+    private sealed class GenericQuotes(IModuleContext context) : VersionedCommands<Quote, QuoteDraft>(context)
     {
-        protected override Quote Build(IQuoteCommands.QuoteDraft draft) => new(draft.Text, draft.Author);
+        protected override Quote Build(QuoteDraft draft) => new(draft.Text, draft.Author);
     }
 
     private sealed class BeforeInsert(Func<Task> action) : SaveChangesInterceptor

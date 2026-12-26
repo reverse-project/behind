@@ -2,6 +2,7 @@ using System.Globalization;
 using Behind.Common;
 using Behind.Core.Database;
 using Behind.Core.Domain;
+using Behind.Core.Database.DataTransferObjects;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Endpoints;

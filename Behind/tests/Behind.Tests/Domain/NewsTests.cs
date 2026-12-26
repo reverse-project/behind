@@ -9,17 +9,14 @@ public class NewsTests
     [Fact]
     public void News_KeepsItsFields()
     {
-        var id = new VersionedKey<Guid>(Guid.NewGuid(), 2);
-        var news = new News(id, "Title", "<p>short</p>", "<p>long</p>", None, None);
-
-        Assert.Equal(id, news.Id);
+        var news = new News("Title", "<p>short</p>", "<p>long</p>", None, None);
 
         Assert.Equal("Title", news.Title);
         Assert.Equal("<p>short</p>", news.Summary);
         Assert.Equal("<p>long</p>", news.Content);
         Assert.False(news.Highlighted);
-        Assert.True(new News(id, "Title", "", "", Some(Start), None, true).Highlighted);
-        Assert.Equal(0, new News("Title", "", "", false).Id.Version);
+        Assert.True(new News("Title", "", "", Some(Start), None, true).Highlighted);
+        Assert.Null(typeof(News).GetProperty("Id"));
     }
 
     [Theory]
@@ -39,8 +36,8 @@ public class NewsTests
     {
         Assert.Equal("News", News.EntityType);
         Assert.Equal("NewsCategory", NewsCategory.EntityType);
-        Assert.Equal(0, new NewsCategory("Name").Id.Version);
-        Assert.Equal(0, new NewsComment("Hi").Id.Version);
+        Assert.Null(typeof(NewsCategory).GetProperty("Id"));
+        Assert.Null(typeof(NewsComment).GetProperty("Id"));
         Assert.Equal("NewsComment", NewsComment.EntityType);
     }
 

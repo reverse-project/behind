@@ -82,11 +82,50 @@
                 <div class="forum-post-content">
                     <div class="forum-post-heading" data-bind="t: 'forum.message'">Message</div>
                     <div class="forum-body" data-bind="bbcode: body"></div>
+                    <div class="d-flex flex-wrap gap-2 mt-3" data-bind="foreach: $root.topicLinks">
+                        <a class="btn btn-sm btn-outline-primary" data-bind="text: title, attr: { href: url }"></a>
+                    </div>
                     <content-locale params="entityType: 'ForumPost', id: id, allowed: canEdit"></content-locale>
                     <content-age params="entityType: 'ForumPost', id: id, allowed: canEdit"></content-age>
                     <button class="btn btn-sm btn-outline-primary" data-bind="visible: canEdit, click: $root.edit, t: 'common.edit'">Edit</button>
                     <button class="btn btn-sm btn-outline-danger" data-bind="visible: canDelete, click: $root.remove, t: 'common.delete'">Delete</button>
                     <report-button params="sourceType: 'forumPost', sourceId: id"></report-button>
+                    <section class="card card-body mt-3" data-bind="visible: $root.canManage">
+                        <h4 class="h6" data-bind="t: 'forum.contentLinks'">Related content</h4>
+                        <div class="row g-2">
+                            <div class="col-sm-3">
+                                <label class="form-label" for="forum-link-module" data-bind="t: 'forum.linkModule'">Module</label>
+                                <select id="forum-link-module" class="form-select" data-bind="value: $root.linkModule, enable: !$root.busy()">
+                                    <option value="fansub">FanSub</option>
+                                    <option value="core">Core</option>
+                                </select>
+                            </div>
+                            <div class="col-sm-3">
+                                <label class="form-label" for="forum-link-kind" data-bind="t: 'forum.linkKindLabel'">Content type</label>
+                                <select id="forum-link-kind" class="form-select" data-bind="options: $root.linkKinds, optionsValue: 'value', optionsText: 'label', value: $root.linkKind, enable: !$root.busy()"></select>
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label" for="forum-link-search" data-bind="t: 'forum.linkSearch'">Search linked content</label>
+                                <div class="input-group">
+                                    <input id="forum-link-search" class="form-control" type="search" maxlength="200" data-bind="value: $root.linkSearch, enable: !$root.busy()">
+                                    <button type="button" class="btn btn-outline-primary" data-bind="click: $root.searchContentLinks, enable: !$root.busy() &amp;&amp; $root.linkSearch().trim() !== '', t: 'common.search'">Search</button>
+                                </div>
+                            </div>
+                        </div>
+                        <ul class="list-group mt-2" data-bind="foreach: $root.linkResults">
+                            <li class="list-group-item d-flex gap-2 align-items-center">
+                                <a class="me-auto text-break" data-bind="text: title, attr: { href: url }"></a>
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-bind="click: add, t: 'forum.addLink'">Add</button>
+                            </li>
+                        </ul>
+                        <ul class="list-group mt-2" data-bind="foreach: $root.topicLinks">
+                            <li class="list-group-item d-flex gap-2 align-items-center">
+                                <a class="me-auto text-break" data-bind="text: title, attr: { href: url }"></a>
+                                <button type="button" class="btn btn-sm btn-outline-danger" data-bind="click: remove, t: 'forum.removeLink'">Remove</button>
+                            </li>
+                        </ul>
+                        <button type="button" class="btn btn-sm btn-primary align-self-start mt-2" data-bind="click: $root.saveTopicLinks, enable: !$root.busy(), t: 'common.save'">Save</button>
+                    </section>
                 </div>
             </article>
             <h4 class="forum-replies-heading" data-bind="t: 'forum.replies'">Replies</h4>

@@ -5,6 +5,7 @@ using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
 using Behind.Core.WebApi;
 using Behind.Core.WebApi.Scheduling;
+using Behind.FanSub.WebApi;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.FileProviders;
 
@@ -13,6 +14,9 @@ namespace Behind.Tests.CoreWebApi;
 public partial class LocalizationCompletenessTests
 {
     private static readonly IFileProvider Provider = EmbeddedFrontend.CreateFileProvider();
+    private static readonly ModuleCatalog FanSubCatalog =
+        ModuleCatalog.Create([FanSubModule.Descriptor]).GetOrElse(ModuleCatalog.Empty);
+    private static readonly IFileProvider FanSubProvider = EmbeddedFrontend.CreateFileProvider(null, FanSubCatalog);
 
     private static readonly string[] SourceExtensions = [".js", ".html"];
 
@@ -64,20 +68,38 @@ public partial class LocalizationCompletenessTests
         }
     }
 
-    private static string Read(string path)
+    private static string Read(IFileProvider provider, string path)
     {
-        using var reader = new StreamReader(Provider.GetFileInfo(path).CreateReadStream(), Encoding.UTF8);
+        using var reader = new StreamReader(provider.GetFileInfo(path).CreateReadStream(), Encoding.UTF8);
 
         return reader.ReadToEnd();
     }
 
-    private static IReadOnlyDictionary<string, string> Messages(string locale)
+    private static string Read(string path) => Read(Provider, path);
+
+    private static IReadOnlyDictionary<string, string> ReadMessages(IFileProvider provider, string path)
     {
-        using var document = JsonDocument.Parse(Read($"locales/{locale}.json"));
+        using var document = JsonDocument.Parse(Read(provider, path));
 
         return document.RootElement.GetProperty("messages")
             .EnumerateObject()
             .ToDictionary(property => property.Name, property => property.Value.GetString()!);
+    }
+
+    private static IReadOnlyDictionary<string, string> Messages(string locale) =>
+        ReadMessages(Provider, $"locales/{locale}.json");
+
+    private static IReadOnlyDictionary<string, string> CoreAndFanSubNewsMessages(string locale)
+    {
+        var messages = ReadMessages(FanSubProvider, $"modules/fansub/locales/{locale}.json")
+            .Where(pair => pair.Key.StartsWith("news.", StringComparison.Ordinal))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var (key, value) in Messages(locale))
+        {
+            messages[key] = value;
+        }
+
+        return messages;
     }
 
     private static IEnumerable<string> KeyLikeLiterals(
@@ -89,19 +111,16 @@ public partial class LocalizationCompletenessTests
             .Where(literal => prefixes.Contains(literal.Split('.')[0]))
             .Distinct();
 
-    private static IReadOnlySet<string> Prefixes() =>
-        Messages("en-US").Keys.Select(key => key.Split('.')[0]).ToHashSet();
-
     [Fact]
     public void EveryKeyUsedInTheFrontend_IsDefinedInTheInternationalEnglishLocale()
     {
-        var english = Messages("en-US");
-        var prefixes = Prefixes();
-        var knownKeys = english.Keys.ToHashSet();
+        var messages = CoreAndFanSubNewsMessages("en-US");
+        var prefixes = messages.Keys.Select(key => key.Split('.')[0]).ToHashSet();
+        var knownKeys = messages.Keys.ToHashSet();
 
         var missing = SourceFiles()
             .SelectMany(path => KeyLikeLiterals(Read(path), prefixes, knownKeys).Select(key => $"{path}: {key}"))
-            .Where(entry => !english.ContainsKey(entry[(entry.IndexOf(": ", StringComparison.Ordinal) + 2)..]))
+            .Where(entry => !messages.ContainsKey(entry[(entry.IndexOf(": ", StringComparison.Ordinal) + 2)..]))
             .ToList();
 
         Assert.Empty(missing);
@@ -111,8 +130,9 @@ public partial class LocalizationCompletenessTests
     public void EveryKeyOfTheInternationalEnglishLocale_IsUsedByTheFrontend()
     {
         var english = Messages("en-US");
-        var prefixes = Prefixes();
-        var knownKeys = english.Keys.ToHashSet();
+        var messages = CoreAndFanSubNewsMessages("en-US");
+        var prefixes = messages.Keys.Select(key => key.Split('.')[0]).ToHashSet();
+        var knownKeys = messages.Keys.ToHashSet();
 
         var sources = SourceFiles()
             .Select(path => Read(path))
@@ -127,6 +147,8 @@ public partial class LocalizationCompletenessTests
         used.Add(scheduledAction.NameKey);
         used.UnionWith(scheduledAction.Parameters.Select(parameter => parameter.LabelKey));
         used.Add(VfsCleanupScheduledAction.ActionDescriptor.NameKey);
+        used.Add(DatabaseMigratorScheduledAction.ActionDescriptor.NameKey);
+        used.Add("app.skipToContent");
         if (sources.Any(source => source.Contains("$parent.t(titleKey)", StringComparison.Ordinal)))
         {
             Assert.All(NotificationTitleKeys, key => Assert.Contains(key, english.Keys));
@@ -166,15 +188,15 @@ public partial class LocalizationCompletenessTests
     [Fact]
     public void Hungarian_HasExactlyTheKeysOfTheInternationalEnglishLocale()
     {
-        Assert.Equal(Messages("en-US").Keys.Order(), Messages("hu-HU").Keys.Order());
+        Assert.Equal(CoreAndFanSubNewsMessages("en-US").Keys.Order(), CoreAndFanSubNewsMessages("hu-HU").Keys.Order());
     }
 
     [Fact]
     public void Hungarian_KeepsThePlaceholdersOfTheInternationalEnglishLocale()
     {
-        var english = Messages("en-US");
+        var english = CoreAndFanSubNewsMessages("en-US");
 
-        var differing = Messages("hu-HU")
+        var differing = CoreAndFanSubNewsMessages("hu-HU")
             .Where(pair => !Placeholders(english[pair.Key]).SequenceEqual(Placeholders(pair.Value)))
             .Select(pair => pair.Key)
             .ToList();

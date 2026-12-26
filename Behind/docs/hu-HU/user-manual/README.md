@@ -6,6 +6,8 @@ Ez a kézikönyv azt ismerteti, hogy a Behind webalkalmazásban jelenleg mit teh
 
 - **[Értesítések](./notifications.md)** - menüharang, olvasás/archiválás és opcionális böngészős/mobil Web Push.
 
+- **[FanSub](./managing-fansub.md)** - közösségi fordítások katalógusa, csapatok, olvasó, kedvencek, feliratkozások és adminisztráció.
+
 - **[Privát üzenetek és jelentések](./private-messaging.md)** - privát beszélgetések, címzettek, csoportok, tiltólisták és szabálysértési jelentések.
 
 - **[Kapcsolat](./managing-contact.md)** - kapcsolatkérelmek beküldése és kapcsolatűrlap-widgetek használata.

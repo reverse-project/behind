@@ -3,23 +3,23 @@ namespace Behind.Tests.Domain;
 public class MenuTests
 {
     [Fact]
-    public void Menu_NewMenu_HasAnEmptyIdAndTheGivenNameAndTitle()
+    public void Menu_NewMenuHasTheGivenNameAndTitleWithoutPersistenceIdentity()
     {
         var menu = new Menu("footer", "Footer");
 
-        Assert.Equal(new VersionedKey<Guid>(Guid.Empty), menu.Id);
         Assert.Equal("footer", menu.Name);
         Assert.Equal("Footer", menu.Title);
+        Assert.Null(typeof(Menu).GetProperty("Id"));
         Assert.Equal("Menu", Menu.EntityType);
     }
 
     [Fact]
-    public void MenuItem_NewItem_HasAnEmptyIdAndTheGivenFields()
+    public void MenuItem_NewItemHasTheGivenFieldsWithoutPersistenceIdentity()
     {
         var item = new MenuItem("Docs", "#/docs", MenuTarget.NewTab, MenuItemKind.Link, 10);
 
-        Assert.Equal(new VersionedKey<Guid>(Guid.Empty), item.Id);
         Assert.Equal(("Docs", "#/docs", MenuTarget.NewTab, MenuItemKind.Link, 10), (item.Title, item.Url, item.Target, item.Kind, item.Position));
+        Assert.Null(typeof(MenuItem).GetProperty("Id"));
         Assert.Equal("MenuItem", MenuItem.EntityType);
     }
 

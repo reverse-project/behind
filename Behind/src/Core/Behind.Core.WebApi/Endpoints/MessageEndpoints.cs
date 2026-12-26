@@ -17,8 +17,8 @@ public sealed class MessageEndpoints
     public const int MaxPageSize = ManagedListExtensions.MaxPageSize;
 
     public sealed record SaveMessageRequest(
-        [property: Required, MaxLength(Message.MaxNameLength * 2)] string Name,
-        [property: MaxLength(Message.MaxTitleLength * 2)] string? Title,
+        [property: Required, MaxLength(Message.MaxNameLength)] string Name,
+        [property: MaxLength(Message.MaxTitleLength)] string? Title,
         [property: MaxLength(Message.MaxContentLength)] string? Content,
         [property: Required, MaxLength(Message.MaxLevelLength)] string Level,
         DateTimeOffset? StartsAt,
@@ -42,9 +42,10 @@ public sealed class MessageEndpoints
             async query =>
             {
                 var messages = await queries.List(
-                    Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
-                    query.Search,
-                    query.Letter,
+                    new ListRequest(
+                        Flipper.Create(page.ToOption(), pageSize.ToOption(), DefaultPageSize, MaxPageSize),
+                        query.Search,
+                        query.Letter),
                     query.State,
                     httpContext.RequestAborted);
 

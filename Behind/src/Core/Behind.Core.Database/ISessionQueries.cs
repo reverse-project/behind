@@ -1,4 +1,5 @@
 using Behind.Common;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain;
 
 namespace Behind.Core.Database;
@@ -14,8 +15,6 @@ public interface ISessionQueries
         UserAgent UserAgent,
         bool SignedOut,
         Option<DateTimeOffset> SignedOutAt);
-
-    public sealed record SessionActor(Guid UserId, Option<Guid> ImpersonatorId, bool IsRestrictedAdult = false);
 
     public sealed record UserSessions(PagedResult<SessionSummary> Active, PagedResult<SessionSummary> Ended);
 

@@ -47,7 +47,7 @@ public class MenuEndpointsTests
         params IMenuItemQueries.MenuItemListing[] listings)
     {
         var queries = Substitute.For<IMenuItemQueries>();
-        queries.ListOfMenu(default, default!, default, default, default, default).ReturnsForAnyArgs(
+        queries.ListOfMenu(default, default!, default, default).ReturnsForAnyArgs(
             new PagedResult<IMenuItemQueries.MenuItemListing>(
                 listings.Length,
                 1,
@@ -208,7 +208,7 @@ public class MenuEndpointsTests
     {
         var queries = Substitute.For<IMenuQueries>();
         var main = new IMenuQueries.MenuListing(new VersionedKey<Guid>(BuiltInMenus.Main.Id, 1), "main", "Main menu", 8);
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page(main, Listing()));
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page(main, Listing()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs(["F", "M"]);
 
         var result = await MenuEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService());
@@ -223,12 +223,14 @@ public class MenuEndpointsTests
     public async Task Manage_PassesTheSearchLetterAndPaging()
     {
         var queries = Substitute.For<IMenuQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page());
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page());
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         await MenuEndpoints.Manage(new DefaultHttpContext(), queries, new FakeAuthorizationService(), 2, 5, " foo ", "f");
 
-        await queries.Received(1).List(new Flipper(2, 5), Some("foo"), Some("F"), DeletionState.Active, Arg.Any<CancellationToken>());
+        await queries.Received(1).List(
+            new ListRequest(new Flipper(2, 5), Some("foo"), Some("F")),
+            DeletionState.Active, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -247,7 +249,7 @@ public class MenuEndpointsTests
     public async Task Manage_DeletedMenus_AreMarkedDeleted()
     {
         var queries = Substitute.For<IMenuQueries>();
-        queries.List(default!, default, default, default, default).ReturnsForAnyArgs(Page(Listing()));
+        queries.List(default!, default, default).ReturnsForAnyArgs(Page(Listing()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         var result = await MenuEndpoints.Manage(
@@ -301,7 +303,8 @@ public class MenuEndpointsTests
             MenuId, new DefaultHttpContext(), menus, items, roles, new FakeAuthorizationService(), 2, 5, " doc ", "d");
 
         await items.Received(1).ListOfMenu(
-            MenuId, new Flipper(2, 5), Some("doc"), Some("D"), DeletionState.Active, Arg.Any<CancellationToken>());
+            MenuId, new ListRequest(new Flipper(2, 5), Some("doc"), Some("D")),
+            DeletionState.Active, Arg.Any<CancellationToken>());
         await items.Received(1).GetLetters(MenuId, Some("doc"), DeletionState.Active, Arg.Any<CancellationToken>());
     }
 

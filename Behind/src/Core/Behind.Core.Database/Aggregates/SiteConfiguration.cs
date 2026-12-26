@@ -13,7 +13,6 @@ public sealed class SiteConfiguration : IEntityTypeConfiguration<Site>
 
     public void Configure(EntityTypeBuilder<Site> builder)
     {
-        builder.Ignore(site => site.Id);
         builder.Property<Guid>(SiteIdProperty).ValueGeneratedNever();
         builder.Property<long>(VersionProperty).ValueGeneratedNever();
         builder.HasKey(SiteIdProperty, VersionProperty);

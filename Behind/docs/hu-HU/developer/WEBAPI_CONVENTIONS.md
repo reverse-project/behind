@@ -1,5 +1,9 @@
 # WebApi konvenciók
 
+A modulok közötti kapcsolatokhoz az `IContentLinks` szolgál; a hívó ellenőrzi
+a tulajdonost, a szolgáltató a cél aktuális láthatóságát, az egyedi Add/Remove
+művelet pedig megőrzi a többi kapcsolatot.
+
 Az `AddCertificateProtectedDataProtection` jelölőt regisztrál a konfigurált,
 tanúsítvánnyal védett kulcstárat igénylő megbízható moduloknak. Az alapértelmezett
 Data Protection önmagában nem ad jelölőt. A tanúsítványt és
@@ -25,7 +29,9 @@ A `/notifications` hitelesített, no-store listát és megfigyelt verziós
 olvasás/archiválás/visszaállítás műveleteket biztosít. A `/notifications/push`
 emberi tulajdonú eszközöket kezel, csak a VAPID nyilvános kulcsát adja vissza.
 Az `IModuleNotificationAccess` forrásellenőrzése, az aktuális jogok és
-modulkapcsolók megelőzik a számolást és módosítást. A `CanReadForUser` külön,
+modulkapcsolók megelőzik a számolást és módosítást. A modulok az
+`IModuleNotifications.RaiseMany` metódust használják a címzettenkénti értesítési
+kötegekhez. A `CanReadForUser` külön,
 alapból tiltó háttérellenőrzés; a küldő nem hoz létre hamis hitelesített HTTP-kérést.
 A Core érvényes frissítési munkamenetenként kor-/nyelvszűrést alkalmaz.
 A push általános titkosított szöveg, engedélyezett nyilvános HTTPS szolgáltató,
@@ -125,6 +131,8 @@ A nyilvános tartalomkérés az `X-Content-Locale` fejlécben választ opcionál
 A `GET /content-locales` `{locales:[codes]}` választ ad. A `GET /content-locales/{entityType}/{id}` `{locale,effectiveLocale}` választ ad; a `POST /content-locales` `{entityType,entityId,locale}` adatot fogad a tartalomtípus meglévő szerkesztési jogosultságával, és 204-et ad. Null törli a hozzárendelést: a gyökér nyelv nélkülivé válik, a gyermek örököl. A `POST /content-locales/query` legfeljebb 100 elemes `{items:[{entityType,entityId}]}` kérést fogad, és `{items:[{entityType,entityId,status,locale,effectiveLocale}]}` választ ad a meglévő szerkesztők metaadataihoz. A szerkesztők helyben használják ezeket, külön kezelőoldal nélkül. Az oldal-, útvonalálnév-, letöltésimappa- és Sport-sportág-mentés opcionális `contentLocale` mezőt fogad az atomi hozzárendeléshez; elhagyása megőrzi a tárolt értéket.
 
 A fejlécet küldeni nem képes média a validált `contentLocale` lekérdezési paramétert használja. A kezelési láthatóságot a tényleges végpontútvonal, HTTP-metódus és engedélyezett végpontszabályok határozzák meg, nem a kliens által küldött minden-nyelv fejléc. A modul az entitásneveket a `ModuleDatabase.ContentLocaleEditPolicies` mezőben rendeli a meglévő szerkesztési szabályokhoz; a tulajdonosellenőrzést az `IContentLocalePermission` végzi.
+
+Aláírt médiahivatkozásnál az erőforrás effektív tartalmi nyelvét az `IContentLocaleStore.FindEffectiveContentLocale` metódussal kell feloldani, majd a hivatkozást ehhez kötni. A kezelői kérés kiválasztott nyelve nem másolható át az örökölt hozzárendelés ellenőrzése nélkül.
 
 ## Ütemezett webhelyüzenetek
 
@@ -283,7 +291,7 @@ A frontend szövegei a `Frontend/locales/<code>.json` JSON-fájlokból származn
 
 A felhasználónkénti kulcs/érték párok a `UserSettings` táblában találhatók (`UserId`, `Key`, `Value`; összetett kulcs: `UserId` + `Key`, a felhasználóval együtt kaszkádolt törlés), megosztott típusú összekapcsoló táblaként leképezve, mint a `UserGrants` (`UserConfiguration.ApplyUserSettings`, `UserSettingStore`), olvasásuk és írásuk az `IUserSettingQueries` és az `IUserSettingCommands` felületen keresztül történik (az üres érték eltávolítja a párt). Nem auditált entitás, ezért nincs audit címkéje.
 
-- A `GET /profile/settings` a bejelentkezett felhasználó beállításait adja vissza `{ key: value }` alakban; a `PUT /profile/settings/{key}` `{ value }` törzset fogad (`204`; `401` érvényes munkamenet nélkül; `404` olyan kulcsra, amely nincs a `UserSettingKeys.Known` listában; `400`, ha a `UserSettingExtensions.AcceptsAsync` elutasítja az értéket, a `locale` esetén a fájl nélküli nyelvi beállítást). Mindkettő az `IgnoreETag` használja.
+- A `GET /profile/settings` a bejelentkezett felhasználó beállításait adja vissza `{ key: value }` alakban; a `PUT /profile/settings/{key}` `{ value }` törzset fogad (`204`; `401` érvényes munkamenet nélkül; `404` ismeretlen kulcsra; `400` hibás értékre). A kulcsokat a Core `UserSettingKeys.Known` listája vagy egy bekapcsolt modul `UserSettings` választéka adja; üres érték törli a tárolt beállítást. Mindkettő az `IgnoreETag` jelölést használja. Lásd a [modulfelderítés 1.1.0](../specs/module-discovery-1.1.0.md) leírását.
 - Egy új beállítás egy konstans, a `UserSettingKeys.Known` listában a bejegyzése, és ha az értékét ellenőrizni kell, egy `case` az `AcceptsAsync` metódusban. A frontend a `models/usersettings.js` (`load`, `clear`, `save`, `locale`) segítségével olvassa őket, amelyet az `app.js` újratölt, amikor a munkamenet bejelentkezik, kijelentkezik vagy megszemélyesít.
 
 ### Oldalbeállítások
@@ -308,7 +316,7 @@ A `Frontend:Sites` szakasz (`SitesConfiguration`, például a `frontend.json` f�
 { "Frontend": { "Sites": { "IndexSlug": "home", "MaxImageBytes": 5242880 } } }
 ```
 
-- `IndexSlug`: ha egy ilyen slug-gal rendelkező oldal (bármely slug-hoz hasonlóan normalizálva) élő, a `GET /sites/index` azt szolgálja ki, és a frontend a beépített üdvözlőoldal helyett azt mutatja a `#/` címen. Az üres vagy hiányzó érték azt jelenti, hogy nincs egyéni kezdőlap.
+- `IndexSlug`: ha egy ilyen slug-gal rendelkező oldal (bármely slug-hoz hasonlóan normalizálva) élő, a `GET /sites/index` azt szolgálja ki, és a frontend a beépített üdvözlőoldal helyett azt mutatja a `#/` címen. Alkalmazásbeli útvonal, például `#/news` is megadható: ezt a `GET /sites/index-route` adja vissza, és a szokásos, védett útválasztó jeleníti meg a `#/` címen. Az üres vagy hiányzó érték azt jelenti, hogy nincs egyéni kezdőlap. Lásd a [konfiguráció 1.3.0](../specs/configuration-json-1.3.0.md) leírását.
 - `MaxImageBytes`: a legnagyobb elfogadott oldalkép-feltöltés (alapértelmezés 5 MB, a nulla vagy negatív érték az alapértelmezésre esik vissza). A nagyobb feltöltések `413` választ adnak `{ "maxBytes": ... }` törzzsel. A Kestrel kérés törzsére vonatkozó korlátja (alapértelmezés szerint 30 MB) továbbra is érvényes ezen felül.
 
 A `GET /sites/settings` (`Site.Read`) mindkét értéket és egy oldal szakaszainak legnagyobb számát (`maxSections`) adja vissza a szerkesztőnek.

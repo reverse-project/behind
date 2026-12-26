@@ -1,5 +1,6 @@
 using Behind.Common.Database;
 using Behind.Common.Scheduling;
+using Behind.Core.Database.Aggregates;
 using Behind.Core.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -50,7 +51,7 @@ internal static class ScheduleQueryExtensions
                 schedule.Parameters,
                 schedule.Enabled,
                 schedule.Notify,
-                schedule.Participants));
+                EF.Property<ScheduleParticipants>(schedule, "Participants")));
     }
 
     extension(IQueryable<ScheduleRun> runs)
@@ -64,7 +65,7 @@ internal static class ScheduleQueryExtensions
             runs.Select(run => new ScheduleRunRow(
                 EF.Property<Guid>(run, VersionedColumns.Key),
                 EF.Property<long>(run, VersionedColumns.Version),
-                run.ScheduleId,
+                EF.Property<Guid>(run, ScheduleRunConfiguration.ScheduleIdProperty),
                 run.ScheduleName,
                 run.Action,
                 run.ScheduledFor,

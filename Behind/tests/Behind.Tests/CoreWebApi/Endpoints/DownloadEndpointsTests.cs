@@ -182,13 +182,7 @@ public class DownloadEndpointsTests
     [Fact]
     public async Task Get_SendsTheFileAsAnAttachmentWithItsOriginalNameAndNoSniffing()
     {
-        var file = new VfsFile(
-            new VersionedKey<Guid>(Guid.NewGuid(), 2),
-            VfsTypes.Downloads,
-            "guide.pdf",
-            "application/pdf",
-            3,
-            DownloadId);
+        var file = new VfsFile(VfsTypes.Downloads, "guide.pdf", "application/pdf", 3);
         var queries = Substitute.For<IDownloadQueries>();
         queries.Open(DownloadId, Arg.Any<CancellationToken>())
             .Returns(Some(new IVfsQueries.Content(file, [1, 2, 3])));

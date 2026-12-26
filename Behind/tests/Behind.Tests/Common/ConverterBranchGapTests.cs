@@ -7,6 +7,8 @@ using Behind.Common.Configuration;
 using Behind.Common.Converters;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Common.Converters;
+using Behind.Core.Database.Converters;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Domain.Converters;
 
 namespace Behind.Tests.Common;
@@ -104,6 +106,19 @@ public sealed class ConverterBranchGapTests
     }
 
     [Fact]
+    public void OptionTypeConverterHandlesUnsupportedInnerTypesAndNullConversionResults()
+    {
+        var unsupported = new OptionTypeConverter(typeof(Option<UnsupportedOptionValue>));
+        var error = Assert.Throws<FormatException>(() =>
+            unsupported.ConvertFrom(null, CultureInfo.InvariantCulture, "value"));
+        Assert.IsType<NotSupportedException>(error.InnerException);
+
+        var nullable = new OptionTypeConverter(typeof(Option<NullConvertedValue>));
+        Assert.True(Assert.IsType<Option<NullConvertedValue>>(
+            nullable.ConvertFrom(null, null, "value")).IsNone());
+    }
+
+    [Fact]
     public void ProviderTypeConverter_HandlesUnsupportedSourceAndDestination()
     {
         var converter = new ProviderTypeConverter();
@@ -136,6 +151,8 @@ public sealed class ConverterBranchGapTests
         var converter = TypeDescriptor.GetConverter(typeof(CachingKey));
         Assert.True(converter.CanConvertFrom(typeof(string)));
         Assert.True(converter.CanConvertTo(typeof(string)));
+        Assert.False(converter.CanConvertFrom(typeof(int)));
+        Assert.False(converter.CanConvertTo(typeof(int)));
         Assert.Equal(key, converter.ConvertFrom(null, CultureInfo.InvariantCulture, "cache-key"));
         Assert.Equal("cache-key", converter.ConvertTo(null, CultureInfo.InvariantCulture, key, typeof(string)));
         Assert.Throws<NotSupportedException>(() => converter.ConvertFrom(null, CultureInfo.InvariantCulture, 1));
@@ -256,6 +273,19 @@ public sealed class ConverterBranchGapTests
     private sealed class OrdinarySample
     {
         public string Value { get; set; } = "";
+    }
+
+    private sealed class UnsupportedOptionValue;
+
+    [TypeConverter(typeof(NullValueConverter))]
+    private sealed class NullConvertedValue;
+
+    public sealed class NullValueConverter : TypeConverter
+    {
+        public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType) =>
+            sourceType == typeof(string);
+
+        public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value) => null;
     }
 
     private sealed record UnsupportedCachingProvider() : CachingProvider("Unsupported");

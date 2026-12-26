@@ -41,6 +41,8 @@ public sealed record StartupSetupRequest(
     public const string DeveloperAccount = "developer";
 
     public ModuleCatalog Modules { get; init; } = ModuleCatalog.Empty;
+
+    public bool TrackGeneratedBackendConfiguration { get; init; }
 }
 
 public enum StartupArtifactAction

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.ComponentModel;
 using System.Globalization;
+using Behind.Core.Database.Converters;
 using Behind.Core.Domain.Converters;
 
 namespace Behind.Tests.Domain;
@@ -88,16 +89,16 @@ public sealed class ScheduleTests
         var json = participants.ToJson();
 
         Assert.Contains("\"kind\":\"role\"", json);
-        Assert.Equal(participants, ScheduleExtensions.ParseScheduleParticipants(json.ToOption()));
+        Assert.Equal(participants, ScheduleParticipantsExtensions.ParseScheduleParticipants(json.ToOption()));
         Assert.Equal(participants, JsonSerializer.Deserialize<ScheduleParticipants>(JsonSerializer.Serialize(participants)));
-        Assert.Equal(ScheduleParticipants.Empty, ScheduleExtensions.ParseScheduleParticipants(((string?)null).ToOption()));
-        Assert.Throws<FormatException>(() => ScheduleExtensions.ParseScheduleParticipants("[{\"kind\":\"robot\",\"value\":\"x\"}]".ToOption()));
+        Assert.Equal(ScheduleParticipants.Empty, ScheduleParticipantsExtensions.ParseScheduleParticipants(((string?)null).ToOption()));
+        Assert.Throws<FormatException>(() => ScheduleParticipantsExtensions.ParseScheduleParticipants("[{\"kind\":\"robot\",\"value\":\"x\"}]".ToOption()));
     }
 
     [Fact]
     public void Participants_NullEntryIsAJsonError()
     {
-        Assert.Throws<FormatException>(() => ScheduleExtensions.ParseScheduleParticipants("[null]".ToOption()));
+        Assert.Throws<FormatException>(() => ScheduleParticipantsExtensions.ParseScheduleParticipants("[null]".ToOption()));
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ScheduleParticipants>("[null]"));
     }
 
@@ -131,7 +132,7 @@ public sealed class ScheduleTests
     {
         var cron = Behind.Common.Scheduling.CronExpression.TryParse("0 * * * *").Match(() => throw new InvalidOperationException(), c => c);
         var moment = new DateTimeOffset(2026, 11, 16, 10, 30, 0, TimeSpan.Zero);
-        var schedule = new Schedule("Hourly", cron, "test", ScheduleParameters.Empty, true, ScheduleNotification.Never, ScheduleParticipants.Empty);
+        var schedule = new Schedule("Hourly", cron, "test", ScheduleParameters.Empty, true, ScheduleNotification.Never);
 
         Assert.Equal(Some(moment.AddMinutes(30)), schedule.NextRunAfter(moment));
         Assert.True((schedule with { Enabled = false }).NextRunAfter(moment).IsNone());
@@ -163,5 +164,17 @@ public sealed class ScheduleTests
             null, CultureInfo.InvariantCulture, 123));
         Assert.Throws<NotSupportedException>(() => participantConverter.ConvertFrom(
             null, CultureInfo.InvariantCulture, 123));
+    }
+
+    [Fact]
+    public void ParametersTypeConverter_RejectsUnsupportedConversions()
+    {
+        var converter = new ScheduleParametersTypeConverter();
+
+        Assert.False(converter.CanConvertFrom(null, typeof(int)));
+        Assert.False(converter.CanConvertTo(null, typeof(int)));
+        Assert.Throws<NotSupportedException>(() => converter.ConvertTo(
+            null, CultureInfo.InvariantCulture, ScheduleParameters.Empty, typeof(int)));
+        Assert.Equal("123", converter.ConvertTo(null, CultureInfo.InvariantCulture, 123, typeof(string)));
     }
 }

@@ -1,6 +1,7 @@
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Domain;
 using Behind.Tests.Helpers;
@@ -14,7 +15,7 @@ public sealed class ReportStoreTests : IDisposable
 
     public void Dispose() => _factory.Dispose();
 
-    private static UserReport Report(Guid id, string reason = "Private reason") =>
+    private static UserReportDto Report(Guid id, string reason = "Private reason") =>
         new(new(id, 1), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid().ToString(), reason,
             "chatMessage", Guid.NewGuid(), Guid.NewGuid(), "Private evidence", "open", null, "", "", "");
 

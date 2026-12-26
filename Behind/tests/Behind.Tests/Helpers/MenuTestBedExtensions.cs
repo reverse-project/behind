@@ -86,7 +86,7 @@ public static class MenuTestBedExtensions
         public async Task EnsureBuiltInMenusAsync()
         {
             await using var ctx = bed.Write();
-            await ctx.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+            await ctx.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
             await ctx.EnsureBuiltInMenusAsync(ModuleCatalog.Empty);
         }
 

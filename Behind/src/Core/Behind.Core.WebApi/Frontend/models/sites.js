@@ -142,6 +142,10 @@ define(["models/http", "models/results"], function (http, results) {
             });
         },
 
+        loadIndexRoute: function () {
+            return http.getJsonText("/sites/index-route");
+        },
+
         loadIndex: function () {
             return http.get("/sites/index").then(function (response) {
                 return loaded(response, publicFailures);

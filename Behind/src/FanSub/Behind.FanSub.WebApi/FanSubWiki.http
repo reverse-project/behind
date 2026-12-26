@@ -1,0 +1,110 @@
+@baseUrl = http://localhost:5000
+@token = replace-me
+@wikiPageId = 00000000-0000-0000-0000-000000000001
+@propertyId = 00000000-0000-0000-0000-000000000002
+@workId = 00000000-0000-0000-0000-000000000003
+@expectedVersion = 1
+
+### List published wiki pages
+GET {{baseUrl}}/fansub/wiki/pages?page=1&pageSize=20&search=guide
+Authorization: Bearer {{token}}
+
+### Get a published wiki page
+GET {{baseUrl}}/fansub/wiki/pages/{{wikiPageId}}
+Authorization: Bearer {{token}}
+
+### Get a missing or unpublished wiki page (404)
+GET {{baseUrl}}/fansub/wiki/pages/00000000-0000-0000-0000-000000000099
+Authorization: Bearer {{token}}
+
+### List active wiki pages for management
+GET {{baseUrl}}/fansub/manage/wiki/pages?page=1&pageSize=20&search=guide
+Authorization: Bearer {{token}}
+
+### List deleted wiki pages for management
+GET {{baseUrl}}/fansub/manage/wiki/pages?page=1&pageSize=20&deleted=true
+Authorization: Bearer {{token}}
+
+### Get a wiki page for management
+GET {{baseUrl}}/fansub/manage/wiki/pages/{{wikiPageId}}
+Authorization: Bearer {{token}}
+
+### Find series for a wiki association
+GET {{baseUrl}}/fansub/manage/wiki/catalog/properties?page=1&pageSize=20&search=series
+Authorization: Bearer {{token}}
+
+### Resolve a series
+GET {{baseUrl}}/fansub/manage/wiki/catalog/properties/{{propertyId}}
+Authorization: Bearer {{token}}
+
+### Find works in a series
+GET {{baseUrl}}/fansub/manage/wiki/catalog/works?page=1&pageSize=20&search=manga&intellectualPropertyId={{propertyId}}
+Authorization: Bearer {{token}}
+
+### Resolve a work
+GET {{baseUrl}}/fansub/manage/wiki/catalog/works/{{workId}}
+Authorization: Bearer {{token}}
+
+### Create a draft wiki page
+POST {{baseUrl}}/fansub/manage/wiki/pages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Wiki guide",
+  "body": "A concise guide to the catalog.",
+  "intellectualPropertyId": null,
+  "workId": null,
+  "coreArticleUrl": null
+}
+
+### Update a draft wiki page
+POST {{baseUrl}}/fansub/manage/wiki/pages/{{wikiPageId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Updated wiki guide",
+  "body": "The updated guide.",
+  "intellectualPropertyId": null,
+  "workId": null,
+  "coreArticleUrl": "#/articles/00000000-0000-0000-0000-000000000002",
+  "expectedVersion": {{expectedVersion}}
+}
+
+### Publish the exact draft version
+POST {{baseUrl}}/fansub/manage/wiki/pages/{{wikiPageId}}/publish
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{expectedVersion}}
+}
+
+### Soft-delete a wiki page at its observed version
+POST {{baseUrl}}/fansub/manage/wiki/pages/{{wikiPageId}}/delete/versioned
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{expectedVersion}}
+}
+
+### Restore a deleted wiki page at its observed version
+POST {{baseUrl}}/fansub/manage/wiki/pages/{{wikiPageId}}/restore/versioned
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{expectedVersion}}
+}
+
+### Permanently delete a soft-deleted wiki page at its observed version
+POST {{baseUrl}}/fansub/manage/wiki/pages/{{wikiPageId}}/hard/delete/versioned
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{expectedVersion}}
+}
+

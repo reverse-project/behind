@@ -1,4 +1,6 @@
 using Behind.Core.Domain;
+using Behind.Core.Database;
+using Behind.Core.Database.DataTransferObjects;
 
 namespace Behind.Tests.Domain;
 
@@ -118,6 +120,20 @@ public sealed class PrivateMessagingVisibilityTests
         Assert.False(PrivateMessagingVisibility.CanReadMessage(system, Recipients, invalid, Viewer(Other, true)));
         Assert.False(PrivateMessagingVisibility.CanReadMessage(
             system, Recipients, invalid with { IsInitial = true }, Viewer(Visible)));
+    }
+
+    [Fact]
+    public void ReportModeratorsCanReadAndReplyWithoutBeingRecipients()
+    {
+        var report = Conversation with { IsReport = true };
+        var moderator = new PrivateMessagingViewer(Other, new HashSet<Guid>(), false, true);
+        var ordinaryUser = Viewer(Other);
+
+        Assert.True(PrivateMessagingVisibility.CanReadConversation(report, Recipients, moderator));
+        Assert.False(PrivateMessagingVisibility.CanReadConversation(report, Recipients, ordinaryUser));
+        Assert.True(PrivateMessagingVisibility.TryGetReplyRecipient(report, Recipients, moderator, Root, out var audience));
+        Assert.Equal(None, audience);
+        Assert.False(PrivateMessagingVisibility.TryGetReplyRecipient(report, Recipients, ordinaryUser, Root, out _));
     }
 
     [Fact]

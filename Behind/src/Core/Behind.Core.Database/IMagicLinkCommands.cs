@@ -1,5 +1,6 @@
 using Behind.Common;
 using Behind.Core.Domain;
+using Behind.Core.Database.DataTransferObjects;
 
 namespace Behind.Core.Database;
 

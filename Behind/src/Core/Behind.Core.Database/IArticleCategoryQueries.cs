@@ -11,9 +11,7 @@ public interface IArticleCategoryQueries
         Option<Guid> HeaderImageId);
 
     Task<PagedResult<ArticleCategoryListing>> List(
-        Flipper flipper,
-        Option<string> search,
-        Option<string> letter,
+        ListRequest request,
         DeletionState state,
         CancellationToken cancellationToken = default);
 

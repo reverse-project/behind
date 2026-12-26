@@ -3,6 +3,8 @@ using System.Text.Json;
 using Behind.Common;
 using Behind.Common.Database;
 using Behind.Common.Database.Modules;
+using Behind.Common.Modules;
+using Behind.Common.WebApi.ProfileSections;
 using Behind.Core.Database;
 using Behind.Core.Database.Auditing;
 using Behind.Core.Database.Commands;
@@ -13,6 +15,8 @@ using Behind.Tests.Helpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Behind.Tests.CoreWebApi.Endpoints;
 
@@ -74,6 +78,31 @@ public sealed class PublicProfileEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task PublicAccountLabelSearchExposesOnlyBoundedHumanPublicLabels()
+    {
+        await using var context = _factory.CreateContext();
+        var id = await DatabaseSeedHelper.SeedHumanUserAsync(context, "private@example.test");
+        for (var index = 0; index < 21; index++)
+        {
+            await DatabaseSeedHelper.SeedHumanUserAsync(context, $"person-{index}@example.test");
+        }
+        var profiles = Profiles(context);
+
+        var matches = await profiles.SearchPublicLabels("  test  ", 100, CancellationToken.None);
+        var shortQuery = await profiles.SearchPublicLabels("t", 20, CancellationToken.None);
+        var overlongQuery = await profiles.SearchPublicLabels(new string('t', 101), 20, CancellationToken.None);
+        var emailQuery = await profiles.SearchPublicLabels("private@", 20, CancellationToken.None);
+        var bounded = await profiles.SearchPublicLabels("test", 100, CancellationToken.None);
+
+        Assert.Equal(20, matches.Count);
+        Assert.Contains(new IModuleUsers.PublicAccountLabel(id, id.ToUserLabel("Test User")), matches);
+        Assert.Empty(shortQuery);
+        Assert.Empty(overlongQuery);
+        Assert.Empty(emailQuery);
+        Assert.Equal(20, bounded.Count);
+    }
+
+    [Fact]
     public async Task PrivateMessageActionRequiresBothGrantsAndAnotherHumanProfile()
     {
         await using var context = _factory.CreateContext();
@@ -98,6 +127,60 @@ public sealed class PublicProfileEndpointsTests : IDisposable
         var anonymous = Assert.IsType<JsonHttpResult<PublicProfileEndpoints.ProfileResponse>>(
             await GetProfile(target, new DefaultHttpContext(), context));
         Assert.False(anonymous.Value!.Permissions.CanSendPrivateMessage);
+    }
+
+    [Fact]
+    public async Task ProfileSectionsIncludeOnlyEnabledModuleProvidersForExistingUsers()
+    {
+        await using var context = _factory.CreateContext();
+        var userId = await DatabaseSeedHelper.SeedHumanUserAsync(context, "sections@test.com");
+        var provider = new TestProfileSectionProvider();
+        using var services = new ServiceCollection()
+            .AddSingleton(provider)
+            .BuildServiceProvider();
+        var modules = new ModuleCatalog([
+            new ModuleDescriptor("example", "Example")
+            {
+                ServiceContributions = [new TestProfileSectionContribution()]
+            }
+        ]);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Backend:Modules:example"] = "false" }).Build();
+        var availability = new ModuleAvailability(configuration);
+
+        var disabled = Assert.IsType<JsonHttpResult<PublicProfileEndpoints.ProfileSectionsResponse>>(
+            await PublicProfileEndpoints.GetSections(userId, new DefaultHttpContext(), Profiles(context),
+                modules, availability, services, default));
+        Assert.Empty(disabled.Value!.Sections);
+        Assert.Equal(0, provider.Calls);
+
+        configuration["Backend:Modules:example"] = "true";
+        var enabled = Assert.IsType<JsonHttpResult<PublicProfileEndpoints.ProfileSectionsResponse>>(
+            await PublicProfileEndpoints.GetSections(userId, new DefaultHttpContext(), Profiles(context),
+                modules, availability, services, default));
+        Assert.Single(enabled.Value!.Sections);
+        Assert.Equal(userId, provider.LastUserId);
+        Assert.IsType<NotFound>(await PublicProfileEndpoints.GetSections(Guid.NewGuid(), new DefaultHttpContext(),
+            Profiles(context), modules, availability, services, default));
+        Assert.Equal(1, provider.Calls);
+    }
+
+    private sealed class TestProfileSectionContribution : IModuleServiceContribution
+    {
+        public Type ServiceType => typeof(TestProfileSectionProvider);
+    }
+
+    private sealed class TestProfileSectionProvider : IProfileSectionProvider
+    {
+        public int Calls { get; private set; }
+        public Guid LastUserId { get; private set; }
+
+        public Task<IReadOnlyList<ProfileSection>> GetSections(Guid userId, CancellationToken cancellationToken)
+        {
+            Calls++;
+            LastUserId = userId;
+            return Task.FromResult<IReadOnlyList<ProfileSection>>([new("example.section", [])]);
+        }
     }
 
     [Fact]

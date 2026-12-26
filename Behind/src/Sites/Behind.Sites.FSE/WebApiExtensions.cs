@@ -10,6 +10,8 @@ using Behind.Core.WebApi;
 using Behind.Sites.FSE.Database.Postgres;
 using Behind.Sites.FSE.Database.Sqlite;
 using Behind.Sport.WebApi;
+using Behind.Sport.Database.Sqlite;
+using Behind.Sport.Database.Postgres;
 using Scalar.AspNetCore;
 
 namespace Behind.Sites.FSE;
@@ -33,6 +35,8 @@ public static class WebApiExtensions
                 .GetOptionAware<DatabaseConfiguration>().GetOrElse(new DatabaseConfiguration());
             database.RegisterSqlite<FseContextSqlite>(builder);
             database.RegisterPostgres<FseContextPostgres>(builder);
+            database.RegisterSqliteModule<SportContextSqlite>(builder, SportModule.Descriptor);
+            database.RegisterPostgresModule<SportContextPostgres>(builder, SportModule.Descriptor);
 
             return builder;
         }

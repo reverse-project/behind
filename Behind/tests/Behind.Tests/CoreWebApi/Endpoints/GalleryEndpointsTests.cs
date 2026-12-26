@@ -114,7 +114,7 @@ public class GalleryEndpointsTests
     public async Task Manage_ReportsDraftOrPublishedAndNewerDrafts()
     {
         var queries = Substitute.For<IGalleryQueries>();
-        queries.ListManaged(default!, default, default, default, default).ReturnsForAnyArgs(Page(
+        queries.ListManaged(default!, default, default).ReturnsForAnyArgs(Page(
             Managed(),
             Managed(Some(1L)),
             Managed(Some(1L), latest: 3)));
@@ -143,14 +143,14 @@ public class GalleryEndpointsTests
             deleted: true);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
-        await queries.DidNotReceiveWithAnyArgs().ListManaged(default!, default, default, default, default);
+        await queries.DidNotReceiveWithAnyArgs().ListManaged(default!, default, default);
     }
 
     [Fact]
     public async Task Manage_DeletedGalleries_AreListedForHoldersOfTheGrantAndMarkedDeleted()
     {
         var queries = Substitute.For<IGalleryQueries>();
-        queries.ListManaged(default!, default, default, default, default).ReturnsForAnyArgs(Page(Managed()));
+        queries.ListManaged(default!, default, default).ReturnsForAnyArgs(Page(Managed()));
         queries.GetLetters(default, default, default).ReturnsForAnyArgs([]);
 
         var result = await GalleryEndpoints.Manage(
@@ -160,7 +160,8 @@ public class GalleryEndpointsTests
             deleted: true);
 
         Assert.True(Assert.Single(Assert.IsType<JsonHttpResult<GalleryManageResponse>>(result).Value!.Galleries.Items).IsDeleted);
-        await queries.Received(1).ListManaged(Arg.Any<Flipper>(), None, None, DeletionState.Deleted, Arg.Any<CancellationToken>());
+        await queries.Received(1).ListManaged(
+            Arg.Any<ListRequest>(), DeletionState.Deleted, Arg.Any<CancellationToken>());
     }
 
     [Fact]

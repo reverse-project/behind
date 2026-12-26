@@ -9,7 +9,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -70,7 +69,7 @@ public sealed class SubaccountMigrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image is required.");
-        await using var postgres = new PostgreSqlBuilder(image).Build();
+        await using var postgres = PostgresTestContainer.Builder(image).Build();
         await postgres.StartAsync();
         await using var db = new CoreContextPostgres(
             new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options);
@@ -119,11 +118,17 @@ public sealed class SubaccountMigrationTests
             Assert.Contains(false, await db.Subaccounts.Select(link => link.IsActive).ToListAsync());
             var session = await db.GetRepository<Session, Guid>().TryFindAsync(legacySession);
             Assert.True(session.Match(() => false, value => value is ValidSession valid
-                && valid.FamilyPrimaryUserId == primary && valid.FamilyManagerUserId == None));
+                && valid.FamilyPrimaryUser.Match(() => false, user => user is HumanUser { DisplayName: "Primary" })
+                && valid.FamilyManagerUser == None));
+            Assert.Equal(primary, await db.Sessions
+                .Where(value => EF.Property<Guid>(value, "Id") == legacySession)
+                .Select(value => EF.Property<Guid?>(value, "FamilyPrimaryId"))
+                .SingleAsync());
             await db.Database.MigrateAsync();
             session = await db.GetRepository<Session, Guid>().TryFindAsync(legacySession);
             Assert.True(session.Match(() => false, value => value is ValidSession valid
-                && valid.FamilyPrimaryUserId == primary && valid.FamilyManagerUserId == None));
+                && valid.FamilyPrimaryUser.Match(() => false, user => user is HumanUser { DisplayName: "Primary" })
+                && valid.FamilyManagerUser == None));
             var credential = await db.UserSwitchPins.Include(pin => pin.User).SingleAsync();
             Assert.Equal(legacyChild, db.GetKey(credential.User));
             Assert.Equal(new PinHash("legacy-hash"), credential.PinHash);
@@ -156,12 +161,12 @@ public sealed class SubaccountMigrationTests
         var child = new HumanUser
         {
             DisplayName = "Child",
-            Birthday = new DateOnly(2012, 4, 12),
-            PendingParentId = primary,
-            PendingLinkRequestId = requestId
+            Birthday = new DateOnly(2012, 4, 12)
         };
         var other = new HumanUser { DisplayName = "Other" };
         db.Users.AddRange(child, other);
+        db.Entry(child).Property<Guid?>("PendingParentId").CurrentValue = primary;
+        db.Entry(child).Property<Guid?>("PendingLinkRequestId").CurrentValue = requestId;
         await db.SaveChangesAsync();
         var childId = db.GetKey(child);
         var otherId = db.GetKey(other);
@@ -197,10 +202,10 @@ public sealed class SubaccountMigrationTests
             .Include(account => account.User)
             .SingleAsync();
         Assert.Equal(primary, db.GetKey(link.PrimaryUser));
-        Assert.Null(link.PrimaryUser.PendingParentId);
-        Assert.Null(link.PrimaryUser.PendingLinkRequestId);
-        Assert.Equal(primary, link.User.PendingParentId);
-        Assert.Equal(requestId, link.User.PendingLinkRequestId);
+        Assert.Null(db.Entry(link.PrimaryUser).Property<Guid?>("PendingParentId").CurrentValue);
+        Assert.Null(db.Entry(link.PrimaryUser).Property<Guid?>("PendingLinkRequestId").CurrentValue);
+        Assert.Equal(primary, db.Entry(link.User).Property<Guid?>("PendingParentId").CurrentValue);
+        Assert.Equal(requestId, db.Entry(link.User).Property<Guid?>("PendingLinkRequestId").CurrentValue);
         Assert.Equal(childId, db.GetKey(link.User));
         var pin = await db.UserSwitchPins.SingleAsync();
         Assert.Equal((PinHash?)"legacy-hash", pin.PinHash);

@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
-using Behind.Common;
 using Behind.Common.Scheduling;
 using Behind.Core.Domain.Converters;
 
@@ -12,31 +11,6 @@ public enum ScheduleNotification
     Always,
     Success,
     Failure
-}
-
-public enum ScheduleParticipantKind
-{
-    Role,
-    User,
-    Email
-}
-
-public sealed record ScheduleParticipant(ScheduleParticipantKind Kind, string Value)
-{
-    public const int MaxValueLength = 320;
-}
-
-[TypeConverter(typeof(ScheduleParticipantsTypeConverter))]
-[JsonConverter(typeof(ScheduleParticipantsJsonConverter))]
-public sealed record ScheduleParticipants(IReadOnlyList<ScheduleParticipant> Items)
-{
-    public static readonly ScheduleParticipants Empty = new([]);
-
-    public bool Equals(ScheduleParticipants? other) =>
-        other is not null && Items.SequenceEqual(other.Items);
-
-    public override int GetHashCode() =>
-        Items.Aggregate(0, (hash, item) => HashCode.Combine(hash, item));
 }
 
 [TypeConverter(typeof(ScheduleParametersTypeConverter))]
@@ -57,14 +31,12 @@ public sealed record ScheduleParameters(IReadOnlyDictionary<string, string> Valu
 }
 
 public sealed record Schedule(
-    VersionedKey<Guid> Id,
     string Name,
     CronExpression Cron,
     string Action,
     ScheduleParameters Parameters,
     bool Enabled,
-    ScheduleNotification Notify,
-    ScheduleParticipants Participants)
+    ScheduleNotification Notify)
 {
     public const string EntityType = nameof(Schedule);
     public const int MaxNameLength = 200;
@@ -74,15 +46,4 @@ public sealed record Schedule(
     public const int MaxParticipantsLength = 50_000;
     public const int MaxNotifyLength = 16;
 
-    public Schedule(
-        string name,
-        CronExpression cron,
-        string action,
-        ScheduleParameters parameters,
-        bool enabled,
-        ScheduleNotification notify,
-        ScheduleParticipants participants)
-        : this(new VersionedKey<Guid>(Guid.Empty), name, cron, action, parameters, enabled, notify, participants)
-    {
-    }
 }

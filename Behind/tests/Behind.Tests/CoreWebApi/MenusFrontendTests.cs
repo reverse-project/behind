@@ -106,6 +106,16 @@ public class MenusFrontendTests
     }
 
     [Fact]
+    public void Header_WrapsLongNavigationWithoutBreakingWordsAtMediumWidths()
+    {
+        var css = Read("css/app.css");
+
+        Assert.Contains(".navbar-collapse > menu-items > .navbar-nav", css);
+        Assert.Contains("flex-wrap: wrap;", css);
+        Assert.Contains("overflow-wrap: break-word;", css);
+    }
+
+    [Fact]
     public void MenuItems_OpenTheSubmenusOnHoverThroughTheBootstrapDropdownOnlyWhenAsked()
     {
         var component = Read("components/menuitems.js");

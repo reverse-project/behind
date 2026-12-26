@@ -40,8 +40,8 @@ public sealed class HttpAuditActorProviderTests
         var userId = Guid.NewGuid();
         _accessor.HttpContext.Returns(ContextWith(new Claim(SessionClaimTypes.SessionId, sessionId.ToString())));
         _sessionQueries.TryFindActor(sessionId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<Option<ISessionQueries.SessionActor>>(
-                Some(new ISessionQueries.SessionActor(userId, None))));
+            .Returns(Task.FromResult<Option<SessionActor>>(
+                Some(new SessionActor(userId, None))));
 
         Assert.Equal(AuditActor.ForUser(userId), await Provider.GetCurrentAsync());
     }
@@ -54,8 +54,8 @@ public sealed class HttpAuditActorProviderTests
         var impersonatorId = Guid.NewGuid();
         _accessor.HttpContext.Returns(ContextWith(new Claim(SessionClaimTypes.SessionId, sessionId.ToString())));
         _sessionQueries.TryFindActor(sessionId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<Option<ISessionQueries.SessionActor>>(
-                Some(new ISessionQueries.SessionActor(userId, Some(impersonatorId)))));
+            .Returns(Task.FromResult<Option<SessionActor>>(
+                Some(new SessionActor(userId, Some(impersonatorId)))));
 
         var actor = await Provider.GetCurrentAsync();
 
@@ -69,7 +69,7 @@ public sealed class HttpAuditActorProviderTests
         var sessionId = Guid.NewGuid();
         _accessor.HttpContext.Returns(ContextWith(new Claim(SessionClaimTypes.SessionId, sessionId.ToString())));
         _sessionQueries.TryFindActor(sessionId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<Option<ISessionQueries.SessionActor>>(None));
+            .Returns(Task.FromResult<Option<SessionActor>>(None));
 
         Assert.Equal(AuditActor.Anonymous, await Provider.GetCurrentAsync());
     }

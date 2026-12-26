@@ -43,12 +43,16 @@ Minden szkript naplózza az előrehaladást, Linux x64 és ARM64 képet készít
 | [`publish-core-database-migrator-container.sh`](../../../../tools/publish-core-database-migrator-container.sh) | Core adatbázis-migrátor |
 | [`publish-web-container.sh`](../../../../tools/publish-web-container.sh) | Webalkalmazás |
 | [`publish-web-database-migrator-container.sh`](../../../../tools/publish-web-database-migrator-container.sh) | Web adatbázis-migrátor |
+| [`publish-web-tools-container.sh`](../../../../tools/publish-web-tools-container.sh) | Web Tools gazdagép (`web-tools`, a Compose és a Helm chart használja) |
 | [`publish-sites-fse-container.sh`](../../../../tools/publish-sites-fse-container.sh) | FSE webhely |
 | [`publish-sites-fse-database-migrator-container.sh`](../../../../tools/publish-sites-fse-database-migrator-container.sh) | FSE adatbázis-migrátor |
 | [`publish-sites-fse-tools-container.sh`](../../../../tools/publish-sites-fse-tools-container.sh) | FSE Tools parancssori alkalmazás |
 | [`publish-sites-rpdothu-container.sh`](../../../../tools/publish-sites-rpdothu-container.sh) | RP.hu webhely |
 | [`publish-sites-rpdothu-database-migrator-container.sh`](../../../../tools/publish-sites-rpdothu-database-migrator-container.sh) | RP.hu adatbázis-migrátor |
 | [`publish-sites-rpdothu-tools-container.sh`](../../../../tools/publish-sites-rpdothu-tools-container.sh) | RP.hu Tools parancssori alkalmazás |
+| [`publish-sites-behinddothu-container.sh`](../../../../tools/publish-sites-behinddothu-container.sh) | Behind.hu webhely |
+| [`publish-sites-behinddothu-database-migrator-container.sh`](../../../../tools/publish-sites-behinddothu-database-migrator-container.sh) | Behind.hu adatbázis-migrátor |
+| [`publish-sites-behinddothu-tools-container.sh`](../../../../tools/publish-sites-behinddothu-tools-container.sh) | Behind.hu Tools parancssori alkalmazás |
 | [`publish-all.sh`](../../../../tools/publish-all.sh) | Az összes közzétételi szkript futtatása |
 
 ## Telepítések frissítése
@@ -59,16 +63,17 @@ A frissítőszkriptet a telepítés Compose-fájlját tartalmazó könyvtárból
 bash /path/to/Behind/tools/refresh-web.sh
 bash /path/to/Behind/tools/refresh-site-fse.sh
 bash /path/to/Behind/tools/refresh-site-rpdothu.sh
+bash /path/to/Behind/tools/refresh-site-behinddothu.sh
 ```
 
-A webes szkript a `core-tools`, `web-database-migrator` és `web` szolgáltatásokat használja; a webhelyszkriptek a `site-fse-tools`, `site-fse-database-migrator`, `site-fse`, illetve a megfelelő `site-rpdothu-*` szolgáltatásokat. Külön Compose-példa található a [webes](../../../../examples/container-compose), az [FSE](../../../../examples/container-compose-site-fse) és az [RP.hu](../../../../examples/container-compose-site-rpdothu) telepítéshez. Például:
+A webes Compose-szkript a `web-tools`, `web-database-migrator` és `web` szolgáltatásokat használja; a Helm chart ugyanezt a különálló `web-tools` képet használja a webes indítási konfigurációhoz. A webhelyszkriptek a megfelelő `site-<név>-tools`, `site-<név>-database-migrator` és `site-<név>` szolgáltatásokat használják. Külön Compose-példa található a [webes](../../../../examples/container-compose), az [FSE](../../../../examples/container-compose-site-fse), az [RP.hu](../../../../examples/container-compose-site-rpdothu) és a [Behind.hu](../../../../examples/container-compose-site-behinddothu) telepítéshez. Például:
 
 ```bash
 cd Behind/examples/container-compose-site-fse
 bash ../../tools/refresh-site-fse.sh
 ```
 
-A webhelypéldák saját `config` és `data` könyvtárban tartják a konfigurációt és az adatokat. Az FSE alapértelmezett portja 8081, az RP.hu-é 8082. A port vagy a nyilvános cím módosításakor a `BEHIND_PORT` és a `BEHIND_FRONTEND_URL` értékét együtt állítsa be. Az indítási konfiguráció létrehozása megőrzi a meglévő beállításokat; a frontend URL későbbi változtatásakor a meglévő `frontend.json` fájlt is módosítani kell. A webhely indítása előtt futtassa a tools és migrátor szolgáltatást: hiányzó konfigurációs fájloknál a bind csatolás hibával leáll, nem hoz létre könyvtárat.
+A webhelypéldák saját `config` és `data` könyvtárban tartják a konfigurációt és az adatokat. Az FSE alapértelmezett portja 8081, az RP.hu-é 8082, a Behind.hu-é 8083. A port vagy a nyilvános cím módosításakor a `BEHIND_PORT` és a `BEHIND_FRONTEND_URL` értékét együtt állítsa be. Az indítási konfiguráció létrehozása megőrzi a meglévő beállításokat; a frontend URL későbbi változtatásakor a meglévő `frontend.json` fájlt is módosítani kell. A webhely indítása előtt futtassa a tools és migrátor szolgáltatást: hiányzó konfigurációs fájloknál a bind csatolás hibával leáll, nem hoz létre könyvtárat.
 
 Az opcionális argumentumok sorrendben a regisztri és a repository prefixe. A prefix alapértelmezése `<regisztri>/reverse-project/behind`, és az adott regisztrihez kell tartoznia:
 
@@ -78,4 +83,4 @@ bash /path/to/Behind/tools/refresh-web.sh registry.example.com:5000 registry.exa
 
 A szkriptek a `BEHIND_REPOSITORY` változót átadják a Compose-nak. Egyéni prefixhez használja a `${BEHIND_REPOSITORY:-ghcr.io/reverse-project/behind}` értéket minden szolgáltatás képnevében, a mellékelt példához hasonlóan. Eltérő képnevek esetén a szkriptek a letöltés és a konténerek futtatása előtt leállnak.
 
-A `refresh-all.sh` egyszer jelentkezik be, majd ugyanabban a Compose-projektben sorban frissíti a webes, FSE és RP.hu telepítést; minden szolgáltatásuknak szerepelnie kell benne. Hiba esetén leáll, de a végrehajtott migrációkat és frissítéseket nem vonja vissza. Migráció előtt készítsen adatbázis-mentést, és számoljon az esetleges leállással.
+A `refresh-all.sh` egyszer jelentkezik be, majd ugyanabban a Compose-projektben sorban frissíti a webes, FSE, RP.hu és Behind.hu telepítést; minden szolgáltatásuknak szerepelnie kell benne. Hiba esetén leáll, de a végrehajtott migrációkat és frissítéseket nem vonja vissza. Migráció előtt készítsen adatbázis-mentést, és számoljon az esetleges leállással.

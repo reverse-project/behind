@@ -11,6 +11,16 @@
 
 Both grants belong to the `Developers` role. Administrators never have these grants.
 
+Changes saved through Settings, including generated and rotated secrets, are recorded
+in the audit log with the acting user (and impersonated user, if applicable), file
+and changed field names only. Values, credentials and provider names are not recorded.
+Rejected or unchanged writes do not produce entries. File and database writes cannot
+be atomic: if audit saving fails after a file write, the request fails explicitly but
+the file may already have changed. Check both the configuration and audit log before
+retrying. Changes made outside Settings are not covered by this audit.
+Settings requests are serialized within one application process; other processes
+and background file writers do not share that lock and can overlap an audit.
+
 ## Tabs
 
 All known settings are shown even when their JSON properties are missing or null.
@@ -36,6 +46,8 @@ The explicit role grant reset still resets that role's grants to its defaults.
 Switches apply without restarting the server. Saving module switches refreshes
 the browser to rebuild its routes and widgets. Other open browsers must reload
 to remove already rendered content; server access is blocked immediately.
+For example, disabling FanSub hides its catalog, teams, Wiki and site widgets
+without deleting their stored data.
 
 The **caching.json** tab controls HybridCache. **Provider** is a dropdown containing
 **Memory** (default) and **RedisCompatible** (Valkey). **Key** names a connection
@@ -46,7 +58,16 @@ caching. A missing key or empty/missing connection uses memory only. Save and
 restart the application for changes to take effect. Existing installations can
 generate this file with `startup create --skip-existing`.
 
-Every configuration file that exists next to the application gets a tab: `appsettings.json`, `backend.json`, `database.json`, `email.json`, `frontend.json` and `security.json`, plus the file of every module that has one (for example `markdownviewer.json` of the [Documentation](./managing-markdown-viewer.md) module). Except for `email.json` and the `appsettings` files, which have their own forms (see below), a tab lists the settings of the file grouped by section, for example `Security › Jwt`. Text settings are text boxes, on and off settings are switches and numbers are number boxes.
+Every configuration file that exists next to the application gets a tab:
+`appsettings.json`, `backend.json`, `caching.json`, `database.json`,
+`email.json`, `frontend.json` and `security.json`, plus the file of every
+installed module that has one (for example `fansub.json`,
+`databasemigrator.json` or `markdownviewer.json` of the
+[Documentation](./managing-markdown-viewer.md) module). Except for `email.json`
+and the `appsettings` files, which have their own forms (see below), a tab lists
+the settings of the file grouped by section, for example `Security › Jwt`.
+Text settings are text boxes, on and off settings are switches and numbers are
+number boxes.
 
 The limits of the site image carousels are the numbers of `frontend.json` (`Frontend › Carousels`): **MaxSlides** (images per carousel), **MinIntervalSeconds** and **MaxIntervalSeconds** (the allowed seconds per image), **IntervalSeconds** (what a new carousel starts with), **MaxCaptionLength** and **MaxImageBytes**. See [Managing sites](./managing-sites.md).
 
@@ -126,6 +147,29 @@ Passwords, secret keys, signing keys, tokens and connection strings are never sh
 Except for the startup-only settings listed below, changes apply immediately without restarting. The same is true when you edit a configuration file by hand: the application watches `database.json`, `backend.json`, `email.json`, `security.json`, `frontend.json` and `appsettings.json` and reloads them when they change. A file that is not valid JSON, or values that cannot be used, are refused and the previous values stay active (the problem is written to the log). In a container with a mounted volume the file watcher needs `DOTNET_USE_POLLING_FILE_WATCHER=true`; a change is then picked up within a few seconds.
 
 The values read once at startup are OpenID Connect (`Security:Oidc`), the data protection certificate and keys (`Security:DataProtection`), the OpenTelemetry settings and the database provider.
+
+## Database migration
+
+The optional **Database migrator** page under **Administration** requires
+`RawDatabase.Manage`. Before starting, configure `databasemigrator.json`:
+`DatabaseMigrator:SourceKey` and `TargetKey` select different named connections
+from `ConnectionStrings`, and `SourceProvider` and `TargetProvider` select
+SQLite or PostgreSQL. The database migrator must be installed for its settings
+tab and administration page to appear.
+
+Choose **Start migration** to align the target schema with the source migrations
+and run a full copy. The page reports its state, stage and number of copied rows;
+**Abort migration** requests cancellation. A full copy replaces rows in the
+target tables it copies. Back up both databases, use a target whose existing
+data can be replaced, and pause writes to the source for the final move. Do not
+switch the application to the target until the migration reports **Succeeded**.
+
+After success, change the application's **database.json** provider and
+connection key to the target and restart the application; the application's
+database provider is read at startup. The database migrator also provides an
+advanced incremental-copy schedule action. It requires `IncrementalEnabled`
+and correctly configured table/sequence mappings in `databasemigrator.json`;
+see [Managing schedules](./managing-schedules.md) before scheduling it.
 
 ## Generate and Rotate
 

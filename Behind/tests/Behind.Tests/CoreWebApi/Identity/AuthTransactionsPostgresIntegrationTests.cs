@@ -10,7 +10,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreWebApi.Identity;
 
@@ -22,7 +21,7 @@ public sealed class AuthTransactionsPostgresIntegrationTests
     {
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
-        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image is required.")).Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>()
@@ -37,7 +36,7 @@ public sealed class AuthTransactionsPostgresIntegrationTests
             {
                 saved.SetResult();
                 await resume.Task;
-                await new RoleCommands(context, AccessCatalog.Core).AssignBuiltIn(
+                await new RoleCommands(context, BuiltInAccessPersistence.Core).AssignBuiltIn(
                     call.Arg<Guid>(), call.Arg<BuiltInRole>(), call.Arg<CancellationToken>());
             });
         var store = new IdentityStore(context, new UserQueries(context), new EmailQueries(context),
@@ -60,7 +59,7 @@ public sealed class AuthTransactionsPostgresIntegrationTests
     {
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
-        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image is required.")).Build();
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<CoreContextPostgres>()

@@ -4,7 +4,6 @@ using static Behind.Common.FunctionalExtensions;
 namespace Behind.Core.Domain;
 
 public sealed record Site(
-    VersionedKey<Guid> Id,
     string Title,
     string Slug,
     string Content,
@@ -19,7 +18,7 @@ public sealed record Site(
     public const int MaxSections = 30;
 
     public Site(string title, string slug, string content, DateTimeOffset createdAt, bool hideTitle = false)
-        : this(new VersionedKey<Guid>(Guid.Empty), title, slug, content, None, createdAt, hideTitle)
+        : this(title, slug, content, None, createdAt, hideTitle)
     {
     }
 }

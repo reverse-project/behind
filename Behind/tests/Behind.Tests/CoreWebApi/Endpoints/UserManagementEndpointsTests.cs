@@ -36,8 +36,9 @@ public class UserManagementEndpointsTests
         _access.GetUserAccess(TargetId, Arg.Any<CancellationToken>()).Returns(UserAccess.Empty);
         foreach (var role in ManagedRole.All)
         {
-            _roleQueries.GetRoleById(role.Role.Id, Arg.Any<CancellationToken>())
-                .Returns(Some(new IRoleQueries.RoleResult(role.Role.Id, role.Role.Role)));
+            var roleId = BuiltInAccessPersistence.RoleId(role.Role.Role.Name);
+            _roleQueries.GetRoleById(roleId, Arg.Any<CancellationToken>())
+                .Returns(Some(new IRoleQueries.RoleResult(roleId, role.Role.Role)));
         }
     }
 
@@ -152,8 +153,8 @@ public class UserManagementEndpointsTests
         {
             Grants = Some<IEnumerable<Grant>>([(Grant)"RawDatabase.Manage"])
         };
-        _roleQueries.GetRoleById(BuiltInAccess.Administrators.Id, Arg.Any<CancellationToken>())
-            .Returns(Some(new IRoleQueries.RoleResult(BuiltInAccess.Administrators.Id, role)));
+        _roleQueries.GetRoleById(BuiltInAccessPersistence.Administrators.Id, Arg.Any<CancellationToken>())
+            .Returns(Some(new IRoleQueries.RoleResult(BuiltInAccessPersistence.Administrators.Id, role)));
         var result = await UserManagementEndpoints.Elevate(TargetId, "administrator", SignedIn(), _gate,
             _roleCommands, _roleQueries, _access);
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
@@ -169,7 +170,7 @@ public class UserManagementEndpointsTests
             "Banned",
             ban: Some(new IWallOfShameQueries.ActiveBan("rude", None)));
         var developer = Managed(Guid.NewGuid(), "Dev", [DomainConstants.DevelopersRole]);
-        _users.ListUsers(new Flipper(1, UserManagementEndpoints.DefaultPageSize), None, None, DeletionState.Active, Now, Arg.Any<CancellationToken>())
+        _users.ListUsers(new ListRequest(new Flipper(1, UserManagementEndpoints.DefaultPageSize), None, None), DeletionState.Active, Now, Arg.Any<CancellationToken>())
             .Returns(new PagedResult<IUserManagementQueries.ManagedUser>(
                 3,
                 1,
@@ -200,9 +201,10 @@ public class UserManagementEndpointsTests
     {
         var context = SignedIn();
         _users.ListUsers(
-                new Flipper(3, UserManagementEndpoints.MaxPageSize),
-                Some("ada"),
-                Some("A"),
+                new ListRequest(
+                    new Flipper(3, UserManagementEndpoints.MaxPageSize),
+                    Some("ada"),
+                    Some("A")),
                 DeletionState.Active,
                 Now,
                 Arg.Any<CancellationToken>())
@@ -240,16 +242,14 @@ public class UserManagementEndpointsTests
             letter: letter);
 
         Assert.IsType<BadRequest>(result);
-        await _users.DidNotReceiveWithAnyArgs().ListUsers(default!, default, default, default, default);
+        await _users.DidNotReceiveWithAnyArgs().ListUsers(default!, default, default, default);
     }
 
     [Fact]
     public async Task Get_OtherLetterBucket_IsAccepted()
     {
         _users.ListUsers(
-                Arg.Any<Flipper>(),
-                None,
-                Some("#"),
+                Arg.Is<ListRequest>(request => request.Letter == Some("#")),
                 DeletionState.Active,
                 Now,
                 Arg.Any<CancellationToken>())
@@ -560,7 +560,7 @@ public class UserManagementEndpointsTests
     public async Task Get_UnconfirmedEmail_OffersConfirmEmailToModerators()
     {
         var unconfirmed = Managed(TargetId, "Unconfirmed") with { EmailConfirmed = false };
-        _users.ListUsers(new Flipper(1, UserManagementEndpoints.DefaultPageSize), None, None, DeletionState.Active, Now, Arg.Any<CancellationToken>())
+        _users.ListUsers(new ListRequest(new Flipper(1, UserManagementEndpoints.DefaultPageSize), None, None), DeletionState.Active, Now, Arg.Any<CancellationToken>())
             .Returns(new PagedResult<IUserManagementQueries.ManagedUser>(
                 1,
                 1,
@@ -616,7 +616,7 @@ public class UserManagementEndpointsTests
         var result = await UserManagementEndpoints.Get(SignedIn(), _gate, _users, new FixedTimeProvider(Now), deleted: true);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeHttpResult>(result).StatusCode);
-        await _users.DidNotReceiveWithAnyArgs().ListUsers(default!, default, default, default, default, default);
+        await _users.DidNotReceiveWithAnyArgs().ListUsers(default!, default, default, default);
     }
 
     [Fact]
@@ -624,7 +624,7 @@ public class UserManagementEndpointsTests
     {
         SignedInAs(ActorId, developer: true);
         var removed = Managed(TargetId, "Removed") with { State = DeletionState.Deleted };
-        _users.ListUsers(new Flipper(1, UserManagementEndpoints.DefaultPageSize), None, None, DeletionState.Deleted, Now, Arg.Any<CancellationToken>())
+        _users.ListUsers(new ListRequest(new Flipper(1, UserManagementEndpoints.DefaultPageSize), None, None), DeletionState.Deleted, Now, Arg.Any<CancellationToken>())
             .Returns(new PagedResult<IUserManagementQueries.ManagedUser>(
                 1,
                 1,
@@ -797,7 +797,7 @@ public class UserManagementEndpointsTests
     {
         SignedInAs(ActorId, developer: true);
         var removed = Managed(TargetId) with { State = DeletionState.Deleted };
-        _users.ListUsers(Arg.Any<Flipper>(), None, None, DeletionState.Deleted, Now, Arg.Any<CancellationToken>())
+        _users.ListUsers(Arg.Any<ListRequest>(), DeletionState.Deleted, Now, Arg.Any<CancellationToken>())
             .Returns(new PagedResult<IUserManagementQueries.ManagedUser>(
                 1, 1, 1, 10, Some<IEnumerable<IUserManagementQueries.ManagedUser>>([removed])));
         _users.GetLetters(None, DeletionState.Deleted, Arg.Any<CancellationToken>())

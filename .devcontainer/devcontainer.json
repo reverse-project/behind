@@ -1,6 +1,6 @@
 {
   "name": "Behind",
-  "image": "mcr.microsoft.com/dotnet/sdk:11.0",
+  "image": "mcr.microsoft.com/dotnet/sdk:11.0.101",
   "mounts": [
     "source=${localEnv:XDG_RUNTIME_DIR}/podman/podman.sock,target=/run/podman/podman.sock,type=bind"
   ],
@@ -28,7 +28,7 @@
       "version": "lts"
     }
   },
-  "updateContentCommand": "apt-get update && apt-get install -y ffmpeg podman",
+  "updateContentCommand": "apt-get update && apt-get install -y ffmpeg podman podman-compose",
   "postCreateCommand": "dotnet --info && dotnet new list && ffmpeg -version",
   "remoteEnv": {
     "DOTNET_CLI_TELEMETRY_OPTOUT": "1",

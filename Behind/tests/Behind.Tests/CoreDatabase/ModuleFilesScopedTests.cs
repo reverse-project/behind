@@ -6,7 +6,6 @@ using Behind.Core.Database.Postgres;
 using Behind.Core.Database.Queries;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -31,7 +30,7 @@ public sealed class ModuleFilesScopedPostgresIntegrationTests
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
         var image = configuration["Postgres:Image"]
             ?? throw new InvalidOperationException("Postgres:Image must be configured.");
-        await using var postgres = new PostgreSqlBuilder(image).WithLabel("behind.test", "scoped-vfs").Build();
+        await using var postgres = PostgresTestContainer.Builder(image).WithLabel("behind.test", "scoped-vfs").Build();
         await postgres.StartAsync();
         await using var context = new CoreContextPostgres(
             new DbContextOptionsBuilder<CoreContextPostgres>().UseNpgsql(postgres.GetConnectionString()).Options);
@@ -102,6 +101,16 @@ internal static class ScopedVfsAssertions
         Assert.Equal(None, await files.OpenScoped(type, parent, Guid.NewGuid()));
         await store.Received(1).Read(Arg.Any<string>(), Arg.Any<CancellationToken>());
 
+        var queries = new VfsQueries(context, store);
+        Assert.Equal(None, await queries.OpenScoped(type, parent, Guid.Empty));
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            var inTransaction = await queries.OpenScoped(type, parent, current);
+            Assert.NotEqual(None, inTransaction);
+            Assert.Same(transaction, context.Database.CurrentTransaction);
+            await transaction.RollbackAsync();
+        }
+
         store.Read($"{type}/{parent:D}/{second:D}", Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<Option<byte[]>>(None));
         Assert.Equal(None, await files.OpenScoped(type, parent, second));
@@ -141,6 +150,8 @@ internal static class ScopedVfsAssertions
         Assert.Equal(2, await context.VfsFiles.OfKey(movedType).CountAsync());
         Assert.Equal(2, await context.VfsFiles.OfKey(unattached).CountAsync());
         Assert.Equal(2, await context.VfsFiles.OfKey(current).CountAsync());
+        Assert.False(await files.DeleteUnscopedFile(type, current));
+        Assert.False(await files.DeleteUnscopedFile(otherType, unattached));
 
         await using (var transaction = await context.Database.BeginTransactionAsync(
                          System.Data.IsolationLevel.Serializable))
@@ -188,6 +199,8 @@ internal static class ScopedVfsAssertions
         Assert.True(await files.DeleteScopedFile(otherType, parent, movedType));
         Assert.Empty(await context.VfsFiles.OfKey(movedParent).ToListAsync());
         Assert.Empty(await context.VfsFiles.OfKey(movedType).ToListAsync());
+        Assert.True(await files.DeleteUnscopedFile(type, unattached));
+        Assert.Empty(await context.VfsFiles.OfKey(unattached).ToListAsync());
         await store.DidNotReceive().Delete(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
@@ -195,8 +208,8 @@ internal static class ScopedVfsAssertions
         AbstractCoreContext context, Guid key, long version, string type, Guid? parent, string name,
         string contentType = "text/plain", long length = 1)
     {
-        var file = new VfsFile(type, name, contentType, length, parent);
-        context.VfsFiles.Add(file);
+        var file = new VfsFile(type, name, contentType, length);
+        context.AddVfsFile(file, parent.ToOption());
         context.Entry(file).StampVersionedKey(key, version);
     }
 }

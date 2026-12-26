@@ -17,6 +17,7 @@ using Behind.Web.Tools;
 using Behind.Web.Database.Sqlite;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -56,7 +57,7 @@ public sealed class ModuleMcpPipelineTests : IAsyncLifetime
                     () => new FixedAuditActorProvider(AuditActor.Anonymous), TimeProvider.System)).Options,
                 application.Services.GetRequiredService<ModuleCatalog>());
             await seed.EnsureBuiltInUsersAsync();
-            await context.EnsureBuiltInRolesAsync(application.Services.GetRequiredService<AccessCatalog>());
+            await context.EnsureBuiltInRolesAsync(application.Services.GetRequiredService<BuiltInAccessCatalog>());
             credential = (await scope.ServiceProvider.GetRequiredService<IServiceUserStore>().Create("module agent", default))
                 .Match(() => throw new InvalidOperationException("Service user creation failed."), value => value);
         }
@@ -100,7 +101,7 @@ public sealed class ModuleMcpPipelineTests : IAsyncLifetime
     {
         await using var scope = application.Services.CreateAsyncScope();
         await new AccessCommands(scope.ServiceProvider.GetRequiredService<AbstractCoreContext>())
-            .SetUserAccess(serviceId, [BuiltInAccess.Users.Id], new AccessSelection(grants, restrictions));
+            .SetUserAccess(serviceId, [BuiltInAccessPersistence.Users.Id], new AccessSelection(grants, restrictions));
     }
 
     [Fact]
@@ -154,7 +155,13 @@ public sealed class ModuleMcpPipelineTests : IAsyncLifetime
         var expected = ((IEndpointRouteBuilder)application).DataSources.SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>().Where(endpoint => endpoint.Metadata.GetMetadata<ModuleEndpoint>() is not null
                 && !endpoint.RoutePattern.RawText!.Contains("/images", StringComparison.Ordinal)
-                && !endpoint.RoutePattern.RawText.StartsWith("/markdownviewer/files", StringComparison.Ordinal))
+                && !endpoint.RoutePattern.RawText.Contains("/covers", StringComparison.Ordinal)
+                && !endpoint.RoutePattern.RawText.StartsWith("/markdownviewer/files", StringComparison.Ordinal)
+                && endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Any(response =>
+                    response.StatusCode == 204
+                    || response.StatusCode is >= 200 and < 300
+                    && response.ContentTypes.Any(contentType =>
+                        contentType.Split(';')[0].Trim() is "application/json" or "application/problem+json")))
             .SelectMany(endpoint => endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(method =>
                 method + " " + Regex.Replace(endpoint.RoutePattern.RawText!, @"\{(?:\*\*)?([^}:?]+)(?::[^}]+)?\}",
                     "{$1}", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))));

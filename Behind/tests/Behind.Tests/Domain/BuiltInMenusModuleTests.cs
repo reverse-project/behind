@@ -25,7 +25,7 @@ public class BuiltInMenusModuleTests
         var admin = items.Single(item => item.Id == NotesModule.AdminMenuItemId);
 
         Assert.Equal(MenuItemKind.User, admin.Kind);
-        Assert.Equal([BuiltInAccess.Administrators.Id, BuiltInAccess.Developers.Id], admin.RoleIds);
+        Assert.Equal([BuiltInAccessPersistence.Administrators.Id, BuiltInAccessPersistence.Developers.Id], admin.RoleIds);
     }
 
     [Fact]
@@ -33,6 +33,6 @@ public class BuiltInMenusModuleTests
     {
         var item = new ModuleMenuItem(Guid.NewGuid(), "Internals", "#/internals", 5, ModuleMenuKind.User, ModuleAudience.Developer);
 
-        Assert.Equal([BuiltInAccess.Developers.Id], item.ToBuiltIn().RoleIds);
+        Assert.Equal([BuiltInAccessPersistence.Developers.Id], item.ToBuiltIn().RoleIds);
     }
 }

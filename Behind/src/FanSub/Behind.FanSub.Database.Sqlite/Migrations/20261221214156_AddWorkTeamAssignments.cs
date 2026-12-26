@@ -1,0 +1,45 @@
+using System;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace Behind.FanSub.Database.Sqlite.Migrations;
+
+/// <inheritdoc />
+public partial class _20261221214156_AddWorkTeamAssignments : Migration
+{
+    /// <inheritdoc />
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "FanSubWorkTeamAssignments",
+            columns: table => new
+            {
+                Key = table.Column<Guid>(type: "TEXT", nullable: false),
+                Version = table.Column<long>(type: "INTEGER", nullable: false),
+                TeamId = table.Column<Guid>(type: "TEXT", nullable: false),
+                WorkId = table.Column<Guid>(type: "TEXT", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_FanSubWorkTeamAssignments", x => new { x.Key, x.Version });
+            });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_FanSubWorkTeamAssignments_TeamId",
+            table: "FanSubWorkTeamAssignments",
+            column: "TeamId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_FanSubWorkTeamAssignments_WorkId",
+            table: "FanSubWorkTeamAssignments",
+            column: "WorkId");
+    }
+
+    /// <inheritdoc />
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropTable(
+            name: "FanSubWorkTeamAssignments");
+    }
+}

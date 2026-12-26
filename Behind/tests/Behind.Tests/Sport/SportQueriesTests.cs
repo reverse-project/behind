@@ -110,7 +110,14 @@ public sealed class SportQueriesTests : IDisposable
         Assert.Equal(["Bob"], (await _bed.ListAsync<PlayerListing>(filter: SportFilter.Empty with { Team = world.United, Season = world.Season })).Select(row => row.FirstName));
         Assert.Equal(["Ada"], (await _bed.ListAsync<PlayerListing>(filter: SportFilter.Empty with { Position = world.Goalie })).Select(row => row.FirstName));
         Assert.Equal(["Bob"], (await _bed.ListAsync<PlayerListing>(search: "ZED")).Select(row => row.FirstName));
-        Assert.Equal(["Z"], await _bed.WithQueriesAsync<PlayerListing, IReadOnlyList<string>>(queries => queries.GetLetters(new ListRequest(new Flipper(1, 10), "bob", None, DeletionState.Active, SportFilter.Empty))));
+        Assert.Equal(
+            ["Z"],
+            await _bed.WithQueriesAsync<PlayerListing, IReadOnlyList<string>>(
+                queries => queries.GetLetters(
+                    new SportListRequest(
+                        new ListRequest(new Flipper(1, 10), Some("bob"), None),
+                        DeletionState.Active,
+                        SportFilter.Empty))));
         Assert.Equal(["Ada"], (await _bed.ListAsync<PlayerListing>(letter: "L")).Select(row => row.FirstName));
     }
 
@@ -150,6 +157,86 @@ public sealed class SportQueriesTests : IDisposable
     }
 
     [Fact]
+    public async Task MembershipListing_KeepsThePositionOfADeletedPlayer()
+    {
+        var discipline = await _bed.CreateDisciplineAsync();
+        var position = await _bed.CreatePositionAsync(discipline);
+        var player = await _bed.CreatePlayerAsync(discipline, position: position);
+        var season = await _bed.CreateSeasonAsync(discipline);
+        var team = await _bed.CreateTeamAsync(discipline);
+        await _bed.CreateMembershipAsync(player, season, team);
+        await _bed.WithCommandsAsync<PlayerDraft, bool>(commands => commands.Delete(player));
+
+        var membership = Assert.Single(await _bed.ListAsync<PlayerSeasonListing>());
+
+        Assert.Equal((player, position, "Goalkeeper"), (membership.PlayerId, membership.PositionId, membership.PositionName));
+    }
+
+    [Fact]
+    public async Task SubjectNames_KeepSameIdSubjectsSeparatedByDomainScope()
+    {
+        var discipline = await _bed.CreateDisciplineAsync();
+        var player = await _bed.CreatePlayerAsync(discipline);
+        await using var context = _bed.Read();
+        var team = new Team("Rovers", null, null, null, null, null);
+        context.Teams.Add(team);
+        context.Entry(team).Property<Guid>("Key").CurrentValue = player;
+        context.Entry(team).Property<long>("Version").CurrentValue = 1;
+        context.Entry(team).Property<Guid>("DisciplineId").CurrentValue = discipline;
+        await context.SaveChangesAsync();
+
+        var names = await new SportLookups(context).SubjectNames([
+            (player, StatScope.Player),
+            (player, StatScope.Team)
+        ]);
+        var playerName = names[(player, StatScope.Player)];
+        var teamName = names[(player, StatScope.Team)];
+
+        Assert.Equal("Ada Lovelace", playerName.Name);
+        Assert.Equal("Ada", playerName.FirstName.GetOrElse(string.Empty));
+        Assert.Equal("Lovelace", playerName.LastName.GetOrElse(string.Empty));
+        Assert.Equal("Rovers", teamName.Name);
+        Assert.True(teamName.FirstName.IsNone());
+        Assert.True(teamName.LastName.IsNone());
+    }
+
+    [Fact]
+    public async Task Lookups_HydrateRequiredAndOptionalDomainRelationships()
+    {
+        var world = await BuildAsync();
+        var membershipId = (await _bed.ListAsync<PlayerSeasonListing>())
+            .Single(row => row.PlayerId == world.Ada && row.SeasonId == world.Season).Id;
+        var statRows = await _bed.ListAsync<StatListing>();
+        var playerStat = statRows.Single(row => row.SubjectId == world.Ada && row.SeasonId == world.Season).Id;
+        var teamStat = statRows.Single(row => row.SubjectId == world.Rovers).Id;
+        await using var context = _bed.Read();
+        var lookups = new SportLookups(context);
+
+        var players = await lookups.Players([world.Ada, world.Bob]);
+        Assert.Equal("Soccer", players[world.Ada].Discipline.Name);
+        Assert.Equal("Goalkeeper", players[world.Ada].Position.Match(() => throw new InvalidOperationException(), value => value).Name);
+        Assert.Equal("Soccer", players[world.Ada].Position.Match(() => throw new InvalidOperationException(), value => value).Discipline.Name);
+        Assert.True(players[world.Bob].Position.IsNone());
+        Assert.Equal("Soccer", (await lookups.Positions([world.Goalie]))[world.Goalie].Discipline.Name);
+        Assert.Equal("Soccer", (await lookups.StatTypes([world.Goals]))[world.Goals].Discipline.Name);
+        Assert.Equal("Soccer", (await lookups.Seasons([world.Season]))[world.Season].Discipline.Name);
+        Assert.Equal("Soccer", (await lookups.Teams([world.Rovers]))[world.Rovers].Discipline.Name);
+
+        var membership = (await lookups.Latest(context.PlayerSeasons, [membershipId]))[membershipId];
+        Assert.Equal(("Ada", "2025/26", "Rovers"),
+            (membership.Player.FirstName, membership.Season.Name, membership.Team.Name));
+        Assert.Equal("Soccer", membership.Player.Discipline.Name);
+
+        var stats = await lookups.Latest(context.Stats, [playerStat, teamStat]);
+        Assert.Equal("2025/26", stats[playerStat].Season.Name);
+        Assert.Equal("Goals", stats[playerStat].StatType.Name);
+        Assert.Equal("Ada", stats[playerStat].Player.Match(() => throw new InvalidOperationException(), value => value).FirstName);
+        Assert.True(stats[playerStat].Team.IsNone());
+        Assert.Equal("Rovers", stats[teamStat].Team.Match(() => throw new InvalidOperationException(), value => value).Name);
+        Assert.True(stats[teamStat].Player.IsNone());
+    }
+
+    [Fact]
     public async Task Find_ReturnsTheLatestVersionOrNone()
     {
         var world = await BuildAsync();
@@ -178,7 +265,10 @@ public sealed class SportQueriesTests : IDisposable
     {
         await using var context = _bed.Read();
         var queries = new DisciplineQueries(context);
-        var request = new ListRequest(new Flipper(1, 10), None, None, DeletionState.Deleted, SportFilter.Empty);
+        var request = new SportListRequest(
+            new ListRequest(new Flipper(1, 10), None, None),
+            DeletionState.Deleted,
+            SportFilter.Empty);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
@@ -192,7 +282,10 @@ public sealed class SportQueriesTests : IDisposable
     {
         await using var context = _bed.Read();
         var queries = new DisciplineQueries(context);
-        var request = new ListRequest(new Flipper(1, 10), None, None, DeletionState.Deleted, SportFilter.Empty);
+        var request = new SportListRequest(
+            new ListRequest(new Flipper(1, 10), None, None),
+            DeletionState.Deleted,
+            SportFilter.Empty);
         using var outer = context.SoftDelete.IncludeDeleted();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -314,10 +407,9 @@ public sealed class SportQueriesTests : IDisposable
     [Fact]
     public void SeasonRecencyPrefersStartThenEndThenMinimum()
     {
-        var discipline = Guid.NewGuid();
-        var start = new Season(discipline, "start", new DateOnly(2026, 1, 2), new DateOnly(2026, 12, 1));
-        var end = new Season(discipline, "end", null, new DateOnly(2025, 12, 1));
-        var none = new Season(discipline, "none", null, null);
+        var start = new Season("start", new DateOnly(2026, 1, 2), new DateOnly(2026, 12, 1));
+        var end = new Season("end", null, new DateOnly(2025, 12, 1));
+        var none = new Season("none", null, null);
 
         Assert.Equal(new DateOnly(2026, 1, 2), start.Recency);
         Assert.Equal(new DateOnly(2025, 12, 1), end.Recency);
@@ -330,7 +422,7 @@ public sealed class SportQueriesTests : IDisposable
         var id = Guid.NewGuid();
         var rows = new Dictionary<Guid, Season>
         {
-            [id] = new(Guid.NewGuid(), "season", null, null)
+            [id] = new("season", null, null)
         };
 
         Assert.True(rows.Find(Some(id)).Match(() => false, _ => true));

@@ -14,6 +14,9 @@ define(["models/http", "models/i18n"], function (http, i18n) {
         get: function (id) {
             return http.get("/users/profiles/" + encodeURIComponent(id)).then(result);
         },
+        sections: function (id) {
+            return http.get("/users/profiles/" + encodeURIComponent(id) + "/sections").then(result);
+        },
         details: function () {
             return http.get("/profile/details").then(result);
         },

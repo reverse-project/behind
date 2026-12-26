@@ -14,18 +14,20 @@ public sealed class PlayerConfiguration : IEntityTypeConfiguration<Player>
         builder.ToTable(TableName);
         builder.HasVersionedKey();
 
-        builder.Property(player => player.DisciplineId).IsRequired();
+        builder.Ignore(player => player.Discipline);
+        builder.Ignore(player => player.Position);
+        builder.Property<Guid>("DisciplineId").IsRequired();
         builder.Property(player => player.FirstName).HasMaxLength(Player.MaxNameLength).IsRequired();
         builder.Property(player => player.LastName).HasMaxLength(Player.MaxNameLength).IsRequired();
         builder.Property(player => player.BirthDate).IsRequired(false);
         builder.Property(player => player.Nationality).HasMaxLength(Player.MaxNationalityLength).IsRequired(false);
-        builder.Property(player => player.PositionId).IsRequired(false);
+        builder.Property<Guid?>("PositionId").IsRequired(false);
         builder.Property(player => player.HeightCm).IsRequired(false);
         builder.Property(player => player.WeightKg).IsRequired(false);
         builder.Property(player => player.DominantSide).HasConversion<string>().HasMaxLength(20).IsRequired(false);
         builder.Property(player => player.Biography).HasMaxLength(Player.MaxBiographyLength).IsRequired(false);
 
-        builder.HasIndex(player => player.DisciplineId);
-        builder.HasIndex(player => player.PositionId);
+        builder.HasIndex("DisciplineId");
+        builder.HasIndex("PositionId");
     }
 }

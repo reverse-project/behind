@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using static Behind.Common.FunctionalExtensions;
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.Infrastructure.Localization;
 using Behind.Core.Common.Configuration;
 using Behind.Core.Database;
 using Behind.Core.Domain;
@@ -14,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.FileProviders;
 using NSubstitute;
 
 namespace Behind.Tests.CoreWebApi.Endpoints;
@@ -57,6 +59,30 @@ public sealed class LayoutEndpointsTests
         var value = Assert.IsType<LayoutConfiguration>(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
         Assert.Single(value.Layouts);
         Assert.False(value.Layouts[0].Deleted);
+    }
+
+    [Fact]
+    public async Task PublicReadSelectsLocaleFallbackAndRemovesHiddenAssignments()
+    {
+        var service = Substitute.For<ILayoutService>();
+        service.Read(Arg.Any<CancellationToken>()).Returns(new LayoutConfiguration
+        {
+            DefaultLayout = "unavailable",
+            Layouts = [new SiteLayout { Id = "neutral" }, new SiteLayout { Id = "localized", Locale = "hu-HU" },
+                new SiteLayout { Id = "deleted", Deleted = true }],
+            Assignments = [new("/visible", "localized"), new("/hidden", "deleted")]
+        });
+        var http = new DefaultHttpContext();
+        http.Items[Behind.Core.WebApi.Middleware.ContentLocaleMiddleware.Header] = "hu-HU";
+        var result = await LayoutEndpoints.Get(service, default, Catalog, EnabledAvailability, http);
+        var value = Assert.IsType<LayoutConfiguration>(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
+        Assert.Equal("localized", value.DefaultLayout);
+        Assert.Equal(["neutral", "localized"], value.Layouts.Select(layout => layout.Id));
+        Assert.Equal("/visible", Assert.Single(value.Assignments).Route);
+
+        service.Read(Arg.Any<CancellationToken>()).Returns(new LayoutConfiguration { Layouts = [] });
+        result = await LayoutEndpoints.Get(service, default, Catalog, EnabledAvailability, http);
+        Assert.Equal("", Assert.IsType<LayoutConfiguration>(Assert.IsAssignableFrom<IValueHttpResult>(result).Value).DefaultLayout);
     }
 
     [Theory]
@@ -162,5 +188,34 @@ public sealed class LayoutEndpointsTests
 
         await files.Received(1).Attach(VfsTypes.Layouts, LayoutConfiguration.ImagesKey,
             Arg.Is<IReadOnlyCollection<Guid>>(keys => keys.Count == 2 && keys.Contains(image) && keys.Contains(badgeImage)), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SaveValidatesAndNormalizesLayoutLocales()
+    {
+        var file = Substitute.For<IFileInfo>();
+        file.Name.Returns("en-US.json");
+        file.CreateReadStream().Returns(_ => new MemoryStream("{}"u8.ToArray()));
+        var contents = Substitute.For<IDirectoryContents>();
+        contents.GetEnumerator().Returns(_ => ((IEnumerable<IFileInfo>)[file]).GetEnumerator());
+        var provider = Substitute.For<IFileProvider>();
+        provider.GetDirectoryContents(LocaleCatalog.Directory).Returns(contents);
+        var locales = new LocaleCatalog(provider);
+        var service = Substitute.For<ILayoutService>();
+        var authorization = Substitute.For<IAuthorizationService>();
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), ManagedListExtensions.DeletedRecordsGrant)
+            .Returns(AuthorizationResult.Failed());
+        var request = new LayoutConfiguration { Layouts = [new SiteLayout { Locale = "fr-FR" }] };
+        async Task<IResult> Save(LayoutConfiguration input) => await LayoutEndpoints.Save(
+            input, new DefaultHttpContext(), authorization, service, Options.Create(new SecurityConfiguration()),
+            NullLogger<LayoutService>.Instance, Substitute.For<IVfsCommands>(), default, locales);
+        Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Save(request)).StatusCode);
+        await service.DidNotReceiveWithAnyArgs().Save(default!, default, default);
+        var normalized = request with { Layouts = [new SiteLayout { Locale = "en-US" }] };
+        service.Save(Arg.Any<LayoutConfiguration>(), false, Arg.Any<CancellationToken>())
+            .Returns(new LayoutSaveResult(None, Some(normalized)));
+        await Save(request with { Layouts = [new SiteLayout { Locale = "EN-us" }] });
+        await service.Received(1).Save(Arg.Is<LayoutConfiguration>(value =>
+            value.Layouts.Single().Locale == "en-US"), false, default);
     }
 }

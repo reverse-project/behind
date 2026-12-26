@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using System.Data.Common;
-using Testcontainers.PostgreSql;
 
 namespace Behind.Tests.CoreDatabase;
 
@@ -23,7 +22,7 @@ public sealed class AuthenticationConflictPostgresTests
     {
         using var configuration = new ConfigurationManager();
         configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "postgresql.testsettings.json"));
-        await using var postgres = new PostgreSqlBuilder(configuration["Postgres:Image"]!).Build();
+        await using var postgres = PostgresTestContainer.Builder(configuration["Postgres:Image"]!).Build();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var cancellationToken = timeout.Token;
         await postgres.StartAsync(cancellationToken);

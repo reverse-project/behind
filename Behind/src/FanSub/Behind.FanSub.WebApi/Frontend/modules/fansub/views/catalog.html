@@ -1,0 +1,376 @@
+<main class="fansub-catalog container" data-bind="tAttr: { 'aria-label': 'fansub.catalog.title' }">
+    <p class="text-body-secondary" data-bind="visible: loading, t: 'content.loading'">Loading...</p>
+    <div class="alert alert-warning" role="alert" data-bind="visible: error, text: error"></div>
+    <!-- ko if: property -->
+    <article>
+        <!-- ko ifnot: isWorkPage -->
+        <a href="#/fansub/catalog" data-bind="t: 'fansub.catalog.back'">All catalog entries</a>
+        <h1 class="h2" data-bind="text: property().name"></h1>
+        <fansub-favourite-button params="kind: 'ip', targetId: property().id, label: 'fansub.favourites.property', onChanged: refreshLikers"></fansub-favourite-button>
+        <div class="fansub-catalog__details">
+            <!-- ko if: property().coverImageUrl -->
+            <fansub-authenticated-image params="src: property().coverImageUrl, alt: property().name, className: 'fansub-catalog__cover'"></fansub-authenticated-image>
+            <!-- /ko -->
+            <div class="fansub-catalog__metadata">
+                <p class="fansub-catalog__description" data-bind="text: property().description"></p>
+                <section class="mt-4" data-bind="visible: property().aliases.length">
+                    <h2 class="h4" data-bind="t: 'fansub.catalog.aliases'">Also known as</h2>
+                    <ul data-bind="foreach: property().aliases">
+                        <li data-bind="text: $data"></li>
+                    </ul>
+                </section>
+                <section class="mt-4" data-bind="visible: property().genres.length">
+                    <h2 class="h4" data-bind="t: 'fansub.catalog.genres'">Genres</h2>
+                    <ul data-bind="foreach: property().genres">
+                        <li data-bind="text: $data"></li>
+                    </ul>
+                </section>
+            </div>
+        </div>
+        <section class="fansub-catalog-index mt-4" data-bind="visible: property().works.length">
+            <h2 class="h4" data-bind="t: 'fansub.catalog.works'">Works</h2>
+            <div class="fansub-work-list" role="list" data-bind="foreach: property().works">
+                <article class="fansub-work-list__item" role="listitem">
+                    <a class="fansub-work-list__link"
+                       data-bind="attr: { href: $root.workHref(id), 'aria-label': name }">
+                        <div class="fansub-catalog-poster__artwork fansub-work-list__cover">
+                            <div class="fansub-catalog-poster__placeholder" aria-hidden="true"></div>
+                            <!-- ko if: coverImageUrl -->
+                            <fansub-authenticated-image params="src: coverImageUrl, alt: '', className: 'fansub-catalog-poster__image'"></fansub-authenticated-image>
+                            <!-- /ko -->
+                        </div>
+                        <div class="fansub-work-list__body">
+                            <h3 class="fansub-catalog-poster__title" data-bind="text: name"></h3>
+                            <p class="small text-body-secondary mb-0" data-bind="text: $root.workKindLabel(kind)"></p>
+                            <p class="fansub-catalog-poster__description" data-bind="visible: description, text: description"></p>
+                            <section class="fansub-work-list__progress">
+                                <h4 class="h6" data-bind="t: 'fansub.works.translationProgress'">Translation progress</h4>
+                                <p class="small text-body-secondary" data-bind="visible: !translationProgress.length, t: 'fansub.catalog.noUnitReleases'">No published translations.</p>
+                                <div class="d-grid gap-2" data-bind="foreach: translationProgress">
+                                    <div>
+                                        <div class="d-flex justify-content-between gap-2">
+                                            <strong data-bind="text: $root.languageLabel(locale)"></strong>
+                                            <span><span data-bind="text: $root.unitHeading($parent.kind)"></span>: <span data-bind="text: $root.progressCount(completedUnits, totalUnits)"></span></span>
+                                        </div>
+                                        <!-- ko if: totalUnits != null && totalUnits > 0 -->
+                                        <div class="progress" role="progressbar" data-bind="attr: { 'aria-label': $root.languageLabel(locale), 'aria-valuenow': $root.progressPercent(completedUnits, totalUnits), 'aria-valuemin': 0, 'aria-valuemax': 100 }">
+                                            <div class="progress-bar" data-bind="style: { width: $root.progressPercent(completedUnits, totalUnits) + '%' }"></div>
+                                        </div>
+                                        <!-- /ko -->
+                                        <!-- ko if: $parent.groups.length -->
+                                        <div class="d-flex justify-content-between gap-2 mt-2">
+                                            <span data-bind="text: $root.groupHeading($parent.kind)"></span>
+                                            <span data-bind="text: $root.progressCount($root.completedGroups($parent.groups, locale), $parent.groups.length)"></span>
+                                        </div>
+                                        <!-- ko if: $root.completedGroups($parent.groups, locale) != null -->
+                                        <div class="progress" role="progressbar" data-bind="attr: { 'aria-label': $root.groupHeading($parent.kind) + ' - ' + $root.languageLabel(locale), 'aria-valuenow': $root.progressPercent($root.completedGroups($parent.groups, locale), $parent.groups.length), 'aria-valuemin': 0, 'aria-valuemax': 100 }">
+                                            <div class="progress-bar" data-bind="style: { width: $root.progressPercent($root.completedGroups($parent.groups, locale), $parent.groups.length) + '%' }"></div>
+                                        </div>
+                                        <!-- /ko -->
+                                        <!-- /ko -->
+                                    </div>
+                                </div>
+                            </section>
+                        </div>
+                    </a>
+                </article>
+            </div>
+        </section>
+        <!-- /ko -->
+        <!-- ko if: isWorkPage && !isGroupCatalog -->
+        <a class="fansub-catalog__back" data-bind="attr: { href: propertyHref }, t: 'fansub.catalog.backToWorks'">Back to works</a>
+        <p class="fansub-catalog__eyebrow" data-bind="text: property().name"></p>
+        <section class="mt-4" data-bind="visible: selectedWork">
+            <div class="d-grid gap-3" role="list" data-bind="foreach: selectedWork() ? [selectedWork()] : []">
+                <article class="card fansub-work-detail" role="listitem">
+                    <div class="card-body">
+                        <div class="fansub-catalog__details">
+                            <div class="fansub-catalog__detail-cover">
+                                <!-- ko if: coverImageUrl -->
+                                <fansub-authenticated-image params="src: coverImageUrl, alt: name, className: 'fansub-catalog__cover'"></fansub-authenticated-image>
+                                <!-- /ko -->
+                                <!-- ko ifnot: coverImageUrl -->
+                                <div class="fansub-catalog-poster__artwork fansub-catalog__cover-placeholder" aria-hidden="true"><div class="fansub-catalog-poster__placeholder"></div></div>
+                                <!-- /ko -->
+                            </div>
+                            <div class="fansub-catalog__metadata">
+                                <h1 class="h3 card-title" data-bind="text: name"></h1>
+                                <fansub-subscription-button params="workId: id"></fansub-subscription-button>
+                                <p class="card-text fansub-catalog__description" data-bind="visible: description, text: description"></p>
+                                <p class="small text-body-secondary">
+                                    <span data-bind="t: 'fansub.catalog.workKindLabel'">Type:</span>
+                                    <span data-bind="text: $root.workKindLabel(kind)"></span>
+                                </p>
+                                <p><span class="badge rounded-pill text-bg-secondary" data-bind="text: $root.workStatusLabel(status)"></span></p>
+                            </div>
+                        </div>
+                        <section class="fansub-work-detail__panel" data-bind="visible: translationProgress && translationProgress.length">
+                            <h4 class="h6" data-bind="t: 'fansub.works.translationProgress'">Translation progress</h4>
+                            <div class="d-grid gap-2" data-bind="foreach: translationProgress">
+                                <div>
+                                    <div class="d-flex justify-content-between gap-2">
+                                        <strong data-bind="text: $root.languageLabel(locale)"></strong>
+                                        <span><span data-bind="text: $root.unitHeading($parent.kind)"></span>: <span data-bind="text: $root.progressCount(completedUnits, totalUnits)"></span></span>
+                                    </div>
+                                    <!-- ko if: totalUnits != null && totalUnits > 0 -->
+                                    <div class="progress" role="progressbar" data-bind="attr: { 'aria-label': $root.languageLabel(locale), 'aria-valuenow': $root.progressPercent(completedUnits, totalUnits), 'aria-valuemin': 0, 'aria-valuemax': 100 }">
+                                        <div class="progress-bar" data-bind="style: { width: $root.progressPercent(completedUnits, totalUnits) + '%' }"></div>
+                                    </div>
+                                    <!-- /ko -->
+                                    <!-- ko if: $parent.groups.length -->
+                                    <div class="d-flex justify-content-between gap-2 mt-2">
+                                        <span data-bind="text: $root.groupHeading($parent.kind)"></span>
+                                        <span data-bind="text: $root.progressCount($root.completedGroups($parent.groups, locale), $parent.groups.length)"></span>
+                                    </div>
+                                    <!-- ko if: $root.completedGroups($parent.groups, locale) != null -->
+                                    <div class="progress" role="progressbar" data-bind="attr: { 'aria-label': $root.groupHeading($parent.kind) + ' - ' + $root.languageLabel(locale), 'aria-valuenow': $root.progressPercent($root.completedGroups($parent.groups, locale), $parent.groups.length), 'aria-valuemin': 0, 'aria-valuemax': 100 }">
+                                        <div class="progress-bar" data-bind="style: { width: $root.progressPercent($root.completedGroups($parent.groups, locale), $parent.groups.length) + '%' }"></div>
+                                    </div>
+                                    <!-- /ko -->
+                                    <!-- /ko -->
+                                </div>
+                            </div>
+                        </section>
+                        <section class="fansub-work-detail__panel" data-bind="visible: aliases.length">
+                            <h4 class="h6" data-bind="t: 'fansub.catalog.aliases'">Also known as</h4>
+                            <ul data-bind="foreach: aliases">
+                                <li data-bind="text: $data"></li>
+                            </ul>
+                        </section>
+                        <section class="fansub-work-detail__panel" data-bind="visible: genres.length">
+                            <h4 class="h6" data-bind="t: 'fansub.catalog.genres'">Genres</h4>
+                            <ul data-bind="foreach: genres">
+                                <li data-bind="text: $data"></li>
+                            </ul>
+                        </section>
+                        <section class="fansub-work-detail__panel">
+                            <h4 class="h6" data-bind="t: 'fansub.catalog.contributors'">Translation teams and credits</h4>
+                            <p class="text-danger" role="alert" data-bind="visible: $root.workContributorsError, text: $root.workContributorsError"></p>
+                            <p class="small text-body-secondary" data-bind="visible: $root.loadingWorkContributors, t: 'content.loading'">Loading...</p>
+                            <!-- ko ifnot: $root.workContributorsError -->
+                            <p class="small text-body-secondary" data-bind="visible: !$root.loadingWorkContributors() && !$root.workContributors().teams.length && !$root.workContributors().credits.length, t: 'fansub.catalog.noContributors'">No published teams or credits.</p>
+                            <div data-bind="visible: $root.workContributors().teams.length">
+                                <h5 class="h6" data-bind="t: 'fansub.catalog.translationTeams'">Translation teams</h5>
+                                <ul data-bind="foreach: $root.workContributors().teams">
+                                    <li><span data-bind="text: name"></span> <span class="text-body-secondary" data-bind="text: shortCode ? '(' + shortCode + ')' : ''"></span></li>
+                                </ul>
+                            </div>
+                            <div data-bind="visible: $root.workContributors().credits.length">
+                                <h5 class="h6" data-bind="t: 'fansub.catalog.credits'">Credits</h5>
+                                <ul data-bind="foreach: $root.workContributors().credits">
+                                    <li>
+                                        <!-- ko if: $data.accountId -->
+                                        <a data-bind="text: personName, attr: { href: '#/user/' + encodeURIComponent($data.accountId) }"></a>
+                                        <!-- /ko -->
+                                        <!-- ko ifnot: $data.accountId -->
+                                        <span data-bind="text: personName"></span>
+                                        <!-- /ko -->
+                                        <span data-bind="text: position ? ' - ' + position : ''"></span>
+                                    </li>
+                                </ul>
+                            </div>
+                            <!-- /ko -->
+                        </section>
+                        <section class="fansub-work-detail__panel" data-bind="visible: relationships.length">
+                            <h4 class="h6" data-bind="t: 'fansub.catalog.relationships'">Related works</h4>
+                            <ul data-bind="foreach: relationships">
+                                <li>
+                                    <span data-bind="text: $root.relationshipKindLabel(kind)"></span>:
+                                    <a data-bind="attr: { href: href }, text: relatedWorkName"></a>
+                                </li>
+                            </ul>
+                        </section>
+                        <section class="fansub-work-detail__panel" data-bind="visible: $root.workNewsGroups().length || $root.workNewsError()">
+                            <h4 class="h6" data-bind="t: 'fansub.workNews.title'">News groups</h4>
+                            <p class="text-danger" role="alert" data-bind="visible: $root.workNewsError, text: $root.workNewsError"></p>
+                            <ul data-bind="foreach: $root.workNewsGroups">
+                                <li><a data-bind="text: title, attr: { href: url }"></a></li>
+                            </ul>
+                        </section>
+                        <section class="fansub-work-detail__panel" data-bind="visible: ungroupedUnits.length">
+                            <h4 class="h6" data-bind="text: groups.length ? $root.ungroupedHeading(kind) : $root.unitHeading(kind)"></h4>
+                            <!-- ko if: kind === 'AnimeSeries' -->
+                            <label><span data-bind="t: 'fansub.units.fillerFilter'">Episode type</span>
+                                <select class="form-select" data-bind="value: $root.episodeFilter">
+                                                    <option value="" data-bind="t: 'fansub.units.allEpisodes'">All episodes</option>
+                                    <option value="false" data-bind="t: 'fansub.units.nonFiller'">Non-filler</option>
+                                    <option value="true" data-bind="t: 'fansub.units.filler'">Filler</option>
+                                </select>
+                            </label>
+                            <!-- /ko -->
+                            <p data-bind="visible: !$root.filteredUngroupedUnits().length, t: 'fansub.units.noMatchingEpisodes'">No matching episodes.</p>
+                            <ul data-bind="foreach: $root.filteredUngroupedUnits">
+                                <li>
+                                    <!-- ko if: $data.coverImageUrl -->
+                                    <fansub-authenticated-image params="src: coverImageUrl, alt: name, className: 'img-thumbnail object-fit-cover me-2', width: 48, height: 64"></fansub-authenticated-image>
+                                    <!-- /ko -->
+                                    <span data-bind="text: name"></span>
+                                    <!-- ko if: $root.selectedWork().kind === 'AnimeSeries' -->
+                                    <span class="badge text-bg-secondary" data-bind="t: isFiller ? 'fansub.units.filler' : 'fansub.units.nonFiller'">Filler</span>
+                                    <!-- /ko -->
+                                    <button type="button" class="btn btn-link btn-sm" data-bind="click: function () { $root.toggleUnitLinks(id); }, attr: { 'aria-expanded': $root.openUnitLinks() === id }, t: $root.openUnitLinks() === id ? 'fansub.catalogLinks.hidePartLinks' : 'fansub.catalogLinks.showPartLinks'">Show links</button>
+                                    <ul data-bind="foreach: releases">
+                                        <li>
+                                            <a data-bind="attr: { href: href }, text: locale"></a>
+                                        </li>
+                                    </ul>
+                                    <p class="small text-body-secondary"
+                                       data-bind="visible: !releases.length, t: 'fansub.catalog.noUnitReleases'">
+                                        No published translations.
+                                    </p>
+                                    <!-- ko if: $root.openUnitLinks() === id -->
+                                    <fansub-catalog-links params="ownerKind: 'unit', ownerId: id, title: 'fansub.catalogLinks.unitTitle'"></fansub-catalog-links>
+                                    <!-- /ko -->
+                                </li>
+                            </ul>
+                        </section>
+                    </div>
+                </article>
+            </div>
+        </section>
+        <!-- ko if: selectedWork() && latestGroups().length -->
+        <section class="fansub-catalog-index mt-4">
+            <div class="fansub-catalog__section-header">
+                <h2 class="h3 mb-0" data-bind="text: latestGroupHeading(selectedWork().kind)"></h2>
+                <a class="btn btn-outline-primary" data-bind="attr: { href: groupCatalogHref }, text: browseGroupLabel(selectedWork().kind)">Browse volumes</a>
+            </div>
+            <div class="fansub-work-list" role="list" data-bind="template: { name: 'fansub-catalog-group-card', foreach: latestGroups }"></div>
+        </section>
+        <!-- /ko -->
+        <!-- /ko -->
+        <!-- ko if: isGroupCatalog -->
+        <a class="fansub-catalog__back" data-bind="attr: { href: workHref(selectedWork().id) }, t: 'fansub.catalog.backToWork'">Back to work</a>
+        <p class="fansub-catalog__eyebrow" data-bind="text: selectedWork().name"></p>
+        <!-- ko ifnot: isGroupPage -->
+        <section class="fansub-catalog-index mt-4">
+            <h1 class="h2" data-bind="text: groupHeading(selectedWork().kind)"></h1>
+            <div class="fansub-catalog-index__search fansub-catalog__filters">
+                <label class="form-label" for="fansub-group-search" data-bind="t: 'fansub.catalog.searchGroups'">Search by name or number</label>
+                <input id="fansub-group-search" type="search" class="form-control" data-bind="textInput: groupSearch">
+                <label class="form-label mt-2" for="fansub-group-language" data-bind="t: 'fansub.catalog.translationLanguages'">Translation languages</label>
+                <select id="fansub-group-language" class="form-select" data-bind="options: groupLanguages, optionsText: languageLabel, optionsCaption: t('fansub.catalog.allLanguages'), value: groupLanguage"></select>
+                <!-- ko if: selectedWork().kind === 'AnimeSeries' -->
+                <label class="form-label mt-2" for="fansub-season-filler" data-bind="t: 'fansub.units.fillerFilter'">Episode type</label>
+                <select id="fansub-season-filler" class="form-select" data-bind="value: groupFillerFilter">
+                    <option value="" data-bind="t: 'fansub.units.allSeasons'">All seasons</option>
+                    <option value="false" data-bind="t: 'fansub.units.nonFiller'">Non-filler</option>
+                    <option value="true" data-bind="t: 'fansub.units.filler'">Filler</option>
+                </select>
+                <!-- /ko -->
+                <button type="button" class="btn btn-outline-secondary mt-2" data-bind="click: clearGroupFilters, t: 'fansub.catalog.clearFilters'">Clear filters</button>
+            </div>
+            <p class="text-body-secondary" data-bind="visible: !filteredGroups().length, t: 'fansub.catalog.noGroupsFound'">No volumes or seasons match your filters.</p>
+            <div class="fansub-work-list" role="list" data-bind="template: { name: 'fansub-catalog-group-card', foreach: filteredGroups }"></div>
+        </section>
+        <!-- /ko -->
+        <!-- ko if: isGroupPage -->
+        <section class="mt-4" data-bind="with: selectedGroup">
+            <a class="fansub-catalog__back" data-bind="attr: { href: $root.groupCatalogHref }, text: $root.backToGroupLabel($root.selectedWork().kind)">Back to volumes</a>
+            <article class="card fansub-work-detail mt-3">
+                <div class="card-body">
+                    <div class="fansub-catalog__details">
+                        <div class="fansub-catalog__detail-cover">
+                            <!-- ko if: $data.coverImageUrl -->
+                            <fansub-authenticated-image params="src: coverImageUrl, alt: name, className: 'fansub-catalog__cover'"></fansub-authenticated-image>
+                            <!-- /ko -->
+                            <!-- ko ifnot: $data.coverImageUrl -->
+                            <div class="fansub-catalog-poster__artwork fansub-catalog__cover-placeholder" aria-hidden="true"><div class="fansub-catalog-poster__placeholder"></div></div>
+                            <!-- /ko -->
+                        </div>
+                        <div class="fansub-catalog__metadata">
+                            <h1 class="h3" data-bind="text: name"></h1>
+                            <!-- ko if: $root.selectedWork().kind === 'AnimeSeries' && $root.seasonFillerKey($data) -->
+                            <span class="badge text-bg-secondary" data-bind="t: $root.seasonFillerKey($data)"></span>
+                            <!-- /ko -->
+                            <fansub-catalog-links params="ownerKind: 'group', ownerId: id, title: 'fansub.catalogLinks.groupTitle', hideEmpty: true"></fansub-catalog-links>
+                            <h2 class="h5" data-bind="visible: units.length, text: $root.unitHeading($root.selectedWork().kind)"></h2>
+                            <!-- ko if: $root.selectedWork().kind === 'AnimeSeries' && units.length -->
+                            <label><span data-bind="t: 'fansub.units.fillerFilter'">Episode type</span>
+                                <select class="form-select" data-bind="value: $root.episodeFilter">
+                                    <option value="" data-bind="t: 'fansub.units.allEpisodes'">All episodes</option>
+                                    <option value="false" data-bind="t: 'fansub.units.nonFiller'">Non-filler</option>
+                                    <option value="true" data-bind="t: 'fansub.units.filler'">Filler</option>
+                                </select>
+                            </label>
+                            <p data-bind="visible: !$root.filteredGroupUnits().length, t: 'fansub.units.noMatchingEpisodes'">No matching episodes.</p>
+                            <!-- /ko -->
+                            <ul data-bind="foreach: $root.filteredGroupUnits">
+                                <li>
+                                    <!-- ko if: $data.coverImageUrl -->
+                                    <fansub-authenticated-image params="src: coverImageUrl, alt: name, className: 'img-thumbnail object-fit-cover me-2', width: 48, height: 64"></fansub-authenticated-image>
+                                    <!-- /ko -->
+                                    <span data-bind="text: name"></span>
+                                    <!-- ko if: $root.selectedWork().kind === 'AnimeSeries' -->
+                                    <span class="badge text-bg-secondary" data-bind="t: isFiller ? 'fansub.units.filler' : 'fansub.units.nonFiller'">Filler</span>
+                                    <!-- /ko -->
+                                    <button type="button" class="btn btn-link btn-sm" data-bind="click: function () { $root.toggleUnitLinks(id); }, attr: { 'aria-expanded': $root.openUnitLinks() === id }, t: $root.openUnitLinks() === id ? 'fansub.catalogLinks.hidePartLinks' : 'fansub.catalogLinks.showPartLinks'">Show links</button>
+                                    <ul data-bind="foreach: releases">
+                                        <li><a data-bind="attr: { href: href }, text: locale"></a></li>
+                                    </ul>
+                                    <p class="small text-body-secondary" data-bind="visible: !releases.length, t: 'fansub.catalog.noUnitReleases'">No published translations.</p>
+                                    <!-- ko if: $root.openUnitLinks() === id -->
+                                    <fansub-catalog-links params="ownerKind: 'unit', ownerId: id, title: 'fansub.catalogLinks.unitTitle'"></fansub-catalog-links>
+                                    <!-- /ko -->
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </article>
+        </section>
+        <!-- /ko -->
+        <!-- /ko -->
+        <!-- ko ifnot: isWorkPage -->
+        <fansub-catalog-links params="ownerId: property().id"></fansub-catalog-links>
+        <fansub-catalog-releases params="ownerId: property().id, teamId: teamId"></fansub-catalog-releases>
+        <section class="mt-4">
+            <h2 class="h4" data-bind="t: 'fansub.favourites.likers'">People who like this IP</h2>
+            <p class="text-danger" role="alert" data-bind="visible: likersError, text: likersError"></p>
+            <p data-bind="visible: !loadingLikers() && !likersError() && !likers().total, t: 'fansub.favourites.noLikers'">No likes yet.</p>
+            <ul data-bind="foreach: likers().items">
+                <li><a data-bind="text: displayName, attr: { href: '#/user/' + encodeURIComponent(userId) }"></a></li>
+            </ul>
+            <!-- ko if: likers().pageCount > 1 -->
+            <nav class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bind="click: previousLikers, enable: !loadingLikers() && likers().page > 1, t: 'fansub.reader.previous'">Previous</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bind="click: nextLikers, enable: !loadingLikers() && likers().page < likers().pageCount, t: 'fansub.reader.next'">Next</button>
+            </nav>
+            <!-- /ko -->
+        </section>
+        <!-- /ko -->
+    </article>
+    <!-- /ko -->
+    <script type="text/html" id="fansub-catalog-group-card">
+        <article class="fansub-work-list__item" role="listitem">
+            <a class="fansub-work-list__link" data-bind="attr: { href: $root.groupHref(id), 'aria-label': name + ($root.selectedWork().kind === 'AnimeSeries' && $root.seasonFillerKey($data) ? ' - ' + $root.t($root.seasonFillerKey($data)) : '') }">
+                <div class="fansub-catalog-poster__artwork fansub-work-list__cover">
+                    <div class="fansub-catalog-poster__placeholder" aria-hidden="true"></div>
+                    <!-- ko if: $data.coverImageUrl -->
+                    <fansub-authenticated-image params="src: coverImageUrl, alt: '', className: 'fansub-catalog-poster__image'"></fansub-authenticated-image>
+                    <!-- /ko -->
+                </div>
+                <div class="fansub-work-list__body">
+                    <h2 class="fansub-catalog-poster__title" data-bind="text: name"></h2>
+                    <!-- ko if: $root.selectedWork().kind === 'AnimeSeries' && $root.seasonFillerKey($data) -->
+                    <span class="badge text-bg-secondary" data-bind="t: $root.seasonFillerKey($data)"></span>
+                    <!-- /ko -->
+                    <section class="fansub-work-list__progress">
+                        <h3 class="h6" data-bind="t: 'fansub.works.translationProgress'">Translation progress</h3>
+                        <p class="small text-body-secondary" data-bind="visible: !$root.selectedWork().translationProgress.length, t: 'fansub.catalog.noUnitReleases'">No published translations.</p>
+                        <div class="mb-2" data-bind="foreach: $root.selectedWork().translationProgress">
+                            <div class="d-flex justify-content-between gap-2">
+                                <span data-bind="text: $root.languageLabel(locale)"></span>
+                                <span data-bind="text: $root.progressCount($root.groupReleased($parent, locale), $parent.totalUnits)"></span>
+                            </div>
+                            <!-- ko if: $parent.totalUnits != null && $parent.totalUnits > 0 -->
+                            <div class="progress" role="progressbar" data-bind="attr: { 'aria-label': $root.languageLabel(locale), 'aria-valuenow': $root.progressPercent($root.groupReleased($parent, locale), $parent.totalUnits), 'aria-valuemin': 0, 'aria-valuemax': 100 }">
+                                <div class="progress-bar" data-bind="style: { width: $root.progressPercent($root.groupReleased($parent, locale), $parent.totalUnits) + '%' }"></div>
+                            </div>
+                            <!-- /ko -->
+                        </div>
+                    </section>
+                </div>
+            </a>
+        </article>
+    </script>
+</main>

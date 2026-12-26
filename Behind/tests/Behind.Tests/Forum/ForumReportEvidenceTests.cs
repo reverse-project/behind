@@ -29,7 +29,7 @@ public sealed class ForumReportEvidenceTests : IDisposable
             await new ForumBoardCommands(context).Create(new ForumBoard("Board", "", null))).Id.Key;
         var author = Guid.NewGuid();
         var post = Assert.IsType<VersionedSaveResult.Saved>(await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()).Create(
-            new ForumPost(board, null, author, "Topic", "[b]Evidence[/b]", state, true))).Id.Key;
+            board, null, author, new ForumPost("Topic", "[b]Evidence[/b]", state, true))).Id.Key;
         var source = new ForumReportEvidenceSource(new ForumQueries(context), new FakeAuthorizationService(ForumNames.Read),
             new ModuleAvailability(new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { ["Backend:Modules:forum"] = enabled.ToString() }).Build()));
@@ -53,7 +53,7 @@ public sealed class ForumReportEvidenceTests : IDisposable
         var board = Assert.IsType<VersionedSaveResult.Saved>(
             await new ForumBoardCommands(context).Create(new ForumBoard("Board", "", null))).Id.Key;
         var post = Assert.IsType<VersionedSaveResult.Saved>(await new ForumPostCommands(context, Substitute.For<Behind.Common.Database.Modules.IModuleNotifications>()).Create(
-            new ForumPost(board, null, Guid.NewGuid(), "Topic", "Evidence", PublicationState.Published))).Id.Key;
+            board, null, Guid.NewGuid(), new ForumPost("Topic", "Evidence", PublicationState.Published))).Id.Key;
         var source = new ForumReportEvidenceSource(new ForumQueries(context), new FakeAuthorizationService("Report.Manage"),
             new ModuleAvailability(new ConfigurationBuilder().Build()));
         Assert.True((await source.Find(new DefaultHttpContext(), post, default)).IsNone());

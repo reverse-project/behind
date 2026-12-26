@@ -28,7 +28,13 @@ async function main() {
     };
     let oidcResponse = { ok: true, data: config };
     const files = { readOnly: false, files: [{ name: "security.json", editor: null, fields: [
-        { path: "Security:Something", type: "string", value: "old", editable: true, sensitive: false, action: null }
+        { path: "Security:Something", type: "string", value: "old", editable: true, sensitive: false, action: null },
+        { path: "Security:Other", type: "string", value: "old", editable: true, sensitive: false, action: null },
+        { path: "Module:Deep:Field", type: "string", value: "old", editable: true, sensitive: false, action: null },
+        { path: "Backend:Mcp:Enabled", type: "boolean", value: "false", editable: true, sensitive: false, action: null },
+        { path: "Alpha:Enabled", type: "boolean", value: "false", editable: true, sensitive: false, action: null },
+        { path: "Beta:Enabled", type: "boolean", value: "false", editable: true, sensitive: false, action: null },
+        { path: "Standalone", type: "string", value: "old", editable: true, sensitive: false, action: null }
     ] }, { name: "other.json", editor: null, fields: [] }] };
     const http = {
         get: url => {
@@ -40,7 +46,16 @@ async function main() {
             return Promise.resolve({ ok: true });
         }
     };
-    const i18n = { t: key => key };
+    const messages = {
+        "settings.sections.Security": "Security section",
+        "settings.fields.Security.Something": "Something label",
+        "settings.sections.Module.Deep": "Nested section",
+        "settings.fields.Module.Deep.Field": "Nested label",
+        "settings.sections.Alpha": "Access",
+        "settings.sections.Beta": "Access",
+        "settings.serviceUsers.mcpEnabled": "MCP enabled"
+    };
+    const i18n = { t: key => messages[key] || key, tOr: (key, fallback) => messages[key] || fallback };
     const settings = load("models/settings.js", { "models/http": http, "models/i18n": i18n });
     const Oidc = load("viewmodels/oidcsettings.js", { ko, "models/settings": settings });
     const session = {
@@ -62,7 +77,14 @@ async function main() {
     await page.refresh();
     assert.equal(page.isOidcSelected(), true);
     assert.equal(page.isFieldTabSelected(), true);
-    assert.equal(page.selected().fields.length, 1);
+    assert.equal(page.selected().fields.length, 7);
+    assert.deepEqual(Array.from(page.selected().fields, field => field.label),
+        ["Something label", "Other", "Nested label", "MCP enabled", "Enabled", "Enabled", "Standalone"]);
+    assert.deepEqual(Array.from(page.selected().sections, section => section.title),
+        ["Security section", "Nested section", "Backend \u203A Mcp", "Access", "Access", "settings.general"]);
+    assert.deepEqual(Array.from(page.selected().sections, section =>
+        Array.from(section.fields, field => field.path)),
+        [["Security:Something", "Security:Other"], ["Module:Deep:Field"], ["Backend:Mcp:Enabled"], ["Alpha:Enabled"], ["Beta:Enabled"], ["Standalone"]]);
     assert.deepEqual(calls.slice(0, 2).map(call => call.slice(0, 2)), [
         ["GET", "/settings"], ["GET", "/settings/security.json/oidc"]
     ]);

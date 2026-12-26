@@ -1,6 +1,8 @@
 using Behind.Common;
+using Behind.Common.Database;
 using Behind.Common.Database.Modules;
 using Behind.Sport.Domain;
+using Microsoft.EntityFrameworkCore;
 
 namespace Behind.Sport.Database;
 
@@ -20,19 +22,39 @@ public sealed class SportAuditLabelSource(ISportContext context) : IAuditLabelSo
         var seasons = await lookups.Seasons(ids, cancellationToken);
         var teams = await lookups.Teams(ids, cancellationToken);
         var players = await lookups.Players(ids, cancellationToken);
-        var memberships = await lookups.Latest(context.PlayerSeasons, ids, cancellationToken);
-        var stats = await lookups.Latest(context.Stats, ids, cancellationToken);
+        using var scope = context.SoftDelete.IncludeDeleted();
+        var membershipRows = await context.PlayerSeasons.OfKeys(ids).LatestOf(context.PlayerSeasons)
+            .Select(row => new
+            {
+                Key = EF.Property<Guid>(row, VersionedColumns.Key),
+                PlayerId = EF.Property<Guid>(row, "PlayerId"),
+                SeasonId = EF.Property<Guid>(row, "SeasonId"),
+                TeamId = EF.Property<Guid>(row, "TeamId")
+            })
+            .ToListAsync(cancellationToken);
+        var statRows = await context.Stats.OfKeys(ids).LatestOf(context.Stats)
+            .Select(row => new
+            {
+                Key = EF.Property<Guid>(row, VersionedColumns.Key),
+                SubjectId = EF.Property<Guid>(row, "SubjectId"),
+                StatTypeId = EF.Property<Guid>(row, "StatTypeId"),
+                SeasonId = EF.Property<Guid>(row, "SeasonId")
+            })
+            .ToListAsync(cancellationToken);
 
-        var membershipPlayers = await lookups.Players(memberships.Values.Select(row => row.PlayerId), cancellationToken);
-        var membershipSeasons = await lookups.Seasons(memberships.Values.Select(row => row.SeasonId), cancellationToken);
-        var membershipTeams = await lookups.Teams(memberships.Values.Select(row => row.TeamId), cancellationToken);
-        var statStatTypes = await lookups.StatTypes(stats.Values.Select(row => row.StatTypeId), cancellationToken);
-        var statSeasons = await lookups.Seasons(stats.Values.Select(row => row.SeasonId), cancellationToken);
+        var membershipPlayers = await lookups.Players(membershipRows.Select(row => row.PlayerId), cancellationToken);
+        var membershipSeasons = await lookups.Seasons(membershipRows.Select(row => row.SeasonId), cancellationToken);
+        var membershipTeams = await lookups.Teams(membershipRows.Select(row => row.TeamId), cancellationToken);
+        var statStatTypes = await lookups.StatTypes(statRows.Select(row => row.StatTypeId), cancellationToken);
+        var statSeasons = await lookups.Seasons(statRows.Select(row => row.SeasonId), cancellationToken);
         var subjects = await lookups.SubjectNames(
-            stats.Values.Select(row => (
+            statRows.Select(row => (
                 row.SubjectId,
                 statStatTypes.Find(row.StatTypeId).Map(statType => statType.Scope).GetOrElse(StatScope.Player))),
             cancellationToken);
+        var subjectScopes = statRows.ToDictionary(
+            row => row.Key,
+            row => statStatTypes.Find(row.StatTypeId).Map(statType => statType.Scope).GetOrElse(StatScope.Player));
 
         return
         [
@@ -42,20 +64,20 @@ public sealed class SportAuditLabelSource(ISportContext context) : IAuditLabelSo
             ..seasons.Select(row => new AuditLabel(row.Key, row.Value.Name)),
             ..teams.Select(row => new AuditLabel(row.Key, row.Value.Name)),
             ..players.Select(row => new AuditLabel(row.Key, row.Value.FullName)),
-            ..memberships.Select(row => new AuditLabel(
+            ..membershipRows.Select(row => new AuditLabel(
                 row.Key,
                 string.Join(
                     Separator,
-                    membershipPlayers.Find(row.Value.PlayerId).Match<string?>(() => null, player => player.FullName),
-                    membershipSeasons.Find(row.Value.SeasonId).Match<string?>(() => null, season => season.Name),
-                    membershipTeams.Find(row.Value.TeamId).Match<string?>(() => null, team => team.Name)))),
-            ..stats.Select(row => new AuditLabel(
+                    membershipPlayers.Find(row.PlayerId).Match<string?>(() => null, player => player.FullName),
+                    membershipSeasons.Find(row.SeasonId).Match<string?>(() => null, season => season.Name),
+                    membershipTeams.Find(row.TeamId).Match<string?>(() => null, team => team.Name)))),
+            ..statRows.Select(row => new AuditLabel(
                 row.Key,
                 string.Join(
                     Separator,
-                    subjects.GetValueOrDefault(row.Value.SubjectId)?.Name,
-                    statStatTypes.Find(row.Value.StatTypeId).Match<string?>(() => null, statType => statType.Name),
-                    statSeasons.Find(row.Value.SeasonId).Match<string?>(() => null, season => season.Name))))
+                    subjects.GetValueOrDefault((row.SubjectId, subjectScopes[row.Key]))?.Name,
+                    statStatTypes.Find(row.StatTypeId).Match<string?>(() => null, statType => statType.Name),
+                    statSeasons.Find(row.SeasonId).Match<string?>(() => null, season => season.Name))))
         ];
     }
 }

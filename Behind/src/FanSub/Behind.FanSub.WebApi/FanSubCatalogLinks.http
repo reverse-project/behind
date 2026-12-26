@@ -1,0 +1,103 @@
+@baseUrl = http://localhost:5000
+@ownerId = 11111111-1111-4111-8111-111111111111
+@linkId = 22222222-2222-4222-8222-222222222222
+@groupId = 33333333-3333-4333-8333-333333333333
+@workId = 44444444-4444-4444-8444-444444444444
+@newsCategoryId = 55555555-5555-4555-8555-555555555555
+
+### Public news groups linked to a work
+GET {{baseUrl}}/fansub/catalog/intellectual-properties/{{ownerId}}/works/{{workId}}/news-groups
+
+### Managed news groups linked to a work
+GET {{baseUrl}}/fansub/manage/intellectual-properties/{{ownerId}}/works/{{workId}}/news-groups
+
+### Link an existing active news group
+PUT {{baseUrl}}/fansub/manage/intellectual-properties/{{ownerId}}/works/{{workId}}/news-groups/{{newsCategoryId}}
+
+### Unlink a news group without deleting it
+DELETE {{baseUrl}}/fansub/manage/intellectual-properties/{{ownerId}}/works/{{workId}}/news-groups/{{newsCategoryId}}
+
+### Public links for a visible volume or season
+GET {{baseUrl}}/fansub/catalog/group/{{groupId}}/links?page=1
+
+### Add a purchase link to a volume or season
+POST {{baseUrl}}/fansub/manage/catalog-links
+Content-Type: application/json
+
+{
+  "ownerScope": 3,
+  "ownerId": "{{groupId}}",
+  "kind": 1,
+  "label": "Buy volume",
+  "url": "https://example.com/volume"
+}
+
+### Public links
+GET {{baseUrl}}/fansub/catalog/ip/{{ownerId}}/links?page=1
+
+### Management list
+GET {{baseUrl}}/fansub/manage/catalog-links?ownerScope=0&ownerId={{ownerId}}&page=1
+
+### Create
+POST {{baseUrl}}/fansub/manage/catalog-links
+Content-Type: application/json
+
+{
+  "ownerScope": 0,
+  "ownerId": "{{ownerId}}",
+  "kind": 0,
+  "label": "Reference",
+  "url": "https://example.com/reference"
+}
+
+### Update
+POST {{baseUrl}}/fansub/manage/catalog-links/{{linkId}}
+Content-Type: application/json
+
+{
+  "ownerScope": 0,
+  "ownerId": "{{ownerId}}",
+  "kind": 1,
+  "label": "Purchase",
+  "url": "https://example.com/purchase",
+  "expectedVersion": 1
+}
+
+### Soft-delete
+POST {{baseUrl}}/fansub/manage/catalog-links/{{linkId}}/delete/versioned
+Content-Type: application/json
+
+{ "expectedVersion": 2 }
+
+### List deleted links
+GET {{baseUrl}}/fansub/manage/catalog-links?ownerScope=0&ownerId={{ownerId}}&deleted=true
+
+### Restore
+POST {{baseUrl}}/fansub/manage/catalog-links/{{linkId}}/restore/versioned
+Content-Type: application/json
+
+{ "expectedVersion": 2 }
+
+### Permanently delete a soft-deleted link
+POST {{baseUrl}}/fansub/manage/catalog-links/{{linkId}}/hard/delete/versioned
+Content-Type: application/json
+
+{ "expectedVersion": 2 }
+
+### Soft-delete with the lifecycle token from the management list
+POST {{baseUrl}}/fansub/manage/catalog-links/{{linkId}}/delete/observed
+Content-Type: application/json
+
+{ "expectedVersion": 2, "expectedLifecycleToken": 0 }
+
+### Restore with the lifecycle token from the management list
+POST {{baseUrl}}/fansub/manage/catalog-links/{{linkId}}/restore/observed
+Content-Type: application/json
+
+{ "expectedVersion": 2, "expectedLifecycleToken": 1 }
+
+### Permanently delete with the lifecycle token from the management list
+POST {{baseUrl}}/fansub/manage/catalog-links/{{linkId}}/hard/delete/observed
+Content-Type: application/json
+
+{ "expectedVersion": 2, "expectedLifecycleToken": 2 }

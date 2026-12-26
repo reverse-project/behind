@@ -1,0 +1,64 @@
+<main class="container-fluid behind-full">
+    <h1 data-bind="t: 'fansub.review.title'">Release submissions</h1>
+    <p class="text-danger" role="alert" data-bind="visible: error, text: error"></p>
+    <p data-bind="visible: loading, t: 'content.loading'">Loading...</p>
+    <form class="d-flex flex-wrap gap-2 align-items-end mb-2" data-bind="submit: find">
+        <label><span data-bind="t: 'fansub.editor.search'">Search</span>
+            <input type="search" class="form-control" maxlength="100" data-bind="textInput: search"></label>
+        <label><span data-bind="t: 'fansub.registrationReview.status'">Status</span>
+            <select class="form-select" data-bind="value: status">
+                <option value="" data-bind="t: 'fansub.catalog.allStatuses'">All statuses</option>
+                <option value="Pending" data-bind="t: 'fansub.review.pending'">Pending</option>
+                <option value="ChangesRequested" data-bind="t: 'fansub.review.changesRequested'">Changes requested</option>
+                <option value="Approved" data-bind="t: 'fansub.review.approved'">Approved</option>
+                <option value="Rejected" data-bind="t: 'fansub.review.rejected'">Rejected</option>
+            </select></label>
+        <label><span data-bind="t: 'fansub.editor.locale'">Language</span>
+            <input type="text" class="form-control" maxlength="100" placeholder="en-US" data-bind="textInput: locale"></label>
+        <button type="submit" class="btn btn-primary" data-bind="enable: !busy(), t: 'fansub.editor.search'">Search</button>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: clear, enable: !busy(), t: 'fansub.catalog.clearFilters'">Clear filters</button>
+    </form>
+    <button type="button" class="btn btn-outline-secondary mb-2" data-bind="click: function () { load(submissions().page); }, enable: !busy() && !loading(), t: 'fansub.editor.reload'">Reload</button>
+    <p data-bind="visible: !loading() && !submissions().items.length && !error(), t: 'fansub.registrationReview.empty'">No matching requests.</p>
+    <ul class="list-group" data-bind="foreach: submissions().items">
+        <li class="list-group-item">
+            <button type="button" class="btn btn-link p-0" data-bind="click: $parent.select, enable: !$parent.loading() && !$parent.busy(), text: workName + ' - ' + workUnitName + ' (' + locale + ')'"></button>
+            <span data-bind="text: $parent.statusName(status)"></span>
+        </li>
+    </ul>
+    <nav class="fansub-flex gap-2 mt-2" data-bind="visible: submissions().pageCount > 1">
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { load(submissions().page - 1); }, enable: !loading() && !busy() && submissions().page > 1, t: 'fansub.reader.previous'">Previous</button>
+        <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { load(submissions().page + 1); }, enable: !loading() && !busy() && submissions().page < submissions().pageCount, t: 'fansub.reader.next'">Next</button>
+    </nav>
+    <!-- ko if: selected -->
+    <section class="mt-4">
+        <h2 class="h4" data-bind="text: selected().workName + ' - ' + selected().workUnitName"></h2>
+        <p data-bind="text: selected().submitterTeamFullName + ' (' + selected().locale + ')'"></p>
+        <p data-bind="text: selected().releaseDescription"></p>
+        <p class="alert alert-warning" data-bind="visible: !selected().isCurrentDraft, t: 'fansub.review.stale'">This submission is no longer the current draft.</p>
+        <h3 class="h5" data-bind="visible: deliveries().length, t: 'fansub.delivery.title'">Files and links</h3>
+        <fansub-delivery-list params="items: deliveries, disabled: busy"></fansub-delivery-list>
+        <!-- ko if: selected().isCurrentDraft -->
+        <h3 class="h5" data-bind="t: 'fansub.editor.credits'">Credits</h3>
+        <ul data-bind="foreach: credits().items">
+            <li><span data-bind="text: personName + ' - ' + position + ' (' + $parent.scopeName(scope) + ')'"></span>
+                <!-- ko if: accountId --><a target="_blank" rel="noopener noreferrer" data-bind="attr: { href: '#/user/' + encodeURIComponent(accountId) }"><span data-bind="t: 'fansub.editor.linkedAccount'">Linked account</span><span class="visually-hidden" data-bind="t: 'fansub.review.newTab'"> (opens in a new tab)</span></a><!-- /ko -->
+            </li>
+        </ul>
+        <nav class="fansub-flex gap-2" data-bind="visible: credits().pageCount > 1">
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { creditPage(credits().page - 1); }, enable: !loading() && !busy() && credits().page > 1, t: 'fansub.reader.previous'">Previous</button>
+            <button type="button" class="btn btn-outline-secondary" data-bind="click: function () { creditPage(credits().page + 1); }, enable: !loading() && !busy() && credits().page < credits().pageCount, t: 'fansub.reader.next'">Next</button>
+        </nav>
+        <!-- ko if: selected().status === 0 -->
+        <label class="d-block mt-3"><span data-bind="t: 'fansub.review.note'">Review note</span>
+            <textarea class="form-control" maxlength="2000" data-bind="textInput: note, enable: !busy() && !loading()"></textarea></label>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <button type="button" class="btn btn-success" data-bind="click: function () { review(2); }, enable: !loading() && !busy() && !error(), t: 'fansub.review.approve'">Approve</button>
+            <button type="button" class="btn btn-warning" data-bind="click: function () { review(1); }, enable: !loading() && !busy() && !error(), t: 'fansub.review.requestChanges'">Request changes</button>
+            <button type="button" class="btn btn-danger" data-bind="click: function () { review(3); }, enable: !loading() && !busy() && !error(), t: 'fansub.review.reject'">Reject</button>
+        </div>
+        <!-- /ko -->
+        <!-- /ko -->
+    </section>
+    <!-- /ko -->
+</main>

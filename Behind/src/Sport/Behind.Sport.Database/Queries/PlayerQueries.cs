@@ -10,6 +10,21 @@ namespace Behind.Sport.Database.Queries;
 public sealed class PlayerQueries(ISportContext context, TimeProvider time)
     : ListingQueries<Player, PlayerListing>(context)
 {
+    private sealed class PlayerRelations(Guid disciplineId, Guid? positionId)
+    {
+        public Guid DisciplineId { get; } = disciplineId;
+        public Guid? PositionId { get; } = positionId;
+    }
+
+    private sealed class MembershipRow(Guid key, Guid playerId, Guid seasonId, Guid teamId, Guid? pictureId)
+    {
+        public Guid Key { get; } = key;
+        public Guid PlayerId { get; } = playerId;
+        public Guid SeasonId { get; } = seasonId;
+        public Guid TeamId { get; } = teamId;
+        public Guid? PictureId { get; } = pictureId;
+    }
+
     protected override IQueryable<Player> Set => Context.Players;
 
     protected override Option<Expression<Func<Player, string>>> Label => LabelledBy(player => player.LastName);
@@ -22,17 +37,17 @@ public sealed class PlayerQueries(ISportContext context, TimeProvider time)
     protected override IQueryable<Player> Narrow(IQueryable<Player> rows, SportFilter filter, Option<string> term)
     {
         var memberships = Context.ActiveLatest(Context.PlayerSeasons)
-            .Narrowed(filter.Team, team => membership => membership.TeamId == team)
-            .Narrowed(filter.Season, season => membership => membership.SeasonId == season);
+            .Narrowed(filter.Team, team => membership => EF.Property<Guid>(membership, "TeamId") == team)
+            .Narrowed(filter.Season, season => membership => EF.Property<Guid>(membership, "SeasonId") == season);
         var scoped = !filter.Team.IsNone() || !filter.Season.IsNone();
 
         return rows
-            .Narrowed(filter.Discipline, id => player => player.DisciplineId == id)
-            .Narrowed(filter.Position, id => player => player.PositionId == id)
+            .Narrowed(filter.Discipline, id => player => EF.Property<Guid>(player, "DisciplineId") == id)
+            .Narrowed(filter.Position, id => player => EF.Property<Guid?>(player, "PositionId") == id)
             .Narrowed(
                 scoped ? Some(true) : None,
                 _ => player => memberships.Any(membership =>
-                    membership.PlayerId == EF.Property<Guid>(player, VersionedColumns.Key)))
+                    EF.Property<Guid>(membership, "PlayerId") == EF.Property<Guid>(player, VersionedColumns.Key)))
             .Narrowed(
                 term,
                 text => player => (player.FirstName + " " + player.LastName).ToLower().Contains(text)
@@ -47,56 +62,73 @@ public sealed class PlayerQueries(ISportContext context, TimeProvider time)
     {
         var keys = rows.Select(row => row.Key).ToList();
         var memberships = await Context.ActiveLatest(Context.PlayerSeasons)
-            .Where(membership => keys.Contains(membership.PlayerId))
+            .Where(membership => keys.Contains(EF.Property<Guid>(membership, "PlayerId")))
             .ToKeyedAsync(cancellationToken);
 
-        var disciplines = await Lookups.Disciplines(rows.Select(row => row.Entity.DisciplineId), cancellationToken);
-        var positions = await Lookups.Positions(
-            rows.Select(row => row.Entity.PositionId).OfType<Guid>(),
-            cancellationToken);
-        var seasons = await Lookups.Seasons(memberships.Select(row => row.Entity.SeasonId), cancellationToken);
-        var teams = await Lookups.Teams(memberships.Select(row => row.Entity.TeamId), cancellationToken);
+        var ids = await Context.Players.LatestOf(Context.Players)
+            .Where(player => keys.Contains(EF.Property<Guid>(player, VersionedColumns.Key)))
+            .Select(player => new
+            {
+                Key = EF.Property<Guid>(player, VersionedColumns.Key),
+                DisciplineId = EF.Property<Guid>(player, "DisciplineId"),
+                PositionId = EF.Property<Guid?>(player, "PositionId")
+            })
+            .ToDictionaryAsync(row => row.Key, row => new PlayerRelations(row.DisciplineId, row.PositionId), cancellationToken);
+        var membershipIds = await Context.PlayerSeasons.LatestOf(Context.PlayerSeasons)
+            .Where(membership => memberships.Select(row => row.Key).Contains(EF.Property<Guid>(membership, VersionedColumns.Key)))
+            .Select(membership => new MembershipRow(
+                EF.Property<Guid>(membership, VersionedColumns.Key),
+                EF.Property<Guid>(membership, "PlayerId"),
+                EF.Property<Guid>(membership, "SeasonId"),
+                EF.Property<Guid>(membership, "TeamId"),
+                EF.Property<Guid?>(membership, "PictureId")))
+            .ToListAsync(cancellationToken);
+        var disciplines = await Lookups.Disciplines(ids.Values.Select(row => row.DisciplineId), cancellationToken);
+        var positions = await Lookups.Positions(ids.Values.Where(row => row.PositionId.HasValue).Select(row => row.PositionId!.Value), cancellationToken);
+        var seasons = await Lookups.Seasons(membershipIds.Select(row => row.SeasonId), cancellationToken);
+        var teams = await Lookups.Teams(membershipIds.Select(row => row.TeamId), cancellationToken);
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
 
-        var recent = memberships
-            .GroupBy(membership => membership.Entity.PlayerId)
+        var recent = membershipIds
+            .GroupBy(membership => membership.PlayerId)
             .ToDictionary(
                 group => group.Key,
                 group => group
                     .OrderByDescending(membership =>
-                        seasons.Find(membership.Entity.SeasonId).Map(season => season.Recency).GetOrElse(DateOnly.MinValue))
+                        seasons.Find(membership.SeasonId).Map(season => season.Recency).GetOrElse(DateOnly.MinValue))
                     .ThenByDescending(membership => membership.Key)
-                    .Select(membership => membership.Entity)
+                    .Select(membership => membership)
                     .ToList());
 
         return rows
-            .Select(row => Listing(row, state, today, disciplines, positions, teams, recent.GetValueOrDefault(row.Key) ?? []))
+            .Select(row => Listing(row, ids[row.Key], state, today, disciplines, positions, teams, recent.GetValueOrDefault(row.Key) ?? []))
             .ToList();
     }
 
     private static PlayerListing Listing(
         Keyed<Player> row,
+        PlayerRelations relations,
         DeletionState state,
         DateOnly today,
         IReadOnlyDictionary<Guid, Discipline> disciplines,
         IReadOnlyDictionary<Guid, Position> positions,
         IReadOnlyDictionary<Guid, Team> teams,
-        IReadOnlyList<PlayerSeason> memberships)
+        IReadOnlyList<MembershipRow> memberships)
     {
         var player = row.Entity;
         var current = memberships.FirstOrDefault();
 
         return new PlayerListing(
             row.Key,
-            player.DisciplineId,
-            disciplines.Find(player.DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
+            relations.DisciplineId,
+            disciplines.Find(relations.DisciplineId).Map(discipline => discipline.Name).GetOrElse(string.Empty),
             player.FirstName,
             player.LastName,
             player.BirthDate,
             player.BirthDate?.AgeOn(today),
             player.Nationality,
-            player.PositionId,
-            positions.Find(player.PositionId.ToOption()).Match<string?>(() => null, position => position.Name),
+            relations.PositionId,
+            positions.Find(relations.PositionId.ToOption()).Match<string?>(() => null, position => position.Name),
             player.HeightCm,
             player.WeightKg,
             player.DominantSide,

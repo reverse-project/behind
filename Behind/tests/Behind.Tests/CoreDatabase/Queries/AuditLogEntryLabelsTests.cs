@@ -19,7 +19,7 @@ public sealed class AuditLogEntryLabelsTests : IDisposable
     public async Task ResolveLabels_UsesServiceUserName()
     {
         await using var context = _factory.CreateAuditedContext(AuditActor.Anonymous);
-        await context.EnsureBuiltInRolesAsync(AccessCatalog.Core);
+        await context.EnsureBuiltInRolesAsync(BuiltInAccessPersistence.Core);
         var created = await new ServiceUserStore(context, TimeProvider.System).Create("Current", default);
         var id = created.Match(() => throw new InvalidOperationException(), credential => credential.User.Id);
         var labels = await new AuditLogEntryQueries(context, []).ResolveLabels([id]);
@@ -45,13 +45,13 @@ public sealed class AuditLogEntryLabelsTests : IDisposable
         var message = Guid.NewGuid();
         (object Entity, string Label)[] entities =
         [
-            (new PrivateConversation(user, "Secret subject", true, false, false), "Private conversation"),
-            (new PrivateConversationRecipient(conversation, user, false, true), "Private recipient"),
-            (new PrivateMessage(conversation, user, "Secret body", null, null, true), "Private message"),
-            (new PrivateMailbox(conversation, user, false, false), "Private mailbox"),
-            (new PrivateMessageRead(message, user), "Private read state"),
-            (new PrivateUserBlock(user, Guid.NewGuid(), true), "Private user block"),
-            (new PrivateMessageEmailDelivery(new(Guid.Empty), conversation, message, user, "secret@example.test", "pending", 0), "Private message notification")
+            (new PrivateConversation("Secret subject", true, false, false), "Private conversation"),
+            (new PrivateConversationRecipient(false, true), "Private recipient"),
+            (new PrivateMessage("Secret body", true), "Private message"),
+            (new PrivateMailbox(false, false), "Private mailbox"),
+            (new PrivateMessageRead(), "Private read state"),
+            (new PrivateUserBlock(true), "Private user block"),
+            (new PrivateMessageEmailDelivery("secret@example.test", "pending", 0), "Private message notification")
         ];
         var expected = new Dictionary<Guid, string>();
         foreach (var entity in entities)
@@ -78,10 +78,10 @@ public sealed class AuditLogEntryLabelsTests : IDisposable
         var subscription = Guid.NewGuid();
         (object Entity, string Label)[] entities =
         [
-            (new Notification(new(notification, 1), "core", "event", "title", "#/secret", user, null), "Notification"),
-            (new NotificationReceipt(new(Guid.NewGuid(), 1), notification, user, false, false), "Notification receipt"),
-            (new WebPushSubscription(new(subscription, 1), user, Guid.NewGuid(), "https://secret", "private", "private", true), "Push subscription"),
-            (new WebPushDelivery(new(Guid.NewGuid(), 1), notification, subscription, "pending", 0), "Push delivery")
+            (new Notification("core", "event", "title", "#/secret", null), "Notification"),
+            (new NotificationReceipt(false, false), "Notification receipt"),
+            (new WebPushSubscription("https://secret", "private", "private", true), "Push subscription"),
+            (new WebPushDelivery("pending", 0), "Push delivery")
         ];
         var expected = new Dictionary<Guid, string>();
         foreach (var (entity, label) in entities)
@@ -130,10 +130,10 @@ public sealed class AuditLogEntryLabelsTests : IDisposable
         await using var ctx = _factory.CreateContext();
 
         var labels = await new AuditLogEntryQueries(ctx, [])
-            .ResolveLabels([DomainConstants.SystemUserId, DomainConstants.GuestUserId]);
+            .ResolveLabels([BuiltInEntityIds.SystemUserId, BuiltInEntityIds.GuestUserId]);
 
-        Assert.Equal("System", labels.Label(DomainConstants.SystemUserId.ToString()));
-        Assert.Equal("Guest", labels.Label(DomainConstants.GuestUserId.ToString()));
+        Assert.Equal("System", labels.Label(BuiltInEntityIds.SystemUserId.ToString()));
+        Assert.Equal("Guest", labels.Label(BuiltInEntityIds.GuestUserId.ToString()));
     }
 
     [Fact]

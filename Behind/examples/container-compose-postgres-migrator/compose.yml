@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:17
+    environment:
+      POSTGRES_DB: behind_migrator
+      POSTGRES_USER: behind
+      POSTGRES_PASSWORD: behind_test_only
+    ports:
+      - "${POSTGRES_BIND_ADDRESS:-0.0.0.0}:15432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U behind -d behind_migrator"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres-data:

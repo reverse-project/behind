@@ -6,6 +6,7 @@ using Behind.Common.Converters;
 using Behind.Common.Logging;
 using Behind.Common.Modules;
 using Behind.Common.WebApi;
+using Behind.Common.WebApi.ContentLinks;
 using Behind.Common.WebApi.Filters;
 using Behind.Common.WebApi.Handlers;
 using Behind.Common.WebApi.Infrastructure.Localization;
@@ -24,6 +25,7 @@ using Behind.Core.Database.Sqlite;
 using Behind.Core.Domain;
 using Behind.Core.WebApi.Auditing;
 using Behind.Core.WebApi.Authorization;
+using Behind.Core.WebApi.ContentLinks;
 using Behind.Core.WebApi.Captcha;
 using Behind.Core.WebApi.TwoFactor;
 using Behind.Core.WebApi.EmailSender;
@@ -37,6 +39,8 @@ using Behind.Core.WebApi.Settings;
 using Behind.Core.WebApi.Layouts;
 using Behind.Core.WebApi.Mcp;
 using Behind.Core.WebApi.WebPush;
+using Behind.DatabaseMigrator.Domain;
+using Behind.DatabaseMigrator.WebApi;
 using Behind.Common.Database.Modules;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -72,13 +76,13 @@ public static class WebApiExtensions
             return builder;
         }
 
-        WebApplicationBuilder AddDatabase()
+        WebApplicationBuilder AddDatabase(DatabaseConfiguration? databaseOverride)
         {
             builder.AddReloadableJsonFile("database.json", false);
 
-            var database = builder.Configuration
-                .GetSection(DatabaseConfiguration.SectionName)
-                .GetOptionAware<DatabaseConfiguration>().GetOrElse(new DatabaseConfiguration());
+            var database = databaseOverride ?? builder.Configuration
+                    .GetSection(DatabaseConfiguration.SectionName)
+                    .GetOptionAware<DatabaseConfiguration>().GetOrElse(new DatabaseConfiguration());
             database.RegisterSqlite(builder);
             database.RegisterPostgres(builder);
 
@@ -232,6 +236,7 @@ public static class WebApiExtensions
         WebApplicationBuilder AddServices()
         {
             builder.Services.AddSingleton<ILayoutService, LayoutService>();
+            builder.Services.AddScoped<IDatabaseMigrationOperation, DatabaseMigratorOperation>();
             builder.Services.AddScoped<Behind.Common.Database.Modules.IModuleCreationOrder, ModuleCreationOrder>();
             builder.Services.AddScoped<IAuditLogEntryQueries, AuditLogEntryQueries>();
             builder.Services.AddScoped<IUserQueries, UserQueries>();
@@ -273,6 +278,10 @@ public static class WebApiExtensions
             builder.Services.AddScoped<INewsCategoryCommands, NewsCategoryCommands>();
             builder.Services.AddScoped<INewsCommentQueries, NewsCommentQueries>();
             builder.Services.AddScoped<INewsCommentCommands, NewsCommentCommands>();
+            builder.Services.AddScoped<INewsThankQueries, NewsThankQueries>();
+            builder.Services.AddScoped<ContentLinkProviderCatalog>();
+            builder.Services.AddScoped<IContentLinks, ContentLinkService>();
+            builder.Services.AddScoped<CoreContentLinkProvider>();
             builder.Services.AddScoped<IChatStore, ChatStore>();
             builder.Services.AddPrivateMessagingServices();
             builder.Services.AddScoped<PrivateMessageEmailStore>();
@@ -314,6 +323,7 @@ public static class WebApiExtensions
             builder.Services.AddScoped<IScheduleParticipantQueries, ScheduleParticipantQueries>();
             builder.Services.AddScoped<IScheduledAction, SessionCleanupScheduledAction>();
             builder.Services.AddScoped<IScheduledAction, VfsCleanupScheduledAction>();
+            builder.Services.AddScoped<IScheduledAction, DatabaseMigratorScheduledAction>();
             builder.Services.AddSingleton<IScheduleRunner, ScheduleRunner>();
             builder.Services.AddHostedService<ScheduleService>();
             builder.Services.AddScoped<IAccessSettingsQueries, AccessSettingsQueries>();
@@ -347,21 +357,23 @@ public static class WebApiExtensions
             return builder;
         }
 
-        public WebApplicationBuilder AddCore()
+        public WebApplicationBuilder AddCore(DatabaseConfiguration? databaseOverride = null)
         {
             builder.Services.AddModule(CoreModule.Descriptor);
             builder.Services.AddExceptionHandler<BadRequestExceptionHandler>();
+            builder.Services.AddExceptionHandler<SqliteConcurrencyExceptionHandler>();
             builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();
             builder.Services.AddHttpContextAccessor();
 
             return builder
                 .AddTypeDescriptors()
                 .AddOpenApi()
-                .AddDatabase()
+                .AddDatabase(databaseOverride)
                 .AddBackend()
                 .AddEmail()
                 .AddServices()
                 .AddSecurity()
+                .AddDatabaseMigrator()
                 .AddFrontend();
         }
     }
@@ -402,7 +414,8 @@ public static class WebApiExtensions
 
             application.MapPut("/settings/forwarded-headers", SettingsEndpoints.UpdateForwardedHeaders)
                 .RequireAuthorization(configurationManage)
-                .Produces(204).Produces(400).Produces(401).Produces<ConfigurationForbiddenResponse>(403).Produces(404);
+                .AddEndpointFilter<SettingsAuditFilter>()
+                .Produces(204).Produces(400).Produces(401).Produces<ConfigurationForbiddenResponse>(403).Produces(404).Produces(500);
 
             application.MapGet("/settings/email", SettingsEndpoints.GetEmail)
                 .RequireAuthorization(GrantName.Of(GrantArea.Configuration, GrantAction.Read))
@@ -420,6 +433,7 @@ public static class WebApiExtensions
 
             application.MapPut(OidcSettingsEndpoints.Route, OidcSettingsEndpoints.Update)
                 .RequireAuthorization(configurationManage)
+                .AddEndpointFilter<SettingsAuditFilter>()
                 .WithSummary("Save OpenID Connect provider configuration")
                 .Produces(204).Produces(400).Produces(401)
                 .Produces<ConfigurationForbiddenResponse>(403)
@@ -428,6 +442,7 @@ public static class WebApiExtensions
             application.MapPut("/settings/email", SettingsEndpoints.UpdateEmail)
                 .RequireAuthorization(configurationManage)
                 .AddEndpointFilter<DataAnnotationValidationFilter<EmailSettingsRequest>>()
+                .AddEndpointFilter<SettingsAuditFilter>()
                 .Produces(204)
                 .Produces(400)
                 .Produces(401)
@@ -454,6 +469,7 @@ public static class WebApiExtensions
             application.MapPut("/settings/{file}", SettingsEndpoints.Update)
                 .RequireAuthorization(configurationManage)
                 .AddEndpointFilter<DataAnnotationValidationFilter<SettingsUpdateRequest>>()
+                .AddEndpointFilter<SettingsAuditFilter>()
                 .Produces(204)
                 .Produces(400)
                 .Produces(401)
@@ -464,6 +480,7 @@ public static class WebApiExtensions
             application.MapPost("/settings/{file}/generate", SettingsEndpoints.Generate)
                 .RequireAuthorization(configurationManage)
                 .AddEndpointFilter<DataAnnotationValidationFilter<SettingsActionRequest>>()
+                .AddEndpointFilter<SettingsAuditFilter>()
                 .Produces<SettingsActionResponse>()
                 .Produces(400)
                 .Produces(401)
@@ -474,6 +491,7 @@ public static class WebApiExtensions
             application.MapPost("/settings/{file}/rotate", SettingsEndpoints.Rotate)
                 .RequireAuthorization(configurationManage)
                 .AddEndpointFilter<DataAnnotationValidationFilter<SettingsActionRequest>>()
+                .AddEndpointFilter<SettingsAuditFilter>()
                 .Produces<SettingsActionResponse>()
                 .Produces(400)
                 .Produces(401)
@@ -773,6 +791,10 @@ public static class WebApiExtensions
                 .Produces(404)
                 .Produces(500);
 
+            application.MapGet("/sites/index-route", SiteEndpoints.GetIndexRoute)
+                .Produces<string>(200, "text/plain")
+                .Produces(500);
+
             application.MapGet("/sites/slug/{slug}", SiteEndpoints.GetPublic)
                 .Produces<PublicSiteResponse>()
                 .Produces(404)
@@ -811,7 +833,7 @@ public static class WebApiExtensions
 
             application.MapPost("/sites", SiteEndpoints.Create)
                 .RequireAuthorization(siteWrite)
-                .AddEndpointFilter<DataAnnotationValidationFilter<SiteEndpoints.SaveSiteRequest>>()
+                .AddEndpointFilter<DataAnnotationValidationFilter<SaveSiteRequest>>()
                 .Produces<SiteSavedResponse>()
                 .Produces(400)
                 .Produces(401)
@@ -837,7 +859,7 @@ public static class WebApiExtensions
 
             application.MapPost("/sites/{id:guid}/versions", SiteEndpoints.SaveVersion)
                 .RequireAuthorization(siteWrite)
-                .AddEndpointFilter<DataAnnotationValidationFilter<SiteEndpoints.SaveSiteRequest>>()
+                .AddEndpointFilter<DataAnnotationValidationFilter<SaveSiteRequest>>()
                 .Produces<SiteSavedResponse>()
                 .Produces(400)
                 .Produces(401)
@@ -883,6 +905,12 @@ public static class WebApiExtensions
             var newsRead = GrantName.Of(GrantArea.News, GrantAction.Read);
             var newsWrite = GrantName.Of(GrantArea.News, GrantAction.Write);
             var newsDelete = GrantName.Of(GrantArea.News, GrantAction.Delete);
+
+            application.MapGet("/content-links/targets", ContentLinkEndpoints.SearchTargets)
+                .WithSummary("Search public content-link targets from installed modules.")
+                .Produces<IReadOnlyList<ContentLinkTargetInfo>>()
+                .Produces(400)
+                .Produces(500);
 
             application.MapGet("/news", NewsEndpoints.List)
                 .Produces<PublicNewsListResponse>()
@@ -946,6 +974,16 @@ public static class WebApiExtensions
                 .Produces(404)
                 .Produces(500);
 
+            application.MapGet("/news/{id:guid}/thanks", NewsThanksEndpoints.List)
+                .WithSummary("List public thankers for the published translation announced by a live News item.")
+                .Produces<NewsThanksResponse>()
+                .Produces(404).Produces(500);
+
+            application.MapPost("/news/{id:guid}/thanks", NewsThanksEndpoints.Thank)
+                .WithSummary("Thank an exact published FanSub translation announced by a live News item.")
+                .RequireAuthorization()
+                .Produces(204).Produces(401).Produces(404).Produces(500);
+
             application.MapPost("/news", NewsEndpoints.Create)
                 .RequireAuthorization(newsWrite)
                 .AddEndpointFilter<DataAnnotationValidationFilter<NewsEndpoints.SaveNewsRequest>>()
@@ -966,6 +1004,11 @@ public static class WebApiExtensions
                 .Produces(404)
                 .Produces<NewsConflictResponse>(409)
                 .Produces(500);
+
+            application.MapPost("/news/{id:guid}/links", NewsEndpoints.SaveLinks)
+                .RequireAuthorization(newsWrite)
+                .WithSummary("Set the exact published translation release announced by a News item.")
+                .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409);
 
             application.MapPost("/news/{id:guid}/versions/{version:long}/activate", NewsEndpoints.Activate)
                 .RequireAuthorization(newsWrite)
@@ -1020,6 +1063,17 @@ public static class WebApiExtensions
                 .Produces(403)
                 .Produces(404)
                 .Produces<NewsConflictResponse>(409)
+                .Produces(500);
+
+            application.MapPost("/news/categories/{id:guid}/links", NewsCategoryEndpoints.SaveLinks)
+                .RequireAuthorization(newsWrite)
+                .WithSummary("Set the public module links for a News category.")
+                .Produces(204)
+                .Produces(400)
+                .Produces(401)
+                .Produces(403)
+                .Produces(404)
+                .Produces(409)
                 .Produces(500);
 
             application.MapPost("/news/categories/{id:guid}/delete", NewsCategoryEndpoints.Delete)
@@ -1108,10 +1162,14 @@ public static class WebApiExtensions
             application.MapContentRestrictionEndpoints();
             application.MapContentAgeOptionEndpoints();
             application.MapContentLocaleEndpoints();
+            application.UseDatabaseMigrator();
 
             application.MapGet("/users/profiles/{id:guid}", PublicProfileEndpoints.Get)
                 .WithSummary("Read a public profile and the current actor's moderation permissions.")
                 .Produces<PublicProfileEndpoints.ProfileResponse>().Produces(404);
+            application.MapGet("/users/profiles/{id:guid}/sections", PublicProfileEndpoints.GetSections)
+                .WithSummary("Read public profile sections from enabled modules.")
+                .Produces<PublicProfileEndpoints.ProfileSectionsResponse>().Produces(404);
             application.MapGet("/profile/details", PublicProfileEndpoints.GetDetails)
                 .WithSummary("Read your private birthday and public email visibility preference.")
                 .Produces<PublicProfileEndpoints.DetailsResponse>().Produces(401);

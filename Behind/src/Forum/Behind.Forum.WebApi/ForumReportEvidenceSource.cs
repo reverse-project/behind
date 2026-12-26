@@ -25,6 +25,6 @@ public sealed class ForumReportEvidenceSource(
         var post = await queries.PublicPost(sourceId, cancellationToken);
         return post.Match<Option<ReportEvidence>>(
             () => None,
-            value => Some(new ReportEvidence(SourceType, sourceId, value.Entity.AuthorId, value.Entity.Body)));
+            value => Some(new ReportEvidence(SourceType, sourceId, value.Entity.AuthorId, value.Entity.Post.Body)));
     }
 }

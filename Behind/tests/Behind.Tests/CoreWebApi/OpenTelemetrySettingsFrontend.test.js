@@ -71,6 +71,21 @@ editor.apply(data());
 assert.equal(editor.logging().filterEnabled(), false);
 assert.equal(editor.logging().filterOverrides().length, 0);
 
+config = data();
+config.logging.filter = { default: null, overrides: [null, { source: null, level: "Warning" }] };
+editor.apply(config);
+assert.equal(editor.canSave(), false);
+logging = editor.logging();
+assert.equal(logging.filterOverrides()[0].source(), "");
+assert.equal(logging.filterOverrides()[0].level(), "");
+assert.equal(logging.filterOverrides()[1].source(), "");
+logging.filterOverrides()[0].source("First");
+logging.filterOverrides()[0].level("Error");
+logging.filterOverrides()[1].source("Second");
+assert.equal(editor.canSave(), true);
+assert.equal(JSON.stringify(editor.request().logging.filter),
+    '{"default":null,"overrides":[{"source":"First","level":"Error"},{"source":"Second","level":"Warning"}]}');
+
 const view = fs.readFileSync(path.join(root, "views/settings.html"), "utf8");
 for (const binding of ["checked: filterEnabled", "value: filterDefault", "foreach: filterOverrides",
     "click: addFilterOverride", "click: $parent.removeFilterOverride", "visible: !isFilterValid()"]) {

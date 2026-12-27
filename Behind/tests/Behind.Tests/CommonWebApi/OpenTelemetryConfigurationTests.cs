@@ -155,6 +155,51 @@ public class OpenTelemetryConfigurationTests : IDisposable
         Assert.Contains(new Uri("http://otel.test/v1/logs"), requests);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AddOpenTelemetry_PreservesGenericSamplerRegistration(bool configureFirst)
+    {
+        const string sourceName = "Behind.Tests.GenericSampler";
+        var builder = CreateBuilder();
+        if (configureFirst)
+        {
+            builder.Services.ConfigureOpenTelemetryTracerProvider(tracing =>
+                tracing.AddSource(sourceName).SetSampler<AlwaysOffSampler>());
+        }
+        builder.AddOpenTelemetry();
+        if (!configureFirst)
+        {
+            builder.Services.ConfigureOpenTelemetryTracerProvider(tracing =>
+                tracing.AddSource(sourceName).SetSampler<AlwaysOffSampler>());
+        }
+        await using var application = builder.Build();
+        _ = application.Services.GetRequiredService<TracerProvider>();
+        using var source = new ActivitySource(sourceName);
+        using var activity = source.StartActivity("not-sampled");
+
+        Assert.False(activity?.Recorded ?? false);
+    }
+
+    [Fact]
+    public async Task AddOpenTelemetry_PreservesGenericProcessorRegistration()
+    {
+        const string sourceName = "Behind.Tests.GenericProcessor";
+        var builder = CreateBuilder();
+        builder.Services.ConfigureOpenTelemetryTracerProvider(tracing =>
+            tracing.AddSource(sourceName).AddProcessor<RecordingActivityProcessor>());
+        builder.AddOpenTelemetry();
+        await using var application = builder.Build();
+        _ = application.Services.GetRequiredService<TracerProvider>();
+        using var source = new ActivitySource(sourceName);
+        using (var activity = source.StartActivity("processed"))
+        {
+            Assert.NotNull(activity);
+        }
+
+        Assert.Contains("processed", RecordingActivityProcessor.Activities);
+    }
+
     [Fact]
     public async Task AddOpenTelemetry_ExportsSessionAttributesWhenScopesAreDisabled()
     {
@@ -251,6 +296,36 @@ public class OpenTelemetryConfigurationTests : IDisposable
         factory.CreateLogger("Example.Quiet.Component").LogError("allowed-after-removal");
         Assert.True(provider.ForceFlush(5000));
         Assert.Contains("allowed-after-removal", string.Join("", payloads.Select(Encoding.UTF8.GetString)));
+        await Task.Delay(500);
+        await File.WriteAllTextAsync(file, """
+            {"OpenTelemetry":{"Logging":{"Filter":{"Overrides":[{"Source":"Example.Quiet","Level":"None"}]}}}}
+            """);
+        while (telemetryLogger.CreateLogger("Example.Quiet.Component").IsEnabled(LogLevel.Error))
+        {
+            await Task.Delay(50, timeout.Token);
+        }
+    }
+
+    [Fact]
+    public async Task LoggingFilter_BindsWhenEitherFieldIsOmitted()
+    {
+        var builder = CreateBuilder();
+        builder.Configuration["OpenTelemetry:Logging:Filter:Overrides:0:Source"] = "Example";
+        builder.Configuration["OpenTelemetry:Logging:Filter:Overrides:0:Level"] = "Error";
+        builder.AddOpenTelemetry();
+        await using var application = builder.Build();
+        var provider = application.Services.GetServices<ILoggerProvider>()
+            .Single(item => item.GetType().GetCustomAttribute<ProviderAliasAttribute>()?.Alias == "OpenTelemetry");
+
+        Assert.False(provider.CreateLogger("Example").IsEnabled(LogLevel.Warning));
+        Assert.True(provider.CreateLogger("Example").IsEnabled(LogLevel.Error));
+
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Default"] = "Warning"
+        }).Build().Get<Behind.Common.Configuration.OpenTelemetryConfiguration.LoggingFilterConfiguration>();
+        Assert.Equal("Warning", configuration?.Default);
+        Assert.Null(configuration?.Overrides);
     }
 
     [Fact]
@@ -345,6 +420,13 @@ public class OpenTelemetryConfigurationTests : IDisposable
             payloads.Enqueue(await request.Content!.ReadAsByteArrayAsync(cancellationToken));
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
         }
+    }
+
+    public sealed class RecordingActivityProcessor : BaseProcessor<Activity>
+    {
+        public static ConcurrentQueue<string> Activities { get; } = new();
+
+        public override void OnEnd(Activity data) => Activities.Enqueue(data.OperationName);
     }
 
     private sealed record UnsupportedInstrumentation : Instrumentation;

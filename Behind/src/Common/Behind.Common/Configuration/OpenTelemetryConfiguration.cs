@@ -34,8 +34,8 @@ public sealed record OpenTelemetryConfiguration(
     );
 
     public sealed record LoggingFilterConfiguration(
-        string? Default,
-        IReadOnlyList<LoggingFilterOverride>? Overrides);
+        string? Default = null,
+        IReadOnlyList<LoggingFilterOverride>? Overrides = null);
 
     public sealed record LoggingFilterOverride(string Source, string Level);
 

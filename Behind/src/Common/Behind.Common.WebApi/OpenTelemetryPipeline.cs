@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Behind.Common;
 using Behind.Common.Configuration;
 using Behind.Common.Logging;
@@ -159,7 +160,10 @@ internal sealed class OpenTelemetryPipeline : IDisposable
     {
         foreach (var descriptor in descriptors.Where(descriptor =>
                      descriptor.ServiceType.Assembly ==
-                     typeof(OpenTelemetryDependencyInjectionTracingServiceCollectionExtensions).Assembly))
+                     typeof(OpenTelemetryDependencyInjectionTracingServiceCollectionExtensions).Assembly
+                     || typeof(Sampler).IsAssignableFrom(descriptor.ServiceType)
+                     || typeof(BaseProcessor<Activity>).IsAssignableFrom(descriptor.ServiceType)
+                     || typeof(BaseProcessor<LogRecord>).IsAssignableFrom(descriptor.ServiceType)))
         {
             services.Add(descriptor);
         }

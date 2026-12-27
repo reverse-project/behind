@@ -70,7 +70,7 @@ define(["ko", "models/settings"], function (ko, settings) {
                 exporter.filterLevels = logLevels;
                 exporter.filterDefault = ko.observable(data.filter && data.filter.default || "");
                 exporter.filterOverrides = ko.observableArray((data.filter && data.filter.overrides || []).map(function (item) {
-                    return { source: ko.observable(item.source), level: ko.observable(item.level) };
+                    return { source: ko.observable(item?.source ?? ""), level: ko.observable(item?.level ?? "") };
                 }));
                 exporter.addFilterOverride = function () {
                     exporter.filterOverrides.push({ source: ko.observable(""), level: ko.observable(logLevels[0]) });

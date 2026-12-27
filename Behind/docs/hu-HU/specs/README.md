@@ -26,14 +26,16 @@
 | [FanSub műfaj-hozzárendelés kezelési HTTP API](./fansub-genre-assignments-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub katalóguskiadások HTTP API](./fansub-catalog-releases-api-1.0.0.md) | 1.0.0 | Aktuális |
 | [FanSub olvasó archívum HTTP API](./fansub-reader-archive-api-1.0.0.md) | 1.0.0 | Aktuális |
-| [Konfigurációs JSON és beállítások](./configuration-json-1.3.0.md) | 1.3.0 | Aktuális |
+| [Konfigurációs JSON és beállítások](./configuration-json-1.4.0.md) | 1.4.0 | Aktuális |
+| [Konfigurációs JSON és beállítások](./configuration-json-1.3.0.md) | 1.3.0 | Korábbi |
 | [Konfigurációs JSON és beállítások](./configuration-json-1.2.0.md) | 1.2.0 | Korábbi |
 | [Markdown dokumentumlista-válasz](./markdown-documents-response-1.0.0.md) | 1.0.0 | Aktuális |
 | [MCP és szolgáltatásfelhasználók](./mcp-service-users-1.0.0.md) | 1.0.0 | Aktuális |
 | [Modulfelderítés](./module-discovery-1.1.0.md) | 1.1.0 | Aktuális |
 | [Modulfelderítés](./module-discovery-1.0.0.md) | 1.0.0 | Korábbi |
 | [Alfiókok API](./subaccounts-1.0.0.md) | 1.0.0 | Aktuális |
-| [Beállítások felfedezése és módosítása](./settings-1.0.0.md) | 1.0.0 | Aktuális |
+| [Beállítások felfedezése és módosítása](./settings-1.1.0.md) | 1.1.0 | Aktuális |
+| [Beállítások felfedezése és módosítása](./settings-1.0.0.md) | 1.0.0 | Korábbi |
 | [Konfigurációs JSON ellenőrzése](./configuration-json-1.1.0.md) | 1.1.0 | Korábbi |
 | [Konfigurációs JSON ellenőrzése](./configuration-json-1.0.2.md) | 1.0.2 | Korábbi |
 | [Konfigurációs JSON ellenőrzése](./configuration-json-1.0.1.md) | 1.0.1 | Korábbi |

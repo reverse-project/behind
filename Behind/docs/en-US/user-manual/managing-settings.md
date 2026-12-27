@@ -144,9 +144,11 @@ Passwords, secret keys, signing keys, tokens and connection strings are never sh
 2. Choose **Save**. Only the changed values are written to the file; everything else in the file stays as it was.
 3. **Discard** puts the original values back in the boxes.
 
-Except for the startup-only settings listed below, changes apply immediately without restarting. The same is true when you edit a configuration file by hand: the application watches `database.json`, `backend.json`, `email.json`, `security.json`, `frontend.json` and `appsettings.json` and reloads them when they change. A file that is not valid JSON, or values that cannot be used, are refused and the previous values stay active (the problem is written to the log). In a container with a mounted volume the file watcher needs `DOTNET_USE_POLLING_FILE_WATCHER=true`; a change is then picked up within a few seconds.
+Except for the startup-only settings listed below, reloadable changes take effect without restarting after the application accepts them. The same is true when you edit a configuration file by hand: the application watches `database.json`, `backend.json`, `email.json`, `security.json`, `frontend.json` and `appsettings.json` and reloads them when they change. A file that is not valid JSON, or values that cannot be used, are refused and the previous values stay active (the problem is written to the log). In a container with a mounted volume the file watcher needs `DOTNET_USE_POLLING_FILE_WATCHER=true`; a change is then picked up within a few seconds.
 
-The values read once at startup are OpenID Connect (`Security:Oidc`), the data protection certificate and keys (`Security:DataProtection`), the OpenTelemetry settings and the database provider.
+All OpenTelemetry settings reload without restarting when an accepted `appsettings.json` configuration change is applied. This includes enabled flags, exporters, endpoints, protocols, service name, instrumentations, log options and the log filter. Replacing providers may briefly overlap collection and can interrupt in-flight telemetry. If reconfiguration fails, the prior provider remains active and the error is logged. Saving the file starts the reload path; it does not guarantee that every provider is switched immediately.
+
+The other values read once at startup are OpenID Connect (`Security:Oidc`), the data protection certificate and keys (`Security:DataProtection`) and the database provider.
 
 ## Database migration
 

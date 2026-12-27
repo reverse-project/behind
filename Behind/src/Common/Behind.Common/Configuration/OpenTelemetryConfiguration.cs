@@ -29,8 +29,15 @@ public sealed record OpenTelemetryConfiguration(
         IEnumerable<Instrumentation>? Instruments,
         bool? IncludeFormattedMessage,
         bool? IncludeScopes,
-        bool? ParseStateValues
+        bool? ParseStateValues,
+        LoggingFilterConfiguration? Filter = null
     );
+
+    public sealed record LoggingFilterConfiguration(
+        string? Default,
+        IReadOnlyList<LoggingFilterOverride>? Overrides);
+
+    public sealed record LoggingFilterOverride(string Source, string Level);
 
     [TypeConverter(typeof(OpenTelemetryInstrumentationTypeConverter))]
     [JsonConverter(typeof(OpenTelemetryInstrumentationJsonConverter))]

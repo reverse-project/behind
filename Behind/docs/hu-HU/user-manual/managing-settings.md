@@ -150,9 +150,11 @@ A jelszavak, titkos kulcsok, aláírókulcsok, tokenek és kapcsolati karakterl�
 2. Válassza a **Mentés** gombot. Csak a módosított értékek íródnak a fájlba; minden más a fájlban úgy marad, ahogy volt.
 3. Az **Elvetés** visszaállítja az eredeti értékeket a mezőkben.
 
-A lent felsorolt, induláskor olvasott beállítások kivételével a módosítások azonnal érvénybe lépnek, újraindítás nélkül. Ugyanez igaz, ha kézzel szerkeszt egy konfigurációs fájlt: az alkalmazás figyeli a `database.json`, `backend.json`, `email.json`, `security.json`, `frontend.json` és `appsettings.json` fájlokat, és módosításukkor újratölti őket. Az érvénytelen JSON fájlt vagy a használhatatlan értékeket a rendszer elutasítja, és az előző értékek maradnak aktívak (a hiba a naplóba kerül). Csatolt kötettel rendelkező tárolóban a fájlfigyelőhöz a `DOTNET_USE_POLLING_FILE_WATCHER=true` beállítás szükséges; a módosítást ilyenkor néhány másodpercen belül észleli.
+A lent felsorolt, induláskor olvasott beállítások kivételével az újratölthető módosítások az alkalmazás általi elfogadás után lépnek érvénybe, újraindítás nélkül. Ugyanez igaz, ha kézzel szerkeszt egy konfigurációs fájlt: az alkalmazás figyeli a `database.json`, `backend.json`, `email.json`, `security.json`, `frontend.json` és `appsettings.json` fájlokat, és módosításukkor újratölti őket. Az érvénytelen JSON fájlt vagy a használhatatlan értékeket a rendszer elutasítja, és az előző értékek maradnak aktívak (a hiba a naplóba kerül). Csatolt kötettel rendelkező tárolóban a fájlfigyelőhöz a `DOTNET_USE_POLLING_FILE_WATCHER=true` beállítás szükséges; a módosítást ilyenkor néhány másodpercen belül észleli.
 
-Induláskor olvasódik az OpenID Connect (`Security:Oidc`), az adatvédelmi tanúsítvány és kulcsok (`Security:DataProtection`), az OpenTelemetry beállításai és az adatbázis-szolgáltató.
+Az összes OpenTelemetry-beállítás újraindítás nélkül újratöltődik, amikor egy elfogadott `appsettings.json` konfigurációmódosítás érvénybe lép. Ide tartoznak az engedélyezési jelölők, exportőrök, végpontok, protokollok, a szolgáltatás neve, az instrumentációk, a naplóbeállítások és a naplószűrő. A szolgáltatók cseréjekor a gyűjtés rövid ideig átfedhető, és a folyamatban lévő telemetria megszakadhat. Sikertelen újrakonfiguráláskor az előző szolgáltató marad aktív, a hiba pedig naplóba kerül. A mentés elindítja az újratöltési utat; nem garantálja, hogy minden szolgáltató azonnal lecserélődik.
+
+Induláskor olvasódik továbbá az OpenID Connect (`Security:Oidc`), az adatvédelmi tanúsítvány és kulcsok (`Security:DataProtection`), valamint az adatbázis-szolgáltató.
 
 ## Adatbázis-migráció
 

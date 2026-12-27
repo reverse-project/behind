@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Behind.Common;
 using Behind.Common.Configuration;
 using OpenTelemetry.Exporter;
+using Microsoft.Extensions.Logging;
 using static Behind.Common.FunctionalExtensions;
 
 namespace Behind.Core.WebApi.Settings;
@@ -124,13 +125,15 @@ public static class OpenTelemetrySettingsExtensions
                 logging?.Instruments ?? [],
                 logging?.IncludeFormattedMessage,
                 logging?.IncludeScopes,
-                logging?.ParseStateValues);
+                logging?.ParseStateValues,
+                logging?.Filter);
 
         private bool IsValid =>
             logging is not null
             && logging.Protocol.ToOption().IsValidProtocol
             && logging.Endpoint.ToOption().IsValidEndpoint(logging.IsEnabled && logging.Instruments?.Contains("OtlpExporter") == true)
-            && logging.Instruments.IsValidInstruments;
+            && logging.Instruments.IsValidInstruments
+            && IsValidFilter(logging.Filter);
     }
 
     extension(OpenTelemetryLoggingSettingsRequest logging)
@@ -140,9 +143,30 @@ public static class OpenTelemetrySettingsExtensions
             {
                 Endpoint = NormalizeEndpoint(logging.Endpoint.ToOption()).Match<string?>(() => null, value => value),
                 Protocol = NormalizeProtocol(logging.Protocol.ToOption()).Match<string?>(() => null, value => value),
-                Instruments = NormalizeInstruments(logging.Instruments)
+                Instruments = NormalizeInstruments(logging.Instruments),
+                Filter = logging.Filter is null ? null : logging.Filter with
+                {
+                    Default = string.IsNullOrWhiteSpace(logging.Filter.Default) ? null : logging.Filter.Default.Trim(),
+                    Overrides = logging.Filter.Overrides?.Select(item => item is null ? null! : item with
+                    {
+                        Source = item.Source?.Trim() ?? string.Empty,
+                        Level = item.Level?.Trim() ?? string.Empty
+                    }).ToArray()
+                }
             };
     }
+
+    private static bool IsValidFilter(OpenTelemetryConfiguration.LoggingFilterConfiguration? filter) =>
+        filter is null ||
+        (IsValidLogLevel(filter.Default, true)
+         && filter.Overrides is not null
+         && filter.Overrides.All(item => item is not null
+             && !string.IsNullOrWhiteSpace(item.Source)
+             && IsValidLogLevel(item.Level, false))
+         && filter.Overrides.Select(item => item.Source).Distinct(StringComparer.OrdinalIgnoreCase).Count() == filter.Overrides.Count);
+
+    private static bool IsValidLogLevel(string? value, bool optional) =>
+        string.IsNullOrEmpty(value) ? optional : Enum.GetNames<LogLevel>().Contains(value, StringComparer.Ordinal);
 
     extension(Option<string> protocol)
     {

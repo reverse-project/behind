@@ -1,14 +1,13 @@
 using Behind.Common.Configuration;
-using Behind.Common.Logging;
 using Behind.Common.WebApi.OpenApi;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
-using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
-using Instrumentation = Behind.Common.Configuration.OpenTelemetryConfiguration.Instrumentation;
 
 namespace Behind.Common.WebApi;
 
@@ -24,105 +23,66 @@ public static class WebApplicationBuilderExtensions
             });
             return builder;
         }
-        
+
         public WebApplicationBuilder AddOpenTelemetry()
         {
-            var openTelemetryBuilder = builder.Services.AddOpenTelemetry();
-            builder.Configuration.GetSection(OpenTelemetryConfiguration.SectionName)
-                .Get<OpenTelemetryConfiguration>(options => options.ErrorOnUnknownConfiguration = true)
-                .ToOption()
-                .ApplyIfEnabled((configuration, openTelemetry) =>
-                {
-                    openTelemetry.ConfigureResource(resource => resource.AddService(configuration.ServiceName));
-                    configuration.ToOption().ApplyTraces((exporter, instrumentation) =>
-                                exporter.Apply(_ => openTelemetry.WithTracing(tracing =>
-                                {
-                                    tracing.AddProcessor<CorrelationIdActivityProcessor>();
-                                    Instrumentation.AspNetCoreInstrumentation.Apply(
-                                        instrumentation,
-                                        () => tracing.AddAspNetCoreInstrumentation()
-                                    );
-                                    Instrumentation.HttpClientInstrumentation.Apply(
-                                        instrumentation,
-                                        () => tracing.AddHttpClientInstrumentation()
-                                    );
-                                    Instrumentation.OtlpExporter.Apply(
-                                        instrumentation,
-                                        () => exporter.Endpoint.NotNull(e => tracing.AddOtlpExporter(options =>
-                                            {
-                                                options.Endpoint = e;
-                                                exporter.Protocol.NotNull(p => options.Protocol = p);
-                                            }),
-                                            () => throw new InvalidOperationException(
-                                                "OpenTelemetry Tracing OTLP exporter endpoint is required when OTLP exporter is enabled."
-                                            ))
-                                    );
-                                })))
-                            .ApplyMetrics((exporter, instrumentation) =>
-                                exporter.Apply(_ =>
-                                    openTelemetry.WithMetrics(metrics =>
-                                        Instrumentation.AspNetCoreInstrumentation
-                                            .ToOption()
-                                            .ApplyChain(
-                                                instrumentation,
-                                                () => metrics.AddAspNetCoreInstrumentation(),
-                                                Instrumentation.HttpClientInstrumentation.ToOption()
-                                            )
-                                            .ApplyChain(
-                                                instrumentation,
-                                                () => metrics.AddHttpClientInstrumentation(),
-                                                Instrumentation.RuntimeInstrumentation.ToOption()
-                                            )
-                                            .ApplyChain(
-                                                instrumentation,
-                                                () => metrics.AddRuntimeInstrumentation(),
-                                                Instrumentation.OtlpExporter.ToOption()
-                                            ).Apply(
-                                                instrumentation,
-                                                () => exporter.Endpoint.NotNull(e => metrics.AddOtlpExporter(options =>
-                                                    {
-                                                        options.Endpoint = e;
-                                                        exporter.Protocol.NotNull(p => options.Protocol = p);
-                                                    }),
-                                                    () => throw new InvalidOperationException(
-                                                        "OpenTelemetry Metrics OTLP exporter endpoint is required when OTLP exporter is enabled."
-                                                    ))))))
-                            .ApplyLogging((loggingConfiguration, instrumentation) =>
-                                loggingConfiguration.Apply(_ => openTelemetry.WithLogging(loggingBuilder =>
-                                    {
-                                        loggingBuilder.AddProcessor<CorrelationIdLogRecordProcessor>();
-                                        loggingBuilder.AddProcessor<SessionLogRecordProcessor>();
-                                        Instrumentation.OtlpExporter.Apply(
-                                            instrumentation,
-                                            () => loggingConfiguration.Endpoint.NotNull(e =>
-                                                    loggingBuilder.AddOtlpExporter(options =>
-                                                    {
-                                                        options.Endpoint = e;
-                                                        loggingConfiguration.Protocol.NotNull(p =>
-                                                            options.Protocol = p);
-                                                    }),
-                                                () => throw new InvalidOperationException(
-                                                    "OpenTelemetry Logging OTLP exporter endpoint is required when OTLP exporter is enabled."
-                                                )));
-                                    },
-                                    logging => loggingConfiguration
-                                        .Apply(
-                                            loggingConfiguration.IncludeFormattedMessage,
-                                            v => logging.IncludeFormattedMessage = v.ToOption().IsTrue()
-                                        )
-                                        .Apply(
-                                            loggingConfiguration.IncludeScopes,
-                                            v => logging.IncludeScopes = v.ToOption().IsTrue()
-                                        )
-                                        .Apply(
-                                            loggingConfiguration.ParseStateValues,
-                                            v => logging.ParseStateValues = v.ToOption().IsTrue()
-                                        ))));
-                },
-                openTelemetryBuilder
-                );
+            if (builder.Services.Any(service => service.ServiceType == typeof(ReloadableOpenTelemetry)))
+            {
+                return builder;
+            }
+            var initial = builder.Configuration.GetSection(OpenTelemetryConfiguration.SectionName)
+                .Get<OpenTelemetryConfiguration>(options => options.ErrorOnUnknownConfiguration = true);
 
+            var descriptors = builder.Services;
+            builder.Services.AddSingleton(provider =>
+                new ReloadableOpenTelemetry(builder.Configuration, provider, descriptors));
+            builder.Services.AddHostedService<OpenTelemetryReloadHostedService>();
+            builder.Services.AddSingleton<IOpenTelemetryFlush, OpenTelemetryFlush>();
+            builder.Services.AddSingleton<ILoggerProvider>(provider =>
+            {
+                var telemetry = provider.GetRequiredService<ReloadableOpenTelemetry>();
+                return new FilteredOpenTelemetryLoggerProvider(
+                    new ReloadableOpenTelemetryLoggerProvider(telemetry),
+                    () => telemetry.Filter);
+            });
+            if (initial?.IsEnabled == true && initial.Traces?.IsEnabled == true)
+            {
+                builder.Services.AddSingleton(provider => provider.GetRequiredService<ReloadableOpenTelemetry>()
+                    .Use(pipeline => pipeline.Traces ?? throw new InvalidOperationException("OpenTelemetry tracing is disabled.")));
+            }
+            if (initial?.IsEnabled == true && initial.Metrics?.IsEnabled == true)
+            {
+                builder.Services.AddSingleton(provider => provider.GetRequiredService<ReloadableOpenTelemetry>()
+                    .Use(pipeline => pipeline.Metrics ?? throw new InvalidOperationException("OpenTelemetry metrics are disabled.")));
+            }
+            if (initial?.IsEnabled == true && initial.Logging?.IsEnabled == true)
+            {
+                builder.Services.AddSingleton(provider => provider.GetRequiredService<ReloadableOpenTelemetry>()
+                    .Use(pipeline => pipeline.Logs ?? throw new InvalidOperationException("OpenTelemetry logging is disabled.")));
+            }
+            builder.Services.PostConfigure<LoggerFilterOptions>(options =>
+            {
+                for (var i = 0; i < options.Rules.Count; i++)
+                {
+                    var rule = options.Rules[i];
+                    if (rule.ProviderName == typeof(OpenTelemetryLoggerProvider).FullName)
+                    {
+                        options.Rules.Insert(++i, new LoggerFilterRule(
+                            typeof(FilteredOpenTelemetryLoggerProvider).FullName,
+                            rule.CategoryName,
+                            rule.LogLevel,
+                            rule.Filter));
+                    }
+                }
+            });
             return builder;
         }
     }
+}
+
+internal sealed class OpenTelemetryReloadHostedService(ReloadableOpenTelemetry telemetry) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken) => telemetry.StartAsync(cancellationToken);
+
+    public Task StopAsync(CancellationToken cancellationToken) => telemetry.StopAsync(cancellationToken);
 }

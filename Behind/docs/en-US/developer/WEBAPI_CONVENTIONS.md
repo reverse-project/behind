@@ -221,7 +221,11 @@ extension(WebApplicationBuilder builder)
 
 ### OpenTelemetry troubleshooting
 
-The `OpenTelemetry` section is bound once at startup. `Instruments` accepts `AspNetCoreInstrumentation`, `HttpClientInstrumentation`, `RuntimeInstrumentation` (metrics) and `OtlpExporter`, converted through a `TypeConverter`. Include `OtlpExporter` for each signal to export it. Unknown names, invalid values and unknown properties fail startup instead of silently skipping instruments.
+The `OpenTelemetry` section reloads without restarting when an accepted configuration change is applied. `Instruments` accepts `AspNetCoreInstrumentation`, `HttpClientInstrumentation`, `RuntimeInstrumentation` (metrics) and `OtlpExporter`, converted through a `TypeConverter`. Include `OtlpExporter` for each signal to export it. Replacing providers may briefly overlap collection and can interrupt in-flight telemetry. Unknown names, invalid values and unknown properties retain the prior provider and are logged.
+
+SDK provider references cached outside the reloadable pipeline can become stale after a reload. Callers that need to flush the currently active trace, metric and log providers must resolve the registered `IOpenTelemetryFlush` service and call `ForceFlush(timeoutMilliseconds)`. The timeout is a total budget shared across the active providers, not a separate budget for each provider. If no active providers exist, the call succeeds.
+
+OpenTelemetry builder callbacks run in the isolated pipeline service container; arbitrary application services are not available through that container.
 
 With `HttpProtobuf`, each `Endpoint` is the complete OTLP ingestion URL; `AddOtlpExporter` does not append `/v1/traces`, `/v1/metrics` or `/v1/logs` to the explicitly configured URL. Custom proxy routes are valid only when they forward to the corresponding OTLP receiver. Grafana's UI, Tempo query API and Prometheus scrape endpoints are not OTLP receivers.
 
@@ -253,7 +257,7 @@ Settings that must follow the files are registered with `AddReloadableOptions<T>
 Generated absolute frontend links and passkey origins require an explicitly configured canonical `Frontend:Url` in `frontend.json`, for example `{ "Frontend": { "Url": "https://example.com/" } }`. It must be an absolute HTTP(S) URL without user information, query or fragment; an application base path is supported. Use HTTPS in production; explicitly configured HTTP remains available for local development. The shared `FrontendUri()` validates the current value on each operation; neither `Host` nor forwarded headers are a fallback. With missing or invalid configuration, magic-link requests log an error and return `500` before issuing a credential, including for unknown email addresses. Confirmation delivery logs an error and generates/sends no token; existing sign-up/resend anti-enumeration responses are preserved, profile saves report `emailSent:false`, and profile resends return `503`. Private-message notification emails remain pending with an error logged. Passkey operations fail through the standard exception handler instead of deriving an origin from the request. Relative navigation, API/media paths and portable generated documentation links remain relative; external/user-authored URLs are unchanged. Configure the URL before enabling these features and restrict accepted hosts at the application and ingress.
 - The database connection string and the VFS content store root are resolved per scope / per resolution.
 
-Only the data protection certificate and keys, the OpenTelemetry settings and the database provider are read once at startup.
+Only the data protection certificate and keys and the database provider are read once at startup.
 
 Module endpoints using `IModuleFiles.ListScoped`, `GetScoped` or `OpenScoped` must separately authorize access to the parent; scoped VFS operations are not authorization checks and expose no endpoints themselves. `GetScoped` checks metadata, not content availability.
 

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Behind.Core.Common.Configuration;
 using Behind.Core.WebApi.Endpoints;
 using Behind.Core.WebApi.Settings;
+using Behind.Common.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
@@ -167,6 +168,43 @@ public sealed class OpenTelemetrySettingsExtensionsTests : IDisposable
             Logging = valid.Logging! with { Endpoint = "file:///logs" }
         };
         Assert.Equal(None, invalidLoggingEndpoint.ToNormalizedRequest());
+    }
+
+    [Fact]
+    public async Task LoggingFilter_IsNormalizedValidatedAndRoundTrips()
+    {
+        var request = Request();
+        request = request with
+        {
+            Logging = request.Logging! with
+            {
+                Filter = new OpenTelemetryConfiguration.LoggingFilterConfiguration(" Warning ",
+                    [new(" Example.Component ", " Error ")])
+            }
+        };
+        var normalized = request.ToNormalizedRequest().Match(
+            () => throw new InvalidOperationException("The request was refused."),
+            value => value);
+        var update = new SettingsUpdateRequest(
+            new Dictionary<string, System.Text.Json.JsonElement>(),
+            new LoggingSettingsRequest(null, []),
+            normalized);
+        Assert.True(JsonSchemas.IsValid("settings-update-1.1.0",
+            System.Text.Json.JsonSerializer.SerializeToNode(update,
+                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))));
+        Assert.IsType<NoContent>(await Update(request));
+        var result = await new FileInfo(PathOf("appsettings.json")).ReadOpenTelemetrySettingsAsync();
+        Assert.Equal("Warning", result.Logging.Filter!.Default);
+        Assert.Equal("Example.Component", Assert.Single(result.Logging.Filter.Overrides!).Source);
+        Assert.Equal("Error", result.Logging.Filter.Overrides![0].Level);
+
+        var invalid = normalized.Logging!.Filter! with
+        {
+            Overrides = [new("Example", "Error"), new("example", "Warning")]
+        };
+        Assert.Equal(None, (normalized with { Logging = normalized.Logging with { Filter = invalid } }).ToNormalizedRequest());
+        invalid = invalid with { Overrides = [new("Example", "invalid")] };
+        Assert.Equal(None, (normalized with { Logging = normalized.Logging with { Filter = invalid } }).ToNormalizedRequest());
     }
 
     [Fact]

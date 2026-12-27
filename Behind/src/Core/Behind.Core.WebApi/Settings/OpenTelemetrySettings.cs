@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Behind.Common.Configuration;
 
 namespace Behind.Core.WebApi.Settings;
 
@@ -15,7 +16,8 @@ public sealed record OpenTelemetryLoggingSettings(
     IReadOnlyList<string> Instruments,
     bool? IncludeFormattedMessage,
     bool? IncludeScopes,
-    bool? ParseStateValues);
+    bool? ParseStateValues,
+    OpenTelemetryConfiguration.LoggingFilterConfiguration? Filter = null);
 
 public sealed record OpenTelemetrySettingsResponse(
     string ServiceName,
@@ -39,7 +41,8 @@ public sealed record OpenTelemetryLoggingSettingsRequest(
     IReadOnlyList<string>? Instruments,
     bool? IncludeFormattedMessage,
     bool? IncludeScopes,
-    bool? ParseStateValues);
+    bool? ParseStateValues,
+    OpenTelemetryConfiguration.LoggingFilterConfiguration? Filter = null);
 
 public sealed record OpenTelemetrySettingsRequest(
     [property: StringLength(256)] string? ServiceName,

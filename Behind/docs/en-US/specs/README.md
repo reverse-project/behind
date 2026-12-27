@@ -26,14 +26,16 @@
 | [FanSub genre-assignment management HTTP API](./fansub-genre-assignments-api-1.0.0.md) | 1.0.0 | Current |
 | [FanSub catalog releases HTTP API](./fansub-catalog-releases-api-1.0.0.md) | 1.0.0 | Current |
 | [FanSub reader archive HTTP API](./fansub-reader-archive-api-1.0.0.md) | 1.0.0 | Current |
-| [Configuration JSON and settings](./configuration-json-1.3.0.md) | 1.3.0 | Current |
+| [Configuration JSON and settings](./configuration-json-1.4.0.md) | 1.4.0 | Current |
+| [Configuration JSON and settings](./configuration-json-1.3.0.md) | 1.3.0 | Previous |
 | [Configuration JSON and settings](./configuration-json-1.2.0.md) | 1.2.0 | Previous |
 | [Markdown documents list response](./markdown-documents-response-1.0.0.md) | 1.0.0 | Current |
 | [MCP and service users](./mcp-service-users-1.0.0.md) | 1.0.0 | Current |
 | [Module discovery](./module-discovery-1.1.0.md) | 1.1.0 | Current |
 | [Module discovery](./module-discovery-1.0.0.md) | 1.0.0 | Previous |
 | [Subaccount API](./subaccounts-1.0.0.md) | 1.0.0 | Current |
-| [Settings discovery and updates](./settings-1.0.0.md) | 1.0.0 | Current |
+| [Settings discovery and updates](./settings-1.1.0.md) | 1.1.0 | Current |
+| [Settings discovery and updates](./settings-1.0.0.md) | 1.0.0 | Previous |
 | [Configuration JSON validation](./configuration-json-1.1.0.md) | 1.1.0 | Previous |
 | [Configuration JSON validation](./configuration-json-1.0.2.md) | 1.0.2 | Previous |
 | [Configuration JSON validation](./configuration-json-1.0.1.md) | 1.0.1 | Previous |

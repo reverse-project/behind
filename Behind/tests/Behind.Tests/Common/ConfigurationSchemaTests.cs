@@ -32,11 +32,20 @@ public sealed class ConfigurationSchemaTests : IDisposable
     }
 
     [Theory]
+    [InlineData("""{"OpenTelemetry":{"Logging":{"Filter":{"Default":"Warning","Overrides":[{"Source":"Example","Level":"None"}]}}}}""", true)]
+    [InlineData("""{"OpenTelemetry":{"Logging":{"Filter":{"Default":"Invalid","Overrides":[]}}}}""", false)]
+    [InlineData("""{"OpenTelemetry":{"Logging":{"Filter":{"Overrides":[{"Source":"Example","Level":null}]}}}}""", false)]
+    public void OpenTelemetryFilterMatchesTheVersionedContract(string json, bool expected)
+    {
+        Assert.Equal(expected, ConfigurationSchema.IsValid(JsonNode.Parse(json)));
+    }
+
+    [Theory]
     [InlineData("AuditSearchMaxEntries")]
     [InlineData("AuditSearchMaxCandidates")]
     public void AuditSearchBudgets_HaveNumericSchemaAndPreserveDefaultsWhenOmitted(string property)
     {
-        Assert.Equal("configuration-1.2.0", ConfigurationSchema.Name);
+        Assert.Equal("configuration-1.4.0", ConfigurationSchema.Name);
         Assert.True(ConfigurationSchema.IsValid(JsonNode.Parse("""{"Backend":{}}""")));
         var root = new JsonObject { ["Backend"] = new JsonObject { [property] = 10000 } };
         Assert.True(ConfigurationSchema.IsValid(root));

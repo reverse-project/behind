@@ -5,6 +5,7 @@ define(["ko", "models/settings"], function (ko, settings) {
         { name: "RuntimeInstrumentation", label: "settings.opentelemetry.instrumentRuntime" },
         { name: "OtlpExporter", label: "settings.opentelemetry.instrumentOtlp" }
     ];
+    var logLevels = ["Trace", "Debug", "Information", "Warning", "Error", "Critical", "None"];
 
     var isValidEndpoint = function (value, required) {
         var endpoint = String(value || "").trim();
@@ -64,6 +65,33 @@ define(["ko", "models/settings"], function (ko, settings) {
                 exporter.includeFormattedMessage = ko.observable(data.includeFormattedMessage === true);
                 exporter.includeScopes = ko.observable(data.includeScopes === true);
                 exporter.parseStateValues = ko.observable(data.parseStateValues === true);
+                exporter.filterWasMissing = !Object.prototype.hasOwnProperty.call(data, "filter");
+                exporter.filterEnabled = ko.observable(data.filter != null);
+                exporter.filterLevels = logLevels;
+                exporter.filterDefault = ko.observable(data.filter && data.filter.default || "");
+                exporter.filterOverrides = ko.observableArray((data.filter && data.filter.overrides || []).map(function (item) {
+                    return { source: ko.observable(item?.source ?? ""), level: ko.observable(item?.level ?? "") };
+                }));
+                exporter.addFilterOverride = function () {
+                    exporter.filterOverrides.push({ source: ko.observable(""), level: ko.observable(logLevels[0]) });
+                };
+                exporter.removeFilterOverride = function (item) {
+                    exporter.filterOverrides.remove(item);
+                };
+                exporter.isFilterValid = ko.pureComputed(function () {
+                    if (!exporter.filterEnabled()) {
+                        return true;
+                    }
+
+                    var names = exporter.filterOverrides().map(function (item) {
+                        return item.source().trim().toLowerCase();
+                    });
+                    return (!exporter.filterDefault() || logLevels.indexOf(exporter.filterDefault()) >= 0)
+                        && exporter.filterOverrides().every(function (item, index) {
+                            return names[index] !== "" && names.indexOf(names[index]) === index
+                                && logLevels.indexOf(item.level()) >= 0;
+                        });
+                });
             }
 
             return exporter;
@@ -76,7 +104,8 @@ define(["ko", "models/settings"], function (ko, settings) {
                 && self.metrics() !== null
                 && self.metrics().isValid()
                 && self.logging() !== null
-                && self.logging().isValid();
+                && self.logging().isValid()
+                && self.logging().isFilterValid();
         });
 
         self.canSave = ko.pureComputed(function () {
@@ -132,6 +161,16 @@ define(["ko", "models/settings"], function (ko, settings) {
             logging.parseStateValues = optionalBoolean(
                 self.logging().parseStateValues,
                 self.logging().parseStateValuesOriginal);
+            if (self.logging().filterEnabled()) {
+                logging.filter = {
+                    default: self.logging().filterDefault() || null,
+                    overrides: self.logging().filterOverrides().map(function (item) {
+                        return { source: item.source().trim(), level: item.level() };
+                    })
+                };
+            } else if (!self.logging().filterWasMissing) {
+                logging.filter = null;
+            }
 
             return {
                 serviceName: self.serviceName().trim(),

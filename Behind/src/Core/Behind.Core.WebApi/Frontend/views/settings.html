@@ -4,7 +4,7 @@
     <div class="alert alert-info" role="alert" data-bind="visible: hasMessage, text: message"></div>
     <div class="alert alert-secondary" role="alert" data-bind="visible: readOnly, t: 'settings.readOnly'">The configuration is read-only. Values are shown masked and cannot be changed here.</div>
     <div data-bind="visible: canView">
-        <p class="text-body-secondary" data-bind="t: 'settings.description'">The application configuration files. Secrets are masked. Most changes apply immediately; OpenTelemetry and OpenID Connect provider changes require a restart.</p>
+        <p class="text-body-secondary" data-bind="t: 'settings.description'">The application configuration files. Secrets are masked. OpenTelemetry settings reload without restarting when an accepted change is applied. Provider replacement may briefly overlap collection and can interrupt in-flight telemetry.</p>
         <ul class="nav nav-pills gap-2 mb-3" role="tablist" data-bind="foreach: files">
             <li class="nav-item" role="presentation">
                 <button type="button" class="nav-link" role="tab" data-bind="text: name, css: { active: $parent.isSelected($data) }, attr: { 'aria-selected': $parent.isSelected($data) }, click: $parent.choose"></button>
@@ -217,7 +217,7 @@
                         </div>
                     </div>
                 </div>
-                <p class="form-text" data-bind="t: 'settings.opentelemetry.restartHelp'">OpenTelemetry settings take effect after the application restarts.</p>
+                <p class="form-text" data-bind="t: 'settings.opentelemetry.restartHelp'">All OpenTelemetry settings reload without a restart when accepted. Replacing providers may briefly overlap collection and can interrupt in-flight telemetry. Failed reconfiguration retains the prior provider and is logged.</p>
             </fieldset>
             <fieldset class="mb-4" data-bind="with: traces">
                 <legend class="h6 text-body-secondary" data-bind="t: 'settings.opentelemetry.traces'">Traces</legend>
@@ -337,6 +337,39 @@
                             <input id="otel-parse-state-values" type="checkbox" class="form-check-input" role="switch" data-bind="checked: parseStateValues, enable: $root.canEdit">
                         </div>
                     </div>
+                </div>
+                <div class="row mb-2 align-items-center">
+                    <label class="col-md-4 col-form-label" for="otel-filter-enabled" data-bind="t: 'settings.opentelemetry.filterEnabled'">Additional log filter</label>
+                    <div class="col-md-8">
+                        <div class="form-check form-switch">
+                            <input id="otel-filter-enabled" type="checkbox" class="form-check-input" role="switch" data-bind="checked: filterEnabled, enable: $root.canEdit">
+                        </div>
+                        <div class="form-text" data-bind="t: 'settings.opentelemetry.filterHelp'">Apply an additional live filter to OpenTelemetry logs only. Existing logging thresholds still apply.</div>
+                    </div>
+                </div>
+                <div data-bind="visible: filterEnabled">
+                    <div class="row mb-2 align-items-center">
+                        <label class="col-md-4 col-form-label" for="otel-filter-default" data-bind="t: 'settings.logging.defaultLevel'">Default level</label>
+                        <div class="col-md-8">
+                            <select id="otel-filter-default" class="form-select" data-bind="options: filterLevels, optionsCaption: $root.text('settings.logging.notSet'), value: filterDefault, enable: $root.canEdit"></select>
+                        </div>
+                    </div>
+                    <div class="h6 text-body-secondary" data-bind="t: 'settings.opentelemetry.filterCategories'">Category overrides</div>
+                    <div data-bind="foreach: filterOverrides">
+                        <div class="row mb-2 align-items-center">
+                            <div class="col-md-6">
+                                <input type="text" class="form-control" placeholder="Category, for example Microsoft.AspNetCore" aria-label="Category" data-bind="value: source, enable: $root.canEdit, tAttr: { placeholder: 'settings.opentelemetry.filterCategoryPlaceholder', 'aria-label': 'settings.opentelemetry.filterCategory' }">
+                            </div>
+                            <div class="col-md-4">
+                                <select class="form-select" aria-label="Level" data-bind="options: $parent.filterLevels, value: level, enable: $root.canEdit, tAttr: { 'aria-label': 'settings.logging.level' }"></select>
+                            </div>
+                            <div class="col-md-2">
+                                <button type="button" class="btn btn-outline-danger" data-bind="click: $parent.removeFilterOverride, enable: $root.canEdit, t: 'common.remove'">Remove</button>
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-outline-secondary" data-bind="click: addFilterOverride, enable: $root.canEdit, t: 'settings.opentelemetry.filterAdd'">Add category</button>
+                    <div class="form-text text-danger" data-bind="visible: !isFilterValid(), t: 'settings.opentelemetry.filterInvalid'">Choose valid levels and enter a different name for each category.</div>
                 </div>
             </fieldset>
             </div>

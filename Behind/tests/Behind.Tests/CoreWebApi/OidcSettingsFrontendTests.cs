@@ -4,8 +4,10 @@ namespace Behind.Tests.CoreWebApi;
 
 public class OidcSettingsFrontendTests
 {
-    [Fact]
-    public async Task SecuritySettingsEditorWorks()
+    [Theory]
+    [InlineData("OidcSettingsFrontend.test.js")]
+    [InlineData("OpenTelemetrySettingsFrontend.test.js")]
+    public async Task SettingsEditorsWork(string scriptName)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Behind.Tests.csproj")))
@@ -14,7 +16,7 @@ public class OidcSettingsFrontendTests
         }
 
         Assert.NotNull(directory);
-        var script = Path.Combine(directory.FullName, "CoreWebApi", "OidcSettingsFrontend.test.js");
+        var script = Path.Combine(directory.FullName, "CoreWebApi", scriptName);
         var frontend = Path.GetFullPath(Path.Combine(directory.FullName, "../../src/Core/Behind.Core.WebApi/Frontend"));
         var start = new ProcessStartInfo("node")
         {
